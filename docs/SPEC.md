@@ -89,10 +89,10 @@ Crates and dependency rules are in `AGENTS.md`.
 | --- | --- | --- |
 | Language | Rust | One toolchain for Linux, Windows and macOS, and a good fit for Nix |
 | UI | egui with eframe on wgpu | Native, no web view, shares a GPU device with the 3D view, testable with `egui_kittest` |
-| Booleans | `boolmesh` behind a trait, `manifold3d` as a test oracle | See below |
+| Booleans | Manifold (the `manifold3d` crate) behind a trait, `boolmesh` as a second kernel in tests | See below and ADR 0003 |
 | Project file | Versioned, human-readable text with migrations | Works with git, and old files keep opening |
 
-**Boolean kernel.** Both libraries were tried on one 2x4 with 8 successive cuts, including flush faces and finger slots. Both gave the exact volume within rounding, in under 5 ms. `boolmesh` is pure Rust, so it needs no C++ build. `manifold3d` wraps the mature C++ library, and its build normally clones source from the network, which a Nix sandbox blocks. Its README says to set `MANIFOLD3D_LIB_DIR` to a prebuilt library, whose version must match. One test does not prove robustness, so milestone 0 repeats it with many random cuts. If `boolmesh` fails, make `manifold3d` the default.
+**Boolean kernel.** Decided by the user on 2026-12-23 (ADR 0003): Manifold, through the `manifold3d` crate, is the default kernel if it passes milestone 0's test, and `boolmesh` is the second kernel for that comparison. Both libraries were tried on one 2x4 with 8 successive cuts, including flush faces and finger slots. Both gave the exact volume within rounding, in under 5 ms. `boolmesh` is pure Rust, so it needs no C++ build. `manifold3d` wraps the mature C++ library, and its build normally clones source from the network, which a Nix sandbox blocks. So the flake builds Manifold itself and sets `MANIFOLD3D_LIB_DIR`; the library's version must match the crate's exactly. One test does not prove robustness, so milestone 0 repeats it with many random cuts.
 
 **Known version traps**
 
@@ -101,7 +101,7 @@ Crates and dependency rules are in `AGENTS.md`.
 
 **Meshes are not exact surfaces.** Triangle booleans cover display, cut lists, STL and 3MF. STEP export needs a boundary-representation kernel such as OpenCASCADE. Keep the joint cuts as a tree of simple solids, not only as triangles, and have the STEP exporter rebuild each part from that tree.
 
-**STEP export** is the route into other CAD programs. STL and 3MF carry only triangles, which are awkward to edit elsewhere. Put it in its own crate, `kerf-step`, so the heavy dependency stays out of the rest of the app and can be switched off at build time. Evaluate `cadrum` (MIT, wraps OpenCASCADE) first, and confirm that it builds in a Nix sandbox, where its OpenCASCADE must come from a Nix input. Each part becomes a separate, named solid in its assembled position. The file carries shape, not Kerf's joints or parameters, and the export dialog says so.
+**STEP export** is the route into other CAD programs. STL and 3MF carry only triangles, which are awkward to edit elsewhere. Put it in its own crate, `kerf-step`, so the heavy dependency stays out of the rest of the app and can be switched off at build time. Decided by the user on 2026-12-23 (ADR 0004): `kerf-step` holds a small C++ shim of our own over OpenCASCADE, which comes from a Nix input. `cadrum` (MIT, wraps OpenCASCADE) was evaluated on paper and rejected, because it cannot name a part or check that a solid is valid. Each part becomes a separate, named solid in its assembled position. The file carries shape, not Kerf's joints or parameters, and the export dialog says so.
 
 **Performance targets**, on a mid-range desktop with a 200-part, 300-joint project: 60 frames per second while orbiting, under 50 ms from a parameter change to the updated joint, under 2 seconds to open. Recompute only what a change affects.
 

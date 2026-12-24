@@ -9,9 +9,11 @@ Kerf (working name) is a native desktop app for designing woodworking projects b
 Run inside `nix develop`. Milestone 0 creates these; keep this list correct.
 
 - `just check`: format check, clippy with warnings denied, all tests. Must pass before any commit.
+- `just check-step`: the same clippy and tests with STEP export built in. Linux only, because it needs OpenCASCADE.
 - `just run`: start the app
-- `just shot <project-file> <out.png>`: render a project without a window
-- `nix build` and `nix flake check`: the packaged build and its checks
+- `just shot <out.png>`: render the built-in demo part without a window. From milestone 1 it takes a project file: `just shot <project-file> <out.png>`.
+- `just deny`: fail if a second version of wgpu, egui or winit is in the dependency graph
+- `just package` and `just flake-check`: `nix build` and `nix flake check`, the packaged build and its checks, leaving no `result` link in the tree
 
 ## Crate boundaries
 
@@ -31,7 +33,7 @@ Dependencies point downward only. CI enforces this.
 
 ## Rules
 
-- **Lengths are `Length`, an `i64` count of nanometres.** One 1/64 inch is exactly 396,875 nm, so inch and metric sizes are both exact. Convert to `f64` millimetres only inside `kerf-geom` and `kerf-render`. Never store a length as a float. Inches or metric is a display setting: format and parse through one shared module in `kerf-core`.
+- **Lengths are `Length`, an `i64` count of nanometres.** One 1/64 inch is exactly 396,875 nm, so inch and metric sizes are both exact. Convert to `f64` millimetres only inside `kerf-geom` and `kerf-render`. `kerf-step` receives solids that `kerf-geom` has already converted, because OpenCASCADE takes floats. Never store a length as a float. Inches or metric is a display setting: format and parse through one shared module in `kerf-core`.
 - **The document stores intent; geometry is derived.** Save parts, joints and parameters. Never save or edit a mesh as the source of truth.
 - **Every document change goes through a `Command`** so that undo, redo and tests work the same way. UI code never mutates the document directly.
 - **Layers are for display and filtering only.** They never change geometry, joints or part sizes.
