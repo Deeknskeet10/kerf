@@ -227,8 +227,14 @@
             nativeBuildInputs = [ pkgs.writableTmpDirAsHomeHook ];
             # Test programs are not patched the way the package is, so they
             # get the dev shell's library path and driver variable instead.
+            #
+            # The sandbox has no GPU, so tests that render use Mesa's software
+            # Vulkan driver. VK_DRIVER_FILES is set here and not by the tests:
+            # changing the environment from Rust is unsafe code, which the
+            # workspace denies.
             env = nativeEnv // {
               KERF_LAVAPIPE_ICD = lavapipeIcd;
+              VK_DRIVER_FILES = lavapipeIcd;
               LD_LIBRARY_PATH = appLibraryPath;
             };
           }
