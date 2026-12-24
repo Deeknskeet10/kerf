@@ -1,0 +1,67 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Softwood lumber sizes.
+#
+# Every size in this file was read from the printed table that its `cite`
+# lines name. To add a size, open the source, find the row, and copy it.
+# Do not type a size from memory, and do not work one out.
+#
+#   inch   The size as the row prints it in inches, in Kerf's length
+#          syntax. Where the table joins a whole number and a fraction
+#          with a hyphen, write a space. This is the size Kerf uses: the
+#          table says its inch values are the ones that count.
+#   mm     The size as the same row prints it in millimetres. Kerf uses it
+#          only to check `inch`. The two are typed separately and must
+#          agree within the table's rounding, so a slip in either shows.
+#   cite   Where the row is: the source, its table, the page of the file
+#          (counted from 1), and words that pick out the one row.
+#
+# A [[stock]] entry holds no size. It names its rows by their `key`.
+#
+# The rules are in docs/adr/0006-stock-data-sources.md, and each has a test
+# in crates/kerf-catalog/tests/schema.rs.
+
+schema = 1
+
+# The standard numbers its editions in its designation. This one replaced
+# PS 20-20 Revision 1. `sha256` is the checksum of the file at `address` on
+# the day in `retrieved`, and `pages` is how many pages that file has.
+[[source]]
+designation = "PS 20-25"
+title = "American Softwood Lumber Standard"
+publisher = "U.S. Department of Commerce, National Institute of Standards and Technology"
+edition = "PS 20-25"
+date = "January 2025"
+address = "https://www.nist.gov/document/ps-20-25-final"
+retrieved = 2026-12-23
+sha256 = "8868066272130bf7a6621b7fda6f9539bf2e26e57975f2c6c00489b6613f51ca"
+pages = 44
+
+[[size]]
+key = "dimension-thickness-2-dry"
+side = "thickness"
+measures = "minimum dressed size, dry"
+inch = "1 1/2 in"
+mm = "38.1 mm"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Dimension, thicknesses, nominal 2, minimum dressed, dry"
+
+[[size]]
+key = "dimension-width-4-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "3 1/2 in"
+mm = "88.9 mm"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Dimension, widths, nominal 4, minimum dressed, dry"
+
+[[stock]]
+name = "2x4"
+thickness = "dimension-thickness-2-dry"
+width = "dimension-width-4-dry"
