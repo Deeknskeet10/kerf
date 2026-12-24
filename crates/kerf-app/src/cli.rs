@@ -5,8 +5,9 @@
 //! The app's command line.
 //!
 //! The app needs no options to be used. The ones here let a start-up check
-//! run it without a hand on the mouse: close after so many frames, turn the
-//! view as a drag would, and save a picture of the window before and after.
+//! run it without a hand on the mouse: close after so many frames and say
+//! what was shown, turn the view as a drag would, and save a picture of the
+//! window before and after.
 //!
 //! A command line that cannot be read ends the program with status 2 and
 //! the reader's own message. That is `clap`'s doing, in [`Cli::parse`].
@@ -28,7 +29,8 @@ const CHECKS: &str = "For checking the app";
 )]
 pub struct Cli {
     /// Close the window by itself once this many frames have been shown and
-    /// every picture asked for below has been saved
+    /// every picture asked for below has been saved, then say in one line
+    /// how many frames were shown and which graphics adapter drew them
     #[arg(
         long,
         value_name = "N",

@@ -9,9 +9,7 @@
 
 use std::fmt::Display;
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use eframe::egui::mutex::Mutex;
 use eframe::egui_wgpu::WgpuError;
 
 /// Why the app stopped.
@@ -92,6 +90,9 @@ pub enum AppError {
         /// The first file that was asked for and not written.
         path: PathBuf,
     },
+    /// The line that says what was shown could not be printed.
+    #[error("what the window showed could not be written to standard output: {0}")]
+    ReportNotWritten(String),
 }
 
 impl AppError {
@@ -132,37 +133,6 @@ impl From<eframe::Error> for AppError {
             eframe::Error::Wgpu(_) => Self::Surface(one_line(&error)),
             other => Self::Window(one_line(&other)),
         }
-    }
-}
-
-/// Where the running app leaves the reason it stopped, for `main` to read
-/// once the window has closed.
-///
-/// The window library runs the app and hands nothing back when the window
-/// closes, so the app and `main` each hold one of these.
-#[derive(Clone, Default)]
-pub struct Outcome(Arc<Mutex<Option<AppError>>>);
-
-impl Outcome {
-    /// Records why the app is stopping. The first reason is the one kept:
-    /// what goes wrong afterwards usually follows from it.
-    pub fn fail(&self, error: AppError) {
-        self.0.lock().get_or_insert(error);
-    }
-
-    /// Whether a reason has been recorded.
-    #[must_use]
-    pub fn failed(&self) -> bool {
-        self.0.lock().is_some()
-    }
-
-    /// `Ok` if the app ran and closed with nothing wrong.
-    ///
-    /// # Errors
-    ///
-    /// The reason the app stopped, if it recorded one.
-    pub fn result(&self) -> Result<(), AppError> {
-        self.0.lock().clone().map_or(Ok(()), Err)
     }
 }
 
@@ -209,21 +179,6 @@ mod tests {
         assert_eq!(
             AppError::from(boxed),
             AppError::Window("no such thing".to_owned())
-        );
-    }
-
-    #[test]
-    fn the_first_reason_for_stopping_is_the_one_kept() {
-        let outcome = Outcome::default();
-        assert_eq!(outcome.result(), Ok(()));
-        assert!(!outcome.failed());
-
-        outcome.fail(AppError::DeviceLost("first".to_owned()));
-        outcome.clone().fail(AppError::Gpu("second".to_owned()));
-        assert!(outcome.failed());
-        assert_eq!(
-            outcome.result(),
-            Err(AppError::DeviceLost("first".to_owned()))
         );
     }
 }

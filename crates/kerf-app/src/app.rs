@@ -15,9 +15,11 @@ use std::sync::Arc;
 use eframe::egui;
 use eframe::egui::mutex::Mutex;
 use eframe::wgpu;
+use kerf_render::AdapterReport;
 
 use crate::demo_part::DemoPart;
-use crate::error::{AppError, Outcome, one_line};
+use crate::error::{AppError, one_line};
+use crate::outcome::Outcome;
 use crate::pictures::{PicturePlan, Pictures};
 use crate::view::PartView;
 
@@ -52,7 +54,7 @@ impl KerfApp {
     /// Sets the app up on the window `cc` describes.
     ///
     /// `outcome` is where the app leaves the reason it stopped, if it
-    /// stops for a reason; `main` holds the other end.
+    /// stops for a reason, and what it showed; `main` holds the other end.
     ///
     /// # Errors
     ///
@@ -69,6 +71,9 @@ impl KerfApp {
             .clone()
             .ok_or(AppError::NoRenderState)?;
         let device_report = listen_to_device(&gpu.device, &cc.egui_ctx);
+        // The adapter the window library chose, which draws the window and
+        // the view in it.
+        outcome.drawn_by(AdapterReport::from(&gpu.adapter.get_info()));
         Ok(Self {
             view: PartView::new(gpu, part)?,
             pictures: Pictures::new(options.pictures),
@@ -189,6 +194,7 @@ impl eframe::App for KerfApp {
         }
 
         self.frames_shown += 1;
+        self.outcome.frames_shown(self.frames_shown);
         if self
             .exit_after_frames
             .is_some_and(|wanted| self.frames_shown < wanted)

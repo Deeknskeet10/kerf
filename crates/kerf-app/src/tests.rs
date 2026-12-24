@@ -36,8 +36,9 @@ use kerf_render::{AdapterReport, Camera, ImageSize, SceneRenderer, render_offscr
 use self::measure::{Picture, mean_difference, not_blank, share_differing};
 use crate::app::{KerfApp, Options};
 use crate::demo_part::{self, DemoPart};
-use crate::error::{AppError, Outcome};
+use crate::error::{AppError, one_line};
 use crate::orbit::{Drag, TurnTool, orbit};
+use crate::outcome::{Outcome, Showed};
 use crate::pictures::{PicturePlan, save_png};
 use crate::view::{Fault, KEY_STEP_PIXELS, VIEW_LABEL};
 
@@ -937,6 +938,70 @@ fn the_app_closes_itself_after_the_frames_it_was_given() {
         1,
         "counting frames draws the scene no more often"
     );
+}
+
+/// What the app says it showed once it has closed itself: the frames it
+/// drew, and the adapter it draws its window with, which here is the one
+/// the bench gave it.
+///
+/// `--exit-after-frames 12`: the twelfth frame asks the window to close and
+/// closing takes one more, so 12 + 1 = 13 frames are shown.
+#[test]
+fn the_app_reports_the_frames_it_showed_and_the_adapter_that_drew_them() {
+    const FRAMES: u64 = 12;
+    let mut bench = Bench::with(Setup {
+        options: Options {
+            exit_after_frames: Some(FRAMES),
+            ..Options::default()
+        },
+        ..Setup::default()
+    });
+    let adapter = AdapterReport::from(&bench.gpu.adapter.get_info());
+
+    // The adapter is on record from the start, and the count keeps up.
+    let so_far = bench
+        .outcome
+        .showed()
+        .expect("the app records its adapter as it starts");
+    assert_eq!(so_far.adapter, adapter);
+    assert_eq!(so_far.frames, bench.app().frames_shown());
+    assert!(
+        so_far.frames < FRAMES,
+        "the test needs frames still to come"
+    );
+
+    while !bench.asked_to_close() {
+        assert!(
+            bench.app().frames_shown() < FRAMES,
+            "the frames are up and the app has not asked to close"
+        );
+        bench.harness.step();
+    }
+    // The frame in which the window closes.
+    bench.harness.step();
+
+    assert_eq!(
+        bench.outcome.showed(),
+        Some(Showed {
+            frames: 13,
+            adapter: adapter.clone()
+        })
+    );
+    // The line is one line whatever the driver calls itself, so the words
+    // expected here are put on one line too.
+    let line = bench
+        .outcome
+        .report(Some(FRAMES))
+        .expect("nothing went wrong")
+        .expect("with the option there is a line");
+    assert_eq!(
+        line,
+        one_line(&format_args!("kerf: showed 13 frames, drawn by {adapter}"))
+    );
+    println!("kerf-app report: {line}");
+
+    // The same run started without the option prints nothing.
+    assert_eq!(bench.outcome.report(None), Ok(None));
 }
 
 /// With `--picture-before`, `--drag` and `--picture-after` the app saves a

@@ -10,13 +10,16 @@
 //!
 //! The program ends with status 0 when the window closes, 1 with one line
 //! on standard error when something went wrong, and 2 with the command-line
-//! reader's message when the command line cannot be read.
+//! reader's message when the command line cannot be read. Started with
+//! `--exit-after-frames`, it also says on standard output, in one line, how
+//! many frames it showed and which graphics adapter drew them.
 
 mod app;
 mod cli;
 mod demo_part;
 mod error;
 mod orbit;
+mod outcome;
 mod pictures;
 #[cfg(test)]
 mod tests;
@@ -30,7 +33,8 @@ use eframe::egui;
 
 use crate::app::{KerfApp, Options};
 use crate::cli::Cli;
-use crate::error::{AppError, Outcome};
+use crate::error::AppError;
+use crate::outcome::{Outcome, say};
 use crate::pictures::PicturePlan;
 
 /// The name in the window's title bar.
@@ -97,5 +101,10 @@ fn run(cli: Cli) -> Result<(), AppError> {
             Ok(Box::new(app))
         }),
     )?;
-    outcome.result()
+    // With `--exit-after-frames` and nothing wrong there is one line to
+    // print. Otherwise there is none.
+    if let Some(line) = outcome.report(cli.exit_after_frames)? {
+        say(std::io::stdout().lock(), &line)?;
+    }
+    Ok(())
 }
