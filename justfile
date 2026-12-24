@@ -1,0 +1,45 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Kerf's commands. Run them inside `nix develop` on Linux. `check`, `run` and
+# `shot` use only cargo, so they also work on Windows and macOS with plain
+# rustup; CI calls exactly these recipes there.
+
+# On Windows, `just` looks for `sh` by default. PowerShell is always present.
+set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
+
+# List the recipes.
+default:
+    @just --list
+
+# Format check, clippy with warnings denied, all tests. Must pass before any commit.
+check:
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --locked -- --deny warnings
+    cargo test --workspace --locked
+
+# The same clippy and tests with STEP export built in. Needs OpenCASCADE (Linux dev shell).
+check-step:
+    cargo clippy --workspace --all-targets --locked --features kerf-cli/step -- --deny warnings
+    cargo test --workspace --locked --features kerf-cli/step
+
+# Start the app.
+run:
+    cargo run --locked -p kerf-app
+
+# Render the built-in demo part to a PNG without a window.
+shot out:
+    cargo run --locked --release -p kerf-cli -- shot "{{ out }}"
+
+# Fail if a second version of wgpu, egui or winit is in the dependency graph.
+deny:
+    cargo deny check bans
+
+# Build the Nix package and print its store path. Leaves no `result` link.
+package *args:
+    nix build --no-link --print-out-paths {{ args }}
+
+# Every flake check: the package, format, clippy, tests, bans, toolchain version.
+flake-check *args:
+    nix flake check -L {{ args }}

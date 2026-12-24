@@ -1,0 +1,34 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Configuration for `cargo deny check bans` (`just deny`, and the `deny`
+# flake check).
+#
+# One rule only: the dependency graph holds exactly one version each of wgpu,
+# egui and winit. egui 0.38 is built on wgpu 30 although wgpu 31 exists, and
+# the 3D view shares one GPU device with egui, so a second version of any of
+# the three would compile and then fail in ways that are hard to trace.
+#
+# There is no licence or advisory gate here. Which licences may ship is a
+# decision that has not been made yet.
+
+[graph]
+# Look at the whole lock file: every target (the default) and every feature,
+# so the STEP feature and the Windows and macOS back ends are covered too.
+all-features = true
+
+[bans]
+# Other crates may appear in more than one version.
+multiple-versions = "allow"
+# A second version that only a dev-dependency brings in (egui_kittest is one)
+# counts as well. Without this, cargo-deny ignores those.
+multiple-versions-include-dev = true
+# Workspace crates depend on each other by path, with no version.
+wildcards = "allow"
+
+deny = [
+    { crate = "wgpu", deny-multiple-versions = true },
+    { crate = "egui", deny-multiple-versions = true },
+    { crate = "winit", deny-multiple-versions = true },
+]

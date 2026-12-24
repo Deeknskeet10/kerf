@@ -1,0 +1,167 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# One workflow, three systems.
+#
+#   linux    `nix flake check -L`, the same command as `just flake-check`:
+#            the package, format, clippy, tests (with STEP export), bans and
+#            the toolchain version.
+#   windows  `just check` with the toolchain rustup installs from
+#   macos    rust-toolchain.toml. No Nix and no STEP export there.
+#
+# Rules: every job has a time limit, no job may fail softly, and third-party
+# actions are pinned to a full commit with the release in a comment.
+
+name: CI
+
+on:
+  # Every branch. There is no pull_request trigger on purpose: a branch with an
+  # open pull request would run everything twice.
+  push:
+  workflow_dispatch:
+
+# A newer push to the same branch cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Also on Windows, so that a step with several commands stops at the
+    # first one that fails.
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (nix flake check)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      # The whole Nix store goes into the GitHub Actions cache: no account and
+      # no secret. It is saved only by a run that passed, and only when no
+      # cache with the same key exists yet.
+      #
+      # The key has two parts. The first changes when the toolchain or a
+      # dependency changes (lock files, manifests, the Manifold recipe); the
+      # second when flake.nix changes. A new first part starts from an empty
+      # store, so old compiler and dependency builds never pile up. A new
+      # second part starts from the newest cache with the same first part, so
+      # adding a check to the flake does not rebuild the dependencies.
+      #
+      # If a cache ever turns out incomplete or too large, delete it under
+      # Actions > Caches, or change "v1" below.
+      - name: Restore and save the Nix store
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock', 'nix/**', 'Cargo.lock', '**/Cargo.toml') }}-${{ hashFiles('flake.nix') }}
+          restore-prefixes-first-match: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock', 'nix/**', 'Cargo.lock', '**/Cargo.toml') }}-
+
+      - name: Run every flake check
+        run: nix flake check -L
+
+      # Later steps of milestone 0 build the software-rendered image here and
+      # upload it as an artifact.
+
+  windows:
+    name: Windows (just check)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      # Git for Windows would check text files out with CRLF line endings.
+      # Tests read data files and AGENTS.md from the tree, so all three
+      # systems must see the same bytes.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # With no argument, rustup installs what rust-toolchain.toml names,
+      # with its components. That file is checked against the Nix compiler
+      # by the `toolchain` flake check. The minimal profile leaves out the
+      # offline documentation, which nothing here reads.
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup set profile minimal
+          rustup toolchain install
+          rustc --version --verbose
+          cargo --version
+
+      # The same version as in the pinned nixpkgs.
+      - name: Install just
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just@1.59.0
+
+      # Keeps cargo's registry and the compiled dependencies, which include
+      # the Manifold C++ build that manifold3d-sys does in its build script.
+      # Saved after a failed build too, so a fix does not start from nothing.
+      - name: Cache cargo output
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+
+      # manifold3d-sys clones Manifold v4.0.0 from GitHub and builds it with
+      # CMake here; git, cmake and a C++ compiler come with the runner.
+      - name: Tool versions
+        run: |
+          just --version
+          git --version
+          cmake --version
+
+      - name: just check
+        run: just check
+
+      # Later steps of milestone 0 add `just shot` and an artifact upload here.
+
+  macos:
+    name: macOS (just check)
+    # Keep this job to one build, with no extra steps that compile. macOS
+    # runners are the scarce ones, and in a private repository one of their
+    # minutes is billed as ten Linux minutes.
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup set profile minimal
+          rustup toolchain install
+          rustc --version --verbose
+          cargo --version
+
+      - name: Install just
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just@1.59.0
+
+      - name: Cache cargo output
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+
+      - name: Tool versions
+        run: |
+          just --version
+          git --version
+          cmake --version
+
+      - name: just check
+        run: just check
+
+      # Later steps of milestone 0 add `just shot` and an artifact upload here.
