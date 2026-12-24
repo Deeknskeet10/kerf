@@ -23,3 +23,7 @@ Kumiki, the reference for the joint model, uses a frame that the SPEC asks Kerf 
 - The centre of a part with an odd size is not on the grid. Code that needs "the centre" must say which side it rounds to, or work with the two faces.
 - How a mirrored copy is stored is not decided here (risk list B9). It is decided when mirror is scheduled.
 - A joint between parts at a free angle to each other needs the free-angle shape, which does not exist yet.
+
+## Open question, before any face is labelled on screen (milestone 1)
+
+In a right-handed frame with Z up, someone looking at a part's `Front` face has its `Right` face on their left. The names are the part's own left and right, as with a person facing you. Milestone 0's first lit picture showed this: in the home view, which looks from the front-right-above, `Right` is drawn on the left of `Front`. Kumiki uses the names this way and the SPEC asks Kerf to follow it, so nothing changes now. A woodworker reading a label may expect the other meaning, so the user decides before labels are shown: keep Kumiki's names, or swap which side is called `Front`.
