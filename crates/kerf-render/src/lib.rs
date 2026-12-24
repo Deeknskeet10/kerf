@@ -9,25 +9,34 @@
 //!
 //! There are two ways in, and they run the same drawing code:
 //!
-//! - [`SceneRenderer::draw`] draws a [`Scene`] into a texture on a device
-//!   that the caller owns. The app uses it on the device it shares with egui.
+//! - [`SceneRenderer`] draws on a device that the caller owns. The mesh is
+//!   handed over once with [`SceneRenderer::set_mesh`]; after that
+//!   [`SceneRenderer::draw`] draws it from any [`Camera`] into a texture. The
+//!   app uses it on the device it shares with egui.
 //! - [`render_offscreen`] finds an adapter itself, draws with no window and
 //!   returns the pixels. Its signature names no GPU type, so `kerf-cli` can
 //!   call it and write the PNG.
+//!
+//! A [`Camera`] is plain numbers: a target, a distance, two angles and a
+//! field of view. [`Camera::home`] gives the usual view of a box. The light
+//! is fixed to the camera, and the nearest and farthest depths are worked
+//! out here, so there is nothing else for a caller to set.
 //!
 //! A mesh arrives in floating-point millimetres from `kerf-geom`. Nothing
 //! here stores a length.
 
 mod adapter;
+mod camera;
 mod error;
+mod light;
 mod offscreen;
 mod renderer;
 mod scene;
 #[cfg(test)]
 mod test_shapes;
 
-pub use adapter::{AdapterReport, Backend, DeviceType};
+pub use adapter::{AdapterReport, Backend, DeviceType, choose_adapter};
+pub use camera::Camera;
 pub use error::RenderError;
 pub use offscreen::{Image, ImageSize, Rendered, render_offscreen};
 pub use renderer::{SceneRenderer, TARGET_FORMAT};
-pub use scene::Scene;

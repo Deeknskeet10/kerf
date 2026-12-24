@@ -121,9 +121,68 @@ impl From<&wgpu::AdapterInfo> for AdapterReport {
     }
 }
 
+/// Chooses the adapter Kerf draws with from those a machine offers.
+///
+/// An adapter reached through Vulkan, Metal or Direct3D 12 always comes
+/// before one reached through OpenGL, which is there for machines that have
+/// nothing else. Among adapters on the same side of that line a separate
+/// GPU comes first, then one that shares the processor's memory, then the
+/// rest, and a software driver last; `WGPU_POWER_PREF=low` puts the shared
+/// one first. Adapters that tie stay in the order they were offered in.
+///
+/// The graphics library's own choice looks at the kind of adapter only. On
+/// a machine whose one Vulkan driver is a software driver it then picks the
+/// GPU's OpenGL driver ahead of it, which this function does not.
+///
+/// [`crate::render_offscreen`] chooses with this function. The app is meant
+/// to choose with it too, from the adapters that can show its window, so
+/// that a picture comes from the same adapter in the window and on the
+/// command line.
+///
+/// `None` if `offered` is empty.
+#[must_use]
+pub fn choose_adapter(offered: &[wgpu::Adapter]) -> Option<wgpu::Adapter> {
+    let power = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance);
+    choose(offered, power, |adapter| {
+        let info = adapter.get_info();
+        (info.backend, info.device_type)
+    })
+    .cloned()
+}
+
+/// [`choose_adapter`] for anything that can say which backend and what kind
+/// of adapter it is, so that the order can be tested without a graphics
+/// adapter.
+fn choose<T>(
+    offered: &[T],
+    power: wgpu::PowerPreference,
+    describe: impl Fn(&T) -> (wgpu::Backend, wgpu::DeviceType),
+) -> Option<&T> {
+    // `min_by_key` keeps the first of those that tie.
+    offered.iter().min_by_key(|adapter| {
+        let (backend, device_type) = describe(adapter);
+        let behind_the_others = backend == wgpu::Backend::Gl;
+        let kind = match (power, device_type) {
+            // No preference: the order the adapters were offered in.
+            (wgpu::PowerPreference::None, _) => 0,
+            (wgpu::PowerPreference::LowPower, wgpu::DeviceType::IntegratedGpu)
+            | (wgpu::PowerPreference::HighPerformance, wgpu::DeviceType::DiscreteGpu) => 1,
+            (_, wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu) => 2,
+            // A driver that does not say what it is may well be a GPU.
+            (_, wgpu::DeviceType::Other) => 3,
+            (_, wgpu::DeviceType::VirtualGpu) => 4,
+            (_, wgpu::DeviceType::Cpu) => 5,
+        };
+        (behind_the_others, kind)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wgpu::Backend as B;
+    use wgpu::DeviceType as T;
+    use wgpu::PowerPreference as P;
 
     fn report(backend: Backend, device_type: DeviceType) -> AdapterReport {
         AdapterReport {
@@ -152,6 +211,81 @@ mod tests {
         assert_eq!(
             adapter.to_string(),
             "an adapter, backend Vulkan, type Cpu, driver a driver, 1.2"
+        );
+    }
+
+    fn chosen(offered: &[(B, T)], power: P) -> Option<(B, T)> {
+        choose(offered, power, |adapter| *adapter).copied()
+    }
+
+    /// The case this order exists for, as seen on the machine it was
+    /// written on with `VK_DRIVER_FILES` naming Mesa's software driver: the
+    /// library offers the software Vulkan adapter and the GPU through
+    /// OpenGL, and by itself picks OpenGL. Vulkan that works comes first.
+    #[test]
+    fn a_working_vulkan_adapter_comes_before_opengl() {
+        let offered = [(B::Vulkan, T::Cpu), (B::Gl, T::IntegratedGpu)];
+        for power in [P::HighPerformance, P::LowPower, P::None] {
+            assert_eq!(chosen(&offered, power), Some((B::Vulkan, T::Cpu)));
+        }
+        // The same the other way round, and for the other two interfaces.
+        let offered = [(B::Gl, T::DiscreteGpu), (B::Dx12, T::Cpu)];
+        assert_eq!(
+            chosen(&offered, P::HighPerformance),
+            Some((B::Dx12, T::Cpu))
+        );
+        let offered = [(B::Gl, T::DiscreteGpu), (B::Metal, T::VirtualGpu)];
+        assert_eq!(
+            chosen(&offered, P::HighPerformance),
+            Some((B::Metal, T::VirtualGpu))
+        );
+    }
+
+    /// OpenGL is what a machine with nothing else draws with.
+    #[test]
+    fn opengl_is_chosen_when_there_is_nothing_else() {
+        let offered = [(B::Gl, T::Cpu), (B::Gl, T::IntegratedGpu)];
+        assert_eq!(
+            chosen(&offered, P::HighPerformance),
+            Some((B::Gl, T::IntegratedGpu))
+        );
+        assert_eq!(chosen(&[], P::HighPerformance), None);
+    }
+
+    /// A GPU comes before a software driver, and which GPU comes first
+    /// follows the power preference. What this machine offers with nothing
+    /// set: the GPU through Vulkan, the software Vulkan driver, and the GPU
+    /// through OpenGL.
+    #[test]
+    fn among_the_first_three_interfaces_a_gpu_comes_first() {
+        let offered = [
+            (B::Vulkan, T::Cpu),
+            (B::Vulkan, T::IntegratedGpu),
+            (B::Gl, T::IntegratedGpu),
+        ];
+        assert_eq!(
+            chosen(&offered, P::HighPerformance),
+            Some((B::Vulkan, T::IntegratedGpu))
+        );
+
+        let offered = [(B::Vulkan, T::IntegratedGpu), (B::Dx12, T::DiscreteGpu)];
+        assert_eq!(
+            chosen(&offered, P::HighPerformance),
+            Some((B::Dx12, T::DiscreteGpu))
+        );
+        assert_eq!(
+            chosen(&offered, P::LowPower),
+            Some((B::Vulkan, T::IntegratedGpu))
+        );
+        // With no preference, and between two that tie, the first offered.
+        assert_eq!(
+            chosen(&offered, P::None),
+            Some((B::Vulkan, T::IntegratedGpu))
+        );
+        let offered = [(B::Dx12, T::DiscreteGpu), (B::Vulkan, T::DiscreteGpu)];
+        assert_eq!(
+            chosen(&offered, P::HighPerformance),
+            Some((B::Dx12, T::DiscreteGpu))
         );
     }
 }

@@ -57,6 +57,9 @@ pub enum RenderError {
     /// The solid's mesh cannot be drawn as it is.
     #[error("the solid cannot be drawn: {0}")]
     BadMesh(String),
+    /// The camera's numbers give no picture.
+    #[error("the camera cannot be used: {0}")]
+    BadCamera(String),
     /// The texture that was handed over cannot be drawn into.
     #[error("the texture to draw into cannot be used: {0}")]
     BadTarget(String),

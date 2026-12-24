@@ -2,31 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What is drawn, and the form it is handed to the adapter in.
+//! A solid in the form it is handed to the adapter in.
 
 use glam::DVec3;
 use kerf_geom::Mesh;
 
 use crate::RenderError;
-
-/// What to draw, and from where.
-///
-/// This is the smallest scene that can show a solid: one mesh and one
-/// transform. The camera, the light and more than one part come later and
-/// are added here.
-#[derive(Debug, Clone, Copy)]
-pub struct Scene<'a> {
-    /// The solid, in millimetres, each triangle counter-clockwise seen from
-    /// outside. Faces seen from inside the solid are not drawn. An empty
-    /// mesh is fine and draws only the background.
-    pub mesh: &'a Mesh,
-    /// Takes a point in the world, in millimetres, to clip space: four
-    /// columns of four, as `glam`'s `Mat4::to_cols_array_2d` gives them.
-    /// After the divide, X runs from -1 at the left to 1 at the right, Y from
-    /// -1 at the bottom to 1 at the top, and depth from 0 at the nearest
-    /// point that is drawn to 1 at the farthest.
-    pub clip_from_world: [[f32; 4]; 4],
-}
 
 /// One corner of one triangle, as the adapter gets it.
 ///
@@ -42,8 +23,29 @@ pub(crate) struct Corner {
     pub(crate) normal: [f32; 3],
 }
 
+/// A ball that holds everything that is drawn: about the middle of the box
+/// round the solid, out to the box's corners. The camera sets the nearest
+/// and farthest depth from it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Ball {
+    /// The middle, in millimetres in the world.
+    pub(crate) centre: DVec3,
+    /// From the middle to the surface, in millimetres.
+    pub(crate) radius: f64,
+}
+
+/// A mesh made ready to draw.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Drawable {
+    /// Three corners for each triangle.
+    pub(crate) corners: Vec<Corner>,
+    /// The ball round them. `None` if there are no triangles: an empty solid
+    /// is nowhere.
+    pub(crate) around: Option<Ball>,
+}
+
 /// Turns a mesh into three corners per triangle, each with the triangle's
-/// normal.
+/// normal, and finds the ball round them.
 ///
 /// The mesh is derived from what the user made, so nothing about it is
 /// trusted: an index that points at no corner, or a coordinate that is not a
@@ -52,7 +54,7 @@ pub(crate) struct Corner {
 /// The adapter works in 32-bit floats, which hold 24 binary digits: at 10 m
 /// from the origin that is still finer than 0.001 mm. The normal is worked
 /// out from the 64-bit corners first.
-pub(crate) fn corners(mesh: &Mesh) -> Result<Vec<Corner>, RenderError> {
+pub(crate) fn drawable(mesh: &Mesh) -> Result<Drawable, RenderError> {
     let corner = |index: u32| -> Result<DVec3, RenderError> {
         let position = usize::try_from(index)
             .ok()
@@ -74,25 +76,41 @@ pub(crate) fn corners(mesh: &Mesh) -> Result<Vec<Corner>, RenderError> {
         }
     };
 
-    let mut found = Vec::with_capacity(mesh.triangles.len().saturating_mul(3));
+    let mut corners = Vec::with_capacity(mesh.triangles.len().saturating_mul(3));
+    // The box round the corners that a triangle uses. A corner that is in
+    // the mesh and in no triangle is not drawn and does not count.
+    let mut reach: Option<(DVec3, DVec3)> = None;
     for &[a, b, c] in &mesh.triangles {
         let (a, b, c) = (corner(a)?, corner(b)?, corner(c)?);
         // Counter-clockwise seen from outside, so this points outward.
         let normal = (b - a).cross(c - a).normalize_or_zero().as_vec3();
         for position in [a, b, c] {
-            found.push(Corner {
+            corners.push(Corner {
                 position: position.as_vec3().to_array(),
                 normal: normal.to_array(),
             });
+            let (lowest, highest) = reach.get_or_insert((position, position));
+            *lowest = lowest.min(position);
+            *highest = highest.max(position);
         }
     }
-    Ok(found)
+    Ok(Drawable {
+        corners,
+        around: reach.map(|(lowest, highest)| Ball {
+            centre: (lowest + highest) / 2.0,
+            radius: (highest - lowest).length() / 2.0,
+        }),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_shapes::box_mesh;
+
+    fn corners(mesh: &Mesh) -> Result<Vec<Corner>, RenderError> {
+        drawable(mesh).map(|ready| ready.corners)
+    }
 
     /// A box has six faces of two triangles, so 36 corners, six for each
     /// direction a face can point in. The box is 30 x 20 x 10 mm with its
@@ -122,9 +140,30 @@ mod tests {
         }
     }
 
+    /// The ball round a box 40 x 90 x 600 mm with its lowest corner at (10,
+    /// 20, 30), by hand: the middle is (10 + 20, 20 + 45, 30 + 300) = (30,
+    /// 65, 330). The diagonal is the root of 1,600 + 8,100 + 360,000 =
+    /// 369,700, which is 608.0296, and the radius is half of it: 304.0148.
     #[test]
-    fn an_empty_mesh_has_no_corners() {
-        assert_eq!(corners(&Mesh::default()).unwrap(), []);
+    fn the_ball_round_a_box_reaches_its_corners() {
+        let mut mesh = box_mesh([10.0, 20.0, 30.0], [50.0, 110.0, 630.0]);
+        // A corner that no triangle uses is not drawn, and does not stretch
+        // the ball.
+        mesh.positions.push([9000.0, 9000.0, 9000.0]);
+        let ball = drawable(&mesh).unwrap().around.unwrap();
+        assert_eq!(ball.centre.to_array(), [30.0, 65.0, 330.0]);
+        assert!((ball.radius - 304.0148).abs() < 1e-4, "{}", ball.radius);
+        for corner in &mesh.positions[..8] {
+            let away = DVec3::from_array(*corner).distance(ball.centre);
+            assert!(away <= ball.radius + 1e-9, "{corner:?} is {away} away");
+        }
+    }
+
+    #[test]
+    fn an_empty_mesh_has_no_corners_and_no_ball() {
+        let ready = drawable(&Mesh::default()).unwrap();
+        assert_eq!(ready.corners, []);
+        assert_eq!(ready.around, None);
     }
 
     #[test]
