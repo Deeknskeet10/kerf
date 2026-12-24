@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 kerf-core.workspace = true
 manifold3d.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 boolmesh.workspace = true

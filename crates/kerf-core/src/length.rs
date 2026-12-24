@@ -1,0 +1,360 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Lengths as whole nanometres, and the parser for the forms data files use.
+//!
+//! One 1/64 inch is exactly 396,875 nm, so every size a tape measure shows
+//! and every metric size down to a millionth of a millimetre is an exact
+//! integer. No length is ever stored as a float (`AGENTS.md`).
+//!
+//! How a length is typed by the user and shown in the app (feet, hyphens,
+//! arithmetic, rounding to a fraction) is milestone 1 work and gets its own
+//! decision record. This module has no formatter and no arithmetic yet.
+
+use std::num::IntErrorKind;
+use std::str::FromStr;
+
+/// A length: a whole number of nanometres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct Length(i64);
+
+impl Length {
+    /// No length at all.
+    pub const ZERO: Self = Self(0);
+
+    /// Nanometres in one millimetre.
+    pub const NM_PER_MM: i64 = 1_000_000;
+
+    /// Nanometres in one inch. An inch is 25.4 mm by definition.
+    pub const NM_PER_INCH: i64 = 25_400_000;
+
+    /// A length of `nm` nanometres.
+    #[must_use]
+    pub const fn from_nm(nm: i64) -> Self {
+        Self(nm)
+    }
+
+    /// This length in nanometres.
+    #[must_use]
+    pub const fn nm(self) -> i64 {
+        self.0
+    }
+}
+
+/// Why a piece of text is not a length.
+///
+/// Each variant carries the text as it was written, so the message can show
+/// it back.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ParseLengthError {
+    /// There is no space followed by a unit.
+    #[error("\"{0}\" has no unit: write a number, one space, then \"in\" or \"mm\"")]
+    MissingUnit(String),
+    /// The unit is not one this parser knows.
+    #[error("\"{0}\" has a unit Kerf does not know: use \"in\" or \"mm\"")]
+    UnknownUnit(String),
+    /// The number is in none of the four forms.
+    #[error("\"{0}\" is not a number Kerf can read: write it like 24, 3/4, 1 1/2 or 38.1")]
+    BadNumber(String),
+    /// A fraction has zero below the line.
+    #[error("\"{0}\" divides by zero")]
+    ZeroDenominator(String),
+    /// The value falls between two nanometres, such as 1/3 in.
+    #[error("\"{0}\" is not a whole number of nanometres, so Kerf cannot store it exactly")]
+    NotWholeNanometres(String),
+    /// The value does not fit in 64 bits of nanometres (about 9 million km).
+    #[error("\"{0}\" is too large")]
+    TooLarge(String),
+}
+
+/// A decimal may have at most this many digits after the point. Six places of
+/// a millimetre already reach one nanometre; thirty is far past any real size
+/// and keeps the arithmetic in range.
+const MAX_DECIMAL_PLACES: u32 = 30;
+
+/// A string of ASCII digits as a number. `None` if it is anything else, and
+/// `Some(None)` if it is digits but too many to hold.
+fn digits(text: &str) -> Option<Option<i128>> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    match text.parse::<u64>() {
+        Ok(value) => Some(Some(i128::from(value))),
+        Err(error) if *error.kind() == IntErrorKind::PosOverflow => Some(None),
+        Err(_) => None,
+    }
+}
+
+/// The number part of a length as an exact fraction: `(above, below)`.
+/// `text` is the whole input, for the error.
+fn fraction(number: &str, text: &str) -> Result<(i128, i128), ParseLengthError> {
+    let bad = || ParseLengthError::BadNumber(text.to_owned());
+    let too_large = || ParseLengthError::TooLarge(text.to_owned());
+    let read = |digits_text: &str| digits(digits_text).ok_or_else(bad)?.ok_or_else(too_large);
+
+    if let Some((before, after)) = number.split_once('.') {
+        // A decimal: digits, a point, digits.
+        let before = read(before)?;
+        let places = u32::try_from(after.len())
+            .ok()
+            .filter(|places| *places <= MAX_DECIMAL_PLACES)
+            .ok_or_else(bad)?;
+        let after = read(after)?;
+        let below = 10_i128.pow(places);
+        let above = before
+            .checked_mul(below)
+            .and_then(|scaled| scaled.checked_add(after))
+            .ok_or_else(too_large)?;
+        return Ok((above, below));
+    }
+
+    let (whole, part) = match number.split_once(' ') {
+        Some((whole, part)) => (Some(read(whole)?), Some(part)),
+        None if number.contains('/') => (None, Some(number)),
+        None => (Some(read(number)?), None),
+    };
+    let Some(part) = part else {
+        return Ok((whole.unwrap_or(0), 1));
+    };
+    let (above, below) = part.split_once('/').ok_or_else(bad)?;
+    let (above, below) = (read(above)?, read(below)?);
+    if below == 0 {
+        return Err(ParseLengthError::ZeroDenominator(text.to_owned()));
+    }
+    match whole {
+        // "1 1/2": the fraction is the part less than one.
+        Some(_) if above >= below => Err(bad()),
+        Some(whole) => whole
+            .checked_mul(below)
+            .and_then(|scaled| scaled.checked_add(above))
+            .map(|above| (above, below))
+            .ok_or_else(too_large),
+        // "5/4" on its own is allowed, as lumber is named that way.
+        None => Ok((above, below)),
+    }
+}
+
+/// Reads the forms that Kerf's data files store, and nothing else:
+///
+/// - a whole number: `24 in`
+/// - a fraction: `3/4 in`
+/// - a whole number and a fraction: `1 1/2 in`
+/// - a decimal: `38.1 mm`
+///
+/// each followed by one space and `in` or `mm`. The arithmetic is done in
+/// exact fractions. A value that is not a whole number of nanometres is an
+/// error, not a rounding.
+impl FromStr for Length {
+    type Err = ParseLengthError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        if text.trim() != text {
+            return Err(ParseLengthError::BadNumber(text.to_owned()));
+        }
+        let (number, unit) = text
+            .rsplit_once(' ')
+            .ok_or_else(|| ParseLengthError::MissingUnit(text.to_owned()))?;
+        let nm_per_unit = match unit {
+            "in" => Self::NM_PER_INCH,
+            "mm" => Self::NM_PER_MM,
+            // "1 1/2" with no unit: the last word is still part of the number.
+            _ if unit
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || b"/.".contains(&byte)) =>
+            {
+                return Err(ParseLengthError::MissingUnit(text.to_owned()));
+            }
+            _ => return Err(ParseLengthError::UnknownUnit(text.to_owned())),
+        };
+        let (above, below) = fraction(number, text)?;
+        let too_large = || ParseLengthError::TooLarge(text.to_owned());
+        let nm_above = above
+            .checked_mul(i128::from(nm_per_unit))
+            .ok_or_else(too_large)?;
+        if nm_above % below != 0 {
+            return Err(ParseLengthError::NotWholeNanometres(text.to_owned()));
+        }
+        i64::try_from(nm_above / below)
+            .map(Self)
+            .map_err(|_| too_large())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nm(text: &str) -> i64 {
+        text.parse::<Length>().unwrap().nm()
+    }
+
+    fn error(text: &str) -> ParseLengthError {
+        text.parse::<Length>().unwrap_err()
+    }
+
+    /// `AGENTS.md`: "One 1/64 inch is exactly 396,875 nm."
+    /// 25,400,000 / 64 = 396,875 with nothing left over.
+    #[test]
+    fn a_sixty_fourth_of_an_inch_is_exact() {
+        assert_eq!(nm("1/64 in"), 396_875);
+    }
+
+    #[test]
+    fn whole_numbers() {
+        // 24 x 25,400,000
+        assert_eq!(nm("24 in"), 609_600_000);
+        assert_eq!(nm("19 mm"), 19_000_000);
+        assert_eq!(nm("0 in"), 0);
+    }
+
+    #[test]
+    fn fractions() {
+        // 25,400,000 x 3 / 4
+        assert_eq!(nm("3/4 in"), 19_050_000);
+        // 25,400,000 x 5 / 4. Lumber is named this way, so it is allowed.
+        assert_eq!(nm("5/4 in"), 31_750_000);
+        assert_eq!(nm("4/4 in"), 25_400_000);
+        assert_eq!(nm("1/2 mm"), 500_000);
+    }
+
+    #[test]
+    fn whole_numbers_with_fractions() {
+        // The dressed size of a 2x4: 1 1/2 by 3 1/2 in, so 38.1 by 88.9 mm.
+        assert_eq!(nm("1 1/2 in"), 38_100_000);
+        assert_eq!(nm("3 1/2 in"), 88_900_000);
+        // 7 x 25,400,000 + 25,400,000 / 4
+        assert_eq!(nm("7 1/4 in"), 184_150_000);
+    }
+
+    #[test]
+    fn decimals() {
+        assert_eq!(nm("38.1 mm"), 38_100_000);
+        assert_eq!(nm("38.10 mm"), 38_100_000);
+        assert_eq!(nm("0.75 in"), 19_050_000);
+        // The smallest step there is.
+        assert_eq!(nm("0.000001 mm"), 1);
+        // 0.0001 in = 2,540 nm
+        assert_eq!(nm("0.0001 in"), 2_540);
+    }
+
+    #[test]
+    fn inch_and_metric_spellings_of_one_size_are_equal() {
+        assert_eq!("1 1/2 in".parse::<Length>(), "38.1 mm".parse::<Length>());
+        assert_eq!("1.5 in".parse::<Length>(), "38.1 mm".parse::<Length>());
+    }
+
+    #[test]
+    fn a_value_between_two_nanometres_is_an_error_not_a_rounding() {
+        // 25,400,000 / 3 = 8,466,666.67
+        assert_eq!(
+            error("1/3 in"),
+            ParseLengthError::NotWholeNanometres("1/3 in".to_owned())
+        );
+        // 25,400,000 / 128 = 198,437.5: half a nanometre.
+        assert!(matches!(
+            error("1/128 in"),
+            ParseLengthError::NotWholeNanometres(_)
+        ));
+        // A tenth of a nanometre.
+        assert!(matches!(
+            error("0.0000001 mm"),
+            ParseLengthError::NotWholeNanometres(_)
+        ));
+    }
+
+    #[test]
+    fn a_unit_is_required() {
+        assert_eq!(error("24"), ParseLengthError::MissingUnit("24".to_owned()));
+        assert!(matches!(error(""), ParseLengthError::MissingUnit(_)));
+        assert!(matches!(error("1 1/2"), ParseLengthError::MissingUnit(_)));
+        assert!(matches!(error("24 12"), ParseLengthError::MissingUnit(_)));
+        assert!(matches!(error("24in"), ParseLengthError::MissingUnit(_)));
+        assert!(matches!(error("38.1mm"), ParseLengthError::MissingUnit(_)));
+    }
+
+    #[test]
+    fn only_inches_and_millimetres_are_known() {
+        assert_eq!(
+            error("2 ft"),
+            ParseLengthError::UnknownUnit("2 ft".to_owned())
+        );
+        assert!(matches!(error("2 cm"), ParseLengthError::UnknownUnit(_)));
+        assert!(matches!(error("2 IN"), ParseLengthError::UnknownUnit(_)));
+        assert!(matches!(error("2 \""), ParseLengthError::UnknownUnit(_)));
+    }
+
+    #[test]
+    fn other_spellings_of_a_number_are_refused() {
+        for text in [
+            "-1 in",
+            "+1 in",
+            "1e3 mm",
+            ".5 in",
+            "5. in",
+            "1.5.2 mm",
+            "1 0.5 in",
+            "1  1/2 in",
+            " 1 in",
+            "1 in ",
+            "1 3/2 in",
+            "1 2/2 in",
+            "1/2/3 in",
+            "1/ in",
+            "/2 in",
+            "1 1 in",
+            "one in",
+            "1,5 mm",
+            " in",
+            // Too many decimal places to be a real size.
+            "0.0000000000000000000000000000001 mm",
+        ] {
+            assert_eq!(
+                error(text),
+                ParseLengthError::BadNumber(text.to_owned()),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fraction_cannot_divide_by_zero() {
+        assert_eq!(
+            error("1/0 in"),
+            ParseLengthError::ZeroDenominator("1/0 in".to_owned())
+        );
+        assert!(matches!(
+            error("2 1/0 in"),
+            ParseLengthError::ZeroDenominator(_)
+        ));
+    }
+
+    #[test]
+    fn a_value_too_large_for_64_bits_is_an_error() {
+        // i64::MAX nanometres is 9,223,372,036,854,775,807.
+        assert_eq!(nm("9223372036854.775807 mm"), i64::MAX);
+        assert!(matches!(
+            error("9223372036854.775808 mm"),
+            ParseLengthError::TooLarge(_)
+        ));
+        assert!(matches!(
+            error("9223372036854775807 mm"),
+            ParseLengthError::TooLarge(_)
+        ));
+        // More digits than 64 bits hold.
+        assert!(matches!(
+            error("99999999999999999999999 mm"),
+            ParseLengthError::TooLarge(_)
+        ));
+        // Thirty decimal places are read; the value is still exact.
+        assert_eq!(nm("1.000000000000000000000000000000 mm"), 1_000_000);
+    }
+
+    #[test]
+    fn messages_show_the_text_back() {
+        assert_eq!(
+            error("1/3 in").to_string(),
+            "\"1/3 in\" is not a whole number of nanometres, so Kerf cannot store it exactly"
+        );
+    }
+}

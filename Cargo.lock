@@ -1773,6 +1773,9 @@ dependencies = [
 [[package]]
 name = "kerf-core"
 version = "0.0.0"
+dependencies = [
+ "thiserror 2.0.24",
+]
 
 [[package]]
 name = "kerf-geom"
@@ -1781,6 +1784,7 @@ dependencies = [
  "boolmesh",
  "kerf-core",
  "manifold3d",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
