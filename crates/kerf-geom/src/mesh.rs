@@ -45,8 +45,10 @@ pub struct MeshReport {
     /// The enclosed volume in cubic millimetres. Negative if the mesh is
     /// inside out. Only meaningful if the mesh is valid.
     pub volume_mm3: f64,
-    /// How many separate pieces there are: groups of triangles joined
-    /// through shared edges. Zero for an empty mesh.
+    /// How many closed shells there are: groups of triangles joined through
+    /// shared edges. Zero for an empty mesh. A solid piece is one shell, and
+    /// a closed hollow inside a piece is a shell of its own, so a part with
+    /// one such hollow reports two.
     pub bodies: usize,
     /// How many triangles have no area: two corners with the same index, or
     /// an area that is exactly zero. Counted, and not a fault.

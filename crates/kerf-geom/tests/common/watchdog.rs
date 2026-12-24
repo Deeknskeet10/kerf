@@ -1,0 +1,88 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Ends the process when a call does not come back.
+//!
+//! A boolean library can loop for ever, in Rust or in C++, and nothing can
+//! stop a thread from outside. What can be done is to say which case it was
+//! and end the whole process, so a run fails with a name instead of sitting
+//! until someone kills it.
+
+use std::io::Write;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// The exit status of a process the watchdog ended.
+pub const HANG_EXIT_CODE: i32 = 86;
+
+/// The call being watched: when it began and what to call it.
+type Watched = Arc<Mutex<Option<(Instant, String)>>>;
+
+/// A second thread that watches one call at a time.
+pub struct Watchdog {
+    watched: Watched,
+    /// Dropping this tells the thread to stop.
+    _stop: Sender<()>,
+}
+
+impl Watchdog {
+    /// Starts a watchdog that allows each call `limit`.
+    pub fn start(limit: Duration) -> Self {
+        let watched = Watched::default();
+        let seen = Arc::clone(&watched);
+        let (stop, stopped) = mpsc::channel::<()>();
+        let tick = (limit / 50).max(Duration::from_millis(1));
+        thread::spawn(move || {
+            // Nothing is ever sent: a timeout is a tick, and anything else
+            // means the watchdog was dropped.
+            while stopped.recv_timeout(tick) == Err(RecvTimeoutError::Timeout) {
+                let overdue = seen
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_ref()
+                    .filter(|(since, _)| since.elapsed() >= limit)
+                    .map(|(_, what)| what.clone());
+                if let Some(what) = overdue {
+                    // Written straight to the stream: the test harness
+                    // captures what `eprintln!` prints, and this process is
+                    // about to end.
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "\nHANG: no result in {limit:?} from {what}. Ending the process."
+                    );
+                    std::process::exit(HANG_EXIT_CODE);
+                }
+            }
+        });
+        Self {
+            watched,
+            _stop: stop,
+        }
+    }
+
+    /// Runs `call`. If it has not come back within the limit, the watchdog
+    /// prints `what` and ends the process.
+    pub fn watch<T>(&self, what: &str, call: impl FnOnce() -> T) -> T {
+        self.set(Some((Instant::now(), what.to_owned())));
+        // Cleared when this goes out of scope, also if `call` panics: a
+        // failed assertion must not be reported later as a hang.
+        let _done = Done(self);
+        call()
+    }
+
+    fn set(&self, watched: Option<(Instant, String)>) {
+        *self.watched.lock().unwrap_or_else(PoisonError::into_inner) = watched;
+    }
+}
+
+/// Tells the watchdog that the call it was watching is over.
+struct Done<'a>(&'a Watchdog);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.set(None);
+    }
+}
