@@ -1,0 +1,8 @@
+# Build output. The dev shell keeps cargo output outside the source folder,
+# but a plain `cargo build` or `nix build` would write these.
+/target/
+/result
+/result-*
+
+# direnv
+/.direnv/
