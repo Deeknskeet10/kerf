@@ -59,6 +59,58 @@ impl Mesh {
         }
         bounds
     }
+
+    /// The centre of mass of the solid the mesh encloses, in millimetres,
+    /// taking the wood to weigh the same everywhere.
+    ///
+    /// The volume alone cannot say where a cut is: a mortise moved along a
+    /// part leaves the volume, the box around the part and the number of
+    /// faces as they were. The centre of mass moves with it.
+    ///
+    /// Only meaningful for a mesh that [`check_mesh`] calls valid. `None` if
+    /// the mesh has no triangles, if a corner in use is not a finite number,
+    /// or if the enclosed volume is not above zero, as for a mesh that is
+    /// inside out. An index past the last corner is passed over, as in
+    /// [`Mesh::bounds`].
+    #[must_use]
+    pub fn centre_of_mass(&self) -> Option<[f64; 3]> {
+        // Summed about a corner of the mesh and not the origin, for the
+        // reason given in `check_mesh`.
+        let mut reference: Option<[f64; 3]> = None;
+        let mut volume_times_six = 0.0;
+        // The sum, over the tetrahedra from the reference corner to each
+        // triangle, of six times the volume times four times the centre.
+        let mut moment = [0.0_f64; 3];
+        for &[a, b, c] in &self.triangles {
+            let corner = |index: u32| self.positions.get(index as usize).copied();
+            let (Some(at_a), Some(at_b), Some(at_c)) = (corner(a), corner(b), corner(c)) else {
+                continue;
+            };
+            let reference = *reference.get_or_insert(at_a);
+            let (to_a, to_b, to_c) = (
+                subtract(at_a, reference),
+                subtract(at_b, reference),
+                subtract(at_c, reference),
+            );
+            let six_volumes = dot(to_a, cross(to_b, to_c));
+            volume_times_six += six_volumes;
+            // A tetrahedron's centre is the mean of its four corners, and
+            // the reference corner is at zero here.
+            for (axis, sum) in moment.iter_mut().enumerate() {
+                *sum += six_volumes * (to_a[axis] + to_b[axis] + to_c[axis]);
+            }
+        }
+        let reference = reference?;
+        if !(volume_times_six > 0.0 && volume_times_six.is_finite()) {
+            return None;
+        }
+        let centre =
+            [0, 1, 2].map(|axis| reference[axis] + moment[axis] / (4.0 * volume_times_six));
+        centre
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(centre)
+    }
 }
 
 /// What [`check_mesh`] found.
@@ -400,6 +452,76 @@ mod tests {
         let report = check_mesh(&mesh);
         assert!(report.is_valid());
         assert_eq!(report.volume_mm3, -6000.0);
+    }
+
+    /// The middle of a box from (10, 20, 30) to (40, 40, 40) is at
+    /// (10 + 40) / 2 = 25, (20 + 40) / 2 = 30 and (30 + 40) / 2 = 35.
+    #[test]
+    fn the_centre_of_mass_of_a_box_is_its_middle() {
+        let mesh = box_mesh([10.0, 20.0, 30.0], [40.0, 40.0, 40.0]);
+        assert_eq!(mesh.centre_of_mass(), Some([25.0, 30.0, 35.0]));
+    }
+
+    /// Two boxes weigh in by volume. A 10 mm cube with its middle at
+    /// (5, 5, 5) holds 1,000 mm3. A box 20 x 10 x 10 from X = 100 has its
+    /// middle at (110, 5, 5) and holds 2,000 mm3. Along X the centre is at
+    /// (1,000 x 5 + 2,000 x 110) / 3,000 = 225,000 / 3,000 = 75. Along Y and
+    /// Z both middles are at 5.
+    #[test]
+    fn the_centre_of_mass_weighs_each_piece_by_its_volume() {
+        let small = box_mesh([0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
+        let large = box_mesh([100.0, 0.0, 0.0], [120.0, 10.0, 10.0]);
+        let centre = together(small, &large).centre_of_mass().unwrap();
+        for (found, expected) in centre.iter().zip([75.0, 5.0, 5.0]) {
+            assert!((found - expected).abs() < 1e-12, "{centre:?}");
+        }
+    }
+
+    /// A hollow takes away what it would have weighed. A box 30 x 10 x 10
+    /// holds 3,000 mm3 with its middle at X = 15. A closed hollow 10 x 10 x
+    /// 10 inside it from X = 20, which here reaches the faces only so that
+    /// the numbers stay whole, would hold 1,000 mm3 with its middle at
+    /// X = 25. What is left holds 2,000 mm3, with its centre at
+    /// (3,000 x 15 - 1,000 x 25) / 2,000 = 20,000 / 2,000 = 10.
+    #[test]
+    fn a_hollow_moves_the_centre_of_mass_away_from_itself() {
+        let outer = box_mesh([0.0, 0.0, 0.0], [30.0, 10.0, 10.0]);
+        let mut hollow = box_mesh([20.0, 0.0, 0.0], [30.0, 10.0, 10.0]);
+        for triangle in &mut hollow.triangles {
+            triangle.swap(1, 2);
+        }
+        let centre = together(outer, &hollow).centre_of_mass().unwrap();
+        for (found, expected) in centre.iter().zip([10.0, 5.0, 5.0]) {
+            assert!((found - expected).abs() < 1e-12, "{centre:?}");
+        }
+    }
+
+    /// 2 km from the origin along every axis, a 10 x 20 x 30 mm box still
+    /// has its centre in its middle: the sum is taken about a corner of the
+    /// mesh, so the distance costs no digits.
+    #[test]
+    fn the_centre_of_mass_far_from_the_origin_keeps_its_digits() {
+        let far = 2.0e6;
+        let mesh = box_mesh([far, far, far], [far + 10.0, far + 20.0, far + 30.0]);
+        assert_eq!(
+            mesh.centre_of_mass(),
+            Some([far + 5.0, far + 10.0, far + 15.0])
+        );
+    }
+
+    #[test]
+    fn there_is_no_centre_of_mass_without_a_volume_above_zero() {
+        assert_eq!(Mesh::default().centre_of_mass(), None);
+
+        let mut inside_out = box_mesh([0.0, 0.0, 0.0], [10.0, 20.0, 30.0]);
+        for triangle in &mut inside_out.triangles {
+            triangle.swap(1, 2);
+        }
+        assert_eq!(inside_out.centre_of_mass(), None);
+
+        let mut broken = box_mesh([0.0, 0.0, 0.0], [10.0, 20.0, 30.0]);
+        broken.positions[3][1] = f64::NAN;
+        assert_eq!(broken.centre_of_mass(), None);
     }
 
     /// Three surfaces through one edge: two boxes that share an edge and its

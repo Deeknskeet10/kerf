@@ -7,7 +7,7 @@
 //! Kernels and the STEP exporter work in floats. [`Solid::to_mm`] is the one
 //! function that turns whole nanometres into them.
 
-use kerf_core::{Axis, Length};
+use kerf_core::{Axis, Length, Point3};
 
 use crate::Solid;
 
@@ -27,6 +27,19 @@ impl RigidMm {
         rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         translation: [0.0, 0.0, 0.0],
     };
+
+    /// The move that shifts everything by `by` and turns nothing.
+    ///
+    /// This is how a crate that may not turn a length into a float itself
+    /// says where a part stands: it gives the shift in whole nanometres, and
+    /// the conversion happens here.
+    #[must_use]
+    pub fn shift(by: Point3) -> Self {
+        Self {
+            translation: [mm(by.x), mm(by.y), mm(by.z)],
+            ..Self::IDENTITY
+        }
+    }
 
     /// Where `point` ends up.
     #[must_use]
@@ -147,13 +160,23 @@ impl Solid {
 
 #[cfg(test)]
 mod tests {
-    use kerf_core::Point3;
 
     use super::*;
     use crate::{Cuboid, Prism};
 
     fn length(nm: i64) -> Length {
         Length::from_nm(nm)
+    }
+
+    /// One inch is 25,400,000 nm, which is 25.4 mm; 25,000,000 nm is 25 mm;
+    /// and a shift turns nothing, so a point at (1, 2, 3) ends up at
+    /// (1 + 25.4, 2 + 0, 3 - 25).
+    #[test]
+    fn a_shift_moves_every_point_by_the_same_lengths() {
+        let shift = RigidMm::shift(Point3::from_nm(25_400_000, 0, -25_000_000));
+        assert_eq!(shift.rotation, RigidMm::IDENTITY.rotation);
+        assert_eq!(shift.translation, [25.4, 0.0, -25.0]);
+        assert_eq!(shift.apply([1.0, 2.0, 3.0]), [26.4, 2.0, -22.0]);
     }
 
     /// 38,100,000 nm is 38.1 mm. The float must be the one nearest to 38.1,
