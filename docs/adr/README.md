@@ -8,3 +8,4 @@ One short file per decision that is hard to reverse: context, decision, conseque
 | [0002](0002-length-model.md) | Shoulder-to-shoulder and overall length | Accepted, with open questions for milestone 2 |
 | [0003](0003-boolean-kernel.md) | The boolean kernel | Decided by the user; milestone 0's test confirms or reopens it |
 | [0004](0004-step-route.md) | How STEP files are written | Decided by the user; milestone 0's test confirms or reopens it |
+| [0005](0005-toolchain-and-pins.md) | The toolchain and what is pinned | Accepted |
