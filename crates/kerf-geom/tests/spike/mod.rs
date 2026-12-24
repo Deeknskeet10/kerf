@@ -4,13 +4,15 @@
 
 //! Milestone 0, spike A: the boolean kernels against many cuts.
 //!
-//! `docs/milestone-0-plan.md`, section 6A, is the specification, and every
-//! number in it is used here unchanged. The parts:
+//! `docs/milestone-0-plan.md`, section 6A, is the specification, with its
+//! amendment of 2026-12-24, and every number in it is used here unchanged.
+//! The parts:
 //!
 //! - [`dice`]: the generator and the hash, written out so that nothing can
 //!   change a corpus from outside;
 //! - [`grid`]: the exact reference, in whole numbers;
-//! - [`cuts`]: the two corpora;
+//! - [`surface`]: what a mesh is as a solid, read from its triangles;
+//! - [`cuts`]: the three corpora;
 //! - [`judge`]: one sequence on both kernels, and what counts as clean;
 //! - [`sweep`]: the near-coincident sweep;
 //! - [`table`]: the whole run and its table.
@@ -25,10 +27,11 @@ pub mod cuts;
 pub mod dice;
 pub mod grid;
 pub mod judge;
+pub mod surface;
 pub mod sweep;
 pub mod table;
 
-/// The seed of both corpora. Sequence `i` of a corpus depends on this
+/// The seed of every corpus. Sequence `i` of a corpus depends on this
 /// number, the corpus and `i`, and on nothing else.
 pub const SEED: u64 = 0x4B45_5246_2D30_3041;
 
@@ -41,6 +44,10 @@ pub const PAST_NM: i64 = 1_000_000;
 
 /// The plan's rule for a right volume: within 1e-9 of the stock volume.
 pub const VOLUME_RULE: f64 = 1e-9;
+
+/// The amended plan's rule for a right surface: an area within 1e-9,
+/// relative, of the exact area of the wood's surface.
+pub const AREA_RULE: f64 = 1e-9;
 
 /// A volume in cubic grid steps as cubic millimetres.
 ///

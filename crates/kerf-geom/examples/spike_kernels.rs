@@ -12,8 +12,11 @@
 //!
 //! The first form runs everything and writes the whole table to the file
 //! `<table>`. The second runs only the 1,000 sequences of corpus 1 on both
-//! kernels against the exact reference. The third prints one sequence in
-//! full, to run a row of the table again.
+//! kernels against the exact reference. The third prints one sequence of
+//! corpus 1, 2 or 3 in full, to run a row of the table again.
+//!
+//! Until the run ends, `<table>` holds one line that says the run has not
+//! finished. If a kernel hangs, it holds the hang instead.
 //!
 //! Exit status: 0 if every one of the plan's conditions for "Pass" that the
 //! run speaks to holds; 1 if one does not; 2 if the command line is wrong or
@@ -35,6 +38,9 @@ use spike::table::{Options, Spike, replay};
 
 const USAGE: &str = "usage: spike_kernels <table> [--corpus-1-only]\n       spike_kernels --replay <corpus> <sequence>";
 
+/// What the table file holds while the run is going.
+const NOT_FINISHED: &str = "The run that writes this table has not finished. If no run is going, it was stopped before its end: there is no table.\n";
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
@@ -43,7 +49,7 @@ fn main() -> ExitCode {
 
     let (path, options) = match arguments.as_slice() {
         ["--replay", corpus, sequence] => {
-            let (Ok(corpus @ 1..=2), Ok(sequence)) =
+            let (Ok(corpus @ 1..=3), Ok(sequence)) =
                 (corpus.parse::<u64>(), sequence.parse::<u64>())
             else {
                 eprintln!("{USAGE}");
@@ -63,12 +69,16 @@ fn main() -> ExitCode {
     };
 
     // Before the minutes of work, not after: a table that cannot be written
-    // is a mistake in the command line.
-    if let Err(error) = std::fs::write(path, "") {
+    // is a mistake in the command line. What is written says that there is
+    // no table yet, so that a run that was stopped does not leave an empty
+    // file or an old table behind; and the watchdog writes there if it ends
+    // the run.
+    if let Err(error) = std::fs::write(path, NOT_FINISHED) {
         eprintln!("cannot write the table to {path}: {error}");
         return ExitCode::from(2);
     }
 
+    watchdog.report_to(path);
     let start = std::time::Instant::now();
     let spike = Spike::run(&mut watchdog, &kernels, options);
     let table = spike.table();

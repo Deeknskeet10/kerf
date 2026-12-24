@@ -9,7 +9,11 @@
 //! has any. Sizes are in grid steps of 1/64 in. The touching faces are a
 //! list of faces of those boxes, each with the way it moves for a positive
 //! offset. The offsets are the plan's: none, 1 to 4 float steps, and 1e-13
-//! to 1e-3 mm, each way. The placements are the plan's too.
+//! to 1e-3 mm, each way. The placements are the plan's too. Ten metres from
+//! the origin there are eight offsets more, by the plan's amendment of
+//! 2026-12-24: 1 to 4 float steps each way of the coordinate as it is after
+//! the move. A step taken before the move is far smaller than a step of the
+//! moved coordinate, and the move rounds it away.
 //!
 //! In the three joints, every cutter reaches 1 mm past the open faces of its
 //! own stock, so the only faces that coincide are the ones that mate. In
@@ -326,8 +330,12 @@ pub fn pairs() -> Vec<Pair> {
 /// How far the touching faces are moved.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Offset {
-    /// So many float steps of each face's own coordinate.
+    /// So many float steps of each face's own coordinate, as built.
     Steps(i32),
+    /// So many float steps of each face's coordinate as it is after the
+    /// placement has moved it. Only for a placement that moves and does
+    /// not turn.
+    StepsThere(i32),
     /// So many millimetres.
     Mm(f64),
 }
@@ -337,6 +345,7 @@ impl Offset {
         match self {
             Self::Steps(0) => "0".to_owned(),
             Self::Steps(steps) => format!("{steps:+} steps"),
+            Self::StepsThere(steps) => format!("{steps:+} steps there"),
             Self::Mm(mm) => format!("{mm:+.0e} mm"),
         }
     }
@@ -372,7 +381,7 @@ pub fn placements() -> Vec<(&'static str, Option<RigidMm>)> {
         // 3,600^2 + 4,800^2 + 8,000^2 = 12,960,000 + 23,040,000 + 64,000,000
         // = 100,000,000 = 10,000^2: exactly 10 m, and along no axis.
         (
-            "10 m away",
+            FAR,
             Some(RigidMm {
                 translation: [3600.0, 4800.0, 8000.0],
                 ..RigidMm::IDENTITY
@@ -398,8 +407,30 @@ pub fn placements() -> Vec<(&'static str, Option<RigidMm>)> {
     ]
 }
 
+/// The eight offsets more for a placement that only moves: 1 to 4 float
+/// steps each way of the moved coordinate.
+pub fn offsets_there() -> Vec<Offset> {
+    (-4..=4)
+        .filter(|steps| *steps != 0)
+        .map(Offset::StepsThere)
+        .collect()
+}
+
+/// The offsets of one placement: the plan's, and for the placement ten
+/// metres from the origin the eight of [`offsets_there`] as well.
+pub fn offsets_at(placement: &str) -> Vec<Offset> {
+    let mut all = offsets();
+    if placement == FAR {
+        all.extend(offsets_there());
+    }
+    all
+}
+
+/// The name of the placement ten metres from the origin.
+pub const FAR: &str = "10 m away";
+
 /// `steps` float steps from `value`: up if positive, down if negative.
-fn stepped(value: f64, steps: i32) -> f64 {
+pub fn stepped(value: f64, steps: i32) -> f64 {
     (0..steps.abs()).fold(value, |at, _| {
         if steps > 0 {
             at.next_up()
@@ -457,7 +488,12 @@ fn coordinate<'a>(tree: &'a mut SolidMm, moving: &Moving) -> &'a mut f64 {
 /// operation.
 pub struct Exact {
     pub volume_mm3: f64,
+    /// The shells, which do not turn on a pairing if `four_way` is zero.
     pub shells: usize,
+    /// Unit segments of four-way edges in the solid. A test holds every
+    /// pair to none, so that the count above is the only one a sound
+    /// mesh can have.
+    pub four_way: usize,
     pub contact_mm2: f64,
     pub stock_mm3: f64,
 }
@@ -478,6 +514,7 @@ impl Pair {
         Exact {
             volume_mm3: mm3(both.volume()),
             shells: both.shells(Pairing::AroundWood),
+            four_way: both.four_way().len(),
             contact_mm2: mm2(self.contact_steps()),
             stock_mm3: mm3(first.stock.volume()),
         }
@@ -506,11 +543,17 @@ impl Pair {
         }
     }
 
-    /// The tree for one row, and how far the faces really moved, in
-    /// millimetres.
-    pub fn tree(&self, op: Op, offset: Offset, placement: Option<&RigidMm>) -> (SolidMm, f64) {
+    /// The two parts of one row, each in its own frame with its touching
+    /// faces moved; how far the faces really moved, in millimetres; and for
+    /// each touching face its axis and its coordinate before and after.
+    pub fn parts_offset(
+        &self,
+        offset: Offset,
+        placement: Option<&RigidMm>,
+    ) -> ([SolidMm; 2], f64, Vec<(usize, f64, f64)>) {
         let mut parts = [0, 1].map(|part| self.parts[part].solid(self.cutters_reach_past).to_mm());
         let mut furthest: f64 = 0.0;
+        let mut faces = Vec::new();
         for moving in &self.moving {
             let value = coordinate(&mut parts[moving.part], moving);
             let before = *value;
@@ -524,9 +567,31 @@ impl Pair {
                     },
                 ),
                 Offset::Mm(mm) => before + moving.direction * mm,
+                Offset::StepsThere(steps) => {
+                    let shift = placement.map_or(0.0, |rigid| rigid.translation[moving.axis]);
+                    let signed = if moving.direction > 0.0 {
+                        steps
+                    } else {
+                        -steps
+                    };
+                    // The moved coordinate, stepped, and moved back. The
+                    // two are whole numbers of the same float step and
+                    // their difference is small, so the subtraction is
+                    // exact, and moving it again gives the stepped
+                    // coordinate bit for bit. A test checks that.
+                    stepped(before + shift, signed) - shift
+                }
             };
             furthest = furthest.max((*value - before).abs());
+            faces.push((moving.axis, before, *value));
         }
+        (parts, furthest, faces)
+    }
+
+    /// The tree for one row, and how far the faces really moved, in
+    /// millimetres.
+    pub fn tree(&self, op: Op, offset: Offset, placement: Option<&RigidMm>) -> (SolidMm, f64) {
+        let (parts, furthest, _) = self.parts_offset(offset, placement);
         let [first, second] = parts.map(|part| match placement {
             Some(rigid) => SolidMm::Moved(Box::new(part), *rigid),
             None => part,
@@ -567,10 +632,10 @@ pub fn run(watchdog: &mut Watchdog, kernels: &[Box<dyn Kernel>]) -> Vec<Row> {
         for op in &pair.ops {
             let exact = pair.exact(*op);
             for (placement, rigid) in placements() {
-                for offset in offsets() {
+                for offset in offsets_at(placement) {
                     let (tree, furthest) = pair.tree(*op, offset, rigid.as_ref());
                     let moved_mm = match offset {
-                        Offset::Steps(_) => furthest,
+                        Offset::Steps(_) | Offset::StepsThere(_) => furthest,
                         Offset::Mm(mm) => mm.abs(),
                     };
                     let bound_mm3 =
@@ -650,4 +715,100 @@ pub fn outside(
         }
     }
     None
+}
+
+/// Where a kernel stops answering as if the faces were flush, for one pair
+/// in one placement.
+pub struct FlushEnds {
+    pub pair: &'static str,
+    pub op: Op,
+    /// 1.0 if the offset was taken the positive way, -1.0 if the negative.
+    pub sign: f64,
+    pub placement: &'static str,
+    /// The largest offset found at which the class and the shell count are
+    /// still those of the row with no offset, and the smallest at which
+    /// they are not, in millimetres. Nothing if the two ends of the search
+    /// did not answer differently.
+    pub between_mm: Option<(f64, f64)>,
+    /// The largest coordinate of the two parts where they stand.
+    pub largest_mm: f64,
+}
+
+/// The ends of the search of [`where_flush_ends`], in millimetres.
+pub const FLUSH_SEARCH_MM: (f64, f64) = (1e-13, 1e-6);
+
+/// Measures, for each pair as built and ten metres from the origin, the
+/// offset below which `kernel` gives the class and the shell count it gives
+/// with no offset.
+///
+/// The operation and the way are the ones in which an offset changes the
+/// answer: for a cutter inside its stock, the difference with the cutter
+/// drawn back from the face; for two parts side by side, the intersection
+/// with the faces pushed into each other. The search halves the gap between
+/// [`FLUSH_SEARCH_MM`]'s two ends forty times, on a scale of ratios.
+pub fn where_flush_ends(watchdog: &mut Watchdog, kernel: &dyn Kernel) -> Vec<FlushEnds> {
+    let mut found = Vec::new();
+    for pair in pairs() {
+        let (op, sign) = if pair.ops.len() == 1 {
+            (Op::Difference, -1.0)
+        } else {
+            (Op::Intersection, 1.0)
+        };
+        for (placement, rigid) in placements().into_iter().take(2) {
+            let mut answer = |mm: f64| {
+                let offset = if mm == 0.0 {
+                    Offset::Steps(0)
+                } else {
+                    Offset::Mm(sign * mm)
+                };
+                let what = format!(
+                    "where flush ends: {}, {}, {placement}, offset {:e} mm",
+                    pair.name,
+                    op.name(),
+                    sign * mm
+                );
+                let tree = pair.tree(op, offset, rigid.as_ref()).0;
+                let measured = measure(watchdog, kernel, &what, &tree);
+                (measured.class, measured.shells)
+            };
+            let flush = answer(0.0);
+            let (mut low, mut high) = FLUSH_SEARCH_MM;
+            let between_mm = if answer(low) == flush && answer(high) != flush {
+                for _ in 0..40 {
+                    let middle = (low * high).sqrt();
+                    if answer(middle) == flush {
+                        low = middle;
+                    } else {
+                        high = middle;
+                    }
+                }
+                Some((low, high))
+            } else {
+                None
+            };
+            // Each part alone, where it stands.
+            let largest_mm = [0, 1]
+                .into_iter()
+                .filter_map(|part| {
+                    let alone = pair.parts[part].solid(pair.cutters_reach_past).to_mm();
+                    let placed = match &rigid {
+                        Some(rigid) => SolidMm::Moved(Box::new(alone), *rigid),
+                        None => alone,
+                    };
+                    let what = format!("where flush ends: {}, part {part}, {placement}", pair.name);
+                    measure(watchdog, kernel, &what, &placed).mesh.bounds()
+                })
+                .flat_map(|(low, high)| low.into_iter().chain(high))
+                .fold(0.0_f64, |most, value| most.max(value.abs()));
+            found.push(FlushEnds {
+                pair: pair.name,
+                op,
+                sign,
+                placement,
+                between_mm,
+                largest_mm,
+            });
+        }
+    }
+    found
 }

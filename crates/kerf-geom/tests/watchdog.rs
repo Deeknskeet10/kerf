@@ -18,6 +18,9 @@ use common::watchdog::{HANG_EXIT_CODE, Watchdog};
 /// Set in the copy of this test that is meant to hang.
 const PLANT: &str = "KERF_WATCHDOG_PLANTED_HANG";
 
+/// Set beside it to the file the planted copy's watchdog is to report to.
+const REPORT: &str = "KERF_WATCHDOG_REPORT_FILE";
+
 /// How long the planted call stays away: 25 times the watchdog's limit of
 /// 200 ms, so a watchdog that works has ended the process long before.
 const PLANTED_WAIT: Duration = Duration::from_secs(5);
@@ -27,18 +30,30 @@ const PLANTED_WAIT: Duration = Duration::from_secs(5);
 /// The watchdog there has to name the call and end the process with its own
 /// exit status.
 ///
+/// A run whose result is a file that it writes at its end tells the watchdog
+/// of that file, and a hang is then written there too: the file here starts
+/// with other words in it and ends with the hang and nothing else.
+///
 /// The planted call does come back in the end, so that a watchdog which does
 /// not fire fails this test instead of hanging it.
 #[test]
 fn a_call_that_never_comes_back_ends_the_process() {
     if std::env::var_os(PLANT).is_some() {
         let mut watchdog = Watchdog::start(Duration::from_millis(200));
+        if let Some(file) = std::env::var_os(REPORT) {
+            watchdog.report_to(file);
+        }
         watchdog.watch("the planted case", || thread::sleep(PLANTED_WAIT));
         // The watchdog did not fire. This copy ends here, with a status that
         // is not the watchdog's. It must not go on: the variable is set in
         // this copy too, so it would start a copy of itself.
         std::process::exit(1);
     }
+
+    // A directory Cargo makes for the tests, inside the build directory.
+    let report =
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("watchdog-planted-hang.txt");
+    std::fs::write(&report, "the run has not finished\n").unwrap();
 
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
@@ -47,6 +62,7 @@ fn a_call_that_never_comes_back_ends_the_process() {
             "--nocapture",
         ])
         .env(PLANT, "1")
+        .env(REPORT, &report)
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(HANG_EXIT_CODE));
@@ -54,6 +70,10 @@ fn a_call_that_never_comes_back_ends_the_process() {
     assert!(
         said.contains("HANG: no result in 200ms from the planted case"),
         "{said}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&report).unwrap(),
+        "HANG: no result in 200ms from the planted case. Ending the process.\n"
     );
 }
 

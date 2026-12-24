@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The two corpora: a box of stock and eight cuts, many times over.
+//! The three corpora: a box of stock and eight cuts, many times over.
 //!
 //! **Corpus 1** is boxes only, on the 1/64 in grid, drawn from the eleven
 //! kinds of the plan. All but one kind are equally likely. "Remove
@@ -12,6 +12,14 @@
 //!
 //! **Corpus 2** draws each cut as a box of corpus 1 or, as often, as a prism
 //! with a slanted face and whole-number corners.
+//!
+//! **Corpus 3** is boxes only, on a lattice of 5 x 5 x 5 cells drawn inside
+//! the stock. It was added by the plan's amendment of 2026-12-24, because
+//! corpus 1 held one closed hollow in all and no contact at a corner only.
+//! Each sequence is built round one arrangement that leaves such a contact
+//! ([`BUILT`]), with boxes of the lattice drawn anywhere for the other cuts.
+//! Its generator was settled on the census of the exact reference alone
+//! (`tests/kernel_spike.rs`), before any kernel was run on it.
 //!
 //! **Two forms.** Each cut is kept twice. In the flush form, a cutter that
 //! comes out of the stock stops exactly in the face it comes out of. In the
@@ -47,6 +55,10 @@ pub enum Kind {
     Slope,
     Dovetail,
     AngledSlot,
+    /// Corpus 3: a box of what the sequence is built round.
+    Built,
+    /// Corpus 3: a box of the lattice drawn anywhere.
+    Filler,
 }
 
 impl Kind {
@@ -68,6 +80,9 @@ impl Kind {
     /// The slanted cuts of corpus 2.
     pub const PRISMS: [Self; 4] = [Self::Miter, Self::Slope, Self::Dovetail, Self::AngledSlot];
 
+    /// The two kinds of corpus 3.
+    pub const CORPUS_3: [Self; 2] = [Self::Built, Self::Filler];
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::ThroughSlot => "through slot",
@@ -85,6 +100,8 @@ impl Kind {
             Self::Slope => "slope (prism)",
             Self::Dovetail => "dovetail socket (prism)",
             Self::AngledSlot => "angled slot (prism)",
+            Self::Built => "built to leave a contact",
+            Self::Filler => "a box of the lattice",
         }
     }
 
@@ -527,8 +544,13 @@ fn draw_box(dice: &mut Dice, stock: &GBox, earlier: &[GBox]) -> (Kind, &'static 
             spans[r] = full(r);
             "kerf"
         }
-        Kind::Miter | Kind::Slope | Kind::Dovetail | Kind::AngledSlot => {
-            unreachable!("a prism is not drawn as a box")
+        Kind::Miter
+        | Kind::Slope
+        | Kind::Dovetail
+        | Kind::AngledSlot
+        | Kind::Built
+        | Kind::Filler => {
+            unreachable!("only the eleven kinds of box cut are drawn here")
         }
     };
     (kind, variant, from_spans(spans))
@@ -735,9 +757,293 @@ fn draw_prism(dice: &mut Dice, stock: &GBox) -> (Kind, &'static str, Shape, Shap
     (kind, variant, flush, reaching)
 }
 
+/// How many cells the lattice of corpus 3 has along each axis. Plane 0 and
+/// plane 5 are faces of the stock, so a box between planes 1 and 4 is
+/// closed in on every side.
+const LATTICE: i64 = 5;
+
+/// What each sequence of corpus 3 is built round, by its number: sequence
+/// `i` takes entry `i % 20`. Contacts that need more cuts come more often,
+/// because fewer of a sequence's eight states hold them.
+pub const BUILT: [&str; 20] = [
+    "a closed hollow",
+    "a hollow and a pocket on one edge",
+    "a hollow and a pocket at one corner",
+    "two hollows on one edge",
+    "two hollows at one corner",
+    "two pieces on one edge",
+    "two pieces at one corner",
+    "a cup and a lid",
+    "a hollow and a pocket on one edge",
+    "a hollow and a pocket at one corner",
+    "two hollows on one edge",
+    "two hollows at one corner",
+    "two pieces on one edge",
+    "two pieces at one corner",
+    "a cup and a lid",
+    "nothing: eight boxes of the lattice",
+    "two pieces at one corner",
+    "a cup and a lid",
+    "nothing: eight boxes of the lattice",
+    "a cup and a lid",
+];
+
+/// A span of the lattice strictly inside the stock: `1 <= a < b <= 4`.
+fn closed_in(dice: &mut Dice) -> (i64, i64) {
+    let a = dice.between(1, LATTICE - 2);
+    (a, dice.between(a + 1, LATTICE - 1))
+}
+
+/// A span strictly inside the stock that leaves a cell of room above it:
+/// `1 <= a < b <= 3`.
+fn closed_in_with_room(dice: &mut Dice) -> (i64, i64) {
+    let b = dice.between(2, LATTICE - 2);
+    (dice.between(1, b - 1), b)
+}
+
+/// The boxes of what a sequence is built round, in planes of the lattice.
+/// Each is drawn in one position; the caller turns and mirrors them all.
+fn built(dice: &mut Dice, what: &str) -> Vec<GBox> {
+    let whole = (0, LATTICE);
+    match what {
+        "a closed hollow" => vec![from_spans([
+            closed_in(dice),
+            closed_in(dice),
+            closed_in(dice),
+        ])],
+        "two pieces on one edge" => {
+            // Two quarters of the stock, right through it. The two quarters
+            // left stand corner to corner along the line x = a, y = b.
+            let (a, b) = (dice.between(1, LATTICE - 1), dice.between(1, LATTICE - 1));
+            vec![
+                from_spans([(0, a), (b, LATTICE), whole]),
+                from_spans([(a, LATTICE), (0, b), whole]),
+            ]
+        }
+        "two pieces at one corner" => {
+            // Six of the eight parts into which the planes x = a, y = b and
+            // z = c cut the stock, as four boxes. The two parts left meet
+            // only at the point (a, b, c).
+            let [a, b, c] = [0; 3].map(|_| dice.between(1, LATTICE - 1));
+            vec![
+                from_spans([(a, LATTICE), whole, (0, c)]),
+                from_spans([(0, a), whole, (c, LATTICE)]),
+                from_spans([(0, a), (b, LATTICE), (0, c)]),
+                from_spans([(a, LATTICE), (0, b), (c, LATTICE)]),
+            ]
+        }
+        "a cup and a lid" => {
+            // A closed hollow, and everything above its top except the
+            // block that stands exactly on it. The block is the lid: it
+            // touches the cup along the four edges of the hollow's top and
+            // nowhere else, and round each of those edges lie the lid, the
+            // open air, the cup and the hollow.
+            let (x, y, z) = (closed_in(dice), closed_in(dice), closed_in(dice));
+            let above = (z.1, LATTICE);
+            vec![
+                from_spans([x, y, z]),
+                from_spans([whole, (0, y.0), above]),
+                from_spans([whole, (y.1, LATTICE), above]),
+                from_spans([(0, x.0), y, above]),
+                from_spans([(x.1, LATTICE), y, above]),
+            ]
+        }
+        "nothing: eight boxes of the lattice" => Vec::new(),
+        _ => {
+            // A closed hollow, and a second box that starts where the
+            // hollow ends along X and along Y. Along Z it has the hollow's
+            // own span, and shares an edge with it, or starts where the
+            // hollow ends, and shares one corner. A pocket runs on to the
+            // face of the stock across X; a second hollow stops short.
+            let (x, y, z) = (
+                closed_in_with_room(dice),
+                closed_in_with_room(dice),
+                closed_in_with_room(dice),
+            );
+            let pocket = what.starts_with("a hollow and a pocket");
+            let on_an_edge = what.ends_with("on one edge");
+            let limit = if pocket { LATTICE } else { LATTICE - 1 };
+            let second = [
+                if pocket {
+                    (x.1, LATTICE)
+                } else {
+                    (x.1, dice.between(x.1 + 1, LATTICE - 1))
+                },
+                (y.1, dice.between(y.1 + 1, limit)),
+                if on_an_edge {
+                    z
+                } else {
+                    (z.1, dice.between(z.1 + 1, limit))
+                },
+            ];
+            vec![from_spans([x, y, z]), from_spans(second)]
+        }
+    }
+}
+
+/// One more box of the lattice, anywhere: along each axis one cell, half the
+/// time, or a run from a face, the whole axis, or two cells inside. A box
+/// of more than 15 of the 125 cells is drawn again.
+fn filler(dice: &mut Dice) -> (&'static str, GBox) {
+    loop {
+        let mut whole_axes = 0;
+        let mut cells = 1;
+        let spans = [0; 3].map(|_| {
+            let span = match dice.below(8) {
+                0..=3 => {
+                    let at = dice.between(0, LATTICE - 1);
+                    (at, at + 1)
+                }
+                4 => (0, dice.between(1, LATTICE - 1)),
+                5 => (dice.between(1, LATTICE - 1), LATTICE),
+                6 => (0, LATTICE),
+                _ => {
+                    let at = dice.between(1, LATTICE - 3);
+                    (at, at + 2)
+                }
+            };
+            whole_axes += usize::from(span == (0, LATTICE));
+            cells *= span.1 - span.0;
+            span
+        });
+        if cells > 15 {
+            continue;
+        }
+        let closed = spans.iter().all(|span| span.0 > 0 && span.1 < LATTICE);
+        let variant = match (whole_axes, closed) {
+            (0, true) => "closed in",
+            (0, false) => "open in a face",
+            _ => "right through",
+        };
+        return (variant, from_spans(spans));
+    }
+}
+
 impl Sequence {
-    /// Sequence `index` of corpus 1 or 2.
+    /// Sequence `index` of corpus 3: one box and eight box cuts on a lattice
+    /// of 5 x 5 x 5 cells, built to leave closed hollows, and pieces and
+    /// hollows that touch something along an edge only or at a corner only.
+    ///
+    /// The stock is drawn as in corpus 1. Four planes are drawn inside it
+    /// across each axis, on the 1/64 in grid, and every cut is a box
+    /// between planes of that lattice. What the sequence is built round is
+    /// [`BUILT`]`[index % 20]`: one to five boxes, turned and mirrored as
+    /// drawn. The other cuts are boxes of the lattice drawn anywhere. The
+    /// built boxes come in a drawn order, the last of them at a drawn place
+    /// among the eight cuts, and the others anywhere before it.
+    ///
+    /// Where the sequence is built round two hollows, or a hollow and a
+    /// pocket, a box drawn anywhere is drawn again if it shares volume or
+    /// some area of a face with one of the two built boxes: it would open a
+    /// hollow or join the two. It may touch them along an edge or at a
+    /// corner. The first census, taken from the reference alone before any
+    /// kernel was run on the corpus, had two hollows on one edge in 13
+    /// states and at one corner in 24, because most boxes drawn anywhere
+    /// did one or the other.
+    fn draw_built(index: u64) -> Self {
+        let mut dice = Dice::for_sequence(SEED, 3, index);
+        let half_width = dice.between(8, 112);
+        let half_thickness = dice.between(4, 48);
+        let length = dice.between(32, 768);
+        let stock = GBox::new(
+            [-half_width, -half_thickness, 0],
+            [half_width, half_thickness, length],
+        );
+        let planes: [Vec<i64>; 3] = [0, 1, 2].map(|axis| {
+            let (low, high) = span(&stock, axis);
+            let mut planes = vec![low, high];
+            while planes.len() < LATTICE as usize + 1 {
+                let plane = dice.between(low + 1, high - 1);
+                if !planes.contains(&plane) {
+                    planes.push(plane);
+                }
+            }
+            planes.sort_unstable();
+            planes
+        });
+
+        let what = BUILT[(index % 20) as usize];
+        let mut boxes = built(&mut dice, what);
+        // Turned: axis `n` of the drawing becomes axis `turn[n]`. Mirrored:
+        // plane `p` across an axis becomes plane `5 - p`.
+        let mut turn = [0, 1, 2];
+        dice.shuffle(&mut turn);
+        let mirror = [0; 3].map(|_| dice.chance(1, 2));
+        for one in &mut boxes {
+            let (mut min, mut max) = ([0; 3], [0; 3]);
+            for (drawn, axis) in turn.into_iter().enumerate() {
+                (min[axis], max[axis]) = if mirror[axis] {
+                    (LATTICE - one.max[drawn], LATTICE - one.min[drawn])
+                } else {
+                    (one.min[drawn], one.max[drawn])
+                };
+            }
+            *one = GBox::new(min, max);
+        }
+        dice.shuffle(&mut boxes);
+
+        // Where the built boxes go among the eight cuts.
+        let mut places: Vec<usize> = Vec::new();
+        if !boxes.is_empty() {
+            let last = dice.between(boxes.len() as i64, CUTS as i64) as usize - 1;
+            let mut earlier: Vec<usize> = (0..last).collect();
+            dice.shuffle(&mut earlier);
+            places.extend(&earlier[..boxes.len() - 1]);
+            places.sort_unstable();
+            places.push(last);
+        }
+
+        let keeps_clear =
+            what.starts_with("two hollows") || what.starts_with("a hollow and a pocket");
+        let all_built = boxes.clone();
+        let mut built_boxes = boxes.into_iter();
+        let cuts = (0..CUTS)
+            .map(|number| {
+                let (kind, variant, lattice) = if places.contains(&number) {
+                    let one = built_boxes
+                        .next()
+                        .expect("a built box for each of its places");
+                    (Kind::Built, what, one)
+                } else {
+                    let (variant, one) = loop {
+                        let (variant, one) = filler(&mut dice);
+                        let clear = all_built
+                            .iter()
+                            .all(|built| !matches!(one.meets(built), Some(2 | 3)));
+                        if clear || !keeps_clear {
+                            break (variant, one);
+                        }
+                    };
+                    (Kind::Filler, variant, one)
+                };
+                let grid = GBox::new(
+                    [0, 1, 2].map(|axis| planes[axis][lattice.min[axis] as usize]),
+                    [0, 1, 2].map(|axis| planes[axis][lattice.max[axis] as usize]),
+                );
+                Cut {
+                    kind,
+                    variant,
+                    grid: Some(grid),
+                    flush: Shape::Box(in_nm(&grid)),
+                    past: Shape::Box(past(&grid, &stock)),
+                }
+            })
+            .collect();
+        Self {
+            corpus: 3,
+            index,
+            stock,
+            cuts,
+        }
+    }
+}
+
+impl Sequence {
+    /// Sequence `index` of corpus 1, 2 or 3.
     pub fn draw(corpus: u64, index: u64) -> Self {
+        if corpus == 3 {
+            return Self::draw_built(index);
+        }
         let mut dice = Dice::for_sequence(SEED, corpus, index);
         // In a part's own frame, to the nearest step: centred across the
         // width and the thickness, standing on its bottom end. From 1/4 in
@@ -794,7 +1100,10 @@ impl Sequence {
         )
     }
 
-    fn hash_into(&self, hash: &mut Hash) {
+    /// With `whole` unset, the hash is the one the first run of the spike
+    /// pinned. It left out the way each kind was made, which the table
+    /// counts, and the box in grid steps, which the reference reads.
+    fn hash_into(&self, hash: &mut Hash, whole: bool) {
         hash.whole(self.index as i64);
         let stock = self.stock;
         stock
@@ -804,18 +1113,54 @@ impl Sequence {
             .for_each(|n| hash.whole(*n));
         for cut in &self.cuts {
             hash.bytes(cut.kind.name().as_bytes());
+            if whole {
+                hash.bytes(b"|");
+                hash.bytes(cut.variant.as_bytes());
+                match &cut.grid {
+                    Some(grid) => {
+                        hash.bytes(b"|g");
+                        grid.min
+                            .iter()
+                            .chain(&grid.max)
+                            .for_each(|n| hash.whole(*n));
+                    }
+                    None => hash.bytes(b"|-"),
+                }
+            }
             cut.flush.hash_into(hash);
             cut.past.hash_into(hash);
         }
     }
 }
 
-/// The hash that names the first `count` sequences of a corpus: every corner
-/// of every cutter in both forms, and each cut's kind.
+/// The hash that names the first `count` sequences of a corpus: the stock,
+/// and for each cut its kind, the way the kind was made, the box in grid
+/// steps that the reference reads, and every corner of the cutter in both
+/// forms.
 pub fn corpus_hash(corpus: u64, count: u64) -> u64 {
     let mut hash = Hash::new();
     for index in 0..count {
-        Sequence::draw(corpus, index).hash_into(&mut hash);
+        Sequence::draw(corpus, index).hash_into(&mut hash, true);
     }
+    hash.finish()
+}
+
+/// The hash as the first run of the spike took it: the stock, each cut's
+/// kind and every corner of the cutter in both forms. Kept so that the
+/// numbers pinned then still show that corpus 1 and corpus 2 are what they
+/// were.
+pub fn corpus_hash_of_the_first_run(corpus: u64, count: u64) -> u64 {
+    let mut hash = Hash::new();
+    for index in 0..count {
+        Sequence::draw(corpus, index).hash_into(&mut hash, false);
+    }
+    hash.finish()
+}
+
+/// The hash of one sequence, with everything in it or with the coverage of
+/// the first run: for the test of what the two cover.
+pub fn sequence_hash(sequence: &Sequence, whole: bool) -> u64 {
+    let mut hash = Hash::new();
+    sequence.hash_into(&mut hash, whole);
     hash.finish()
 }

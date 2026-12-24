@@ -10,6 +10,7 @@
 //! until someone kills it.
 
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -21,6 +22,9 @@ pub const HANG_EXIT_CODE: i32 = 86;
 /// The call being watched: when it began and what to call it.
 type Watched = Arc<Mutex<Option<(Instant, String)>>>;
 
+/// A file that is also told of a hang, if there is one.
+type Report = Arc<Mutex<Option<PathBuf>>>;
+
 /// A second thread that watches one call at a time.
 ///
 /// It has one slot. [`Watchdog::watch`] takes `&mut self` so that the
@@ -30,6 +34,7 @@ type Watched = Arc<Mutex<Option<(Instant, String)>>>;
 /// each.
 pub struct Watchdog {
     watched: Watched,
+    report: Report,
     /// Dropping this tells the thread to stop.
     _stop: Sender<()>,
 }
@@ -39,6 +44,8 @@ impl Watchdog {
     pub fn start(limit: Duration) -> Self {
         let watched = Watched::default();
         let seen = Arc::clone(&watched);
+        let report = Report::default();
+        let told = Arc::clone(&report);
         let (stop, stopped) = mpsc::channel::<()>();
         let tick = (limit / 50).max(Duration::from_millis(1));
         thread::spawn(move || {
@@ -55,18 +62,31 @@ impl Watchdog {
                     // Written straight to the stream: the test harness
                     // captures what `eprintln!` prints, and this process is
                     // about to end.
-                    let _ = writeln!(
-                        std::io::stderr(),
-                        "\nHANG: no result in {limit:?} from {what}. Ending the process."
-                    );
+                    let said =
+                        format!("HANG: no result in {limit:?} from {what}. Ending the process.");
+                    let _ = writeln!(std::io::stderr(), "\n{said}");
+                    // A run that writes a file at its end never gets
+                    // there. The reason goes where the result was to be.
+                    let file = told.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    if let Some(file) = file {
+                        let _ = std::fs::write(file, format!("{said}\n"));
+                    }
                     std::process::exit(HANG_EXIT_CODE);
                 }
             }
         });
         Self {
             watched,
+            report,
             _stop: stop,
         }
+    }
+
+    /// From now on a hang is also written to the file `path`, in place of
+    /// what is there: for a run whose result is a file that it writes at its
+    /// end, so that a hang does not leave that file empty or half true.
+    pub fn report_to(&mut self, path: impl Into<PathBuf>) {
+        *self.report.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.into());
     }
 
     /// Runs `call`. If it has not come back within the limit, the watchdog
