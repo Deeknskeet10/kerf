@@ -22,11 +22,20 @@ use kerf_core::frame::centred_span;
 use kerf_core::{Axis, Length, Point3};
 
 /// The largest distance from the origin a corner may have, in nanometres:
-/// 2^53, about 9,000 km.
+/// 2^40, about 1.1 km. [`crate::MAX_COORDINATE_MM`] is the same distance as
+/// the float a kernel is handed.
 ///
-/// Up to here a float holds every whole number exactly, so the conversion to
-/// millimetres rounds only once.
-pub const MAX_COORDINATE: i64 = 1 << 53;
+/// A kernel is handed millimetres as floats, and two corners a nanometre
+/// apart must stay two different floats there. At this limit one float step
+/// is 2^-32 mm, about 2.3e-10 mm, more than four thousand steps to the
+/// nanometre. Beyond 2^33 mm, about 8,600 km, a step is longer than a
+/// nanometre and two neighbouring corners become one; the limit is far
+/// short of that. Up to here a float also holds every whole number of
+/// nanometres exactly, so the conversion to millimetres rounds only once.
+///
+/// The kernels are tested out to 10 m from the origin, not out to this
+/// limit.
+pub const MAX_COORDINATE: i64 = 1 << 40;
 
 /// Why a shape cannot be built.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -51,7 +60,7 @@ pub enum SolidError {
     #[error("a prism needs a length above zero")]
     EmptyPrism,
     /// A corner further than [`MAX_COORDINATE`] from the origin.
-    #[error("a corner is more than 2^53 nm from the origin")]
+    #[error("a corner is more than 2^40 nm from the origin")]
     TooFar,
 }
 
@@ -144,6 +153,15 @@ impl Prism {
     /// outline in order, either way round, and are stored counter-clockwise
     /// seen from the positive end of `axis`.
     ///
+    /// Whether the outline is convex is judged here exactly, in whole
+    /// nanometres. A kernel is handed floats, and [`crate::check_tree`]
+    /// judges the outline again as the kernel will see it, with products
+    /// that are rounded. An outline that is convex here by less than that
+    /// rounding is accepted here and refused there as
+    /// [`crate::KernelError::InvalidTree`]: an error, never a panic. It
+    /// takes a sliver to do it, such as a triangle of half a square
+    /// nanometre with sides a kilometre long.
+    ///
     /// # Errors
     ///
     /// Returns an error if the outline has fewer than three corners, is not
@@ -222,6 +240,14 @@ impl Prism {
 }
 
 /// A solid: a simple shape, or solids combined.
+///
+/// A tree is built by Kerf's own code from a part and its joints. It is a
+/// few levels deep, and it is never read from a file. Nothing here limits
+/// how deep one may be nested, and copying, comparing and dropping a tree
+/// all go down it by recursion, as [`Solid::to_mm`] does; a tree tens of
+/// thousands of levels deep would run out of stack. The limit on depth,
+/// [`crate::MAX_DEPTH`], is enforced where a tree is evaluated
+/// ([`crate::check_tree`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Solid {
     /// An axis-aligned box.

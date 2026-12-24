@@ -17,6 +17,9 @@ use std::fmt;
 use std::path::Path;
 
 #[cfg(feature = "step")]
+use kerf_geom::MAX_COORDINATE_MM;
+
+#[cfg(feature = "step")]
 mod occt;
 
 /// An axis-aligned box in millimetres, between two opposite corners.
@@ -69,8 +72,8 @@ impl std::error::Error for StepError {}
 /// - [`StepError::NotBuilt`] if the `step` feature is off, whatever the
 ///   input.
 /// - [`StepError::InvalidInput`] if a coordinate is not a finite number or
-///   lies more than 2^53 nm from the origin, a box has no size above zero
-///   along some axis, or `path` is not UTF-8.
+///   lies further from the origin than [`kerf_geom::MAX_COORDINATE_MM`], a
+///   box has no size above zero along some axis, or `path` is not UTF-8.
 /// - [`StepError::OpenCascade`] if the cut does not leave exactly one valid
 ///   solid, or the file cannot be written.
 pub fn write_box_with_cut(path: &Path, stock: BoxMm, cut: BoxMm) -> Result<f64, StepError> {
@@ -94,18 +97,19 @@ pub fn write_box_with_cut(path: &Path, stock: BoxMm, cut: BoxMm) -> Result<f64, 
     }
 }
 
-/// How far from the origin a coordinate may lie, in millimetres: the reach
-/// of `kerf-geom`'s solids, which is 2^53 nm or about 9,000 km.
+/// Refuses a box that OpenCASCADE must not be given. A crash or a hang
+/// inside C++ cannot be caught, so input is checked on this side first.
 ///
 /// "Finite" alone is not a safe rule. A box from `f64::MIN` to `f64::MAX`
 /// has finite corners and a size that overflows, and OpenCASCADE 7.9.3 was
 /// still working on it after five minutes. It threw nothing, so there was
-/// nothing to catch.
-#[cfg(feature = "step")]
-const REACH_MM: f64 = kerf_geom::MAX_COORDINATE as f64 / 1e6;
-
-/// Refuses a box that OpenCASCADE must not be given. A crash or a hang
-/// inside C++ cannot be caught, so input is checked on this side first.
+/// nothing to catch. So no coordinate may lie further from the origin than
+/// [`kerf_geom::MAX_COORDINATE_MM`], the reach of `kerf-geom`'s solids in
+/// the millimetres this crate is handed. That constant is the one place the
+/// limit is written as a float, and this crate converts nothing itself.
+///
+/// The bound rules out that hang and that overflow, and nothing more. It
+/// does not say how accurate OpenCASCADE is at that distance.
 #[cfg(feature = "step")]
 fn check_box(name: &str, shape: BoxMm) -> Result<(), StepError> {
     for (axis, (low, high)) in ["X", "Y", "Z"].iter().zip(shape.min.iter().zip(shape.max)) {
@@ -114,9 +118,9 @@ fn check_box(name: &str, shape: BoxMm) -> Result<(), StepError> {
                 "{name} has a coordinate along {axis} that is not a finite number"
             )));
         }
-        if low.abs() > REACH_MM || high.abs() > REACH_MM {
+        if low.abs() > MAX_COORDINATE_MM || high.abs() > MAX_COORDINATE_MM {
             return Err(StepError::InvalidInput(format!(
-                "{name} lies more than {REACH_MM} mm from the origin along {axis}, \
+                "{name} lies more than {MAX_COORDINATE_MM} mm from the origin along {axis}, \
                  which is further than a solid in Kerf can reach"
             )));
         }

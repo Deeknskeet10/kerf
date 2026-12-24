@@ -4,7 +4,8 @@
 
 //! What any kernel must do, on trees whose answer is known by hand.
 //!
-//! Every case runs on both kernels. Nothing here has a flush face: a cut
+//! Every case runs on both kernels, and all but the last expect the same of
+//! both. Nothing here has a flush face: a cut
 //! that is open on a side reaches 1 mm past it. Flush and nearly flush faces
 //! are the subject of `flush_probe.rs`.
 //!
@@ -16,8 +17,9 @@
 mod common;
 
 use kerf_core::Axis;
-use kerf_geom::{KernelError, Mesh, MeshReport, RigidMm, SolidMm, check_mesh};
+use kerf_geom::{KernelError, MAX_DEPTH, Mesh, MeshReport, RigidMm, SolidMm, check_mesh};
 
+use common::boolmesh::HAND_BACK_FAILED;
 use common::watchdog::Watchdog;
 use common::{HANG_AFTER, evaluate_watched, kernels, rotation_about};
 
@@ -62,12 +64,12 @@ fn skew_turn() -> RigidMm {
 
 /// Evaluates `solid` on each kernel and hands each mesh to `check`.
 fn on_each_kernel(what: &str, solid: &SolidMm, check: impl Fn(&str, Result<Mesh, KernelError>)) {
-    let watchdog = Watchdog::start(HANG_AFTER);
+    let mut watchdog = Watchdog::start(HANG_AFTER);
     for kernel in kernels() {
         let label = format!("{} on {what}", kernel.name());
         check(
             &label,
-            evaluate_watched(&watchdog, kernel.as_ref(), what, solid),
+            evaluate_watched(&mut watchdog, kernel.as_ref(), what, solid),
         );
     }
 }
@@ -553,4 +555,171 @@ fn the_free_turn_is_the_turn_it_says() {
     assert!(close(skew.apply([1.0, 2.0, 3.0]), [1.0, 2.0, 3.0]));
     // It is a turn and not the identity: a point off the axis moves.
     assert!(!close(skew.apply([1.0, 0.0, 0.0]), [1.0, 0.0, 0.0]));
+}
+
+/// The one case here on which the two kernels are expected to differ, and
+/// it is the test adapter's doing, not a boolean's.
+///
+/// The cube with two opposite quarters cut away, each cut reaching 1 mm past
+/// every face it comes out of: 1,000 - 5 x 5 x 10 - 5 x 5 x 10 = 500 mm3 in
+/// two posts of 5 x 5 x 10 that touch only along the edge x = 5, y = 5. Two
+/// pieces of wood that touch only along an edge are two shells.
+///
+/// Moved and left at that, both kernels give the 500 mm3 in 2 shells. Moved
+/// and then joined with a 10 mm cube that stands apart, 1,000 mm3, the
+/// answer is 500 + 1,000 = 1,500 mm3 in 3 shells:
+///
+/// - Manifold gives that.
+/// - boolmesh has no move, so its adapter takes the two posts out as a
+///   mesh, moves the corners, and hands the mesh back for the union. The
+///   library joins corners with the same coordinates, the shared edge then
+///   has four faces, and the library refuses the mesh. The adapter reports
+///   that as a hand-back that failed, with the library's words after it. It
+///   is the same with a move that moves nothing.
+#[test]
+fn a_moved_result_with_two_shells_on_one_edge_feeds_another_operation() {
+    let posts = difference(
+        cube(),
+        vec![
+            cuboid([-1.0, -1.0, -1.0], [5.0, 5.0, 11.0]),
+            cuboid([5.0, 5.0, -1.0], [11.0, 11.0, 11.0]),
+        ],
+    );
+    let shift = RigidMm {
+        rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        translation: [100.0, 0.0, 0.0],
+    };
+    let nowhere = RigidMm {
+        translation: [0.0; 3],
+        ..shift
+    };
+    let apart = cuboid([300.0, 0.0, 0.0], [310.0, 10.0, 10.0]);
+
+    expect_solid("two posts on one edge", &posts, CUBE_MM3, 2, 500.0);
+    for (name, rigid) in [("shifted", shift), ("moved nowhere", nowhere)] {
+        expect_solid(
+            &format!("two posts on one edge, {name}"),
+            &moved(posts.clone(), rigid),
+            CUBE_MM3,
+            2,
+            500.0,
+        );
+
+        let joined = SolidMm::Union(vec![moved(posts.clone(), rigid), apart.clone()]);
+        let what = format!("two posts on one edge, {name}, then joined with a cube apart");
+        on_each_kernel(&what, &joined, |label, result| {
+            if label.starts_with("manifold") {
+                let mesh = result.unwrap_or_else(|error| panic!("{label}: {error}"));
+                let report = check_mesh(&mesh);
+                assert!(report.is_valid(), "{label}: {report:?}");
+                assert_eq!(report.bodies, 3, "{label}: {report:?}");
+                assert!(
+                    (report.volume_mm3 - 1500.0).abs() <= VOLUME_RULE * 2.0 * CUBE_MM3,
+                    "{label}: volume {}",
+                    report.volume_mm3
+                );
+            } else {
+                assert!(label.starts_with("boolmesh"), "{label}");
+                match result {
+                    Err(KernelError::Library { kernel, message }) => {
+                        assert_eq!(kernel, "boolmesh", "{label}");
+                        assert!(
+                            message.starts_with(HAND_BACK_FAILED)
+                                && message.len() > HAND_BACK_FAILED.len() + 2,
+                            "{label}: {message}"
+                        );
+                    }
+                    other => panic!(
+                        "{label}: a hand-back that failed was expected, not {:?}",
+                        other.map(|mesh| check_mesh(&mesh))
+                    ),
+                }
+            }
+        });
+    }
+}
+
+/// The cube grown by `by` millimetres on every side: it holds the smaller
+/// ones with 1 mm to spare all round, so no two faces are flush.
+fn grown(by: usize) -> SolidMm {
+    let by = by as f64;
+    cuboid([-by; 3], [10.0 + by; 3])
+}
+
+/// A tree exactly `levels` deep, nested through `wrap`: level 1 is the cube
+/// grown by 1 mm, and each level after it wraps the one before together
+/// with the cube grown by 1 mm more.
+fn nested(levels: usize, wrap: impl Fn(SolidMm, SolidMm) -> SolidMm) -> SolidMm {
+    (2..=levels).fold(grown(1), |inner, level| wrap(grown(level), inner))
+}
+
+/// The deepest tree that is allowed is evaluated, on each kernel, in a debug
+/// build, on the stack of a default test thread. Adapters walk a tree by
+/// recursion and a stack that runs out ends the process, so this test is
+/// what says the limit is low enough. One level more is the typed error.
+///
+/// The hand numbers are for a limit of 128, where the largest cube has sides
+/// of 10 + 2 x 128 = 266 mm:
+///
+/// - **Through a union member.** Each level joins a larger cube to what is
+///   inside it, so the answer is the largest: 266 x 266 = 70,756, and
+///   70,756 x 266 = 18,821,096 mm3, in one shell.
+/// - **Through an intersection member.** What is in all of them is the
+///   smallest, the cube grown by 1 mm: 12 x 12 x 12 = 1,728 mm3.
+/// - **Through a cut list.** Each level is a cube with the level before cut
+///   out of it, so the wood alternates: cube 128 less cube 127, cube 126
+///   less cube 125, and so on down to cube 2 less cube 1. That is 64 hollow
+///   boxes one inside the other, each with an outer and an inner wall: 128
+///   shells. The pair with sides `b + 2` and `b` holds
+///   `(b + 2)^3 - b^3 = 6 b^2 + 12 b + 8`, and `b = 8 + 4 j` for `j` from 1
+///   to 64, which is `96 j^2 + 432 j + 488`. The sum of `j` is 64 x 65 / 2 =
+///   2,080 and of `j^2` is 64 x 65 x 129 / 6 = 89,440, so the volume is
+///   96 x 89,440 + 432 x 2,080 + 488 x 64 = 8,586,240 + 898,560 + 31,232 =
+///   9,516,032 mm3.
+#[test]
+fn the_deepest_tree_allowed_is_evaluated_on_a_default_thread() {
+    assert_eq!(MAX_DEPTH, 128, "the hand numbers below are for 128 levels");
+    let largest_mm3 = 18_821_096.0;
+    let union = |outer, inner| SolidMm::Union(vec![outer, inner]);
+    let intersection = |outer, inner| SolidMm::Intersection(vec![outer, inner]);
+    let cut = |outer, inner| difference(outer, vec![inner]);
+
+    expect_solid(
+        "128 levels through a union member",
+        &nested(MAX_DEPTH, union),
+        largest_mm3,
+        1,
+        largest_mm3,
+    );
+    expect_solid(
+        "128 levels through an intersection member",
+        &nested(MAX_DEPTH, intersection),
+        largest_mm3,
+        1,
+        1728.0,
+    );
+    expect_solid(
+        "128 levels through a cut list",
+        &nested(MAX_DEPTH, cut),
+        largest_mm3,
+        128,
+        9_516_032.0,
+    );
+
+    let why = "it is nested more than 128 levels deep";
+    expect_refused(
+        "129 levels through a union member",
+        &nested(MAX_DEPTH + 1, union),
+        why,
+    );
+    expect_refused(
+        "129 levels through an intersection member",
+        &nested(MAX_DEPTH + 1, intersection),
+        why,
+    );
+    expect_refused(
+        "129 levels through a cut list",
+        &nested(MAX_DEPTH + 1, cut),
+        why,
+    );
 }

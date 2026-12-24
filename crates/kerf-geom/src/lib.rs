@@ -14,10 +14,11 @@
 //! 2. [`Solid::to_mm`] turns it into a [`SolidMm`], the same tree in
 //!    floating-point millimetres. This is the one place lengths become
 //!    floats.
-//! 3. A [`Kernel`] evaluates a [`SolidMm`] to a [`Mesh`]. [`ManifoldKernel`]
-//!    is the one this crate ships. Any adapter first runs [`check_tree`], and
+//! 3. A [`Kernel`] evaluates a [`SolidMm`] to a [`Mesh`]. Other crates get
+//!    one from [`default_kernel`] and name no library. The adapter behind
+//!    it is [`ManifoldKernel`]. Any adapter first runs [`check_tree`], and
 //!    gets its boxes and prisms as meshes from [`cuboid_mesh`] and
-//!    [`prism_mesh`].
+//!    [`prism_mesh`]: those three are building blocks for adapters.
 //! 4. [`check_mesh`] says whether a mesh is a sound closed solid, and is the
 //!    yardstick every geometry test uses.
 
@@ -32,5 +33,42 @@ pub use kernel::{Kernel, KernelError};
 pub use manifold::ManifoldKernel;
 pub use mesh::{Mesh, MeshReport, check_mesh};
 pub use mm::{RigidMm, SolidMm, outline_point};
-pub use prepare::{check_tree, cuboid_mesh, prism_mesh};
+pub use prepare::{MAX_COORDINATE_MM, MAX_DEPTH, check_tree, cuboid_mesh, prism_mesh};
 pub use solid::{Cuboid, MAX_COORDINATE, Prism, Solid, SolidError, stock_blank};
+
+/// The kernel Kerf evaluates solids with.
+///
+/// This is the one way another crate gets a kernel. Which library is behind
+/// it is decided here and nowhere else (`docs/adr/0003-boolean-kernel.md`),
+/// so no other crate names an adapter such as [`ManifoldKernel`].
+///
+/// The kernel holds no state: make one wherever one is needed. It can be
+/// moved to another thread, which is where heavy geometry runs.
+#[must_use]
+pub fn default_kernel() -> impl Kernel {
+    ManifoldKernel
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cube of 2 mm holds 8 mm3. The kernel is used on another thread,
+    /// as the app will use it.
+    #[test]
+    fn the_default_kernel_is_manifold_and_crosses_threads() {
+        let kernel = default_kernel();
+        assert_eq!(kernel.name(), "manifold");
+        let cube = SolidMm::Cuboid {
+            min: [0.0; 3],
+            max: [2.0; 3],
+        };
+        let mesh = std::thread::spawn(move || kernel.evaluate(&cube))
+            .join()
+            .unwrap()
+            .unwrap();
+        let report = check_mesh(&mesh);
+        assert!(report.is_valid());
+        assert_eq!((report.volume_mm3, report.bodies), (8.0, 1));
+    }
+}

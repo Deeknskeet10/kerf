@@ -432,8 +432,8 @@ enum Verdict {
     Exact,
     /// Sound and the right volume, but neither of those shapes.
     Other,
-    /// An error, a panic, a mesh that is not sound, or a volume off by more
-    /// than the rule allows.
+    /// An error, a panic, a mesh that is not sound, a volume off by more
+    /// than the rule allows, or a solid with a negative volume: inside out.
     Bad,
 }
 
@@ -453,6 +453,12 @@ fn verdict(case: &Case, steps: i32, turned: bool, outcome: &Outcome) -> Verdict 
     let sound = outcome.closed && outcome.oriented && outcome.finite;
     let volume_off = (outcome.volume_mm3 - case.volume_mm3).abs();
     if !(answered && sound && volume_off <= VOLUME_RULE * STOCK_MM3) {
+        return Verdict::Bad;
+    }
+    // A solid with a negative volume is inside out. The three flags do not
+    // see that, and where nothing or next to nothing is wanted the volume
+    // rule does not either: only the sign shows it.
+    if outcome.class == Class::Solid && outcome.volume_mm3 < 0.0 {
         return Verdict::Bad;
     }
     // After the turn, the rounding of the turn is as large as the steps, so
@@ -590,7 +596,7 @@ impl Tally {
 /// Runs every row on both kernels. Returns the table and each kernel's
 /// tally, in the order of [`kernels`].
 fn run() -> (String, Vec<(&'static str, Tally)>) {
-    let watchdog = Watchdog::start(HANG_AFTER);
+    let mut watchdog = Watchdog::start(HANG_AFTER);
     let kernels = kernels();
     let mut tallies: Vec<(&'static str, Tally)> = kernels
         .iter()
@@ -614,7 +620,8 @@ fn run() -> (String, Vec<(&'static str, Tally)>) {
          closed shells; triangles; volume; volume less the expected volume; verdict.\n\
          Verdicts: flush = the answer for flush faces. exact = what exact arithmetic gives for\n\
          a face moved that way, where that differs. OTHER = sound and the right volume, but\n\
-         neither shape. BAD = error, panic, unsound mesh or wrong volume.",
+         neither shape. BAD = error, panic, unsound mesh, wrong volume, or a solid with a\n\
+         negative volume (inside out).",
         VOLUME_RULE * STOCK_MM3,
         if turned_corners_are_the_same_bits() {
             "yes"
@@ -657,8 +664,12 @@ fn run() -> (String, Vec<(&'static str, Tally)>) {
                     .zip(&mut tallies)
                     .map(|(kernel, (name, tally))| {
                         let what = format!("{name} on {row}");
-                        let outcome =
-                            Outcome::of(evaluate_watched(&watchdog, kernel.as_ref(), &row, &solid));
+                        let outcome = Outcome::of(evaluate_watched(
+                            &mut watchdog,
+                            kernel.as_ref(),
+                            &row,
+                            &solid,
+                        ));
                         let verdict = verdict(case, steps, turned, &outcome);
                         tally.count(verdict);
                         if verdict != Verdict::Flush {
@@ -839,6 +850,22 @@ fn the_verdicts_tell_outcomes_apart() {
     assert_eq!(nothing.class, Class::Empty);
     assert_eq!(verdict(touching, 0, false, &nothing), Verdict::Flush);
     assert_eq!(verdict(pocket, 0, false, &nothing), Verdict::Bad);
+
+    // A solid with a negative volume is inside out, and bad however small
+    // it is. Made up: the intersection with its faces one step into each
+    // other, where exact arithmetic gives one shell; an answer of one
+    // shell and -1e-10 mm3 is far inside the rule by size. The same shell
+    // the right way round is the exact answer.
+    assert_eq!(touching.exact_below, solid(1));
+    assert_eq!(
+        verdict(touching, -1, false, &sound(1, 1e-10)),
+        Verdict::Exact
+    );
+    assert_eq!(
+        verdict(touching, -1, false, &sound(1, -1e-10)),
+        Verdict::Bad
+    );
+    assert_eq!(verdict(touching, -1, true, &sound(1, -1e-10)), Verdict::Bad);
 
     let error = Outcome::of(Err(KernelError::Library {
         kernel: "made up",

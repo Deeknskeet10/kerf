@@ -34,6 +34,8 @@ use crate::{Kernel, KernelError, Mesh, RigidMm, SolidMm, check_tree, cuboid_mesh
 const NAME: &str = "manifold";
 
 /// The Manifold library, version 4.0.0.
+///
+/// Other crates do not name this type: they call [`crate::default_kernel`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ManifoldKernel;
 
@@ -206,6 +208,91 @@ mod tests {
         assert_eq!(build(&stock).unwrap().precision(), finest);
         let part = SolidMm::Difference(Box::new(stock), vec![cut]);
         assert_eq!(build(&part).unwrap().precision(), finest);
+    }
+
+    fn cuboid(min: [f64; 3], max: [f64; 3]) -> SolidMm {
+        SolidMm::Cuboid { min, max }
+    }
+
+    /// The corners of a mesh in a fixed order, as bits, so that two meshes
+    /// can be compared exactly whatever order their corners come in.
+    fn sorted_bits(mesh: &Mesh) -> Vec<[u64; 3]> {
+        let mut bits: Vec<[u64; 3]> = mesh
+            .positions
+            .iter()
+            .map(|position| position.map(f64::to_bits))
+            .collect();
+        bits.sort_unstable();
+        bits
+    }
+
+    /// A turn of 60 degrees about the diagonal (1, 1, 1), then a shift. Its
+    /// rows are (2, -1, 2) / 3, (2, 2, -1) / 3 and (-1, 2, 2) / 3: each has
+    /// length sqrt(4 + 1 + 4) / 3 = 1, each pair is at right angles (for the
+    /// first two, 4 - 2 - 2 = 0), and the third is the cross product of the
+    /// first two. No row lies along an axis, so every corner it moves is
+    /// rounded.
+    fn skew_turn() -> RigidMm {
+        let third = |row: [f64; 3]| row.map(|part| part / 3.0);
+        RigidMm {
+            rotation: [
+                third([2.0, -1.0, 2.0]),
+                third([2.0, 2.0, -1.0]),
+                third([-1.0, 2.0, 2.0]),
+            ],
+            translation: [-40.0, 55.5, 12.25],
+        }
+    }
+
+    /// Every node is evaluated where it stands: `build` asks each node for
+    /// its status, which makes the library do the work then (module
+    /// documentation). Left to itself the library puts work off, and when a
+    /// moved solid is used in another operation it carries the move down to
+    /// the boxes underneath, so the cuts are made in the turned frame and
+    /// the corners they make are other floats.
+    ///
+    /// A 10 x 20 x 30 box with a slot 3.5 wide and 23 deep through it,
+    /// 6,000 - 3.5 x 20 x 23 = 4,390 mm3, is turned by a skew turn. Used as
+    /// it is, and used as the stock of a cut that misses it by hundreds of
+    /// millimetres, it must come out with the same corners to the bit: both
+    /// times it is cut in its own frame and then moved.
+    #[test]
+    fn a_moved_part_is_cut_in_its_own_frame_wherever_it_is_used() {
+        let part = SolidMm::Difference(
+            Box::new(cuboid([0.0, 0.0, 0.0], [10.0, 20.0, 30.0])),
+            vec![cuboid([3.0, -1.0, 7.0], [6.5, 21.0, 31.0])],
+        );
+        let moved = SolidMm::Moved(Box::new(part), skew_turn());
+        let misses = cuboid([500.0, 500.0, 500.0], [501.0, 501.0, 501.0]);
+        let used = SolidMm::Difference(Box::new(moved.clone()), vec![misses]);
+
+        let alone = ManifoldKernel.evaluate(&moved).unwrap();
+        let cut = ManifoldKernel.evaluate(&used).unwrap();
+        let report = crate::check_mesh(&alone);
+        assert!(report.is_valid());
+        assert_eq!(report.bodies, 1);
+        assert!((report.volume_mm3 - 4390.0).abs() <= 1e-9 * 6000.0);
+        assert_eq!(sorted_bits(&cut), sorted_bits(&alone));
+    }
+
+    /// A failure is reported at the node where it happens. The tree check
+    /// refuses a move with a number that is not finite, so this one is
+    /// handed to `build` past the check: the library is asked for the
+    /// node's status there and then, and says what is wrong.
+    #[test]
+    fn a_node_that_fails_is_reported_at_that_node() {
+        let mut turn = RigidMm::IDENTITY;
+        turn.rotation[0][0] = f64::NAN;
+        let moved = SolidMm::Moved(Box::new(cuboid([0.0, 0.0, 0.0], [10.0, 20.0, 30.0])), turn);
+        assert!(matches!(
+            check_tree(&moved),
+            Err(KernelError::InvalidTree(_))
+        ));
+        match build(&moved) {
+            Err(KernelError::Library { kernel, .. }) => assert_eq!(kernel, NAME),
+            Err(other) => panic!("another error: {other}"),
+            Ok(_) => panic!("the library was not asked at this node"),
+        }
     }
 
     #[test]

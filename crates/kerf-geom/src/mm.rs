@@ -111,6 +111,12 @@ fn mm(length: Length) -> f64 {
 
 impl Solid {
     /// This tree in floating-point millimetres.
+    ///
+    /// This goes down the tree by recursion and does not ask how deep the
+    /// tree is. Trees are built by Kerf's own code from a part and its
+    /// joints, a few levels deep, and are never read from a file. The limit
+    /// on depth, [`crate::MAX_DEPTH`], is enforced where a tree is evaluated
+    /// ([`crate::check_tree`]).
     #[must_use]
     pub fn to_mm(&self) -> SolidMm {
         let all = |solids: &[Self]| solids.iter().map(Self::to_mm).collect();

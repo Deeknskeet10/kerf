@@ -18,18 +18,26 @@ use common::watchdog::{HANG_EXIT_CODE, Watchdog};
 /// Set in the copy of this test that is meant to hang.
 const PLANT: &str = "KERF_WATCHDOG_PLANTED_HANG";
 
+/// How long the planted call stays away: 25 times the watchdog's limit of
+/// 200 ms, so a watchdog that works has ended the process long before.
+const PLANTED_WAIT: Duration = Duration::from_secs(5);
+
 /// The planted case: this test runs itself again as a second process, and
-/// in that process makes a call that never comes back. The watchdog there
-/// has to name the call and end the process with its own exit status.
+/// in that process makes a call that stays away far longer than the limit.
+/// The watchdog there has to name the call and end the process with its own
+/// exit status.
+///
+/// The planted call does come back in the end, so that a watchdog which does
+/// not fire fails this test instead of hanging it.
 #[test]
 fn a_call_that_never_comes_back_ends_the_process() {
     if std::env::var_os(PLANT).is_some() {
-        let watchdog = Watchdog::start(Duration::from_millis(200));
-        watchdog.watch("the planted case", || {
-            loop {
-                thread::sleep(Duration::from_secs(1));
-            }
-        });
+        let mut watchdog = Watchdog::start(Duration::from_millis(200));
+        watchdog.watch("the planted case", || thread::sleep(PLANTED_WAIT));
+        // The watchdog did not fire. This copy ends here, with a status that
+        // is not the watchdog's. It must not go on: the variable is set in
+        // this copy too, so it would start a copy of itself.
+        std::process::exit(1);
     }
 
     let output = Command::new(std::env::current_exe().unwrap())
@@ -54,7 +62,7 @@ fn a_call_that_never_comes_back_ends_the_process() {
 /// returns is passed on.
 #[test]
 fn calls_that_come_back_are_left_alone() {
-    let watchdog = Watchdog::start(Duration::from_millis(500));
+    let mut watchdog = Watchdog::start(Duration::from_millis(500));
     let total: u32 = (1..=5)
         .map(|number| {
             watchdog.watch("a call that comes back", || {

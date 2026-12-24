@@ -22,6 +22,12 @@ pub const HANG_EXIT_CODE: i32 = 86;
 type Watched = Arc<Mutex<Option<(Instant, String)>>>;
 
 /// A second thread that watches one call at a time.
+///
+/// It has one slot. [`Watchdog::watch`] takes `&mut self` so that the
+/// compiler holds its callers to one call at a time: a second call inside
+/// or beside the first would overwrite the slot and leave the first
+/// unwatched. Code that works on several threads starts one watchdog for
+/// each.
 pub struct Watchdog {
     watched: Watched,
     /// Dropping this tells the thread to stop.
@@ -65,7 +71,7 @@ impl Watchdog {
 
     /// Runs `call`. If it has not come back within the limit, the watchdog
     /// prints `what` and ends the process.
-    pub fn watch<T>(&self, what: &str, call: impl FnOnce() -> T) -> T {
+    pub fn watch<T>(&mut self, what: &str, call: impl FnOnce() -> T) -> T {
         self.set(Some((Instant::now(), what.to_owned())));
         // Cleared when this goes out of scope, also if `call` panics: a
         // failed assertion must not be reported later as a hang.

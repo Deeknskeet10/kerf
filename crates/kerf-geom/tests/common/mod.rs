@@ -34,7 +34,7 @@ pub fn kernels() -> [Box<dyn Kernel>; 2] {
 /// Evaluates `solid` with `kernel` under `watchdog`. `what` names the case,
 /// for the message if the call never comes back.
 pub fn evaluate_watched(
-    watchdog: &Watchdog,
+    watchdog: &mut Watchdog,
     kernel: &dyn Kernel,
     what: &str,
     solid: &SolidMm,

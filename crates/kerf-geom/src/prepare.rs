@@ -17,18 +17,33 @@ use kerf_core::Axis;
 
 use crate::{KernelError, Mesh, RigidMm, SolidMm, outline_point};
 
-/// How deep a tree may be nested. Adapters walk a tree by recursion, and a
-/// stack that runs out ends the process without an error. A part with every
-/// cut nested inside the one before is as deep as it has cuts, a few dozen;
-/// this is far above that and far below what a stack holds.
-const MAX_DEPTH: usize = 512;
+/// How deep a tree may be nested, counting the tree itself as level one.
+///
+/// Adapters walk a tree by recursion, and a stack that runs out ends the
+/// process without an error. What a stack holds depends on the build: in
+/// a debug build the Manifold adapter overflows the 2 MiB stack of a
+/// default thread at some hundreds of levels, and in a release build at
+/// some thousands. So the limit is set where a debug build on a default
+/// thread has room to spare, and `tests/kernel_contract.rs` evaluates
+/// trees of exactly this depth on each kernel, nested three ways, on a
+/// default test thread: every debug run of the tests proves the limit.
+/// Raise it only with that test passing.
+///
+/// A part with every cut nested inside the one before is as deep as it
+/// has cuts, a few dozen.
+pub const MAX_DEPTH: usize = 128;
 
-/// The furthest from the origin a coordinate may be, in millimetres: 2^53
-/// nanometres, which is [`crate::MAX_COORDINATE`] as [`crate::Solid::to_mm`]
-/// writes it. No [`crate::Solid`] reaches further, and up to here no product
-/// of three sizes comes near the largest float, so nothing a library works
-/// out from the corners can overflow.
-const REACH_MM: f64 = 9_007_199_254.740_992;
+/// The furthest from the origin a coordinate may be, as the float a kernel
+/// is handed: 2^40 nanometres in millimetres, about 1.1 km. It is
+/// [`crate::MAX_COORDINATE`] as [`crate::Solid::to_mm`] writes it, and the
+/// one place this number is written as a float.
+///
+/// No [`crate::Solid`] reaches further. Up to here two corners a nanometre
+/// apart are different floats, and no product of three sizes comes near
+/// the largest float, so nothing a library works out from the corners can
+/// overflow. The kernels are tested out to 10 m from the origin, not out
+/// to this limit.
+pub const MAX_COORDINATE_MM: f64 = 1_099_511.627_776;
 
 /// How far a move may be from a rotation. The rows of a rotation written in
 /// floats miss length one and a right angle by about 1e-16, and a product of
@@ -48,14 +63,16 @@ fn check_numbers(what: &str, values: impl IntoIterator<Item = f64>) -> Result<()
         if !value.is_finite() {
             return Err(invalid(format!("{what} that is not a finite number")));
         }
-        if value.abs() > REACH_MM {
-            return Err(invalid(format!("{what} more than 2^53 nm from the origin")));
+        if value.abs() > MAX_COORDINATE_MM {
+            return Err(invalid(format!("{what} more than 2^40 nm from the origin")));
         }
     }
     Ok(())
 }
 
 /// Checks that `solid` means something.
+///
+/// A building block for kernel adapters; nothing else needs it.
 ///
 /// An adapter calls this before anything else, so that no library is handed
 /// a tree it was not written for.
@@ -66,8 +83,25 @@ fn check_numbers(what: &str, values: impl IntoIterator<Item = f64>) -> Result<()
 /// not finite or is further from the origin than a [`crate::Solid`] can
 /// reach, a box with no size along an axis, a prism with no length or with
 /// an outline that is not convex and counter-clockwise, an intersection of
-/// nothing, a move that is not a rotation and a shift, or more than 512
-/// levels of nesting.
+/// nothing, a move that is not a rotation and a shift, or more than
+/// [`MAX_DEPTH`] levels of nesting.
+///
+/// # A `Solid` that does not pass
+///
+/// A [`crate::Solid`] made by the checked constructors and turned into
+/// millimetres by [`crate::Solid::to_mm`] passes, with three exceptions.
+/// Each is refused here with the typed error, and none can panic:
+///
+/// - **Too deep.** Nothing limits how deep a `Solid` is nested. Trees are
+///   built by Kerf's own code from a part and its joints, a few levels
+///   deep, and are never read from a file; the limit is enforced here,
+///   where a tree is evaluated.
+/// - **An intersection of nothing.** `Solid::Intersection` can hold an
+///   empty list, which has no meaning.
+/// - **A sliver of a prism.** [`crate::Prism::new`] judges an outline
+///   exactly, in whole nanometres. Here it is judged as the kernel will
+///   see it, in floats, with products that are rounded. An outline that
+///   is convex by less than that rounding is refused.
 pub fn check_tree(solid: &SolidMm) -> Result<(), KernelError> {
     check_node(solid, 1)
 }
@@ -209,6 +243,8 @@ fn check_rigid(rigid: &RigidMm) -> Result<(), KernelError> {
 
 /// An axis-aligned box as eight corners and twelve triangles.
 ///
+/// A building block for kernel adapters; nothing else needs it.
+///
 /// Corner `i` is at `max` along X if bit 0 of `i` is set, along Y for bit 1
 /// and along Z for bit 2, and at `min` otherwise. Every coordinate of the
 /// mesh is one of the six numbers given, unchanged.
@@ -255,6 +291,8 @@ pub fn cuboid_mesh(min: [f64; 3], max: [f64; 3]) -> Result<Mesh, KernelError> {
 }
 
 /// A convex outline pushed along `axis`, as a mesh.
+///
+/// A building block for kernel adapters; nothing else needs it.
 ///
 /// An outline of `n` corners gives `2n` corners: the outline at `from`, then
 /// the outline at `to`, each placed by [`outline_point`]. The two ends are
@@ -306,7 +344,7 @@ mod tests {
     use kerf_core::{Length, Point3};
 
     use super::*;
-    use crate::{Cuboid, MAX_COORDINATE, Solid, check_mesh};
+    use crate::{Cuboid, Kernel, MAX_COORDINATE, Prism, Solid, check_mesh};
 
     fn reason(result: Result<(), KernelError>) -> String {
         match result {
@@ -478,6 +516,85 @@ mod tests {
         }
     }
 
+    /// 2^40 nm is 1,099,511,627,776 nm, which is 1,099,511.627776 mm.
+    #[test]
+    fn the_limits_are_the_numbers_they_say() {
+        assert_eq!(MAX_COORDINATE, 1_099_511_627_776);
+        assert_eq!(MAX_COORDINATE_MM.to_bits(), 1_099_511.627_776_f64.to_bits());
+        assert_eq!(MAX_DEPTH, 128);
+    }
+
+    /// At the limit two corners one nanometre apart are still two floats, so
+    /// a box one nanometre thick out there is a solid and a tree, at either
+    /// end of the range.
+    ///
+    /// The limit in millimetres lies between 2^20 and 2^21, and a float has
+    /// 52 bits below its leading one, so one float step there is 2^-32 mm,
+    /// about 2.3e-10 mm. A nanometre is 1e-6 mm. Each corner is rounded by
+    /// at most half a step, so the two floats are a nanometre apart to
+    /// within one step.
+    #[test]
+    fn two_adjacent_nanometres_at_the_limit_stay_distinct() {
+        let step = 2.0_f64.powi(-32);
+        assert_eq!(MAX_COORDINATE_MM.next_up() - MAX_COORDINATE_MM, step);
+        let far = MAX_COORDINATE;
+        for (low, high) in [(far - 1, far), (-far, 1 - far)] {
+            let thin: Solid = Cuboid::new(
+                Point3::from_nm(low, low, low),
+                Point3::from_nm(high, high, high),
+            )
+            .unwrap()
+            .into();
+            let SolidMm::Cuboid { min, max } = thin.to_mm() else {
+                panic!("a box stays a box");
+            };
+            for (low_mm, high_mm) in min.iter().zip(&max) {
+                assert!(low_mm < high_mm, "{low} and {high} nm became one float");
+                assert!(((high_mm - low_mm) - 1e-6).abs() <= step);
+            }
+            assert_eq!(check_tree(&thin.to_mm()), Ok(()));
+        }
+    }
+
+    /// A triangle that is convex in whole nanometres and a sliver in floats.
+    ///
+    /// Its corners are (0, 0), (F59, F58) and (F58, F57) nanometres, where
+    /// F57 = 365,435,296,162, F58 = 591,286,729,879 and F59 =
+    /// 956,722,026,041 are three Fibonacci numbers in a row. Twice its area
+    /// is F59 x F57 - F58 x F58, which is 1 by Cassini's identity: half a
+    /// square nanometre, with sides of about 1.1 km and 0.7 km.
+    ///
+    /// `Prism::new` works that out exactly and takes the outline. In
+    /// millimetres the two products are about 3.5e11 each and differ by
+    /// 1e-12, far less than their rounding, so the check on floats cannot see
+    /// that the outline is convex. It refuses it with the typed error, and
+    /// so does the kernel: nothing panics.
+    #[test]
+    fn a_sliver_that_is_convex_in_nanometres_is_refused_in_floats() {
+        let (f57, f58, f59): (i64, i64, i64) = (365_435_296_162, 591_286_729_879, 956_722_026_041);
+        assert_eq!(f57 + f58, f59);
+        assert_eq!(
+            i128::from(f59) * i128::from(f57) - i128::from(f58) * i128::from(f58),
+            1
+        );
+        assert!(f59 <= MAX_COORDINATE);
+        let nm = Length::from_nm;
+        let sliver: Solid = Prism::new(
+            Axis::Z,
+            vec![[nm(0), nm(0)], [nm(f59), nm(f58)], [nm(f58), nm(f57)]],
+            nm(0),
+            nm(1_000_000),
+        )
+        .unwrap()
+        .into();
+        let why = "an outline is not convex and counter-clockwise, or has three corners in a line";
+        assert_eq!(reason(check_tree(&sliver.to_mm())), why);
+        assert_eq!(
+            crate::default_kernel().evaluate(&sliver.to_mm()),
+            Err(KernelError::InvalidTree(why.to_owned()))
+        );
+    }
+
     /// The reach is written here as a float. It must be the float that the
     /// one conversion gives for the furthest corner a solid may have.
     #[test]
@@ -490,7 +607,7 @@ mod tests {
         let SolidMm::Cuboid { max, .. } = solid.to_mm() else {
             panic!("a box stays a box");
         };
-        assert_eq!(max.map(f64::to_bits), [REACH_MM.to_bits(); 3]);
+        assert_eq!(max.map(f64::to_bits), [MAX_COORDINATE_MM.to_bits(); 3]);
         assert_eq!(check_tree(&solid.to_mm()), Ok(()));
     }
 
@@ -498,30 +615,30 @@ mod tests {
     /// largest float, where the products a library forms would overflow.
     #[test]
     fn a_number_out_of_reach_is_refused() {
-        for bad in [REACH_MM.next_up(), 1e308] {
+        for bad in [MAX_COORDINATE_MM.next_up(), 1e308] {
             let in_a_box = SolidMm::Cuboid {
                 min: [-bad, 0.0, 0.0],
                 max: [1.0, 1.0, 1.0],
             };
             assert_eq!(
                 reason(check_tree(&in_a_box)),
-                "a box has a corner more than 2^53 nm from the origin"
+                "a box has a corner more than 2^40 nm from the origin"
             );
             let in_an_outline = prism_along_z(vec![[0.0, 0.0], [bad, 0.0], [0.0, 1.0]]);
             assert_eq!(
                 reason(check_tree(&in_an_outline)),
-                "a prism has a coordinate more than 2^53 nm from the origin"
+                "a prism has a coordinate more than 2^40 nm from the origin"
             );
             let mut shifted = RigidMm::IDENTITY;
             shifted.translation[2] = -bad;
             assert_eq!(
                 reason(check_tree(&SolidMm::Moved(Box::new(unit_box()), shifted))),
-                "a move has a number more than 2^53 nm from the origin"
+                "a move has a number more than 2^40 nm from the origin"
             );
         }
         let at_the_edge = SolidMm::Cuboid {
-            min: [-REACH_MM; 3],
-            max: [REACH_MM; 3],
+            min: [-MAX_COORDINATE_MM; 3],
+            max: [MAX_COORDINATE_MM; 3],
         };
         assert_eq!(check_tree(&at_the_edge), Ok(()));
     }
@@ -674,7 +791,7 @@ mod tests {
         );
     }
 
-    /// A box inside 511 unions is 512 levels deep and passes. One more union
+    /// A box inside 127 unions is 128 levels deep and passes. One more union
     /// does not.
     #[test]
     fn a_tree_nested_too_deep_is_refused() {
@@ -683,7 +800,7 @@ mod tests {
         assert_eq!(check_tree(&nested(MAX_DEPTH)), Ok(()));
         assert_eq!(
             reason(check_tree(&nested(MAX_DEPTH + 1))),
-            "it is nested more than 512 levels deep"
+            "it is nested more than 128 levels deep"
         );
     }
 }

@@ -14,6 +14,12 @@
 //!   shape is moved before the library sees it. A result that is moved is
 //!   taken out as a mesh, moved, and handed back only if another operation
 //!   needs it.
+//! - **The hand-back can fail where the boolean did not.** The library
+//!   builds a solid from a mesh by joining corners whose coordinates are
+//!   the same bits. A result in which two shells touch along an edge then
+//!   has an edge with four faces, and the library refuses it. That failure
+//!   is this adapter's and not a boolean's, so it says so:
+//!   [`HAND_BACK_FAILED`].
 //! - **A panic is caught.** The library asserts in release builds too.
 //!
 //! A difference with several cuts removes the union of the cuts in one
@@ -29,6 +35,15 @@ use boolmesh::prelude::{Manifold, OpType, compute_boolean};
 use kerf_geom::{Kernel, KernelError, Mesh, RigidMm, SolidMm, check_tree, cuboid_mesh, prism_mesh};
 
 const NAME: &str = "boolmesh";
+
+/// How the message of a [`KernelError::Library`] begins when a result that
+/// was moved could not be given back to the library for the next operation.
+/// What the library said follows after a colon.
+///
+/// The boolean that made the result worked. It is this adapter's way of
+/// moving, out as a mesh and in again, that failed. A harness tells this
+/// apart from a boolean that failed by this beginning.
+pub const HAND_BACK_FAILED: &str = "a moved result could not be handed back to the library";
 
 /// The `boolmesh` library, version 0.2.3.
 pub struct BoolmeshKernel;
@@ -74,8 +89,10 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
 /// A solid that is not empty, part-way through a tree. The empty solid is
 /// `None` wherever one of these is optional.
 enum Shape {
-    /// A mesh the library has not seen: a simple shape, or anything moved.
+    /// A simple shape, moved or not. The library has not seen it.
     Mesh(Mesh),
+    /// A result of the library that was taken out as a mesh and moved.
+    MovedResult(Mesh),
     /// The library's own solid: the result of a boolean.
     Solid(Box<Manifold>),
 }
@@ -83,7 +100,7 @@ enum Shape {
 impl Shape {
     fn into_mesh(self) -> Result<Mesh, KernelError> {
         let solid = match self {
-            Self::Mesh(mesh) => return Ok(mesh),
+            Self::Mesh(mesh) | Self::MovedResult(mesh) => return Ok(mesh),
             Self::Solid(solid) => solid,
         };
         let positions = solid
@@ -114,9 +131,10 @@ impl Shape {
     }
 
     fn into_solid(self) -> Result<Box<Manifold>, KernelError> {
-        let mesh = match self {
+        let (mesh, handed_back) = match self {
             Self::Solid(solid) => return Ok(solid),
-            Self::Mesh(mesh) => mesh,
+            Self::Mesh(mesh) => (mesh, false),
+            Self::MovedResult(mesh) => (mesh, true),
         };
         let positions: Vec<f64> = mesh.positions.iter().flatten().copied().collect();
         let triangles: Vec<usize> = mesh
@@ -127,7 +145,13 @@ impl Shape {
             .collect();
         Manifold::new(&positions, &triangles)
             .map(Box::new)
-            .map_err(library)
+            .map_err(|message| {
+                if handed_back {
+                    library(format!("{HAND_BACK_FAILED}: {message}"))
+                } else {
+                    library(message)
+                }
+            })
     }
 }
 
@@ -168,10 +192,12 @@ fn evaluate(solid: &SolidMm) -> Result<Option<Shape>, KernelError> {
                 "it has an intersection of nothing".to_owned(),
             )),
         },
-        SolidMm::Moved(inner, rigid) => match evaluate(inner)? {
-            Some(shape) => Ok(Some(Shape::Mesh(moved(shape.into_mesh()?, rigid)))),
-            None => Ok(None),
-        },
+        SolidMm::Moved(inner, rigid) => Ok(match evaluate(inner)? {
+            None => None,
+            // A simple shape that is moved is still a simple shape.
+            Some(Shape::Mesh(mesh)) => Some(Shape::Mesh(moved(mesh, rigid))),
+            Some(result) => Some(Shape::MovedResult(moved(result.into_mesh()?, rigid))),
+        }),
     }
 }
 

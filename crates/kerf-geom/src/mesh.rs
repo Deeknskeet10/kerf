@@ -25,6 +25,40 @@ impl Mesh {
     pub const fn is_empty(&self) -> bool {
         self.triangles.is_empty()
     }
+
+    /// The box around the mesh, in millimetres: its lowest corner, then its
+    /// highest.
+    ///
+    /// Only corners that a triangle uses count, so a corner left over in
+    /// `positions` does not stretch the box. `None` if the mesh has no
+    /// triangles: an empty solid has no box.
+    ///
+    /// Also `None` if any coordinate of a corner in use is not a finite
+    /// number. A box with such a coordinate would put a camera nowhere and
+    /// a size check on nothing, and a box over the finite corners alone
+    /// would hide that the mesh is broken. A caller that must tell "empty"
+    /// from "broken" asks [`Mesh::is_empty`] or [`check_mesh`].
+    ///
+    /// An index past the last corner names no position and is passed over;
+    /// [`check_mesh`] reports such a mesh as not closed.
+    #[must_use]
+    pub fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut bounds: Option<([f64; 3], [f64; 3])> = None;
+        for &index in self.triangles.iter().flatten() {
+            let Some(corner) = self.positions.get(index as usize) else {
+                continue;
+            };
+            if !corner.iter().all(|value| value.is_finite()) {
+                return None;
+            }
+            let (lowest, highest) = bounds.get_or_insert((*corner, *corner));
+            for ((low, high), value) in lowest.iter_mut().zip(highest.iter_mut()).zip(corner) {
+                *low = low.min(*value);
+                *high = high.max(*value);
+            }
+        }
+        bounds
+    }
 }
 
 /// What [`check_mesh`] found.
@@ -40,15 +74,21 @@ pub struct MeshReport {
     /// No edge is walked twice in the same direction, so neighbouring
     /// triangles agree about which side is outside.
     pub consistently_oriented: bool,
-    /// Every coordinate is a finite number.
+    /// Every coordinate is a finite number. This looks at every corner in
+    /// `positions`, also one that no triangle uses.
     pub finite: bool,
     /// The enclosed volume in cubic millimetres. Negative if the mesh is
-    /// inside out. Only meaningful if the mesh is valid.
+    /// inside out: the three flags do not see that, only this sign does.
+    /// Only meaningful if the mesh is valid.
     pub volume_mm3: f64,
     /// How many closed shells there are: groups of triangles joined through
     /// shared edges. Zero for an empty mesh. A solid piece is one shell, and
     /// a closed hollow inside a piece is a shell of its own, so a part with
     /// one such hollow reports two.
+    ///
+    /// Only a shared edge joins triangles. Two shells that meet at one
+    /// corner and use the same index for it are still two shells, and the
+    /// mesh is still valid.
     pub bodies: usize,
     /// How many triangles have no area: two corners with the same index, or
     /// an area that is exactly zero. Counted, and not a fault.
@@ -111,8 +151,10 @@ pub fn check_mesh(mesh: &Mesh) -> MeshReport {
     let corner = |index: u32| mesh.positions.get(index as usize).copied();
 
     // Volumes are summed about a corner of the mesh, not the origin, so that
-    // a part far from the origin does not lose digits.
-    let reference = mesh.positions.first().copied().unwrap_or_default();
+    // a part far from the origin does not lose digits. The corner is the
+    // first one a counted triangle uses: a corner that no triangle uses may
+    // lie anywhere, and summing about one far away loses the same digits.
+    let mut reference: Option<[f64; 3]> = None;
 
     let mut indices_exist = true;
     let mut volume_times_six = 0.0;
@@ -131,6 +173,7 @@ pub fn check_mesh(mesh: &Mesh) -> MeshReport {
             zero_area_triangles += 1;
             continue;
         }
+        let reference = *reference.get_or_insert(at_a);
         let (to_a, to_b, to_c) = (
             subtract(at_a, reference),
             subtract(at_b, reference),
@@ -256,17 +299,52 @@ mod tests {
         assert!(report.is_valid());
     }
 
-    /// The same box 10 m from the origin along every axis. The volume is
-    /// summed about a corner of the mesh, so it is still exact.
+    /// A box of 3.5 x 1.5 x 96 inches, which is 88.9 x 38.1 x 2438.4 mm, with
+    /// a corner at (10000.1, 10000.1, 10000.1): about 10 m from the origin
+    /// along every axis, and with no corner on a whole number, so that a sum
+    /// about the origin would not come out exact by luck.
+    ///
+    /// 88.9 x 38.1 = 3,387.09, and 3,387.09 x 2,438.4 = 6,774,180 +
+    /// 1,354,836 + 130,064.256 = 8,259,080.256 mm3.
+    ///
+    /// The volume is summed about a corner of the mesh and is right to
+    /// 1e-6 mm3. Summed about the origin it would be off by about 5e-5.
     #[test]
     fn a_box_far_from_the_origin_keeps_its_volume() {
-        let far = 10_000.0;
+        let far = 10_000.1;
         let report = check_mesh(&box_mesh(
             [far, far, far],
-            [far + 10.0, far + 20.0, far + 30.0],
+            [far + 88.9, far + 38.1, far + 2438.4],
         ));
         assert!(report.is_valid());
-        assert_eq!(report.volume_mm3, 6000.0);
+        assert!(
+            (report.volume_mm3 - 8_259_080.256).abs() <= 1e-6,
+            "{}",
+            report.volume_mm3
+        );
+    }
+
+    /// The 10 x 10 x 10 mm cube, 1,000 mm3, with one more corner in
+    /// `positions` that no triangle uses, 9,000 km away and first in the
+    /// list. The volume is summed about a corner that a triangle uses, so it
+    /// is still exactly 1,000.
+    #[test]
+    fn a_corner_no_triangle_uses_does_not_spoil_the_volume() {
+        let cube = box_mesh([0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
+        let mut positions = vec![[9e9, 9e9, 9e9]];
+        positions.extend(&cube.positions);
+        let mesh = Mesh {
+            positions,
+            triangles: cube
+                .triangles
+                .iter()
+                .map(|triangle| triangle.map(|index| index + 1))
+                .collect(),
+        };
+        let report = check_mesh(&mesh);
+        assert!(report.is_valid());
+        assert_eq!(report.volume_mm3, 1000.0);
+        assert_eq!(report.bodies, 1);
     }
 
     #[test]
@@ -383,5 +461,105 @@ mod tests {
         let report = check_mesh(&mesh);
         assert!(!report.closed);
         assert!(!report.is_valid());
+
+        // A whole closed box and one more triangle that names a corner which
+        // is not there. That triangle adds to no edge, so every edge still
+        // has its two triangles: only the missing corner makes it open.
+        let mut mesh = box_mesh([0.0, 0.0, 0.0], [10.0, 20.0, 30.0]);
+        mesh.triangles.push([0, 1, 99]);
+        let report = check_mesh(&mesh);
+        assert!(!report.closed);
+        assert!(!report.is_valid());
+        assert!(report.consistently_oriented);
+    }
+
+    /// Two unit cubes that meet at the corner (1, 1, 1) and use one index
+    /// for it. No edge is shared, so they are two shells, every edge has its
+    /// two triangles, and the mesh is valid: 1 + 1 = 2 mm3.
+    #[test]
+    fn two_shells_that_share_one_corner_index_are_two_valid_shells() {
+        let first = box_mesh([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let second = box_mesh([1.0, 1.0, 1.0], [2.0, 2.0, 2.0]);
+        let mut mesh = together(first, &second);
+        // The second cube's corner 0 is the first's corner 7.
+        for triangle in &mut mesh.triangles[12..] {
+            for index in triangle {
+                if *index == 8 {
+                    *index = 7;
+                }
+            }
+        }
+        assert_eq!(mesh.positions[7], mesh.positions[8]);
+        let report = check_mesh(&mesh);
+        assert!(report.is_valid());
+        assert_eq!(report.bodies, 2);
+        assert_eq!(report.volume_mm3, 2.0);
+    }
+
+    /// A box from (-5, 2, 7) to (5, 22, 37): 5 - -5 = 10 wide, 22 - 2 = 20
+    /// deep, 37 - 7 = 30 high.
+    #[test]
+    fn the_bounds_of_a_box_are_its_two_corners() {
+        let mesh = box_mesh([-5.0, 2.0, 7.0], [5.0, 22.0, 37.0]);
+        let (lowest, highest) = mesh.bounds().unwrap();
+        assert_eq!(lowest, [-5.0, 2.0, 7.0]);
+        assert_eq!(highest, [5.0, 22.0, 37.0]);
+        assert_eq!(
+            [
+                highest[0] - lowest[0],
+                highest[1] - lowest[1],
+                highest[2] - lowest[2]
+            ],
+            [10.0, 20.0, 30.0]
+        );
+    }
+
+    /// A 10 x 20 x 30 box at the origin and a 1 x 1 x 1 box from X = 50:
+    /// together they reach from (0, 0, 0) to (51, 20, 30). A corner at
+    /// (1000, 1000, 1000) that no triangle uses changes nothing.
+    #[test]
+    fn the_bounds_cover_every_triangle_and_no_unused_corner() {
+        let mut mesh = together(
+            box_mesh([0.0, 0.0, 0.0], [10.0, 20.0, 30.0]),
+            &box_mesh([50.0, 0.0, 0.0], [51.0, 1.0, 1.0]),
+        );
+        mesh.positions.push([1000.0, 1000.0, 1000.0]);
+        assert_eq!(mesh.bounds(), Some(([0.0, 0.0, 0.0], [51.0, 20.0, 30.0])));
+
+        // An index past the last corner names nothing and is passed over.
+        mesh.triangles.push([0, 1, 99]);
+        assert_eq!(mesh.bounds(), Some(([0.0, 0.0, 0.0], [51.0, 20.0, 30.0])));
+    }
+
+    #[test]
+    fn a_mesh_without_triangles_has_no_bounds() {
+        assert_eq!(Mesh::default().bounds(), None);
+        let corners_only = Mesh {
+            positions: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
+            triangles: Vec::new(),
+        };
+        assert_eq!(corners_only.bounds(), None);
+        // Nor has one whose only triangle names no corner that exists.
+        let nothing_named = Mesh {
+            positions: vec![[1.0, 2.0, 3.0]],
+            triangles: vec![[7, 8, 9]],
+        };
+        assert_eq!(nothing_named.bounds(), None);
+    }
+
+    /// A coordinate in use that is not a finite number: no bounds, and no
+    /// panic. The same value in a corner no triangle uses is not looked at.
+    #[test]
+    fn a_coordinate_that_is_not_a_number_leaves_no_bounds() {
+        let sound = box_mesh([0.0, 0.0, 0.0], [10.0, 20.0, 30.0]);
+        for broken in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut mesh = sound.clone();
+            mesh.positions[3][1] = broken;
+            assert_eq!(mesh.bounds(), None);
+
+            let mut unused = sound.clone();
+            unused.positions.push([broken, 0.0, 0.0]);
+            assert_eq!(unused.bounds(), Some(([0.0, 0.0, 0.0], [10.0, 20.0, 30.0])));
+        }
     }
 }

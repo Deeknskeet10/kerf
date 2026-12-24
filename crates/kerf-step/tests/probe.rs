@@ -29,6 +29,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use kerf_geom::MAX_COORDINATE_MM;
 use kerf_step::{BoxMm, StepError, write_box_with_cut};
 
 // ---------------------------------------------------------------------------
@@ -217,62 +218,100 @@ fn a_box_that_is_not_a_box_is_refused_before_opencascade() {
 /// from `f64::MIN` to `f64::MAX`, whose corners are finite and whose size
 /// overflows, and had not returned after five minutes. It threw nothing, so
 /// no handler could turn that into an error. The check therefore stops at
-/// the reach of `kerf-geom`'s solids:
+/// the reach of `kerf-geom`'s solids, `kerf_geom::MAX_COORDINATE_MM`. The
+/// limit is read from that constant here, as it is in the library, and is
+/// written as a number in neither.
 ///
-///   2^53 nm = 9,007,199,254,740,992 nm = 9,007,199,254.740992 mm
+/// Expected of every box here: `StepError::InvalidInput` that names the
+/// box, the limit and the axis, and no file.
 #[test]
 fn a_box_beyond_the_reach_of_kerfs_solids_is_refused() {
-    const REACH_MM: f64 = 9_007_199_254.740_992;
-    let folder = TemporaryFolder::new("reach");
-    let path = folder.0.join("reach.step");
+    let folder = TemporaryFolder::new("beyond");
+    let path = folder.0.join("beyond.step");
 
     // The case that hung.
     let everything = BoxMm {
         min: [f64::MIN; 3],
         max: [f64::MAX; 3],
     };
-    // One millimetre too far, along one axis only.
-    let just_outside = BoxMm {
+    // Just beyond: the very next float after the limit, along one axis
+    // only, with every other corner well inside. Once on the far side of
+    // the origin and once on the near side.
+    let one_step_too_far = BoxMm {
         min: [0.0, 0.0, 0.0],
-        max: [40.0, REACH_MM + 1.0, 100.0],
+        max: [40.0, MAX_COORDINATE_MM.next_up(), 100.0],
     };
-    let too_far = "lies more than 9007199254.740992 mm from the origin";
-    for (stock, cut, start) in [
-        (everything, CUT, format!("the stock {too_far} along X")),
-        (STOCK, everything, format!("the cut {too_far} along X")),
-        (just_outside, CUT, format!("the stock {too_far} along Y")),
+    let one_step_too_far_back = BoxMm {
+        min: [0.0, 0.0, -MAX_COORDINATE_MM.next_up()],
+        max: [40.0, 60.0, 100.0],
+    };
+    assert!(one_step_too_far.max[1] > MAX_COORDINATE_MM);
+    assert!(one_step_too_far_back.min[2] < -MAX_COORDINATE_MM);
+
+    for (stock, cut, name, axis) in [
+        (everything, CUT, "the stock", "X"),
+        (STOCK, everything, "the cut", "X"),
+        (one_step_too_far, CUT, "the stock", "Y"),
+        (STOCK, one_step_too_far, "the cut", "Y"),
+        (one_step_too_far_back, CUT, "the stock", "Z"),
     ] {
-        match write_box_with_cut(&path, stock, cut) {
-            Err(StepError::InvalidInput(reason)) => {
-                assert!(reason.starts_with(&start), "{reason}");
-            }
-            other => panic!("expected the input to be refused, got {other:?}"),
-        }
+        assert_eq!(
+            write_box_with_cut(&path, stock, cut),
+            Err(StepError::InvalidInput(format!(
+                "{name} lies more than {MAX_COORDINATE_MM} mm from the origin along {axis}, \
+                 which is further than a solid in Kerf can reach"
+            )))
+        );
         assert!(!path.exists());
     }
+}
 
-    // Right at the reach the same kind of shape still works. The stock is
-    // 40 x 60 x 100 mm with its far corner at the reach. The cut is a
-    // pocket 10 x 10 mm that starts 50 mm below the top and ends flush with
-    // it, because anything past the top would be beyond the reach:
-    //
-    //   40 x 60 x 100 - 10 x 10 x 50 = 240,000 - 5,000 = 235,000 mm3
-    //
-    // Floats are about 0.000002 mm apart out there, so each size is good
-    // to better than one part in ten million.
+/// The limit itself is allowed, so a box whose far corner lies exactly on it
+/// is just inside the reach.
+///
+/// The stock is 40 x 60 x 100 mm with its far corner at the limit on all
+/// three axes. The cut is a pocket 10 x 10 mm that starts 50 mm below the
+/// top and ends flush with it, because anything past the top would be
+/// beyond the reach:
+///
+///   40 x 60 x 100 - 10 x 10 x 50 = 240,000 - 5,000 = 235,000 mm3
+///
+/// Expected: a file is written, and OpenCASCADE's own measure of the solid
+/// is 235,000 mm3 within one part in a million.
+///
+/// This shows that the check lets a box at the limit through and that this
+/// one shape comes out with the hand volume. It is one shape. It is not a
+/// measure of how accurate OpenCASCADE is at that distance: the bound is
+/// there to rule out the hang and the overflow, and nothing more.
+#[test]
+fn a_box_just_inside_the_reach_of_kerfs_solids_is_written() {
+    let folder = TemporaryFolder::new("inside");
+    let path = folder.0.join("inside.step");
+    let limit = MAX_COORDINATE_MM;
+
     let far_stock = BoxMm {
-        min: [REACH_MM - 40.0, REACH_MM - 60.0, REACH_MM - 100.0],
-        max: [REACH_MM, REACH_MM, REACH_MM],
+        min: [limit - 40.0, limit - 60.0, limit - 100.0],
+        max: [limit, limit, limit],
     };
     let far_cut = BoxMm {
-        min: [REACH_MM - 30.0, REACH_MM - 40.0, REACH_MM - 50.0],
-        max: [REACH_MM - 20.0, REACH_MM - 30.0, REACH_MM],
+        min: [limit - 30.0, limit - 40.0, limit - 50.0],
+        max: [limit - 20.0, limit - 30.0, limit],
     };
+    // The hand arithmetic needs the sizes to be exactly what they are
+    // called. They are: floats this far out are 2^-32 mm apart, and a whole
+    // millimetre is a whole number of those steps, so no subtraction above
+    // rounds.
+    let sizes = |shape: BoxMm| [0, 1, 2].map(|axis| shape.max[axis] - shape.min[axis]);
+    assert_eq!(sizes(far_stock), [40.0, 60.0, 100.0]);
+    assert_eq!(sizes(far_cut), [10.0, 10.0, 50.0]);
+
     let volume = write_box_with_cut(&path, far_stock, far_cut).unwrap();
+
     assert!(
         (volume - 235_000.0).abs() <= RELATIVE_TOLERANCE * 235_000.0,
-        "OpenCASCADE measures {volume} mm3 at the reach, and the hand value is 235000 mm3"
+        "OpenCASCADE measures {volume} mm3 at the limit, and the hand value is 235000 mm3"
     );
+    assert!(path.exists());
 }
 
 /// The expectations handed to FreeCAD are the constants above, digit for
