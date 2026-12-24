@@ -26,6 +26,7 @@ kerf-geom.workspace = true
 kerf-render.workspace = true
 kerf-step.workspace = true
 png.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

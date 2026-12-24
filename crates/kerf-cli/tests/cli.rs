@@ -1,0 +1,542 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The program as a user runs it: its exit status, what it prints, and the
+//! files it writes.
+//!
+//! `src/main.rs` documents the exit status: 0 for done, 1 for a command that
+//! failed, 2 for a command line that could not be understood. A failure is
+//! one line on standard error, nothing on standard output, and no file.
+
+// The helpers below are not `#[test]` functions, so clippy.toml's exemption
+// for tests does not reach them.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// 25 December 2026, 00:00:00 UTC, in seconds since 1970.
+///
+/// From 1970 to 2026 is 56 years, 14 of them leap years (1972 to 2024):
+/// 56 x 365 + 14 = 20,454 days. January to November of 2026 add 334 days
+/// and the first 24 days of December 24 more: 20,812 days. 20,812 x 86,400
+/// = 1,798,156,800.
+const EPOCH: &str = "1798156800";
+
+/// A folder of one test's own, removed when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(test: &str) -> Self {
+        let folder =
+            std::env::temp_dir().join(format!("kerf-cli-test-{}-{test}", std::process::id()));
+        // Left over from a run that was killed.
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    /// The names of everything in the folder.
+    fn holds(&self) -> Vec<OsString> {
+        let mut names: Vec<_> = fs::read_dir(&self.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// One argument: text or a path.
+fn word(argument: impl Into<OsString>) -> OsString {
+    argument.into()
+}
+
+/// Runs the program with the time fixed.
+fn kerf_cli(arguments: &[OsString]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_kerf-cli"))
+        .args(arguments)
+        .env("SOURCE_DATE_EPOCH", EPOCH)
+        .output()
+        .unwrap()
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+/// Holds a run against what `src/main.rs` promises for a failure, and
+/// returns the one line it printed.
+fn failed_with(case: &str, output: &Output, status: i32, says: &str) -> String {
+    let (printed, complained) = (text(&output.stdout), text(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(status),
+        "{case}: exit status; it said: {complained}"
+    );
+    assert_eq!(
+        printed, "",
+        "{case}: a failure prints nothing on standard output"
+    );
+    assert!(
+        complained.ends_with('\n') && complained.trim_end().lines().count() == 1,
+        "{case}: a failure is one line, and this is: {complained:?}"
+    );
+    assert!(
+        complained.starts_with("kerf-cli: "),
+        "{case}: the line says who is speaking: {complained:?}"
+    );
+    assert!(
+        !complained.contains("panicked"),
+        "{case}: the program panicked: {complained}"
+    );
+    assert!(
+        complained.contains(says),
+        "{case}: expected the line to hold {says:?}, and it is: {complained:?}"
+    );
+    complained
+}
+
+/// What an export says and how it ends when this program was built without
+/// STEP export, or `otherwise` when it was built with it.
+fn step_says(otherwise: &'static str) -> &'static str {
+    if cfg!(feature = "step") {
+        otherwise
+    } else {
+        "STEP support was not built into this program"
+    }
+}
+
+/// The plan's bad inputs (`docs/milestone-0-plan.md`, section 6B), and a few
+/// more. Each must end with the documented status and one line, print no
+/// "panicked", and write nothing.
+#[test]
+fn every_bad_input_is_refused_in_one_line_and_writes_nothing() {
+    let scratch = Scratch::new("bad-inputs");
+    let step = scratch.file("out.step");
+    // A file is not a folder that can hold another file. This program is a
+    // file that is certainly there.
+    let inside_a_file = Path::new(env!("CARGO_BIN_EXE_kerf-cli")).join("out.png");
+    // No system this program is built for allows a file name of 300
+    // letters, so the picture is drawn and then cannot be written.
+    let name_too_long = scratch.file(&format!("{}.png", "a".repeat(300)));
+
+    let demo_step = |options: &[&str]| -> Vec<OsString> {
+        let mut arguments = vec![word("demo-step"), word(&step)];
+        arguments.extend(options.iter().map(word));
+        arguments
+    };
+
+    let cases: Vec<(&str, Vec<OsString>, i32, &str)> = vec![
+        (
+            "picture: missing output folder",
+            vec![word("shot"), word(scratch.file("no-such-folder/out.png"))],
+            1,
+            "does not exist",
+        ),
+        (
+            "picture: the output is a folder",
+            vec![word("shot"), word(&scratch.0)],
+            1,
+            "it is a folder",
+        ),
+        (
+            "picture: the output folder is a file",
+            vec![word("shot"), word(&inside_a_file)],
+            1,
+            "is not a folder",
+        ),
+        (
+            "picture: unwritable path",
+            vec![word("shot"), word(&name_too_long)],
+            1,
+            "cannot write",
+        ),
+        ("picture: no output named", vec![word("shot")], 2, "<OUT>"),
+        ("no command", vec![], 2, "no command was given"),
+        (
+            "unknown subcommand",
+            vec![word("frobnicate")],
+            2,
+            "frobnicate",
+        ),
+        (
+            "unknown option",
+            vec![word("shot"), word("--colour"), word(scratch.file("o.png"))],
+            2,
+            "--colour",
+        ),
+        (
+            "STEP: missing output folder",
+            vec![
+                word("demo-step"),
+                word(scratch.file("no-such-folder/out.step")),
+            ],
+            1,
+            "does not exist",
+        ),
+        (
+            "STEP: missing folder for the expectations",
+            vec![
+                word("demo-step"),
+                word(&step),
+                word("--expect"),
+                word(scratch.file("no-such-folder/expect.json")),
+            ],
+            1,
+            "does not exist",
+        ),
+        (
+            "STEP: a size of zero",
+            demo_step(&["--length", "0 in"]),
+            1,
+            "a size above zero",
+        ),
+        (
+            "STEP: a mortise of no length",
+            demo_step(&["--mortise-length", "0 mm"]),
+            1,
+            "a size above zero",
+        ),
+        (
+            "STEP: a negative size",
+            demo_step(&["--length", "-3 in"]),
+            2,
+            "-3 in",
+        ),
+        (
+            "STEP: a size that is not a length",
+            demo_step(&["--mortise-width", "wide"]),
+            2,
+            "wide",
+        ),
+        (
+            "STEP: a size with no unit",
+            demo_step(&["--length", "24"]),
+            2,
+            "--length",
+        ),
+        (
+            "STEP: a size too large to hold",
+            demo_step(&["--length", "99999999999999 in"]),
+            2,
+            "too large",
+        ),
+        (
+            // The mortise is as wide as the part, so it cuts it in two.
+            "STEP: a cut that splits the part",
+            demo_step(&["--mortise-width", "3 1/2 in"]),
+            1,
+            step_says("is in 2 pieces"),
+        ),
+        (
+            // The mortise is as wide as the part and runs from the bottom
+            // end to the tip of the tenon: 24 + 1 = 25 in.
+            "STEP: a cut that removes everything",
+            demo_step(&[
+                "--mortise-from",
+                "0 in",
+                "--mortise-length",
+                "25 in",
+                "--mortise-width",
+                "3 1/2 in",
+            ]),
+            1,
+            step_says("nothing is left"),
+        ),
+    ];
+    assert!(cases.len() >= 8, "the plan asks for eight bad inputs");
+
+    for (case, arguments, status, says) in &cases {
+        let output = kerf_cli(arguments);
+        failed_with(case, &output, *status, says);
+        assert_eq!(
+            scratch.holds(),
+            Vec::<OsString>::new(),
+            "{case}: wrote a file"
+        );
+    }
+}
+
+/// A time that is not a time is refused before anything is written, with
+/// the feature and without it.
+#[test]
+fn a_bad_source_date_epoch_is_refused() {
+    let scratch = Scratch::new("bad-epoch");
+    for epoch in ["yesterday", "-1", "253402300800", ""] {
+        let output = Command::new(env!("CARGO_BIN_EXE_kerf-cli"))
+            .arg("demo-step")
+            .arg(scratch.file("out.step"))
+            .env("SOURCE_DATE_EPOCH", epoch)
+            .output()
+            .unwrap();
+        failed_with(epoch, &output, 1, "SOURCE_DATE_EPOCH");
+        assert_eq!(
+            scratch.holds(),
+            Vec::<OsString>::new(),
+            "{epoch}: wrote a file"
+        );
+    }
+}
+
+/// A failed export leaves the file that was there as it was.
+#[test]
+fn a_failed_export_does_not_touch_the_file_it_was_to_replace() {
+    let scratch = Scratch::new("keeps-the-old-file");
+    let step = scratch.file("out.step");
+    fs::write(&step, "the export before this one").unwrap();
+
+    let output = kerf_cli(&[
+        word("demo-step"),
+        word(&step),
+        word("--mortise-width"),
+        word("3 1/2 in"),
+    ]);
+    failed_with("split", &output, 1, step_says("is in 2 pieces"));
+    assert_eq!(
+        fs::read_to_string(&step).unwrap(),
+        "the export before this one"
+    );
+}
+
+#[test]
+fn help_and_version_are_answers_and_not_mistakes() {
+    let help = kerf_cli(&[word("--help")]);
+    assert_eq!(help.status.code(), Some(0));
+    let shown = text(&help.stdout);
+    for command in ["shot", "demo-step", "demo-legs"] {
+        assert!(shown.contains(command), "{shown}");
+    }
+    assert_eq!(text(&help.stderr), "");
+
+    let version = kerf_cli(&[word("--version")]);
+    assert_eq!(version.status.code(), Some(0));
+    assert_eq!(
+        text(&version.stdout).trim_end(),
+        format!("kerf-cli {}", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+/// `shot` draws the demo part with no window and writes a PNG of the plan's
+/// size, 1280 x 720, and says which adapter drew it.
+///
+/// The colours are `docs/adr/0007-viewport-and-image-rule.md`'s: the
+/// background is sRGB (32, 36, 40), and the part is lighter than that in
+/// every channel. In the home view the part stands in the middle of the
+/// picture and the corners are empty.
+#[test]
+fn shot_writes_a_picture_of_the_part() {
+    let scratch = Scratch::new("shot");
+    let picture = scratch.file("out.png");
+
+    let output = kerf_cli(&[word("shot"), word(&picture)]);
+    let (printed, complained) = (text(&output.stdout), text(&output.stderr));
+    assert_eq!(output.status.code(), Some(0), "{complained}");
+    assert_eq!(complained, "");
+    assert_eq!(printed.trim_end().lines().count(), 1, "{printed}");
+    assert!(printed.contains("1280 x 720, drawn by "), "{printed}");
+    assert!(printed.contains("backend "), "{printed}");
+
+    let decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(&picture).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let frame = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!((frame.width, frame.height), (1280, 720));
+    assert_eq!(frame.color_type, png::ColorType::Rgba);
+    assert_eq!(frame.bit_depth, png::BitDepth::Eight);
+
+    let pixel = |x: usize, y: usize| -> [u8; 4] {
+        let at = 4 * (y * 1280 + x);
+        [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]]
+    };
+    // A graphics card may round a colour one step either way, so a pixel
+    // is the background if it is within 2 in every channel, the allowance
+    // the renderer's own tests use.
+    let background = [32_u8, 36, 40, 255];
+    let is_background = |found: [u8; 4]| {
+        found
+            .iter()
+            .zip(background)
+            .all(|(found, expected)| found.abs_diff(expected) <= 2)
+    };
+    for (x, y) in [(0, 0), (1279, 0), (0, 719), (1279, 719)] {
+        assert!(is_background(pixel(x, y)), "corner ({x}, {y})");
+    }
+    let middle = pixel(640, 360);
+    assert!(
+        middle[0] > 100 && middle[1] > 100 && middle[2] > 80 && middle[3] == 255,
+        "the middle of the picture is not the part: {middle:?}"
+    );
+    // The part is a narrow board on end: it fills some of the picture and
+    // far from all of it.
+    let of_the_part = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| !is_background(**pixel))
+        .count();
+    assert!(
+        (20_000..200_000).contains(&of_the_part),
+        "{of_the_part} of 921,600 pixels are not background"
+    );
+}
+
+/// Built without STEP export, the export commands say so and write nothing.
+#[cfg(not(feature = "step"))]
+#[test]
+fn without_step_built_in_an_export_says_so() {
+    let scratch = Scratch::new("no-step");
+    for command in ["demo-step", "demo-legs"] {
+        let output = kerf_cli(&[word(command), word(scratch.file("out.step"))]);
+        failed_with(command, &output, 1, step_says(""));
+        assert_eq!(scratch.holds(), Vec::<OsString>::new());
+    }
+}
+
+#[cfg(feature = "step")]
+mod with_step {
+    use super::*;
+
+    /// [`EPOCH`] as a STEP header writes it.
+    const EPOCH_AS_WRITTEN: &str = "2026-12-25T00:00:00";
+
+    /// How often `needle` is in `text`.
+    fn count(text: &str, needle: &str) -> usize {
+        text.matches(needle).count()
+    }
+
+    /// The plan's piece: 125.75 cubic inches = 2,060,673.298 mm3 and 15 flat
+    /// faces (the arithmetic is in `src/demo.rs`). The volume and the face
+    /// count in the line it prints are OpenCASCADE's, from the solid that
+    /// went into the file.
+    #[test]
+    fn demo_step_writes_the_plans_piece() {
+        let scratch = Scratch::new("demo-step");
+        let (step, expect) = (scratch.file("piece.step"), scratch.file("piece.json"));
+
+        let output = kerf_cli(&[
+            word("demo-step"),
+            word(&step),
+            word("--expect"),
+            word(&expect),
+        ]);
+        let (printed, complained) = (text(&output.stdout), text(&output.stderr));
+        assert_eq!(output.status.code(), Some(0), "{complained}");
+        assert_eq!(complained, "");
+        assert_eq!(printed.trim_end().lines().count(), 1, "{printed}");
+        assert!(
+            printed.contains("\"Demo part\" 2060673.298 mm3, 15 faces"),
+            "{printed}"
+        );
+
+        let file = fs::read_to_string(&step).unwrap();
+        assert!(file.starts_with("ISO-10303-21;"), "{}", &file[..40]);
+        assert!(file.trim_end().ends_with("END-ISO-10303-21;"));
+        assert!(file.is_ascii());
+        assert_eq!(count(&file, "PRODUCT('Demo part'"), 1);
+        assert_eq!(count(&file, "MANIFOLD_SOLID_BREP("), 1);
+        assert_eq!(count(&file, "ADVANCED_FACE("), 15);
+        assert!(file.contains(EPOCH_AS_WRITTEN), "the header's time");
+
+        let expected: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&expect).unwrap()).unwrap();
+        assert_eq!(expected["solids"][0]["name"], "Demo part");
+        assert_eq!(expected["solids"][0]["faces"], 15);
+        assert_eq!(scratch.holds().len(), 2);
+    }
+
+    /// The same input gives the same bytes, so a build can be checked by
+    /// building it twice.
+    #[test]
+    fn the_same_input_gives_the_same_file() {
+        let scratch = Scratch::new("same-bytes");
+        let (first, second) = (scratch.file("first.step"), scratch.file("second.step"));
+        for file in [&first, &second] {
+            let output = kerf_cli(&[word("demo-legs"), word(file)]);
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        }
+        assert_eq!(fs::read(&first).unwrap(), fs::read(&second).unwrap());
+    }
+
+    /// Without `SOURCE_DATE_EPOCH` the time comes from the clock: the header
+    /// holds some time in the form the file format asks for.
+    #[test]
+    fn without_a_fixed_time_the_clock_is_used() {
+        let scratch = Scratch::new("clock");
+        let step = scratch.file("piece.step");
+        let output = Command::new(env!("CARGO_BIN_EXE_kerf-cli"))
+            .arg("demo-step")
+            .arg(&step)
+            .env_remove("SOURCE_DATE_EPOCH")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+
+        let file = fs::read_to_string(&step).unwrap();
+        // 'YYYY-MM-DDTHH:MM:SS' is 19 characters between quotation marks.
+        let stamped = file.split('\'').any(|field| {
+            let bytes = field.as_bytes();
+            bytes.len() == 19
+                && bytes.iter().enumerate().all(|(at, byte)| match at {
+                    4 | 7 => *byte == b'-',
+                    10 => *byte == b'T',
+                    13 | 16 => *byte == b':',
+                    _ => byte.is_ascii_digit(),
+                })
+        });
+        assert!(stamped, "no time stamp in the header");
+        assert!(!file.contains(EPOCH_AS_WRITTEN));
+    }
+
+    /// Two parts of one name: both are in the file under that name, each a
+    /// solid of its own. A box of the stock's section 24 in long holds 126
+    /// cubic inches = 2,064,770.064 mm3 and has 6 faces.
+    #[test]
+    fn demo_legs_writes_two_parts_of_one_name() {
+        let scratch = Scratch::new("demo-legs");
+        let (step, expect) = (scratch.file("legs.step"), scratch.file("legs.json"));
+
+        let output = kerf_cli(&[
+            word("demo-legs"),
+            word(&step),
+            word("--expect"),
+            word(&expect),
+        ]);
+        let (printed, complained) = (text(&output.stdout), text(&output.stderr));
+        assert_eq!(output.status.code(), Some(0), "{complained}");
+        assert_eq!(complained, "");
+        assert_eq!(
+            count(&printed, "\"Leg\" 2064770.064 mm3, 6 faces"),
+            2,
+            "{printed}"
+        );
+
+        let file = fs::read_to_string(&step).unwrap();
+        assert_eq!(count(&file, "PRODUCT('Leg'"), 2);
+        assert_eq!(count(&file, "MANIFOLD_SOLID_BREP("), 2);
+        assert_eq!(count(&file, "ADVANCED_FACE("), 12);
+
+        let expected: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&expect).unwrap()).unwrap();
+        let names: Vec<_> = expected["solids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|solid| solid["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, ["Leg", "Leg001"]);
+    }
+}

@@ -400,7 +400,7 @@ fn each_rule_catches_a_planted_fault() {
     );
 }
 
-/// Source files under `crates/`, by the extensions that can carry a comment.
+/// Source files under `crates/`: see [`is_source_file`].
 fn source_files(folder: &Path, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(folder).expect("folder is readable") {
         let path = entry.expect("entry is readable").path();
@@ -408,13 +408,24 @@ fn source_files(folder: &Path, found: &mut Vec<PathBuf>) {
             if path.file_name().is_some_and(|name| name != "target") {
                 source_files(&path, found);
             }
-        } else if path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| ["rs", "cc", "cpp", "h", "hpp", "wgsl"].contains(&extension))
-        {
+        } else if is_source_file(&path) {
             found.push(path);
         }
+    }
+}
+
+/// True if `path` names a file that must carry the notice: code, shaders,
+/// scripts, and data files written by hand.
+///
+/// A data file is a source file too: the stock catalogue is as much Kerf's
+/// own work as its code. A crate's manifest is left out, since its `license`
+/// field says the same and the workspace test above reads that.
+fn is_source_file(path: &Path) -> bool {
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    match extension {
+        Some("rs" | "cc" | "cpp" | "h" | "hpp" | "wgsl" | "py") => true,
+        Some("toml") => path.file_name().is_some_and(|name| name != "Cargo.toml"),
+        _ => false,
     }
 }
 
@@ -450,6 +461,30 @@ fn every_source_file_carries_the_mpl_notice() {
     );
 }
 
+/// Code, shaders, scripts and hand-written data files must carry the notice.
+/// A crate's manifest and files that cannot hold a comment need not.
+#[test]
+fn the_notice_is_asked_of_code_scripts_and_data_files() {
+    for must in [
+        "crates/kerf-core/src/lib.rs",
+        "crates/kerf-step/cpp/shim.cc",
+        "crates/kerf-step/cpp/shim.h",
+        "crates/kerf-render/src/scene.wgsl",
+        "crates/kerf-step/tests/verify_step.py",
+        "crates/kerf-catalog/data/softwood.toml",
+    ] {
+        assert!(is_source_file(Path::new(must)), "{must}");
+    }
+    for need_not in [
+        "crates/kerf-core/Cargo.toml",
+        "crates/kerf-render/tests/reference/demo.png",
+        "crates/kerf-geom/tests/data/corpus.json",
+        "crates/kerf-core/README",
+    ] {
+        assert!(!is_source_file(Path::new(need_not)), "{need_not}");
+    }
+}
+
 #[test]
 fn the_notice_check_rejects_a_file_without_it() {
     assert!(starts_with_mpl_notice(
@@ -462,9 +497,15 @@ fn the_notice_check_rejects_a_file_without_it() {
          * License, v. 2.0. If a copy of the MPL was not distributed with this\n \
          * file, You can obtain one at https://mozilla.org/MPL/2.0/. */\n"
     ));
+    assert!(starts_with_mpl_notice(
+        "# This Source Code Form is subject to the terms of the Mozilla Public\n\
+         # License, v. 2.0. If a copy of the MPL was not distributed with this\n\
+         # file, You can obtain one at https://mozilla.org/MPL/2.0/.\n\n[sources]\n"
+    ));
     assert!(!starts_with_mpl_notice(
         "//! A module with no notice.\n\nfn main() {}\n"
     ));
+    assert!(!starts_with_mpl_notice("[sources]\nname = \"no notice\"\n"));
     assert!(!starts_with_mpl_notice(
         "// Licensed under the MIT license.\n"
     ));

@@ -1,0 +1,74 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Why a command failed.
+
+use std::io;
+use std::path::PathBuf;
+
+/// Why a command failed. Each is shown as one line and ends the program
+/// with exit status 1.
+#[derive(Debug, thiserror::Error)]
+pub enum CliError {
+    /// The stock catalogue built into the program does not load.
+    #[error("the built-in stock catalogue cannot be read: {0}")]
+    Catalog(#[from] kerf_catalog::CatalogError),
+    /// The catalogue has no stock of this name.
+    #[error("the stock catalogue has no \"{0}\"")]
+    NoSuchStock(&'static str),
+    /// A size that cannot make a part: zero, or out of reach.
+    #[error("the part cannot be built: {0}")]
+    Solid(#[from] kerf_geom::SolidError),
+    /// Two lengths whose sum does not fit.
+    #[error("the part cannot be built: its lengths add up to more than Kerf can hold")]
+    TooLong,
+    /// The boolean kernel could not work the part out.
+    #[error("the part's shape cannot be worked out: {0}")]
+    Kernel(#[from] kerf_geom::KernelError),
+    /// Nothing is left of a part that was to be drawn or measured.
+    #[error("nothing is left of the part \"{0}\"")]
+    NothingLeft(&'static str),
+    /// The picture could not be drawn.
+    #[error("the picture cannot be drawn: {0}")]
+    Render(#[from] kerf_render::RenderError),
+    /// The picture could not be turned into a PNG.
+    #[error("the picture cannot be written as a PNG: {0}")]
+    Png(#[from] png::EncodingError),
+    /// The STEP file could not be made.
+    #[error("{0}")]
+    Step(#[from] kerf_step::StepError),
+    /// `SOURCE_DATE_EPOCH` is set to something that is not a time.
+    #[error(
+        "SOURCE_DATE_EPOCH is \"{0}\", which is not a whole number of seconds since 1970 \
+         that falls before the year 10000"
+    )]
+    BadEpoch(String),
+    /// The folder a file was to go into does not exist.
+    #[error("cannot write {}: the folder {} does not exist", .file.display(), .folder.display())]
+    NoSuchFolder {
+        /// The file that was to be written.
+        file: PathBuf,
+        /// The folder it was to go into.
+        folder: PathBuf,
+    },
+    /// What a file was to go into is there, and is not a folder.
+    #[error("cannot write {}: {} is not a folder", .file.display(), .folder.display())]
+    NotAFolder {
+        /// The file that was to be written.
+        file: PathBuf,
+        /// What it was to go into.
+        folder: PathBuf,
+    },
+    /// The path a file was to be written to is a folder.
+    #[error("cannot write {}: it is a folder", .0.display())]
+    IsAFolder(PathBuf),
+    /// The file could not be written.
+    #[error("cannot write {}: {source}", .file.display())]
+    Write {
+        /// The file that was to be written.
+        file: PathBuf,
+        /// What the system said.
+        source: io::Error,
+    },
+}
