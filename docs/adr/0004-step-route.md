@@ -16,7 +16,8 @@ So `cadrum` was evaluated on paper and rejected. It was not built.
 
 - `kerf-step` holds **a C++ shim of our own**, bridged with the `cxx` crate and linked dynamically to the system's OpenCASCADE (nixpkgs' on Linux).
 - The shim is behind `kerf-step`'s `step` feature, off by default. Without it, export returns an error that says STEP support was not built. In milestone 0 the feature is built and tested on Linux only.
-- **Every bridge function returns a result**, so a C++ exception becomes a Rust error. A function that does not is a bug: an exception through it ends the process.
+- **Every bridge function returns a result, and the shim installs its own catch-all exception handler**, so a C++ exception becomes a Rust error. Both are needed. A bridge function that does not return a result lets an exception end the process. And `cxx` by default catches only `std::exception`, which OpenCASCADE's exceptions do not derive from: the first probe ran without the handler and the process aborted. Every bridge module must include the header that defines the handler.
+- **Every number is checked in Rust before it reaches C++**: finite, within the reach of Kerf's solids, sizes above zero. An exception can be caught but a hang cannot, and the probe found one (a box whose size overflows a float kept OpenCASCADE busy for five minutes).
 - `kerf-step` receives solids already converted to millimetres by `kerf-geom`, and rebuilds each part from its tree of simple shapes, so the file holds true flat faces and not triangles.
 - A placed part is named on both its instance and its prototype. OpenCASCADE stores a placed solid as a copy of a prototype, and a reader may show either name.
 - STEP export runs in the separate `kerf-cli` program, so a hard crash in C++ cannot take the app and the user's unsaved work with it.
