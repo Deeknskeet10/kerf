@@ -15,11 +15,14 @@ name = "kerf"
 path = "src/main.rs"
 
 [dependencies]
+clap.workspace = true
 eframe.workspace = true
 kerf-catalog.workspace = true
 kerf-core.workspace = true
 kerf-geom.workspace = true
 kerf-render.workspace = true
+png.workspace = true
+thiserror.workspace = true
 winit.workspace = true
 
 [dev-dependencies]

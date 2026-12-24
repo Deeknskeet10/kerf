@@ -7,6 +7,7 @@
 //! This crate depends on no other workspace crate. Lengths are whole
 //! nanometres and never floats; see `AGENTS.md`.
 
+pub mod demo;
 pub mod frame;
 mod length;
 

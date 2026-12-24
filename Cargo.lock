@@ -1740,12 +1740,15 @@ dependencies = [
 name = "kerf-app"
 version = "0.0.0"
 dependencies = [
+ "clap",
  "eframe",
  "egui_kittest",
  "kerf-catalog",
  "kerf-core",
  "kerf-geom",
  "kerf-render",
+ "png",
+ "thiserror 2.0.24",
  "winit",
 ]
 
