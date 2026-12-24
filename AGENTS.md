@@ -1,0 +1,62 @@
+# Kerf: instructions for coding agents
+
+Kerf (working name) is a native desktop app for designing woodworking projects by drag and drop. Rust workspace, egui and wgpu, packaged with Nix. Linux ships first; Windows and macOS must always compile.
+
+`docs/SPEC.md` holds the requirements and milestones. `docs/adr/` holds decisions already made. Read the ones that touch your task before changing code.
+
+## Commands
+
+Run inside `nix develop`. Milestone 0 creates these; keep this list correct.
+
+- `just check`: format check, clippy with warnings denied, all tests. Must pass before any commit.
+- `just run`: start the app
+- `just shot <project-file> <out.png>`: render a project without a window
+- `nix build` and `nix flake check`: the packaged build and its checks
+
+## Crate boundaries
+
+Dependencies point downward only. CI enforces this.
+
+| Crate | Owns | May depend on |
+| --- | --- | --- |
+| `kerf-app` | Windows, panels, tools, input | everything below |
+| `kerf-cli` | Headless validate, cut list, export, render | everything below except `kerf-app` |
+| `kerf-step` | STEP export, optional at build time | `kerf-joints`, `kerf-geom`, `kerf-core` |
+| `kerf-render` | wgpu viewport, picking, offscreen rendering | `kerf-geom`, `kerf-core` |
+| `kerf-io` | Project files, exports, cut lists, stock packing | `kerf-joints`, `kerf-geom`, `kerf-catalog`, `kerf-core` |
+| `kerf-joints` | Joint definitions and their registry | `kerf-geom`, `kerf-core` |
+| `kerf-geom` | Solids, the boolean kernel trait and its adapters | `kerf-core` |
+| `kerf-catalog` | Stock data files and their loader | `kerf-core` |
+| `kerf-core` | Units, parts, document, commands, undo | no workspace crate |
+
+## Rules
+
+- **Lengths are `Length`, an `i64` count of nanometres.** One 1/64 inch is exactly 396,875 nm, so inch and metric sizes are both exact. Convert to `f64` millimetres only inside `kerf-geom` and `kerf-render`. Never store a length as a float. Inches or metric is a display setting: format and parse through one shared module in `kerf-core`.
+- **The document stores intent; geometry is derived.** Save parts, joints and parameters. Never save or edit a mesh as the source of truth.
+- **Every document change goes through a `Command`** so that undo, redo and tests work the same way. UI code never mutates the document directly.
+- **Layers are for display and filtering only.** They never change geometry, joints or part sizes.
+- **A new joint must not need UI changes.** It declares its parameters, and the panel is built from that declaration.
+- **Only `kerf-geom` may name a boolean library**, and only `kerf-step` may name OpenCASCADE. Everyone else uses the kernel trait.
+- **Stock sizes live in data files, each with a source.** Never write a lumber dimension from memory into code or data.
+- **User input never panics.** Return a typed error and show it in the app. `unwrap` and `expect` are for tests and for invariants explained in a comment.
+- **Heavy geometry runs off the UI thread** and stale results are dropped.
+
+## Working method
+
+- For joints and cut lists, write the test first. The expected number comes from hand arithmetic shown in the test, not from running the code.
+- For anything visible, render it and look at the image before saying it works.
+- When a test fails, fix the cause. Do not loosen a tolerance, skip a test, or update a snapshot without saying so and why.
+- Record a decision that is hard to reverse as a short ADR: context, decision, consequences.
+- Check current crate documentation before using an API. egui and wgpu change between releases.
+- Keep commits small, with a message that says why. Do not push or publish unless asked.
+
+## Delegation
+
+- One writer per crate at a time. The main session defines shared types and traits first, and subagents build against them.
+- Run work in parallel only when the crates are different and the interface is already merged. Otherwise go one at a time.
+- Give a subagent the milestone, the files it may change, the interface it must meet, and the check that proves it is done.
+- A subagent that needs a change outside its crates stops and reports that need.
+
+## Licensing
+
+Kerf is MPL-2.0. Kumiki's library (`kumiki/`, `patterns/`, `docs/`) is also MPL-2.0, so code may be ported from it if the file keeps the MPL notice and credits the source. Kumiki's viewer (`kigumi/`) is under the Elastic License 2.0: do not copy or port anything from that folder.
