@@ -1,0 +1,19 @@
+[package]
+name = "kerf-render"
+description = "The wgpu viewport, picking and offscreen rendering for Kerf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+glam.workspace = true
+kerf-core.workspace = true
+kerf-geom.workspace = true
+pollster.workspace = true
+wgpu.workspace = true

@@ -1,0 +1,4 @@
+# Tests read data files, AGENTS.md and LICENSE from the tree, so every system
+# must check out the same bytes. Without this, Git for Windows turns line
+# endings into CRLF.
+* text=auto eol=lf

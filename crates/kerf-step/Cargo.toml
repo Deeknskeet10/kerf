@@ -1,0 +1,25 @@
+[package]
+name = "kerf-step"
+description = "STEP export through OpenCASCADE for Kerf, optional at build time"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Builds the C++ bridge to OpenCASCADE. Off by default, so the rest of the
+# workspace needs no C++ toolchain for this crate. Without it every export
+# returns an error that says STEP support was not built.
+step = ["dep:cxx", "dep:cxx-build"]
+
+[dependencies]
+cxx = { workspace = true, optional = true }
+kerf-core.workspace = true
+kerf-geom.workspace = true
+
+[build-dependencies]
+cxx-build = { workspace = true, optional = true }

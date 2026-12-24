@@ -1,0 +1,31 @@
+[package]
+name = "kerf-cli"
+description = "Headless validate, cut list, export and render for Kerf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "kerf-cli"
+path = "src/main.rs"
+
+[features]
+# STEP export. Needs OpenCASCADE at build time; see kerf-step.
+step = ["kerf-step/step"]
+
+[dependencies]
+clap.workspace = true
+kerf-catalog.workspace = true
+kerf-core.workspace = true
+kerf-geom.workspace = true
+kerf-render.workspace = true
+kerf-step.workspace = true
+png.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

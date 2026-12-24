@@ -1,0 +1,11 @@
+[package]
+name = "kerf-joints"
+description = "Joint definitions and their registry for Kerf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

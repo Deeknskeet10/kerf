@@ -1,0 +1,85 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+# The compiler nixpkgs 26.11 ships. rust-toolchain.toml names the same version
+# for rustup on Windows and macOS, and a flake check fails if the two differ.
+rust-version = "1.99"
+license = "MPL-2.0"
+publish = false
+
+[workspace.lints.rust]
+# kerf-step turns this off for its C++ bridge and nowhere else.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+# AGENTS.md: "unwrap and expect are for tests and for invariants explained in a
+# comment." Tests are exempt through clippy.toml. An invariant gets
+# #[expect(clippy::expect_used, reason = "...")] with the explanation in it.
+unwrap_used = "warn"
+expect_used = "warn"
+
+[workspace.dependencies]
+# Workspace crates. AGENTS.md holds the table of allowed dependencies, and
+# crates/kerf-cli/tests/layering.rs fails the build on any other edge.
+kerf-catalog = { path = "crates/kerf-catalog" }
+kerf-core = { path = "crates/kerf-core" }
+kerf-geom = { path = "crates/kerf-geom" }
+kerf-io = { path = "crates/kerf-io" }
+kerf-joints = { path = "crates/kerf-joints" }
+kerf-render = { path = "crates/kerf-render" }
+kerf-step = { path = "crates/kerf-step" }
+
+# UI. The egui family moves together, and wgpu and winit must be the versions
+# it uses: egui 0.38 is built on wgpu 30 although wgpu 31 exists. deny.toml
+# fails the build if a second version of any of them appears.
+eframe = { version = "=0.38.1", default-features = false, features = [
+    "accesskit",
+    "default_fonts",
+    "wayland",
+    "wgpu",
+    "x11",
+] }
+egui_kittest = { version = "=0.38.1", features = ["eframe", "snapshot", "wgpu"] }
+wgpu = { version = "30.0", default-features = false, features = [
+    "dx12",
+    "gles",
+    "metal",
+    "std",
+    "vulkan",
+    "wgsl",
+] }
+# Named only to restore winit's own defaults, which eframe's
+# default-features = false would otherwise drop. Without wayland-csd-adwaita a
+# window on GNOME gets a bare title bar with no title.
+winit = { version = "0.30.13", default-features = false, features = [
+    "rwh_06",
+    "wayland",
+    "wayland-csd-adwaita",
+    "wayland-dlopen",
+    "x11",
+] }
+
+# Boolean kernels. Only kerf-geom may name these. The parallel feature is off
+# because it downloads a threading library during the build.
+manifold3d = { version = "=0.5.1", default-features = false }
+boolmesh = "=0.2.3"
+
+# The C++ bridge to OpenCASCADE. Only kerf-step may name these.
+cxx = "1.0.206"
+cxx-build = "1.0.206"
+
+# Small, pure-Rust support crates.
+bytemuck = { version = "1.25", features = ["derive"] }
+clap = { version = "4.6", features = ["derive"] }
+# 0.32 is the version boolmesh uses, so the tests share one vector type.
+glam = "0.32"
+png = "0.18"
+pollster = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+toml = "1.2"

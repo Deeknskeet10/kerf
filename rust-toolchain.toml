@@ -1,0 +1,4 @@
+[toolchain]
+# Must equal the compiler in the pinned nixpkgs; a flake check compares them.
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]
