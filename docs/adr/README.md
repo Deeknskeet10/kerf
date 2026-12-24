@@ -10,3 +10,4 @@ One short file per decision that is hard to reverse: context, decision, conseque
 | [0004](0004-step-route.md) | How STEP files are written | Decided by the user; milestone 0's test confirms or reopens it |
 | [0005](0005-toolchain-and-pins.md) | The toolchain and what is pinned | Accepted |
 | [0006](0006-stock-data-sources.md) | Where stock sizes come from | Accepted |
+| [0007](0007-viewport-and-image-rule.md) | The viewport, linear light, adapter choice and the image rule | Accepted for the renderer; the app's half follows its test |
