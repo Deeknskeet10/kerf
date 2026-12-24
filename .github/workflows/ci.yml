@@ -5,10 +5,13 @@
 # One workflow, three systems.
 #
 #   linux    `nix flake check -L`, the same command as `just flake-check`:
-#            the package, format, clippy, tests (with STEP export), bans and
-#            the toolchain version.
-#   windows  `just check` with the toolchain rustup installs from
-#   macos    rust-toolchain.toml. No Nix and no STEP export there.
+#            the package, format, clippy, tests (with STEP export), bans,
+#            the toolchain version, the kernel test on corpus 1, the STEP
+#            files, the software render against its reference, and the
+#            programs' run paths.
+#   windows  `just check` and `just shot` with the toolchain rustup installs
+#   macos    from rust-toolchain.toml. The picture is checked for its size
+#            and uploaded. No Nix and no STEP export there.
 #
 # Rules: every job has a time limit, no job may fail softly, and third-party
 # actions are pinned to a full commit with the release in a comment.
@@ -61,19 +64,22 @@ jobs:
       # second part starts from the newest cache with the same first part, so
       # adding a check to the flake does not rebuild the dependencies.
       #
+      # Only the Nix recipes under nix/ are in the key. The reference picture
+      # and the scripts there are inputs of small checks that take seconds,
+      # and a change to one of them must not empty the cache.
+      #
       # If a cache ever turns out incomplete or too large, delete it under
       # Actions > Caches, or change "v1" below.
       - name: Restore and save the Nix store
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
-          primary-key: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock', 'nix/**', 'Cargo.lock', '**/Cargo.toml') }}-${{ hashFiles('flake.nix') }}
-          restore-prefixes-first-match: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock', 'nix/**', 'Cargo.lock', '**/Cargo.toml') }}-
+          primary-key: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock', 'nix/**/*.nix', 'Cargo.lock', '**/Cargo.toml') }}-${{ hashFiles('flake.nix') }}
+          restore-prefixes-first-match: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock', 'nix/**/*.nix', 'Cargo.lock', '**/Cargo.toml') }}-
 
+      # The software render and its comparison with the committed reference
+      # are two of these checks (`render` and `render-reference`).
       - name: Run every flake check
         run: nix flake check -L
-
-      # Later steps of milestone 0 build the software-rendered image here and
-      # upload it as an artifact.
 
   windows:
     name: Windows (just check)
@@ -125,13 +131,29 @@ jobs:
       - name: just check
         run: just check
 
-      # Later steps of milestone 0 add `just shot` and an artifact upload here.
+      # The demo part, drawn with no window by whatever adapter this runner
+      # has. `just shot` is a release build, so with an empty cache this step
+      # compiles kerf-cli's dependencies a second time.
+      - name: just shot
+        run: just shot shot-windows.png
+
+      # Read from the file, not from what the program said it wrote.
+      - name: The picture is a PNG of 1280 x 720
+        run: bash .github/scripts/png-size.sh shot-windows.png 1280 720
+
+      - name: Upload the picture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shot-windows
+          path: shot-windows.png
+          if-no-files-found: error
 
   macos:
     name: macOS (just check)
-    # Keep this job to one build, with no extra steps that compile. macOS
-    # runners are the scarce ones, and in a private repository one of their
-    # minutes is billed as ten Linux minutes.
+    # Two builds: the debug one of `just check` and the release one of
+    # `just shot`. Add no further step that compiles. macOS runners are the
+    # scarce ones, and in a private repository one of their minutes is billed
+    # as ten Linux minutes.
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -164,4 +186,15 @@ jobs:
       - name: just check
         run: just check
 
-      # Later steps of milestone 0 add `just shot` and an artifact upload here.
+      - name: just shot
+        run: just shot shot-macos.png
+
+      - name: The picture is a PNG of 1280 x 720
+        run: bash .github/scripts/png-size.sh shot-macos.png 1280 720
+
+      - name: Upload the picture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shot-macos
+          path: shot-macos.png
+          if-no-files-found: error

@@ -76,11 +76,15 @@
       appLibraryPath = lib.makeLibraryPath (gpuLibs ++ windowLibs);
 
       # The file names those crates open, per installed program. The
-      # `package-runpath` check requires every one of them to be found through
-      # the program's run path.
+      # `runpath-cli` and `runpath-app` checks require every one of them to
+      # be found through the program's run path. `runpath-cli` also watches
+      # kerf-cli run and fails on a name that is opened and is not found
+      # that way, so this list cannot fall behind for that program.
       gpuSonames = [
         "libvulkan.so.1"
+        # wgpu opens both names, one after the other.
         "libEGL.so.1"
+        "libEGL.so"
       ];
       windowSonames = [
         "libwayland-client.so.0"
@@ -174,14 +178,8 @@
       # A check that runs a script against the built package. The programs are
       # on PATH, the library path is empty so a missing run path entry cannot
       # hide, HOME is writable, and KERF_LAVAPIPE_ICD names the software Vulkan
-      # driver. A new check is one entry in `checks` below:
-      #
-      #   render = packageCheck "render" {
-      #     tools = [ pkgs.imagemagick ];
-      #     script = ''
-      #       VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" kerf-cli shot "$out/shot.png"
-      #     '';
-      #   };
+      # driver. `$out` is a folder. Where a check must say exactly what a
+      # program sees, it starts the program with `env -i`.
       packageCheck =
         name:
         {
@@ -202,6 +200,31 @@
             mkdir -p "$out"
             ${script}
           '';
+
+      # A shell function for the run path checks: every file name after the
+      # program must be in a folder of that program's run path.
+      requireInRunpath = ''
+        requireInRunpath() {
+          local program="$1" runpath soname dir found
+          shift
+          runpath="$(patchelf --print-rpath "$program")"
+          for soname in "$@"; do
+            found=""
+            while IFS= read -r -d : dir; do
+              if [ -e "$dir/$soname" ]; then
+                found="$dir"
+                break
+              fi
+            done <<< "$runpath:"
+            if [ -z "$found" ]; then
+              echo "error: $program: no run path entry holds $soname" >&2
+              echo "run path: $runpath" >&2
+              exit 1
+            fi
+            echo "$(basename "$program"): $soname -> $found"
+          done
+        }
+      '';
 
       checks = {
         # `nix build` itself: both programs, with the STEP feature.
@@ -274,39 +297,198 @@
               touch "$out"
             '';
 
-        # The installed programs start, and every library they open by name
-        # at run time is found through their own run path.
-        package-runpath = packageCheck "runpath" {
+        # Milestone 0, spike A (docs/milestone-0-plan.md, section 6A): the
+        # 1,000 sequences of corpus 1 on both kernels against the exact
+        # reference, in a release build. The program exits 0 only if every
+        # condition holds. Its table is this check's output. `just
+        # spike-kernels <table> --corpus-1-only` is the same run by hand, and
+        # without the last word it is the whole of section 6A.
+        #
+        # The table also holds the time each operation took, so two builds
+        # of this check agree in everything but those rows.
+        kernels = craneLib.mkCargoDerivation (
+          commonArgs
+          // {
+            inherit cargoArtifacts;
+            pnameSuffix = "-kernels";
+            doInstallCargoArtifacts = false;
+            # The same arguments as the dependency build, so that nothing
+            # but the workspace's own code is compiled here.
+            buildPhaseCargoCommand = ''
+              cargoWithProfile build ${commonArgs.cargoExtraArgs} --example spike_kernels
+            '';
+            doCheck = true;
+            checkPhaseCargoCommand = ''
+              "''${CARGO_TARGET_DIR:-target}/release/examples/spike_kernels" table.txt --corpus-1-only
+            '';
+            installPhaseCommand = ''
+              mkdir -p "$out"
+              cp table.txt "$out/table.txt"
+            '';
+          }
+        );
+
+        # Spike B (section 6B): "The export runs inside a Nix build and the
+        # file is that build's output." The packaged kerf-cli writes the
+        # jointed piece and the two legs named "Leg", each with what FreeCAD
+        # should find in it. `just spike-step` builds this and opens the
+        # files in FreeCAD; FreeCAD is not part of any flake check.
+        #
+        # stdenv sets SOURCE_DATE_EPOCH, and kerf-cli takes the time in the
+        # files' headers from it, so every build writes the same bytes.
+        step-export = packageCheck "step-export" {
+          script = ''
+            write() {
+              env -i SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" ${kerf}/bin/kerf-cli "$@"
+            }
+            write demo-step "$out/jointed.step" --expect "$out/jointed.expect.json"
+            write demo-legs "$out/legs.step" --expect "$out/legs.expect.json"
+
+            for piece in jointed legs; do
+              if [ "$(head -c 13 "$out/$piece.step")" != "ISO-10303-21;" ]; then
+                echo "error: $piece.step does not start as a STEP file does" >&2
+                exit 1
+              fi
+              if [ ! -s "$out/$piece.expect.json" ]; then
+                echo "error: $piece.expect.json is missing or empty" >&2
+                exit 1
+              fi
+            done
+          '';
+        };
+
+        # Spike C (section 6C), first step: the packaged `shot` on the flake's
+        # software driver, "with the library path empty and only the driver
+        # manifest set". `env -i` makes that literal: the program sees one
+        # variable. The check fails unless the picture was drawn through
+        # Vulkan by a CPU device, and if drawing it took over 10 seconds,
+        # start-up and the writing of the file included. The PNG is kept,
+        # beside the line the program printed.
+        #
+        # WGPU_BACKEND is not set here, although the `test` check sets it.
+        # The sandbox has no GPU and no OpenGL driver, so the software Vulkan
+        # driver is the only adapter there is. If that ever stops being true
+        # this check fails on the backend, which is what it is for.
+        render = packageCheck "render" {
+          script = ''
+            started="$(date +%s%N)"
+            status=0
+            timeout 60 env -i VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" \
+              ${kerf}/bin/kerf-cli shot "$out/shot.png" > "$out/said.txt" || status=$?
+            milliseconds=$(( ($(date +%s%N) - started) / 1000000 ))
+
+            cat "$out/said.txt"
+            echo "kerf-cli shot: exit $status after $milliseconds ms"
+            if [ "$status" -ne 0 ]; then
+              echo "error: kerf-cli shot failed" >&2
+              exit 1
+            fi
+            if ! grep -q -F 'backend Vulkan, type Cpu' "$out/said.txt"; then
+              echo "error: the picture was not drawn through Vulkan by a CPU device" >&2
+              exit 1
+            fi
+            if [ "$milliseconds" -gt 10000 ]; then
+              echo "error: the render took $milliseconds ms, and the limit is 10 seconds" >&2
+              exit 1
+            fi
+          '';
+        };
+
+        # Spike C, second step: that picture against the committed reference.
+        # "At most 0.1% of pixels may differ by more than 2/255": see
+        # nix/compare-images.py, which first runs its own tests of that rule.
+        #
+        # The reference is the picture this flake's software driver drew on
+        # the development machine. It is replaced only with the user's
+        # go-ahead (docs/milestone-0-plan.md, section 8).
+        render-reference =
+          pkgs.runCommand "kerf-check-render-reference"
+            {
+              nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pypng ])) ];
+              compare = ./nix/compare-images.py;
+              reference = ./nix/reference/shot.png;
+              picture = "${checks.render}/shot.png";
+            }
+            ''
+              python3 "$compare" --self-test
+              status=0
+              python3 "$compare" --size 1280 720 "$reference" "$picture" > found.txt || status=$?
+              cat found.txt
+              if [ "$status" -ne 0 ]; then
+                echo "error: $picture is not the reference picture nix/reference/shot.png (exit $status)" >&2
+                exit 1
+              fi
+              cp found.txt "$out"
+            '';
+
+        # Acceptance, "Packaging: the run-time search path of each binary
+        # lists the libraries it loads at run time", for kerf-cli.
+        #
+        # Three parts. The names the flake lists are in the run path. The
+        # program starts with nothing in its environment, so the libraries
+        # it is linked to are found as well. And the program is watched
+        # while it draws and exports: the loader writes down every file it
+        # is asked for and who asked, and each name that kerf-cli itself
+        # asked for must be in a folder of kerf-cli's run path. A library
+        # that another library opens (the Vulkan loader opens the driver) is
+        # that library's business and is not judged here.
+        runpath-cli = packageCheck "runpath-cli" {
           tools = [ pkgs.patchelf ];
           script = ''
-            requireInRunpath() {
-              local program="$1" runpath soname dir found
-              shift
-              runpath="$(patchelf --print-rpath "$program")"
-              for soname in "$@"; do
-                found=""
-                while IFS= read -r -d : dir; do
-                  if [ -e "$dir/$soname" ]; then
-                    found="$dir"
-                    break
-                  fi
-                done <<< "$runpath:"
-                if [ -z "$found" ]; then
-                  echo "error: $program: no run path entry holds $soname" >&2
-                  echo "run path: $runpath" >&2
-                  exit 1
-                fi
-                echo "$(basename "$program"): $soname -> $found"
-              done
-            }
+            ${requireInRunpath}
+            program=${kerf}/bin/kerf-cli
 
-            requireInRunpath ${kerf}/bin/kerf ${lib.escapeShellArgs (gpuSonames ++ windowSonames)}
-            requireInRunpath ${kerf}/bin/kerf-cli ${lib.escapeShellArgs gpuSonames}
+            echo "--- the names the flake lists"
+            requireInRunpath "$program" ${lib.escapeShellArgs gpuSonames}
 
-            # Starts and exits 0 with an empty library path. This proves the
-            # libraries it is linked to (not opened by name) are found too.
-            kerf-cli --help > /dev/null
+            echo "--- it starts with an empty environment"
+            env -i "$program" --help > /dev/null
             echo "kerf-cli --help: exit 0"
+
+            echo "--- the names kerf-cli opens while it works"
+            watched() {
+              env -i VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" \
+                LD_DEBUG=files LD_DEBUG_OUTPUT="$TMPDIR/loader" "$program" "$@"
+            }
+            watched shot "$TMPDIR/shot.png" > said.txt
+            cat said.txt
+            watched demo-step "$TMPDIR/jointed.step"
+            watched demo-legs "$TMPDIR/legs.step"
+
+            cat "$TMPDIR"/loader.* > loader.txt
+            grep -F "dynamically loaded by $program [" loader.txt \
+              | sed -E 's|^.*file=([^ ]+) \[.*$|\1|' | sort -u > opened.txt
+
+            # The picture came through Vulkan, so the record must show
+            # kerf-cli opening the Vulkan loader. If it does not, the record
+            # was not understood, and an empty list would pass anything.
+            if ! grep -q -F 'backend Vulkan' said.txt; then
+              echo "error: the picture was not drawn through Vulkan" >&2
+              exit 1
+            fi
+            if ! grep -q -x -F 'libvulkan.so.1' opened.txt; then
+              echo "error: the loader's record does not show kerf-cli opening libvulkan.so.1." >&2
+              echo "Its wording has changed; bring this check up to date." >&2
+              exit 1
+            fi
+
+            while IFS= read -r name; do
+              case "$name" in
+                */*) echo "kerf-cli: opens $name by its full path, which needs no run path" ;;
+                *) requireInRunpath "$program" "$name" ;;
+              esac
+            done < opened.txt
+            cp opened.txt "$out/opened.txt"
+          '';
+        };
+
+        # The same acceptance item for the app, so far by the flake's list
+        # only: the names winit and wgpu open are in kerf's run path.
+        runpath-app = packageCheck "runpath-app" {
+          tools = [ pkgs.patchelf ];
+          script = ''
+            ${requireInRunpath}
+            requireInRunpath ${kerf}/bin/kerf ${lib.escapeShellArgs (gpuSonames ++ windowSonames)}
           '';
         };
       };
@@ -342,6 +524,15 @@
         ];
 
         buildInputs = [ occt ];
+
+        # nixpkgs' compiler wrapper adds -D_FORTIFY_SOURCE to every C and C++
+        # compile. glibc's checks behind that macro need the optimiser, and a
+        # debug build compiles kerf-step's C++ bridge with -O0, so there the
+        # macro does nothing but make glibc warn on every file ("_FORTIFY_SOURCE
+        # requires compiling with optimization"). The shell leaves the macro
+        # out. This is the dev shell only: `nix build` and every flake check
+        # compile in their own derivations, with nixpkgs' full hardening.
+        hardeningDisable = [ "fortify" ];
 
         env = nativeEnv // {
           KERF_LAVAPIPE_ICD = lavapipeIcd;

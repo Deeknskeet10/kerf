@@ -2,9 +2,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Kerf's commands. Run them inside `nix develop` on Linux. `check`, `run` and
-# `shot` use only cargo, so they also work on Windows and macOS with plain
-# rustup; CI calls exactly these recipes there.
+# Kerf's commands. Run them inside `nix develop` on Linux. `check`, `run`,
+# `shot` and `spike-kernels` use only cargo, so they also work on Windows and
+# macOS with plain rustup; CI calls `check` and `shot` there.
 
 # On Windows, `just` looks for `sh` by default. PowerShell is always present.
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
@@ -40,6 +40,14 @@ deny:
 package *args:
     nix build --no-link --print-out-paths {{ args }}
 
-# Every flake check: the package, format, clippy, tests, bans, toolchain version.
+# Every flake check: package, format, clippy, tests, bans, toolchain, kernels, STEP files, the render and its reference, run paths.
 flake-check *args:
     nix flake check -L {{ args }}
+
+# The whole kernel test (plan 6A) in a release build; writes its table to the file. `--corpus-1-only` after the file runs the flake check's part.
+spike-kernels table *args:
+    cargo run --release --locked -p kerf-geom --example spike_kernels -- "{{ table }}" {{ args }}
+
+# Build the STEP files in Nix and open both in FreeCAD (plan 6B). Needs `freecadcmd` on PATH; not part of `just flake-check`.
+spike-step:
+    bash nix/spike-step.sh
