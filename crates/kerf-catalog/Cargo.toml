@@ -12,3 +12,6 @@ workspace = true
 
 [dependencies]
 kerf-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true

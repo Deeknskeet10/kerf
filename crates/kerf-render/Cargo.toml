@@ -16,4 +16,9 @@ glam.workspace = true
 kerf-core.workspace = true
 kerf-geom.workspace = true
 pollster.workspace = true
+thiserror.workspace = true
 wgpu.workspace = true
+
+[dev-dependencies]
+# Only so that a test can save the picture it drew for a person to look at.
+png.workspace = true
