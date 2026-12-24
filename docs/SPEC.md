@@ -129,9 +129,9 @@ Arrangement detection, joint trait and registry, generated parameter panel, live
 **Done when** every joint passes the contract suite; changing a leg's length updates its joints; an impossible joint explains itself; and adding one more joint changes only its own module, its tests and the registry.
 
 ### 3. Shop output
-Cut list grouped by species, stock and identical parts, with quantity, finished size, layer and part names. Shopping list with totals for each species, in pieces for dimension lumber, board feet for hardwood, and sheets for panels. A one-dimensional cutting layout with configurable saw kerf and available lengths. Cut list and shopping list export to CSV and printable PDF. Model export to STEP, STL and 3MF.
+Cut list grouped by species, stock and identical parts, with quantity, finished size, layer and part names. Shopping list with totals for each species, in pieces for dimension lumber, board feet for hardwood, and sheets for panels. A one-dimensional cutting layout with configurable saw kerf and available lengths. The saw kerf is the width of the blade, a project setting with a default of 1/8 in and a switch: on, the layout allows one blade width for every cut; off, it allows none, for a woodworker who allows for the blade at the saw by cutting on the waste side of the line (added by the user on 2026-12-24). The setting never changes a part's finished size. Cut list and shopping list export to CSV and printable PDF. Model export to STEP, STL and 3MF.
 
-**Done when** a hand-calculated reference project matches exactly, including tenon lengths, kerf and a total for each species in a mixed-wood design; no layout exceeds its board or mixes species; CSV opens correctly in a spreadsheet in both unit systems; and FreeCAD opens the STEP export with every part named, in place and the right volume.
+**Done when** a hand-calculated reference project matches exactly, including tenon lengths, kerf (with the allowance on and with it off) and a total for each species in a mixed-wood design; no layout exceeds its board or mixes species; CSV opens correctly in a spreadsheet in both unit systems; and FreeCAD opens the STEP export with every part named, in place and the right volume.
 
 ### 4. Joint breadth
 The milestone 4 joints, in small groups, each reviewed by `joinery-reviewer`.
