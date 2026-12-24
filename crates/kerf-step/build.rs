@@ -53,18 +53,28 @@ mod bridge {
     const LIBRARIES: &[(&str, &str)] = &[
         (
             "TKernel",
-            "handles, type descriptors, memory, Standard_Failure",
+            "handles, type descriptors, memory, text, Standard_Failure, Message",
         ),
-        ("TKMath", "TopLoc_Location, which every shape carries"),
+        ("TKMath", "TopLoc_Location, gp_Trsf, Bnd_Box"),
         ("TKG3d", "GProp_GProps, which holds the volume"),
-        ("TKBRep", "TopExp_Explorer"),
+        ("TKBRep", "TopExp, TopExp_Explorer, the shapes themselves"),
         (
             "TKTopAlgo",
-            "BRepCheck_Analyzer, BRepGProp, the base of the shape builders",
+            "BRepCheck, BRepGProp, BRepBndLib, BRepBuilderAPI",
         ),
-        ("TKPrim", "BRepPrimAPI_MakeBox"),
-        ("TKBO", "BRepAlgoAPI_Cut"),
-        ("TKDESTEP", "STEPControl_Writer"),
+        ("TKPrim", "BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism"),
+        ("TKBO", "BRepAlgoAPI_Fuse, _Cut and _Common"),
+        ("TKShHealing", "ShapeUpgrade_UnifySameDomain"),
+        ("TKLCAF", "TDocStd_Document, TDataStd_Name"),
+        ("TKXCAF", "XCAFDoc_DocumentTool, XCAFDoc_ShapeTool"),
+        (
+            "TKXSBase",
+            "Interface_InterfaceModel, to go through a STEP model's records",
+        ),
+        (
+            "TKDESTEP",
+            "STEPCAFControl_Writer, DESTEP_Parameters, APIHeaderSection_MakeHeader",
+        ),
     ];
 
     /// The folder named by `variable`, or a message that says what to set.

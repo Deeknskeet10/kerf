@@ -4,36 +4,86 @@
 
 //! STEP export. This is the only crate that names OpenCASCADE.
 //!
+//! [`export_step`] takes parts, each a tree of solids from `kerf-geom` with
+//! a name and a place to stand, and returns the text of one STEP file that
+//! holds them all, with what OpenCASCADE measured of each. It writes no
+//! file: the caller saves the text.
+//!
 //! The work is done by a small C++ shim over OpenCASCADE, behind the `step`
 //! feature (`docs/adr/0004-step-route.md`). Without the feature this crate
 //! holds no C++ and builds on every system, and every export returns
 //! [`StepError::NotBuilt`].
-//!
-//! What is here now is milestone 0's first test of that route: one box with
-//! a second box cut out of it, written as one solid. Named parts, placements
-//! and the tree of solids from `kerf-geom` come next and replace it.
 
 use std::fmt;
-use std::path::Path;
 
-#[cfg(feature = "step")]
-use kerf_geom::MAX_COORDINATE_MM;
+use kerf_geom::{RigidMm, SolidMm};
 
+// The checks need no OpenCASCADE, so their tests run without the feature
+// too.
+#[cfg(any(feature = "step", test))]
+mod check;
 #[cfg(feature = "step")]
 mod occt;
+#[cfg(any(feature = "step", test))]
+mod text;
 
-/// An axis-aligned box in millimetres, between two opposite corners.
-///
-/// A stand-in for `kerf-geom`'s tree of solids until this crate takes that.
+/// One part to write: a solid in the part's own frame, and where the part
+/// stands.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BoxMm {
-    /// The corner with the lowest X, Y and Z.
-    pub min: [f64; 3],
-    /// The corner with the highest X, Y and Z.
-    pub max: [f64; 3],
+pub struct StepPart<'a> {
+    /// The name a reader of the file shows for the part. Two parts may have
+    /// the same name.
+    ///
+    /// The file holds the name as it is given, whatever letters it is made
+    /// of. A name is refused only if it is empty or holds a control
+    /// character, such as a line break.
+    pub name: &'a str,
+    /// The part's solid, in the part's own frame, in millimetres.
+    pub solid: &'a SolidMm,
+    /// Where the part stands: the move from its own frame to the world.
+    pub placement: RigidMm,
 }
 
-/// Why no STEP file was written.
+/// What the file's header says. The caller chooses the time, so that the
+/// same input gives the same bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepHeader<'a> {
+    /// When the file was made, as a date and a time of day written
+    /// `YYYY-MM-DDTHH:MM:SS`, such as `2026-12-24T00:00:00`. Nothing else is
+    /// accepted: no time zone, no fractions of a second.
+    pub time_stamp: &'a str,
+}
+
+/// A STEP file, and what it holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StepFile {
+    /// The whole file.
+    pub text: String,
+    /// One report for each part, in the order the parts were given.
+    pub parts: Vec<PartReport>,
+}
+
+/// What OpenCASCADE measured of one part as it wrote it.
+///
+/// These are OpenCASCADE's own numbers for the solid in the file, there to
+/// be compared with what the caller expects. They are floats, and agree with
+/// hand arithmetic to many digits and not to the last.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PartReport {
+    /// The part's name, as it was given.
+    pub name: String,
+    /// The volume in cubic millimetres.
+    pub volume_mm3: f64,
+    /// How many faces the solid has. Coplanar faces that touch count as one.
+    pub faces: usize,
+    /// The corner of the bounding box with the lowest X, Y and Z, and the
+    /// one with the highest, in the world: after the part's placement.
+    pub bounds_mm: ([f64; 3], [f64; 3]),
+    /// The centre of mass, in the world.
+    pub centre_of_mass_mm: [f64; 3],
+}
+
+/// Why there is no STEP file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StepError {
@@ -43,6 +93,25 @@ pub enum StepError {
     /// The input was refused before it reached OpenCASCADE. The text says
     /// what is wrong with it.
     InvalidInput(String),
+    /// Nothing is left of a part: its cuts remove all of it.
+    EmptyPart {
+        /// The part's name.
+        part: String,
+    },
+    /// A part is in more than one piece.
+    SplitPart {
+        /// The part's name.
+        part: String,
+        /// How many solids OpenCASCADE made of it.
+        pieces: usize,
+    },
+    /// A part is one piece, and OpenCASCADE calls that piece invalid.
+    InvalidSolid {
+        /// The part's name.
+        part: String,
+        /// What OpenCASCADE objects to, in its own terms.
+        reason: String,
+    },
     /// OpenCASCADE threw an exception or reported a failure. The text is
     /// what it said.
     OpenCascade(String),
@@ -56,6 +125,19 @@ impl fmt::Display for StepError {
                  (it needs the `step` feature and OpenCASCADE)",
             ),
             Self::InvalidInput(reason) => write!(formatter, "cannot export to STEP: {reason}"),
+            Self::EmptyPart { part } => write!(
+                formatter,
+                "cannot export to STEP: nothing is left of the part `{part}`"
+            ),
+            Self::SplitPart { part, pieces } => write!(
+                formatter,
+                "cannot export to STEP: the part `{part}` is in {pieces} pieces, \
+                 and a part must be one piece"
+            ),
+            Self::InvalidSolid { part, reason } => write!(
+                formatter,
+                "cannot export to STEP: the part `{part}` is not a valid solid ({reason})"
+            ),
             Self::OpenCascade(message) => write!(formatter, "OpenCASCADE failed: {message}"),
         }
     }
@@ -63,74 +145,59 @@ impl fmt::Display for StepError {
 
 impl std::error::Error for StepError {}
 
-/// Cuts `cut` out of `stock` and writes the one solid that is left to `path`
-/// as a STEP file, in millimetres. Returns the volume of that solid in cubic
-/// millimetres, as OpenCASCADE measures it.
+/// Writes `parts` into one STEP file, in millimetres, and returns its text
+/// with a report on each part.
+///
+/// Nothing is written to disk and nothing is printed. The same parts and the
+/// same header give the same text, byte for byte.
+///
+/// Every kind of node in a [`SolidMm`] tree is taken. Each part must come
+/// out as exactly one valid solid. Its coplanar faces that touch are merged,
+/// so that a cut that ends in a face of the part leaves that face whole.
+/// Pieces that touch along an edge or at a corner only are separate pieces.
+/// A part with a closed hollow inside it is one solid, and is written.
+///
+/// # What the file holds
+///
+/// One assembly, named "Assembly", with each part as a component of it: a
+/// product with the part's solid in the part's own frame, used once in the
+/// assembly at the part's placement. The part's name is on both the product
+/// and its use, so that a reader shows it whichever of the two it takes its
+/// names from. Names are written by the rules of ISO 10303-21, so the file
+/// is plain ASCII whatever the names are. A reader that shows a tree, as
+/// FreeCAD does, shows the parts inside a group called "Assembly", and
+/// tells two parts of one name apart in its own way.
 ///
 /// # Errors
 ///
 /// - [`StepError::NotBuilt`] if the `step` feature is off, whatever the
 ///   input.
-/// - [`StepError::InvalidInput`] if a coordinate is not a finite number or
-///   lies further from the origin than [`kerf_geom::MAX_COORDINATE_MM`], a
-///   box has no size above zero along some axis, or `path` is not UTF-8.
-/// - [`StepError::OpenCascade`] if the cut does not leave exactly one valid
-///   solid, or the file cannot be written.
-pub fn write_box_with_cut(path: &Path, stock: BoxMm, cut: BoxMm) -> Result<f64, StepError> {
+/// - [`StepError::InvalidInput`] if there are no parts; a name is empty or
+///   holds a control character (see [`StepPart::name`]); a solid does not
+///   pass [`kerf_geom::check_tree`], which refuses a number that is not
+///   finite or lies beyond [`kerf_geom::MAX_COORDINATE_MM`], a tree nested
+///   deeper than [`kerf_geom::MAX_DEPTH`], and a shape with no size; a
+///   placement is not a rotation and a shift by the same rule; or the time
+///   stamp is not written as [`StepHeader::time_stamp`] says.
+/// - [`StepError::EmptyPart`] if nothing is left of a part.
+/// - [`StepError::SplitPart`] if a part is in more than one piece.
+/// - [`StepError::InvalidSolid`] if OpenCASCADE calls a part's one piece
+///   invalid.
+/// - [`StepError::OpenCascade`] if OpenCASCADE fails in any other way.
+///
+/// The first part at fault is the one reported. With any error there is no
+/// text at all.
+pub fn export_step(parts: &[StepPart<'_>], header: &StepHeader<'_>) -> Result<StepFile, StepError> {
     #[cfg(not(feature = "step"))]
     {
-        let _ = (path, stock, cut);
+        let _ = (parts, header);
         Err(StepError::NotBuilt)
     }
     #[cfg(feature = "step")]
     {
-        check_box("the stock", stock)?;
-        check_box("the cut", cut)?;
-        // OpenCASCADE takes a file name as UTF-8 text on every system.
-        let Some(path) = path.to_str() else {
-            return Err(StepError::InvalidInput(format!(
-                "the path `{}` is not UTF-8",
-                path.display()
-            )));
-        };
-        occt::write_box_cut(path, stock, cut)
+        check::input(parts, header)?;
+        occt::export(parts, header)
     }
-}
-
-/// Refuses a box that OpenCASCADE must not be given. A crash or a hang
-/// inside C++ cannot be caught, so input is checked on this side first.
-///
-/// "Finite" alone is not a safe rule. A box from `f64::MIN` to `f64::MAX`
-/// has finite corners and a size that overflows, and OpenCASCADE 7.9.3 was
-/// still working on it after five minutes. It threw nothing, so there was
-/// nothing to catch. So no coordinate may lie further from the origin than
-/// [`kerf_geom::MAX_COORDINATE_MM`], the reach of `kerf-geom`'s solids in
-/// the millimetres this crate is handed. That constant is the one place the
-/// limit is written as a float, and this crate converts nothing itself.
-///
-/// The bound rules out that hang and that overflow, and nothing more. It
-/// does not say how accurate OpenCASCADE is at that distance.
-#[cfg(feature = "step")]
-fn check_box(name: &str, shape: BoxMm) -> Result<(), StepError> {
-    for (axis, (low, high)) in ["X", "Y", "Z"].iter().zip(shape.min.iter().zip(shape.max)) {
-        if !low.is_finite() || !high.is_finite() {
-            return Err(StepError::InvalidInput(format!(
-                "{name} has a coordinate along {axis} that is not a finite number"
-            )));
-        }
-        if low.abs() > MAX_COORDINATE_MM || high.abs() > MAX_COORDINATE_MM {
-            return Err(StepError::InvalidInput(format!(
-                "{name} lies more than {MAX_COORDINATE_MM} mm from the origin along {axis}, \
-                 which is further than a solid in Kerf can reach"
-            )));
-        }
-        if high <= *low {
-            return Err(StepError::InvalidInput(format!(
-                "{name} needs a size above zero along {axis}, and runs from {low} mm to {high} mm"
-            )));
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -145,8 +212,31 @@ mod tests {
              (it needs the `step` feature and OpenCASCADE)"
         );
         assert_eq!(
-            StepError::InvalidInput("the path is not UTF-8".to_owned()).to_string(),
-            "cannot export to STEP: the path is not UTF-8"
+            StepError::InvalidInput("there are no parts".to_owned()).to_string(),
+            "cannot export to STEP: there are no parts"
+        );
+        assert_eq!(
+            StepError::EmptyPart {
+                part: "Rail".to_owned()
+            }
+            .to_string(),
+            "cannot export to STEP: nothing is left of the part `Rail`"
+        );
+        assert_eq!(
+            StepError::SplitPart {
+                part: "Rail".to_owned(),
+                pieces: 2
+            }
+            .to_string(),
+            "cannot export to STEP: the part `Rail` is in 2 pieces, and a part must be one piece"
+        );
+        assert_eq!(
+            StepError::InvalidSolid {
+                part: "Rail".to_owned(),
+                reason: "BRepCheck_NotClosed".to_owned()
+            }
+            .to_string(),
+            "cannot export to STEP: the part `Rail` is not a valid solid (BRepCheck_NotClosed)"
         );
         assert_eq!(
             StepError::OpenCascade("Standard_DomainError".to_owned()).to_string(),
@@ -155,20 +245,28 @@ mod tests {
     }
 
     /// Without the feature there is nothing to call, and the caller is told
-    /// so instead of getting a file.
+    /// so instead of getting a file. That holds whatever the input is: a
+    /// good part, and input that the built exporter would refuse.
     #[cfg(not(feature = "step"))]
     #[test]
     fn without_the_feature_every_export_says_it_was_not_built() {
-        let unit = BoxMm {
+        let unit = SolidMm::Cuboid {
             min: [0.0, 0.0, 0.0],
             max: [1.0, 1.0, 1.0],
         };
-        let path = std::env::temp_dir().join("kerf-step-not-built.step");
+        let good = StepPart {
+            name: "Block",
+            solid: &unit,
+            placement: RigidMm::IDENTITY,
+        };
+        let header = StepHeader {
+            time_stamp: "2026-12-24T00:00:00",
+        };
+        assert_eq!(export_step(&[good], &header), Err(StepError::NotBuilt));
 
-        assert_eq!(
-            write_box_with_cut(&path, unit, unit),
-            Err(StepError::NotBuilt)
-        );
-        assert!(!path.exists());
+        let not_a_time = StepHeader {
+            time_stamp: "yesterday",
+        };
+        assert_eq!(export_step(&[], &not_a_time), Err(StepError::NotBuilt));
     }
 }

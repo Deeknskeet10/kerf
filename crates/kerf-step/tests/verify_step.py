@@ -32,17 +32,26 @@ expect.json adds what the file must hold. Every key but "solids" is optional:
 
     {
       "rel_tol": 1e-6,       volume tolerance, relative (default 1e-6)
-      "abs_tol_mm": 0.001,   bounding box tolerance in mm (default 0.001)
+      "abs_tol_mm": 0.001,   tolerance in mm for the bounding box and the
+                             centre of mass (default 0.001)
       "solids": [
         {
           "name": "Leg",              the label FreeCAD shows
           "volume_mm3": 216000.0,
           "bbox_mm": [xmin, ymin, zmin, xmax, ymax, zmax],
+          "centre_of_mass_mm": [x, y, z],
           "faces": 11,
           "all_flat": true            every face is a plane
         }
       ]
     }
+
+Every length is where FreeCAD shows the solid: after the placement of the
+object and of every container it is in.
+
+The centre of mass is there because the other three cannot say where a cut
+is. A mortise at the wrong end of a part leaves the volume, the number of
+faces and the bounding box as they were, and moves the centre of mass.
 
 The file must hold exactly as many solid objects as "solids" lists. If every
 entry has a "name", entries are matched to objects by label, and the labels
@@ -80,7 +89,9 @@ def read_arguments():
     expect = None
     if len(arguments) == 2:
         try:
-            with open(arguments[1]) as handle:
+            # Said outright: with a clean environment Python would take the
+            # file for ASCII, and a name may hold any letter.
+            with open(arguments[1], encoding="utf-8") as handle:
                 expect = json.load(handle)
         except (OSError, ValueError) as error:
             raise CannotCheck("cannot read %s: %s" % (arguments[1], error))
@@ -103,6 +114,12 @@ def describe(obj):
         shape = shape.copy()
         shape.Placement = placement.multiply(obj.Placement.inverse()).multiply(shape.Placement)
     box = shape.BoundBox
+    # Only a solid has a centre of mass by volume. Anything else is reported
+    # as having none, and fails the check if one was expected.
+    centre = None
+    if len(shape.Solids) == 1:
+        point = shape.Solids[0].CenterOfMass
+        centre = [point.x, point.y, point.z]
     return {
         "name": obj.Name,
         "label": obj.Label,
@@ -119,6 +136,7 @@ def describe(obj):
         "volume_mm3": shape.Volume,
         "area_mm2": shape.Area,
         "bbox_mm": [box.XMin, box.YMin, box.ZMin, box.XMax, box.YMax, box.ZMax],
+        "centre_of_mass_mm": centre,
         "placement": {
             "base_mm": [placement.Base.x, placement.Base.y, placement.Base.z],
             "axis": [placement.Rotation.Axis.x, placement.Rotation.Axis.y, placement.Rotation.Axis.z],
@@ -164,6 +182,20 @@ def check_against(entry, solid, rel_tol, abs_tol_mm, failures):
                 "%s: bounding box %r, expected %r (off by %.3g mm, allowed %.3g mm)"
                 % (label, got, want, worst, abs_tol_mm)
             )
+    if "centre_of_mass_mm" in entry:
+        want = entry["centre_of_mass_mm"]
+        got = solid["centre_of_mass_mm"]
+        if got is None:
+            failures.append("%s: it has no centre of mass, expected %r" % (label, want))
+        elif len(want) != 3:
+            failures.append("%s: expect.json gives a centre of mass of %r" % (label, want))
+        else:
+            worst = max(abs(a - b) for a, b in zip(got, want))
+            if worst > abs_tol_mm:
+                failures.append(
+                    "%s: centre of mass %r, expected %r (off by %.3g mm, allowed %.3g mm)"
+                    % (label, got, want, worst, abs_tol_mm)
+                )
     if "faces" in entry and solid["n_faces"] != entry["faces"]:
         failures.append("%s: %d faces, expected %d" % (label, solid["n_faces"], entry["faces"]))
     if entry.get("all_flat") and solid["face_types"] != ["Plane"]:

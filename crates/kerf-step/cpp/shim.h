@@ -16,18 +16,30 @@
 
 namespace kerf_step {
 
-// Defined by the bridge in src/occt.rs.
-struct BoxMm;
+// Defined by the bridge in src/occt.rs, which also says what each field
+// means.
+struct Node;
+struct Part;
+struct Outcome;
 
-// Builds `stock`, cuts `cut` out of it, and writes what is left to `path` as
-// a STEP file in millimetres. Returns the volume of what is left, in cubic
-// millimetres, as OpenCASCADE measures it.
+// Builds every part from its tree of solids, checks that each is one valid
+// solid, and writes them all into one STEP file in millimetres. The file
+// comes back as text in the outcome: this function writes nothing to disk
+// and prints nothing.
 //
-// Throws if a box cannot be built, if the cut does not leave exactly one
-// valid solid, or if the file cannot be written. The bridge declares this
-// function as returning a Result, so whatever is thrown reaches Rust as an
-// error.
-double write_box_cut_step(const BoxMm &stock, const BoxMm &cut, rust::Str path);
+// `nodes` holds the trees of all the parts end to end, and each part says
+// which stretch of it is its own. A tree is in postfix order: every node
+// comes after the nodes it combines. `numbers` holds the coordinates the
+// nodes refer to.
+//
+// A part that is not one valid solid is reported in the outcome, and the
+// outcome then holds no text. Anything else that goes wrong is thrown. The
+// bridge declares this function as returning a Result, so whatever is thrown
+// reaches Rust as an error.
+Outcome export_step(rust::Slice<const Part> parts,
+                    rust::Slice<const Node> nodes,
+                    rust::Slice<const double> numbers, rust::Str assembly_name,
+                    rust::Str time_stamp);
 
 // A sentence for the exception being handled. Call it only inside a catch
 // block.
