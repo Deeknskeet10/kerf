@@ -1,0 +1,202 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The app's command line.
+//!
+//! The app needs no options to be used. The ones here let a start-up check
+//! run it without a hand on the mouse: close after so many frames, turn the
+//! view as a drag would, and save a picture of the window before and after.
+//!
+//! A command line that cannot be read ends the program with status 2 and
+//! the reader's own message. That is `clap`'s doing, in [`Cli::parse`].
+
+use std::path::PathBuf;
+
+use clap::Parser;
+
+use crate::orbit::Drag;
+
+/// The heading the options are listed under in `--help`.
+const CHECKS: &str = "For checking the app";
+
+/// The app's command line.
+#[derive(Debug, Clone, PartialEq, Parser)]
+#[command(
+    name = "kerf",
+    about = "Kerf: design woodworking projects by drag and drop."
+)]
+pub struct Cli {
+    /// Close the window by itself once this many frames have been shown and
+    /// every picture asked for below has been saved
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u64).range(1..),
+        help_heading = CHECKS
+    )]
+    pub exit_after_frames: Option<u64>,
+
+    /// Save a picture of the window to this PNG file, once the view has
+    /// stopped changing size and before any --drag
+    #[arg(long, value_name = "FILE", help_heading = CHECKS)]
+    pub picture_before: Option<PathBuf>,
+
+    /// Turn the view as dragging the pointer would: this many pixels to the
+    /// right and down. "-60,20" is 60 to the left and 20 down
+    #[arg(
+        long,
+        value_name = "RIGHT,DOWN",
+        value_parser = parse_drag,
+        allow_hyphen_values = true,
+        help_heading = CHECKS
+    )]
+    pub drag: Option<Drag>,
+
+    /// Save a picture of the window to this PNG file after the --drag
+    #[arg(long, value_name = "FILE", requires = "drag", help_heading = CHECKS)]
+    pub picture_after: Option<PathBuf>,
+}
+
+/// Reads `RIGHT,DOWN`: two numbers of pixels.
+fn parse_drag(text: &str) -> Result<Drag, String> {
+    let (right, down) = text
+        .split_once(',')
+        .ok_or_else(|| "write two numbers with a comma between them, such as 60,-20".to_owned())?;
+    Ok(Drag {
+        right: parse_pixels(right, "to the right")?,
+        down: parse_pixels(down, "down")?,
+    })
+}
+
+/// Reads one number of pixels. Only a real number will do: the view cannot
+/// be turned by "nan" or by "inf".
+fn parse_pixels(text: &str, which_way: &str) -> Result<f64, String> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|pixels| pixels.is_finite())
+        .ok_or_else(|| format!("\"{text}\" is not a number of pixels {which_way}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory as _;
+    use clap::error::ErrorKind;
+
+    use super::*;
+
+    fn read(arguments: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(std::iter::once("kerf").chain(arguments.iter().copied()))
+    }
+
+    /// `clap`'s own check that the options do not contradict each other.
+    #[test]
+    fn the_command_line_is_well_formed() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn with_no_options_the_app_just_opens() {
+        assert_eq!(
+            read(&[]).expect("no options is a good command line"),
+            Cli {
+                exit_after_frames: None,
+                picture_before: None,
+                drag: None,
+                picture_after: None,
+            }
+        );
+    }
+
+    #[test]
+    fn every_option_is_read() {
+        let cli = read(&[
+            "--exit-after-frames",
+            "30",
+            "--picture-before",
+            "before.png",
+            "--drag",
+            "-60,20",
+            "--picture-after",
+            "after.png",
+        ])
+        .expect("a good command line");
+        assert_eq!(
+            cli,
+            Cli {
+                exit_after_frames: Some(30),
+                picture_before: Some(PathBuf::from("before.png")),
+                drag: Some(Drag {
+                    right: -60.0,
+                    down: 20.0
+                }),
+                picture_after: Some(PathBuf::from("after.png")),
+            }
+        );
+    }
+
+    #[test]
+    fn a_drag_is_two_numbers_of_pixels() {
+        for (text, right, down) in [
+            ("60,-20", 60.0, -20.0),
+            ("-60,20", -60.0, 20.0),
+            ("0,0", 0.0, 0.0),
+            ("12.5, 3", 12.5, 3.0),
+        ] {
+            assert_eq!(
+                read(&["--drag", text]).expect("a good drag").drag,
+                Some(Drag { right, down }),
+                "{text}"
+            );
+        }
+    }
+
+    /// Every one of these ends the program with status 2 and a message,
+    /// before a window opens.
+    #[test]
+    fn a_bad_command_line_is_refused_with_status_2() {
+        let bad: [&[&str]; 12] = [
+            &["--exit-after-frames"],
+            &["--exit-after-frames", "0"],
+            &["--exit-after-frames", "-3"],
+            &["--exit-after-frames", "many"],
+            &["--drag", "60"],
+            &["--drag", "sixty,20"],
+            &["--drag", "nan,0"],
+            &["--drag", "0,inf"],
+            &["--picture-after", "after.png"],
+            &["--no-such-option"],
+            &["a-file-the-app-cannot-open-yet.kerf"],
+            &["--picture-before"],
+        ];
+        for arguments in bad {
+            let error = read(arguments).expect_err("a bad command line");
+            assert_eq!(error.exit_code(), 2, "{arguments:?}: {error}");
+            assert!(error.use_stderr(), "{arguments:?}");
+        }
+    }
+
+    /// Asking for help is not a mistake: status 0, on standard output.
+    #[test]
+    fn help_is_not_an_error() {
+        let help = read(&["--help"]).expect_err("help is reported through an error value");
+        assert_eq!(help.kind(), ErrorKind::DisplayHelp);
+        assert_eq!(help.exit_code(), 0);
+        assert!(!help.use_stderr());
+
+        let text = help.to_string();
+        for option in [
+            "--exit-after-frames <N>",
+            "--picture-before <FILE>",
+            "--drag <RIGHT,DOWN>",
+            "--picture-after <FILE>",
+            CHECKS,
+        ] {
+            assert!(
+                text.contains(option),
+                "help does not show {option}:\n{text}"
+            );
+        }
+    }
+}
