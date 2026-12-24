@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use kerf_geom::Mesh;
 
-use crate::adapter::choose_adapter;
 use crate::error::one_line;
 use crate::renderer::{PassSetup, SceneRenderer, TARGET_FORMAT, guarded};
 use crate::scene::drawable;
@@ -82,13 +81,29 @@ pub struct Rendered {
 /// with a depth buffer and four samples per pixel averaged in linear light.
 /// No display is needed.
 ///
-/// The adapter is chosen as the app chooses its own, by
-/// [`crate::choose_adapter`]: through Vulkan, Metal or Direct3D 12 if the
-/// machine has such an adapter, a GPU before a software driver, and through
-/// OpenGL only if there is nothing else. The graphics library's own
-/// environment variables apply: `WGPU_BACKEND` and `WGPU_POWER_PREF`, and on
-/// Linux the Vulkan loader's `VK_DRIVER_FILES`, which is how Kerf's checks
-/// pick the software driver. [`Rendered::adapter`] says which adapter drew.
+/// The adapter is the one the graphics library picks when it is asked the
+/// way the app's window library asks it, so the app and the command line
+/// draw with the same adapter wherever that adapter can show the app's
+/// window. The library is offered every adapter the machine has through
+/// Vulkan, Metal, Direct3D 12 and OpenGL, and picks by kind first: a
+/// separate GPU, then a GPU that shares the processor's memory, then the
+/// rest, and a software driver last. Between two of one kind it takes
+/// Vulkan, Metal or Direct3D 12 before OpenGL.
+///
+/// So a GPU that has only an OpenGL driver is used ahead of a software
+/// Vulkan driver. That is on purpose. Many Linux systems install Mesa's
+/// software Vulkan driver beside the real drivers, and on such a system an
+/// older GPU with no Vulkan driver of its own must still do the drawing, not
+/// leave it to the processor.
+///
+/// The graphics library's environment variables apply. `WGPU_BACKEND` names
+/// the interfaces that may be used. `WGPU_POWER_PREF=low` puts the GPU that
+/// shares memory first, and `none` takes the adapters as they come,
+/// whatever their kind. On Linux the Vulkan loader's `VK_DRIVER_FILES` names
+/// the Vulkan drivers. A run that must be drawn by the software Vulkan
+/// driver, as Kerf's checks are, sets `VK_DRIVER_FILES` to that driver and
+/// also `WGPU_BACKEND=vulkan`: the first alone leaves a GPU's OpenGL driver
+/// ahead of it. [`Rendered::adapter`] says which adapter drew.
 ///
 /// # Errors
 ///
@@ -178,9 +193,9 @@ pub(crate) struct Headless {
 }
 
 impl Headless {
-    /// The graphics library, set up as the app sets it up: Vulkan, Metal and
-    /// Direct3D 12, and OpenGL for machines that have none of those, unless
-    /// `WGPU_BACKEND` says otherwise.
+    /// The graphics library, set up as the app's window library sets it up:
+    /// with Vulkan, Metal, Direct3D 12 and OpenGL, unless `WGPU_BACKEND` names
+    /// others.
     pub(crate) fn instance() -> wgpu::Instance {
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         descriptor.backends =
@@ -190,23 +205,25 @@ impl Headless {
         wgpu::Instance::new(descriptor)
     }
 
-    /// Finds an adapter and starts it, with the features every adapter has
-    /// and nothing more.
+    /// Takes the adapter the graphics library picks and starts it, with the
+    /// features every adapter has and nothing more.
+    ///
+    /// The request is the one the app's window library makes, less the
+    /// window, so that both get the same adapter. [`render_offscreen`] says
+    /// how the library picks.
     pub(crate) fn new() -> Result<Self, RenderError> {
         let instance = Self::instance();
-        let offered = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
-        let adapter = match choose_adapter(&offered) {
-            Some(adapter) => adapter,
-            // Nothing was offered. Asking the library for an adapter gets
-            // its account of why: which drivers it could not load.
-            None => pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::None,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-                apply_limit_buckets: false,
-            }))
-            .map_err(|error| RenderError::NoAdapter(one_line(&error)))?,
-        };
+        let adapter =
+            pollster::block_on(
+                instance.request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::from_env()
+                        .unwrap_or(wgpu::PowerPreference::HighPerformance),
+                    force_fallback_adapter: false,
+                    compatible_surface: None,
+                    apply_limit_buckets: false,
+                }),
+            )
+            .map_err(|error| RenderError::NoAdapter(one_line(&error)))?;
         let report = AdapterReport::from(&adapter.get_info());
 
         // The limits every adapter has by default. An OpenGL adapter often

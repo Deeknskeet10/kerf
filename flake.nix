@@ -232,9 +232,15 @@
             # Vulkan driver. VK_DRIVER_FILES is set here and not by the tests:
             # changing the environment from Rust is unsafe code, which the
             # workspace denies.
+            #
+            # WGPU_BACKEND keeps the choice to Vulkan adapters. The renderer
+            # takes a GPU's OpenGL driver ahead of a software Vulkan driver,
+            # which is right for a user and wrong for a check that must
+            # give the same picture on every machine.
             env = nativeEnv // {
               KERF_LAVAPIPE_ICD = lavapipeIcd;
               VK_DRIVER_FILES = lavapipeIcd;
+              WGPU_BACKEND = "vulkan";
               LD_LIBRARY_PATH = appLibraryPath;
             };
           }

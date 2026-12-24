@@ -21,11 +21,11 @@ use glam::DVec3;
 use kerf_geom::Mesh;
 
 use super::*;
-use crate::Backend;
 use crate::camera::Sight;
 use crate::light::Look;
 use crate::renderer::Averaging;
 use crate::test_shapes::{box_mesh, together};
+use crate::{Backend, DeviceType};
 
 /// The size the milestone 0 plan fixes for the offscreen picture.
 const SIZE: ImageSize = ImageSize {
@@ -172,10 +172,14 @@ fn save_for_a_look(image: &Image, name: &str) {
     writer.finish().unwrap();
 }
 
-/// True if this run was told to draw with Mesa's software Vulkan driver and
-/// nothing else. The flake's `test` check does that, and so does
-/// `VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" cargo test` in the dev shell. The
-/// tests only read these variables: setting one from Rust is unsafe code.
+/// True if this run named Mesa's software Vulkan driver as the only Vulkan
+/// driver: `VK_DRIVER_FILES` is the path in `KERF_LAVAPIPE_ICD`.
+///
+/// Kerf's checks set that, and `WGPU_BACKEND=vulkan` with it, so that their
+/// pictures are drawn by that driver and no other. In the dev shell the same
+/// run is `VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" WGPU_BACKEND=vulkan cargo
+/// test`. The tests only read these variables: setting one from Rust is
+/// unsafe code.
 fn software_vulkan_was_asked_for() -> bool {
     match (
         std::env::var_os("VK_DRIVER_FILES"),
@@ -190,58 +194,80 @@ fn software_vulkan_was_asked_for() -> bool {
 // The adapter
 // ---------------------------------------------------------------------------
 
-/// Says which driver draws the pictures in this run, which adapters the
-/// machine offered, and which one the graphics library would have picked by
-/// itself.
+/// Says which adapters the machine offered and which of them draws the
+/// pictures in this run.
 ///
-/// Where the run asked for the software Vulkan driver, anything else fails:
-/// a picture that quietly came from a GPU, or from the GPU's `OpenGL` driver
-/// because the library ranks any GPU above any software driver, must not
-/// pass for a software Vulkan one.
+/// Where the run named Mesa's software Vulkan driver, any other adapter
+/// fails the test: a picture that quietly came from a GPU must not pass for
+/// a software Vulkan one. Naming the driver in `VK_DRIVER_FILES` is not
+/// enough for that on a machine whose GPU has an `OpenGL` driver, because a
+/// GPU comes before a software driver. The message says what else to set.
+///
+/// The graphics library does the picking, and the app relies on how it
+/// picks: a GPU before a software driver, so that a GPU with only an
+/// `OpenGL` driver is used ahead of a software Vulkan driver, and between
+/// two adapters of one kind Vulkan, Metal or Direct3D 12 before `OpenGL`.
+/// Both are checked here against what was offered, so that a release of the
+/// library that picks another way is noticed.
 #[test]
 fn the_adapter_that_draws_is_reported() {
     let instance = Headless::instance();
-    let offered = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
+    let offered: Vec<AdapterReport> =
+        pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+            .iter()
+            .map(|adapter| AdapterReport::from(&adapter.get_info()))
+            .collect();
     for (place, adapter) in offered.iter().enumerate() {
         report(&format!(
-            "kerf-render offered {} of {}: {}",
+            "kerf-render offered {} of {}: {adapter}",
             place + 1,
-            offered.len(),
-            AdapterReport::from(&adapter.get_info())
+            offered.len()
         ));
     }
-    let library = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference:
-            wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance),
-        force_fallback_adapter: false,
-        compatible_surface: None,
-        apply_limit_buckets: false,
-    }))
-    .map(|adapter| AdapterReport::from(&adapter.get_info()));
-    report(&format!(
-        "kerf-render the library alone would pick: {}",
-        library.as_ref().map_or_else(one_line, ToString::to_string)
-    ));
 
     let gpu = Headless::new().unwrap();
-    report(&format!("kerf-render adapter: {}", gpu.adapter));
+    let picked = &gpu.adapter;
+    report(&format!("kerf-render adapter: {picked}"));
 
-    assert!(!gpu.adapter.name.is_empty());
-    // OpenGL only when the machine offers nothing else.
-    let something_else = offered
-        .iter()
-        .any(|adapter| adapter.get_info().backend != wgpu::Backend::Gl);
-    assert_eq!(
-        gpu.adapter.backend == Backend::Gl,
-        !something_else,
-        "{}",
-        gpu.adapter
+    assert!(!picked.name.is_empty());
+    assert!(
+        offered.contains(picked),
+        "the adapter that draws was not among those offered: {picked}"
     );
     if software_vulkan_was_asked_for() {
         assert!(
-            gpu.adapter.is_software_vulkan(),
-            "VK_DRIVER_FILES names Mesa's software Vulkan driver, but the adapter is: {}",
-            gpu.adapter
+            picked.is_software_vulkan(),
+            "VK_DRIVER_FILES names Mesa's software Vulkan driver, but the adapter that draws \
+             is: {picked}. A GPU's OpenGL driver comes before a software Vulkan driver. \
+             Set WGPU_BACKEND=vulkan as well, so that only Vulkan adapters are offered."
+        );
+    }
+
+    // With `WGPU_POWER_PREF=none` the library takes the adapters as they
+    // come, and neither rule below is promised.
+    if wgpu::PowerPreference::from_env() == Some(wgpu::PowerPreference::None) {
+        return;
+    }
+    let is_a_gpu = |adapter: &AdapterReport| {
+        matches!(
+            adapter.device_type,
+            DeviceType::IntegratedGpu | DeviceType::DiscreteGpu
+        )
+    };
+    if offered.iter().any(is_a_gpu) {
+        assert!(
+            is_a_gpu(picked),
+            "a GPU was offered, but the adapter that draws is: {picked}"
+        );
+    }
+    if picked.backend == Backend::Gl {
+        let same_kind_without_opengl = offered.iter().find(|adapter| {
+            adapter.backend != Backend::Gl && adapter.device_type == picked.device_type
+        });
+        assert_eq!(
+            same_kind_without_opengl, None,
+            "an adapter of the same kind was offered without OpenGL, \
+             but the adapter that draws is: {picked}"
         );
     }
 }

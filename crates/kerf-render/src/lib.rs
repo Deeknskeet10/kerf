@@ -35,7 +35,7 @@ mod scene;
 #[cfg(test)]
 mod test_shapes;
 
-pub use adapter::{AdapterReport, Backend, DeviceType, choose_adapter};
+pub use adapter::{AdapterReport, Backend, DeviceType};
 pub use camera::Camera;
 pub use error::RenderError;
 pub use offscreen::{Image, ImageSize, Rendered, render_offscreen};
