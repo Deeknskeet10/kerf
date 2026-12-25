@@ -40,7 +40,7 @@ deny:
 package *args:
     nix build --no-link --print-out-paths {{ args }}
 
-# Every flake check: package, format, clippy, tests, bans, toolchain, kernels, STEP files, the render and its reference, run paths.
+# Every flake check: package, format, clippy, tests, bans, toolchain, kernels, STEP files, the render and its reference, the app's start under X11 and Wayland, run paths, the desktop entry.
 flake-check *args:
     nix flake check -L {{ args }}
 

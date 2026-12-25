@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+  Kerf's icon: a board with a saw cut, a kerf, part of the way through it.
+  Drawn by hand for this project. The colours are the app's own: the part
+  colour (230, 205, 160) and the viewport's background (32, 36, 40).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Kerf</title>
+
+  <!-- The background, so the board shows on a light panel and on a dark one. -->
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="#202428"/>
+
+  <g transform="translate(0 -4)">
+    <!-- The board: its top, its front and its right end, lit from the upper left. -->
+    <polygon points="10,62 30,40 118,40 98,62" fill="#f1dfba"/>
+    <rect x="10" y="62" width="88" height="22" fill="#e6cda0"/>
+    <polygon points="98,62 118,40 118,62 98,84" fill="#b59a6c"/>
+
+    <!-- The grain, along the board. -->
+    <path d="M28 47 H60 M75 47 H107 M21 55 H53 M68 55 H100" fill="none" stroke="#dcc79c" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M15 70 H45 M63 70 H93 M15 78 H93" fill="none" stroke="#cdb183" stroke-width="1.5" stroke-linecap="round"/>
+
+    <!-- The kerf: across the top, and two thirds of the way down the front. -->
+    <polygon points="50,62 70,40 78,40 58,62" fill="#202428"/>
+    <rect x="50" y="62" width="8" height="14" fill="#202428"/>
+
+    <!-- Sawdust under the cut. -->
+    <circle cx="44" cy="97" r="2.5" fill="#f1dfba"/>
+    <circle cx="54" cy="103" r="2" fill="#f1dfba"/>
+    <circle cx="64" cy="96" r="2.5" fill="#f1dfba"/>
+  </g>
+</svg>

@@ -1,0 +1,27 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Kerf's desktop entry, installed as share/applications/kerf.desktop.
+#
+# A desktop matches a window to this entry by the window's app id, which is
+# "kerf" (APP_ID in crates/kerf-app/src/main.rs): on Wayland through this
+# file's name, on X11 through StartupWMClass. The flake's `desktop-entry`
+# check fails if the three stop agreeing.
+#
+# There is no MimeType line yet: the project file's type arrives with the
+# file format in milestone 1.
+
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Kerf
+GenericName=Woodworking Design
+Comment=Design woodworking projects by drag and drop
+Exec=kerf
+Icon=kerf
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;
+Keywords=woodworking;joinery;furniture;carpentry;CAD;
+StartupNotify=true
+StartupWMClass=kerf

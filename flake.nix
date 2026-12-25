@@ -77,9 +77,13 @@
 
       # The file names those crates open, per installed program. The
       # `runpath-cli` and `runpath-app` checks require every one of them to
-      # be found through the program's run path. `runpath-cli` also watches
-      # kerf-cli run and fails on a name that is opened and is not found
-      # that way, so this list cannot fall behind for that program.
+      # be found through the program's run path. Both checks also watch the
+      # program run and fail on a name that it opens and that is not found
+      # that way.
+      #
+      # For the app the list still matters beside the watching. The Wayland
+      # compositor of the checks has no keyboard and no pointer, so the app
+      # never opens there what it opens for those (libxkbcommon, for one).
       gpuSonames = [
         "libvulkan.so.1"
         # wgpu opens both names, one after the other.
@@ -152,6 +156,13 @@
           # The tests run in their own check.
           doCheck = false;
 
+          # The desktop entry and the icon, for menus and launchers. The
+          # `desktop-entry` check validates what lands here.
+          postInstall = ''
+            install -D -m 644 ${./packaging/linux/kerf.desktop} "$out/share/applications/kerf.desktop"
+            install -D -m 644 ${./packaging/linux/kerf.svg} "$out/share/icons/hicolor/scalable/apps/kerf.svg"
+          '';
+
           # winit and wgpu open their libraries by name at run time. Record
           # where those are in each program's run path, so the installed
           # programs need no environment and no wrapper script. This must
@@ -223,6 +234,211 @@
             fi
             echo "$(basename "$program"): $soname -> $found"
           done
+        }
+      '';
+
+      # Shell functions for the checks that start the packaged app. Beside
+      # the package those checks need a display server that draws to no
+      # screen: Xvfb for X11, and for Wayland cage, on wlroots' headless
+      # backend with its software renderer. (cage brings a third of what
+      # weston brings into the store.)
+      #
+      # `runApp` holds one run of the app against the plan's rule for
+      # "Starts" (docs/milestone-0-plan.md, section 6D): exit status 0 within
+      # 60 seconds, 30 frames shown, and none of three phrases in the error
+      # output. A missing library does not make the app print those phrases:
+      # it ends with status 1 and a line of its own, or it draws through
+      # another driver. So the line the app prints is held to its form, to
+      # the count of frames and to the adapter as well.
+      #
+      # The app has no time limit of its own. A window that the display
+      # server never shows gets no frames, and then the 60 seconds are all
+      # that ends the run.
+      startApp = ''
+        appProgram=${kerf}/bin/kerf
+
+        # When a check fails, its log also gets what the display servers
+        # said. stdenv runs these hooks when a build ends with an error.
+        showDisplayServers() {
+          local log
+          for log in x11-server.log wayland-compositor.log; do
+            if [ -s "$log" ]; then
+              echo "--- $log"
+              cat "$log"
+            fi
+          done
+        }
+        failureHooks+=(showDisplayServers)
+
+        # Starts a headless X11 server and sets `display` to its address.
+        startX11() {
+          # The server keeps its socket here, and makes the folder itself
+          # only when it runs as root.
+          mkdir -p /tmp/.X11-unix
+          Xvfb -displayfd 3 -screen 0 1600x1000x24 -nolisten tcp \
+            3> x11-display.txt > x11-server.log 2>&1 &
+          x11Server=$!
+          for _ in $(seq 300); do
+            [ -s x11-display.txt ] && break
+            sleep 0.1
+          done
+          if [ ! -s x11-display.txt ]; then
+            echo "error: the X11 server was not ready after 30 seconds" >&2
+            exit 1
+          fi
+          display=":$(cat x11-display.txt)"
+          echo "X11 server ready on display $display"
+        }
+
+        stopX11() {
+          kill "$x11Server" 2> /dev/null || true
+          wait "$x11Server" || true
+        }
+
+        # Starts a Wayland compositor with one output of 1280 x 720 that is
+        # shown nowhere, and sets `waylandDisplay` to its socket's name and
+        # `waylandRuntime` to the folder the socket is in. The compositor
+        # runs for as long as the command it was given, which writes down
+        # its own process number and the socket's name and then waits. The
+        # name is written last, because the name is what is waited for here.
+        startWayland() {
+          waylandRuntime="$TMPDIR/wayland-runtime"
+          mkdir -m 700 "$waylandRuntime"
+          XDG_RUNTIME_DIR="$waylandRuntime" \
+            WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+            cage -- sh -c 'echo "$$" > wayland-holder.txt; echo "$WAYLAND_DISPLAY" > wayland-display.txt; exec sleep infinity' \
+            > wayland-compositor.log 2>&1 &
+          waylandCompositor=$!
+          for _ in $(seq 300); do
+            [ -s wayland-display.txt ] && break
+            sleep 0.1
+          done
+          if [ ! -s wayland-display.txt ]; then
+            echo "error: the Wayland compositor was not ready after 30 seconds" >&2
+            exit 1
+          fi
+          waylandDisplay="$(cat wayland-display.txt)"
+          echo "Wayland compositor ready on $waylandRuntime/$waylandDisplay"
+        }
+
+        # The compositor ends when the command it was given ends. Asked to
+        # stop before that, it waits for the command for ever, so the
+        # command is stopped and not the compositor. A compositor that is
+        # still there 10 seconds later is killed, so that the check ends.
+        stopWayland() {
+          kill "$(cat wayland-holder.txt)" 2> /dev/null || true
+          for _ in $(seq 100); do
+            kill -0 "$waylandCompositor" 2> /dev/null || break
+            sleep 0.1
+          done
+          if kill -KILL "$waylandCompositor" 2> /dev/null; then
+            echo "the Wayland compositor did not end by itself and was killed"
+          fi
+          wait "$waylandCompositor" || true
+        }
+
+        # Runs the app with nothing in its environment but the variables
+        # given before `--`, prints what it said, and holds the run against
+        # the rule above. The app's arguments must ask for 30 frames.
+        #
+        #   runApp <label> VARIABLE=value... -- <arguments of kerf>...
+        runApp() {
+          local label="$1" status=0 started milliseconds lines frames phrase
+          local -a environment=()
+          shift
+          while [ "$1" != "--" ]; do
+            environment+=("$1")
+            shift
+          done
+          shift
+
+          started="$(date +%s%N)"
+          timeout --kill-after=5 60 env -i "''${environment[@]}" "$appProgram" "$@" \
+            > "$label.out" 2> "$label.err" || status=$?
+          milliseconds=$(( ($(date +%s%N) - started) / 1000000 ))
+
+          echo "--- $label: kerf $*"
+          echo "--- $label: standard output"
+          cat "$label.out"
+          echo "--- $label: error output"
+          cat "$label.err"
+          echo "--- $label: exit status $status after $milliseconds ms"
+
+          if [ "$status" -eq 124 ] || { [ "$status" -eq 137 ] && [ "$milliseconds" -ge 60000 ]; }; then
+            echo "error: $label: the app was still running after 60 seconds and was stopped." >&2
+            echo "It said nothing about that itself: a window that the display server never shows gets no frames." >&2
+            exit 1
+          fi
+          if [ "$status" -ne 0 ]; then
+            echo "error: $label: the app ended with status $status" >&2
+            exit 1
+          fi
+          lines="$(grep -c "" "$label.out" || true)"
+          if [ "$lines" -ne 1 ]; then
+            echo "error: $label: standard output must be exactly one line, and it has $lines" >&2
+            exit 1
+          fi
+          if ! grep -q -x -E 'kerf: showed [0-9]+ frames, drawn by .+' "$label.out"; then
+            echo "error: $label: the line on standard output is not \"kerf: showed <M> frames, drawn by <adapter>\"" >&2
+            exit 1
+          fi
+          frames="$(sed -E 's/^kerf: showed ([0-9]+) frames, .*$/\1/' "$label.out")"
+          if [ "$frames" -lt 30 ]; then
+            echo "error: $label: the app showed $frames frames, and 30 are required" >&2
+            exit 1
+          fi
+          if ! grep -q -F 'backend Vulkan, type Cpu' "$label.out"; then
+            echo "error: $label: the window was not drawn through Vulkan by a CPU device" >&2
+            exit 1
+          fi
+          for phrase in "panicked" "Found no drivers" "cannot open shared object"; do
+            if grep -q -F "$phrase" "$label.err"; then
+              echo "error: $label: the error output holds \"$phrase\"" >&2
+              exit 1
+            fi
+          done
+        }
+
+        # The app's two pictures of its own window, before and after a drag,
+        # kept in `$out` for a person to look at. They are compared with
+        # nothing that is committed. Each must be a PNG, and the drag must
+        # have changed the picture.
+        #
+        #   runAppForPictures <label> VARIABLE=value...
+        runAppForPictures() {
+          local label="$1" picture
+          shift
+          runApp "$label" "$@" -- --exit-after-frames 30 \
+            --picture-before "$out/before.png" --drag 60,20 --picture-after "$out/after.png"
+          for picture in before after; do
+            if [ "$(head -c 8 "$out/$picture.png" | od -An -v -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
+              echo "error: $label: $picture.png is missing or is not a PNG" >&2
+              exit 1
+            fi
+          done
+          if cmp -s "$out/before.png" "$out/after.png"; then
+            echo "error: $label: the picture after the drag is the picture before it, byte for byte" >&2
+            exit 1
+          fi
+          echo "--- $label: wrote $out/before.png and $out/after.png, and they differ"
+        }
+      '';
+
+      # A shell function for the run path checks: the names a program itself
+      # asked the loader for, read from the loader's record of one or more
+      # runs (LD_DEBUG=files). The loader writes a line of this kind only
+      # when it has to go and look for the file, so a name that another
+      # library had already brought in does not appear.
+      #
+      #   openedBy <program> <record file>...
+      openedBy = ''
+        openedBy() {
+          local program="$1"
+          shift
+          # grep ends with status 1 when it finds nothing, which is an
+          # answer here and not a failure: the caller judges an empty list.
+          cat "$@" | { grep -F "dynamically loaded by $program [" || true; } \
+            | sed -E 's|^.*file=([^ ]+) \[.*$|\1|' | sort -u
         }
       '';
 
@@ -436,6 +652,7 @@
           tools = [ pkgs.patchelf ];
           script = ''
             ${requireInRunpath}
+            ${openedBy}
             program=${kerf}/bin/kerf-cli
 
             echo "--- the names the flake lists"
@@ -455,9 +672,7 @@
             watched demo-step "$TMPDIR/jointed.step"
             watched demo-legs "$TMPDIR/legs.step"
 
-            cat "$TMPDIR"/loader.* > loader.txt
-            grep -F "dynamically loaded by $program [" loader.txt \
-              | sed -E 's|^.*file=([^ ]+) \[.*$|\1|' | sort -u > opened.txt
+            openedBy "$program" "$TMPDIR"/loader.* > opened.txt
 
             # The picture came through Vulkan, so the record must show
             # kerf-cli opening the Vulkan loader. If it does not, the record
@@ -482,15 +697,227 @@
           '';
         };
 
-        # The same acceptance item for the app, so far by the flake's list
-        # only: the names winit and wgpu open are in kerf's run path.
+        # The same acceptance item for the app, in the same three parts. The
+        # app is watched while it shows 30 frames, once under the X11 server
+        # and once under the Wayland compositor, and each name that kerf
+        # itself asked the loader for must be in a folder of kerf's run
+        # path.
         runpath-app = packageCheck "runpath-app" {
-          tools = [ pkgs.patchelf ];
+          tools = [
+            pkgs.patchelf
+            pkgs.xvfb
+            pkgs.cage
+          ];
           script = ''
             ${requireInRunpath}
-            requireInRunpath ${kerf}/bin/kerf ${lib.escapeShellArgs (gpuSonames ++ windowSonames)}
+            ${openedBy}
+            ${startApp}
+
+            echo "--- the names the flake lists"
+            requireInRunpath "$appProgram" ${lib.escapeShellArgs (gpuSonames ++ windowSonames)}
+
+            echo "--- it starts with an empty environment"
+            env -i "$appProgram" --help > /dev/null
+            echo "kerf --help: exit 0"
+
+            echo "--- the names kerf opens under X11"
+            startX11
+            runApp watched-x11 DISPLAY="$display" VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" \
+              LD_DEBUG=files LD_DEBUG_OUTPUT="$TMPDIR/loader-x11" -- --exit-after-frames 30
+            stopX11
+            openedBy "$appProgram" "$TMPDIR"/loader-x11.* > opened-x11.txt
+
+            echo "--- the names kerf opens under Wayland"
+            startWayland
+            runApp watched-wayland WAYLAND_DISPLAY="$waylandDisplay" XDG_RUNTIME_DIR="$waylandRuntime" \
+              VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" \
+              LD_DEBUG=files LD_DEBUG_OUTPUT="$TMPDIR/loader-wayland" -- --exit-after-frames 30
+            stopWayland
+            openedBy "$appProgram" "$TMPDIR"/loader-wayland.* > opened-wayland.txt
+
+            # Each run drew through Vulkan in a window of that display
+            # server, so its record must show kerf opening the Vulkan loader
+            # and that server's client library. If it does not, the record
+            # was not understood, and an empty list would pass anything.
+            requireRecorded() {
+              local record="$1" name
+              shift
+              for name in "$@"; do
+                if ! grep -q -x -F "$name" "$record"; then
+                  echo "error: the loader's record $record does not show kerf opening $name." >&2
+                  echo "Its wording has changed; bring this check up to date." >&2
+                  exit 1
+                fi
+              done
+            }
+            requireRecorded opened-x11.txt libvulkan.so.1 libX11.so.6
+            requireRecorded opened-wayland.txt libvulkan.so.1 libwayland-client.so.0
+
+            for server in x11 wayland; do
+              echo "--- under $server"
+              while IFS= read -r name; do
+                case "$name" in
+                  */*) echo "kerf: opens $name by its full path, which needs no run path" ;;
+                  *) requireInRunpath "$appProgram" "$name" ;;
+                esac
+              done < "opened-$server.txt"
+              cp "opened-$server.txt" "$out/opened-$server.txt"
+            done
           '';
         };
+
+        # Spike D, "Starts" (section 6D), under X11: the packaged app with
+        # `--exit-after-frames 30` under an X11 server, with the Wayland
+        # variable unset. `env -i` gives the app two variables and no more:
+        # the display and the software driver's manifest. So the library
+        # path is empty, and a library missing from the package cannot hide.
+        # `startApp` above has the rule the run is held to.
+        #
+        # A second run saves the app's own pictures of its window before and
+        # after a drag. They are kept as `before.png` and `after.png`.
+        start-x11 = packageCheck "start-x11" {
+          tools = [ pkgs.xvfb ];
+          script = ''
+            ${startApp}
+            startX11
+            runApp start DISPLAY="$display" VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" \
+              -- --exit-after-frames 30
+            runAppForPictures pictures DISPLAY="$display" VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD"
+            stopX11
+            cp start.out "$out/said.txt"
+          '';
+        };
+
+        # The same under a Wayland compositor that draws to no screen, with
+        # the X11 variable unset. The app gets three variables: the socket's
+        # name, the folder the socket is in, and the driver's manifest.
+        #
+        # The pictures are 1280 x 685 here and 1280 x 800 under X11. There
+        # the window has the size the app asks for. Here the compositor
+        # gives the window its one output of 1280 x 720, and the app draws
+        # its own title bar of 35 pixels in that, as it does under any
+        # compositor that leaves the title bar to the program.
+        start-wayland = packageCheck "start-wayland" {
+          tools = [ pkgs.cage ];
+          script = ''
+            ${startApp}
+            startWayland
+            runApp start WAYLAND_DISPLAY="$waylandDisplay" XDG_RUNTIME_DIR="$waylandRuntime" \
+              VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" -- --exit-after-frames 30
+            runAppForPictures pictures WAYLAND_DISPLAY="$waylandDisplay" \
+              XDG_RUNTIME_DIR="$waylandRuntime" VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD"
+            stopWayland
+            cp start.out "$out/said.txt"
+          '';
+        };
+
+        # Acceptance, "Packaging: ... the desktop entry passes
+        # `desktop-file-validate`, and its program and icon exist".
+        #
+        # The validator must have nothing to say, warnings included. The
+        # program the Exec line names must be in the package, and the Icon
+        # name must be a file in the package's icon folders that is
+        # well-formed XML. Last, the entry must agree with the app about
+        # the window: a desktop finds the entry of a window through the
+        # window's app id, on Wayland by the entry's file name and on X11
+        # by StartupWMClass.
+        desktop-entry =
+          pkgs.runCommand "kerf-check-desktop-entry"
+            {
+              nativeBuildInputs = [
+                pkgs.desktop-file-utils
+                pkgs.libxml2.bin
+              ];
+              package = kerf;
+              appSource = ./crates/kerf-app/src/main.rs;
+            }
+            ''
+              entry="$package/share/applications/kerf.desktop"
+              if [ ! -f "$entry" ]; then
+                echo "error: the package has no share/applications/kerf.desktop" >&2
+                exit 1
+              fi
+              # This check looks at that one entry, so there must be no
+              # other that it would pass without having looked at.
+              others="$(find "$package/share/applications" -mindepth 1 ! -name kerf.desktop | sort)"
+              if [ -n "$others" ]; then
+                echo "error: the package installs more under share/applications than kerf.desktop," >&2
+                echo "and this check looks at nothing else there:" >&2
+                echo "$others" >&2
+                exit 1
+              fi
+
+              status=0
+              desktop-file-validate "$entry" > validator.txt 2>&1 || status=$?
+              cat validator.txt
+              if [ "$status" -ne 0 ] || [ -s validator.txt ]; then
+                echo "error: desktop-file-validate (exit $status) has something to say about the entry" >&2
+                exit 1
+              fi
+              echo "desktop-file-validate: exit 0, nothing to say"
+
+              # One value of one key. Keys are at the start of a line, and
+              # the entry has one group.
+              value() {
+                sed -n "s/^$1=//p" "$entry"
+              }
+
+              # The program is the first word of Exec. A bare name is looked
+              # for on PATH, which holds the package's bin folder once the
+              # package is installed.
+              program="$(value Exec | cut -d ' ' -f 1)"
+              case "$program" in
+                "$package"/*) file="$program" ;;
+                /*)
+                  echo "error: Exec names $program, which is outside the package" >&2
+                  exit 1
+                  ;;
+                *) file="$package/bin/$program" ;;
+              esac
+              if [ ! -f "$file" ] || [ ! -x "$file" ]; then
+                echo "error: Exec names \"$program\", and the package has no such program ($file)" >&2
+                exit 1
+              fi
+              echo "Exec: $program -> $file"
+
+              # An icon name is looked up in the icon theme's folders, with
+              # one of the three endings a theme may use.
+              icon="$(value Icon)"
+              icons=""
+              if [ -n "$icon" ] && [ -d "$package/share/icons/hicolor" ]; then
+                icons="$(find "$package/share/icons/hicolor" -path '*/apps/*' \
+                  \( -name "$icon.svg" -o -name "$icon.png" -o -name "$icon.xpm" \) | sort)"
+              fi
+              if [ -z "$icons" ]; then
+                echo "error: Icon names \"$icon\", and the package has no such icon under share/icons/hicolor" >&2
+                exit 1
+              fi
+              for file in $icons; do
+                echo "Icon: $icon -> $file"
+                case "$file" in
+                  *.svg)
+                    if ! xmllint --noout "$file"; then
+                      echo "error: $file is not well-formed XML" >&2
+                      exit 1
+                    fi
+                    ;;
+                esac
+              done
+
+              appId="$(sed -n -E 's/^const APP_ID: &str = "([^"]+)";$/\1/p' "$appSource")"
+              if [ -z "$appId" ]; then
+                echo "error: cannot read APP_ID from crates/kerf-app/src/main.rs" >&2
+                exit 1
+              fi
+              if [ "$(basename "$entry" .desktop)" != "$appId" ] || [ "$(value StartupWMClass)" != "$appId" ]; then
+                echo "error: the window's app id is \"$appId\". The entry must be named $appId.desktop and" >&2
+                echo "have StartupWMClass=$appId; it is $(basename "$entry") with StartupWMClass=$(value StartupWMClass)" >&2
+                exit 1
+              fi
+              echo "the window's app id, the entry's name and StartupWMClass: $appId"
+              mkdir -p "$out"
+              cp "$entry" "$out/kerf.desktop"
+            '';
       };
     in
     {

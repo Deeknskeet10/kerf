@@ -7,8 +7,10 @@
 #   linux    `nix flake check -L`, the same command as `just flake-check`:
 #            the package, format, clippy, tests (with STEP export), bans,
 #            the toolchain version, the kernel test on corpus 1, the STEP
-#            files, the software render against its reference, and the
-#            programs' run paths.
+#            files, the software render against its reference, the app's
+#            start under an X11 server and under a Wayland compositor (both
+#            without a screen), the programs' run paths, and the desktop
+#            entry.
 #   windows  `just check` and `just shot` with the toolchain rustup installs
 #   macos    from rust-toolchain.toml. The picture is checked for its size
 #            and uploaded. No Nix and no STEP export there.
@@ -77,7 +79,10 @@ jobs:
           restore-prefixes-first-match: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock', 'nix/**/*.nix', 'Cargo.lock', '**/Cargo.toml') }}-
 
       # The software render and its comparison with the committed reference
-      # are two of these checks (`render` and `render-reference`).
+      # are two of these checks (`render` and `render-reference`). The app's
+      # start in a window is two more (`start-x11` and `start-wayland`): the
+      # display servers come from Nix and run inside the build, so the
+      # runner needs none.
       - name: Run every flake check
         run: nix flake check -L
 
