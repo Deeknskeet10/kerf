@@ -1,6 +1,6 @@
 # 0007. The viewport: one renderer, linear light, which adapter draws, and the image rule
 
-Status: accepted on 2026-12-24, after milestone 0's render test (plan section 6C) and app test (section 6D). The packaged start-up checks add their results below when they have run.
+Status: accepted on 2026-12-24, after milestone 0's render test (plan section 6C) and app test (section 6D). The packaged start-up checks ran on 2026-12-25 and their results are below.
 
 ## Context
 
@@ -41,7 +41,7 @@ On 2026-12-24, at commit `0f7f8af`, the renderer's 46 tests pass on an Intel GPU
 
 ## Result of the app test
 
-On 2026-12-24, at commit `1b28c12`, the app's 47 tests pass on an Intel GPU through Vulkan and through OpenGL, and on Mesa's software Vulkan driver in the dev shell and in the Nix sandbox. The packaged start-up checks under X11 and Wayland are added below when they have run.
+On 2026-12-24, at commit `1b28c12`, the app's 47 tests pass on an Intel GPU through Vulkan and through OpenGL, and on Mesa's software Vulkan driver in the dev shell and in the Nix sandbox. The packaged start-up checks under X11 and Wayland are in the last section.
 
 What the app does:
 
@@ -64,4 +64,23 @@ What to know:
 - **A window the compositor does not show gets no frames.** eframe 0.38.1 draws nothing while the compositor withholds frame callbacks. With the session locked, niri allowed about one frame a second, and 30 frames took 29 s. The app has no time limit of its own, so a start-up check sets one from outside.
 - **The three phrases the plan greps for do not appear when a library is missing.** Run from the dev shell with libraries taken off the search path, the app exits 1 with a line of its own ("The wayland library could not be loaded", "no graphics driver could make a surface"). Without the Vulkan loader alone it draws through OpenGL and says nothing. So a start-up check must read the exit status, and which adapter drew.
 - **The demo board stands on end**, because a part's length runs along its own Z axis and the demo part has no placement. Placements come with the document in milestone 1.
-- Not yet run on Windows and macOS when this was written: the first CI run on this commit does that.
+- **Windows and macOS.** The CI run on commit `51e43e7` ran the app's tests and `just shot` on both, and both passed. The two pictures are the same file, byte for byte, and show the board as the Linux picture does. I looked at both.
+
+## Result of the packaged start-up checks
+
+On 2026-12-25 the flake gained two checks that start the packaged app in the Nix sandbox with nothing in its environment but a display and the software driver's manifest: `start-x11` under Xvfb, and `start-wayland` under cage on wlroots' headless backend. Each holds one run of `kerf --exit-after-frames 30` to the plan's rule and to what the app test found a check must also read.
+
+- **Both pass.** Under X11 the app exits 0 after about 1.8 s and under Wayland after about 1.7 s, on a busy machine. Each prints `kerf: showed 31 frames, drawn by llvmpipe (LLVM 21.1.8, 256 bits), backend Vulkan, type Cpu, driver llvmpipe, Mesa 26.3.2 (LLVM 21.1.8)` and nothing on its error output.
+- **What a run must show:** exit status 0 within 60 seconds; exactly one line on standard output, of the form above, with at least 30 frames and `backend Vulkan, type Cpu`; and none of "panicked", "Found no drivers" and "cannot open shared object" on the error output.
+- **Each check keeps the app's two pictures of its window**, before and after a drag, as `before.png` and `after.png` in its output. They are compared with nothing committed; the check asks only that both are PNG files and that they differ. I looked at all four: the board in the home view, then turned with more of its top showing.
+- **The pictures are 1280 x 800 under X11 and 1280 x 685 under the test compositor.** cage gives the window its one output of 1280 x 720, and the app draws its own title bar of 35 pixels in that.
+- **`runpath-app` now watches the app run** under both servers and requires every library name the app itself asks the loader for to be in a folder of its run path. The hand-kept list of names stays, for two reasons. The loader records a name only when it has to look for it. And the test compositor has no keyboard and no pointer, so under Wayland the app never opens libxkbcommon there.
+
+Faults planted in a scratch copy of the package, and what each gave:
+
+- **No Vulkan loader in the run path:** the app exits 1 and the check fails. With Mesa's OpenGL made available as well, the app exits 0 and draws through OpenGL, and the check fails on the adapter line. This is the silent case the app test warned of.
+- **No libX11 or libXcursor (X11), no libwayland (Wayland), no display server, no driver manifest:** the app exits 1 with a line of its own, and the check fails.
+- **A display server that is stopped:** the 60 seconds end the run, and the check says so.
+- **No libxkbcommon under X11: the app panics** inside the `xkbcommon-dl` crate, with exit status 101, where every other missing library gives exit status 1 and one line. The check catches it by the status and by "panicked". The panic is in a dependency's start-up code and is reached only by a package that lacks the library, so it is recorded here and not worked round.
+
+The desktop entry and the icon are in `packaging/linux/`, and the `desktop-entry` check holds the installed entry to `desktop-file-validate` with no warnings, to a program and an icon that exist in the package, and to the app's own window id.
