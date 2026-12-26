@@ -40,7 +40,7 @@ impl RigidMm {
     #[must_use]
     pub fn shift(by: Point3) -> Self {
         Self {
-            translation: [mm(by.x), mm(by.y), mm(by.z)],
+            translation: point_mm(by),
             ..Self::IDENTITY
         }
     }
@@ -131,6 +131,11 @@ fn mm(length: Length) -> f64 {
     )]
     let nm = length.nm() as f64;
     nm / 1e6
+}
+
+/// A point in millimetres: each of its three lengths through [`mm`].
+pub(crate) fn point_mm(point: Point3) -> [f64; 3] {
+    [mm(point.x), mm(point.y), mm(point.z)]
 }
 
 impl Solid {
