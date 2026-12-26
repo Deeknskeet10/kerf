@@ -142,26 +142,29 @@ impl fmt::Display for Length {
 /// Why a piece of text is not a length.
 ///
 /// Each variant carries the text as it was written, so the message can show
-/// it back.
+/// it back. The message writes it between quotation marks with control
+/// characters, quotation marks and backslashes escaped, as `{:?}` does: the
+/// text comes from a file, and a line break or a terminal's escape code in it
+/// must not reach a log or the screen as itself.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseLengthError {
     /// There is no space followed by a unit.
-    #[error("\"{0}\" has no unit: write a number, one space, then \"in\" or \"mm\"")]
+    #[error("{0:?} has no unit: write a number, one space, then \"in\" or \"mm\"")]
     MissingUnit(String),
     /// The unit is not one this parser knows.
-    #[error("\"{0}\" has a unit Kerf does not know: use \"in\" or \"mm\"")]
+    #[error("{0:?} has a unit Kerf does not know: use \"in\" or \"mm\"")]
     UnknownUnit(String),
     /// The number is in none of the four forms.
-    #[error("\"{0}\" is not a number Kerf can read: write it like 24, 3/4, 1 1/2 or 38.1")]
+    #[error("{0:?} is not a number Kerf can read: write it like 24, 3/4, 1 1/2 or 38.1")]
     BadNumber(String),
     /// A fraction has zero below the line.
-    #[error("\"{0}\" divides by zero")]
+    #[error("{0:?} divides by zero")]
     ZeroDenominator(String),
     /// The value falls between two nanometres, such as 1/3 in.
-    #[error("\"{0}\" is not a whole number of nanometres, so Kerf cannot store it exactly")]
+    #[error("{0:?} is not a whole number of nanometres, so Kerf cannot store it exactly")]
     NotWholeNanometres(String),
     /// The value does not fit in 64 bits of nanometres (about 9 million km).
-    #[error("\"{0}\" is too large")]
+    #[error("{0:?} is too large")]
     TooLarge(String),
 }
 
@@ -458,6 +461,47 @@ mod tests {
             error("1/3 in").to_string(),
             "\"1/3 in\" is not a whole number of nanometres, so Kerf cannot store it exactly"
         );
+    }
+
+    /// The text is from a file and can hold anything. A message shows it
+    /// with control characters written out, so that it stays on one line
+    /// and a terminal's escape code is not run.
+    #[test]
+    fn messages_escape_what_the_text_holds() {
+        // An escape character (U+001B) that would clear a terminal.
+        assert_eq!(
+            error("1\u{1b}[2J in").to_string(),
+            "\"1\\u{1b}[2J in\" is not a number Kerf can read: \
+             write it like 24, 3/4, 1 1/2 or 38.1"
+        );
+        // A line break that would start a second, made-up line in a log.
+        assert_eq!(
+            error("24 in\nfake line").to_string(),
+            "\"24 in\\nfake line\" has a unit Kerf does not know: use \"in\" or \"mm\""
+        );
+        // A quotation mark in the text cannot end the quotation early.
+        assert_eq!(
+            error("2 \"").to_string(),
+            "\"2 \\\"\" has a unit Kerf does not know: use \"in\" or \"mm\""
+        );
+
+        // Every message, not only the three above.
+        let text = "a\u{0}b\nc\u{7f}d\u{1b}e\tf".to_owned();
+        for error in [
+            ParseLengthError::MissingUnit(text.clone()),
+            ParseLengthError::UnknownUnit(text.clone()),
+            ParseLengthError::BadNumber(text.clone()),
+            ParseLengthError::ZeroDenominator(text.clone()),
+            ParseLengthError::NotWholeNanometres(text.clone()),
+            ParseLengthError::TooLarge(text.clone()),
+        ] {
+            let message = error.to_string();
+            assert!(!message.chars().any(char::is_control), "{message:?}");
+            assert!(
+                message.starts_with("\"a\\0b\\nc\\u{7f}d\\u{1b}e\\tf\" "),
+                "{message:?}"
+            );
+        }
     }
 
     fn written(nm: i64) -> String {
