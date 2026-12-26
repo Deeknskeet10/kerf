@@ -11,3 +11,7 @@ One short file per decision that is hard to reverse: context, decision, conseque
 | [0005](0005-toolchain-and-pins.md) | The toolchain and what is pinned | Accepted |
 | [0006](0006-stock-data-sources.md) | Where stock sizes come from | Accepted |
 | [0007](0007-viewport-and-image-rule.md) | The viewport, linear light, adapter choice and the image rule | Accepted, with the app's and the packaged start-up results |
+| [0008](0008-the-document-model.md) | The document model, commands and the sizing rule | Accepted |
+| [0009](0009-placement.md) | Where a part stands | Accepted |
+| [0010](0010-the-project-file.md) | The project file, saving and recovery | Accepted |
+| [0011](0011-typing-and-showing-lengths.md) | How lengths are typed and shown | Accepted |

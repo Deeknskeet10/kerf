@@ -6,10 +6,46 @@
 //!
 //! This crate depends on no other workspace crate. Lengths are whole
 //! nanometres and never floats; see `AGENTS.md`.
+//!
+//! The pieces, from the smallest up:
+//!
+//! - [`Length`] and [`Point3`]: sizes and places on the nanometre grid.
+//!   [`units`] is how they are shown and typed.
+//! - [`Stock`] and [`Species`]: what a part is cut from and made of. A
+//!   catalogue offers them, and a project keeps a copy of the ones it uses.
+//! - [`Placement`]: where a part stands, exactly.
+//! - [`Part`] and [`Layer`], held by a [`Document`], which is always sound.
+//! - [`Command`]: the only way a document changes. An [`Editor`] keeps the
+//!   history, for undo and redo.
 
+mod command;
 pub mod demo;
+mod document;
+mod editor;
 pub mod frame;
+mod ids;
+mod layer;
 mod length;
+mod part;
+mod placement;
+mod species;
+mod stock;
+pub mod units;
 
+#[cfg(test)]
+mod tests;
+
+pub use command::Command;
+pub use document::{
+    Contents, Document, MAX_NAME_CHARS, MAX_REACH, MAX_SIZE, ModelError, TextFault,
+};
+pub use editor::{Editor, StateId};
 pub use frame::{Axis, Point3};
+pub use ids::{LayerId, PartId, SpeciesId, StockId};
+pub use layer::{Layer, Visibility};
 pub use length::{Length, ParseLengthError};
+pub use part::{Part, PartSize, SizeNote, Sizing, size_notes};
+pub use placement::{Angle, Direction, Orientation, Placement, Square, Turn};
+pub use species::{Colour, Species, SpeciesKind};
+pub use stock::{Category, Dimension, Grain, Side, Stock};
+pub use units::Units;

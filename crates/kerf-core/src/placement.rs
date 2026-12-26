@@ -1,0 +1,683 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Where a part stands: a point and a way of facing, both exact.
+//!
+//! A part's own frame is fixed by `docs/adr/0001-frames-and-the-grid.md`. A
+//! [`Placement`] says where that frame's origin is in the world and how the
+//! frame is turned (`docs/adr/0009-placement.md`):
+//!
+//! - The origin is a [`Point3`] in whole nanometres.
+//! - Most parts stand square to the world. There are 24 such ways of facing,
+//!   and [`Square`] holds one of them as the world direction of each part
+//!   axis, so a quarter turn is exact and four of them are no turn at all.
+//! - A part at any other angle carries, on top of its square facing, a list
+//!   of [`Turn`]s about world axes. Each angle is a whole number of
+//!   millionths of a degree. Nothing here is a float or a matrix:
+//!   `kerf-geom` works those out when it needs them.
+//!
+//! An [`Orientation`] is kept in one form: quarter turns are folded into the
+//! square part, and no two turns next to each other share an axis.
+
+use crate::{Axis, Length, Point3};
+
+/// One of the six directions along the axes of a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Direction {
+    /// The axis it runs along.
+    pub axis: Axis,
+    /// Whether it runs the way the axis does, or against it.
+    pub positive: bool,
+}
+
+impl Direction {
+    /// The direction the axis itself runs in.
+    #[must_use]
+    pub const fn plus(axis: Axis) -> Self {
+        Self {
+            axis,
+            positive: true,
+        }
+    }
+
+    /// The direction against the axis.
+    #[must_use]
+    pub const fn minus(axis: Axis) -> Self {
+        Self {
+            axis,
+            positive: false,
+        }
+    }
+
+    /// This direction after `quarters` quarter turns about the axis `about`.
+    /// A turn is right-handed: one quarter about Z carries +X onto +Y.
+    #[must_use]
+    pub fn turned(self, about: Axis, quarters: i32) -> Self {
+        let mut direction = self;
+        for _ in 0..quarters.rem_euclid(4) {
+            direction = direction.quarter_turned(about);
+        }
+        direction
+    }
+
+    /// One right-handed quarter turn about `about`. The axis after `about`
+    /// goes onto the one after that, which goes onto the first reversed.
+    fn quarter_turned(self, about: Axis) -> Self {
+        if self.axis == about {
+            self
+        } else if self.axis == about.next() {
+            Self {
+                axis: about.next().next(),
+                positive: self.positive,
+            }
+        } else {
+            Self {
+                axis: about.next(),
+                positive: !self.positive,
+            }
+        }
+    }
+
+    /// The direction square to both `self` and `other` by the right-hand
+    /// rule, or `None` if they run along the same axis.
+    fn cross(self, other: Self) -> Option<Self> {
+        let same_sign = self.positive == other.positive;
+        if other.axis == self.axis {
+            None
+        } else if other.axis == self.axis.next() {
+            // X cross Y is Z.
+            Some(Self {
+                axis: other.axis.next(),
+                positive: same_sign,
+            })
+        } else {
+            // X cross Z is Y reversed.
+            Some(Self {
+                axis: self.axis.next(),
+                positive: !same_sign,
+            })
+        }
+    }
+}
+
+/// One of the 24 ways a part can face while standing square to the world.
+///
+/// It holds the world direction of each of the part's axes. They are always
+/// three different axes in right-handed order, so a `Square` is a turn and
+/// never a mirror image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Square {
+    x: Direction,
+    y: Direction,
+    z: Direction,
+}
+
+impl Default for Square {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
+}
+
+impl Square {
+    /// The part's axes along the world's.
+    pub const IDENTITY: Self = Self {
+        x: Direction::plus(Axis::X),
+        y: Direction::plus(Axis::Y),
+        z: Direction::plus(Axis::Z),
+    };
+
+    /// The facing that sends the part's X along `x` and its Y along `y`. Its
+    /// Z follows by the right-hand rule. `None` if the two run along the
+    /// same axis.
+    #[must_use]
+    pub fn new(x: Direction, y: Direction) -> Option<Self> {
+        let z = x.cross(y)?;
+        Some(Self { x, y, z })
+    }
+
+    /// Every one of the 24, each once.
+    #[must_use]
+    pub fn all() -> Vec<Self> {
+        let directions = Axis::ALL
+            .into_iter()
+            .flat_map(|axis| [Direction::plus(axis), Direction::minus(axis)]);
+        directions
+            .clone()
+            .flat_map(|x| directions.clone().filter_map(move |y| Self::new(x, y)))
+            .collect()
+    }
+
+    /// The world direction of one of the part's axes.
+    #[must_use]
+    pub const fn direction_of(self, part_axis: Axis) -> Direction {
+        match part_axis {
+            Axis::X => self.x,
+            Axis::Y => self.y,
+            Axis::Z => self.z,
+        }
+    }
+
+    /// This facing after `quarters` right-handed quarter turns about the
+    /// world axis `about`.
+    #[must_use]
+    pub fn turned(self, about: Axis, quarters: i32) -> Self {
+        Self {
+            x: self.x.turned(about, quarters),
+            y: self.y.turned(about, quarters),
+            z: self.z.turned(about, quarters),
+        }
+    }
+
+    /// A step given in the part's frame, as a step in the world. This turns
+    /// and does not move: the part's origin is not added.
+    ///
+    /// The result is exact. The one value of the 64 bits that has no
+    /// opposite comes out one nanometre short; a document's limits keep
+    /// every length far from it.
+    #[must_use]
+    pub fn apply(self, step: Point3) -> Point3 {
+        let mut world = Point3::default();
+        for part_axis in Axis::ALL {
+            let direction = self.direction_of(part_axis);
+            world = world.with(
+                direction.axis,
+                signed(step.along(part_axis), direction.positive),
+            );
+        }
+        world
+    }
+
+    /// A step given in the world, as a step in the part's frame: the
+    /// opposite of [`Square::apply`].
+    #[must_use]
+    pub fn unapply(self, step: Point3) -> Point3 {
+        let mut own = Point3::default();
+        for part_axis in Axis::ALL {
+            let direction = self.direction_of(part_axis);
+            own = own.with(
+                part_axis,
+                signed(step.along(direction.axis), direction.positive),
+            );
+        }
+        own
+    }
+}
+
+/// `length` as it is, or the other way round.
+const fn signed(length: Length, as_it_is: bool) -> Length {
+    if as_it_is {
+        length
+    } else {
+        Length::from_nm(length.nm().saturating_neg())
+    }
+}
+
+/// An angle: a whole number of millionths of a degree, more than -180
+/// degrees and at most 180.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct Angle(i32);
+
+impl Angle {
+    /// No turn.
+    pub const ZERO: Self = Self(0);
+
+    /// Millionths of a degree in one degree.
+    pub const PER_DEGREE: i64 = 1_000_000;
+
+    /// Millionths of a degree in a quarter turn.
+    const QUARTER: i32 = 90_000_000;
+
+    /// Millionths of a degree in a whole turn.
+    const WHOLE: i64 = 360_000_000;
+
+    /// The angle of this many millionths of a degree. Whole turns are taken
+    /// off, so 270 degrees is the same angle as -90.
+    #[must_use]
+    pub fn from_microdegrees(microdegrees: i64) -> Self {
+        let within = microdegrees.rem_euclid(Self::WHOLE);
+        let within = if within > Self::WHOLE / 2 {
+            within - Self::WHOLE
+        } else {
+            within
+        };
+        // `within` is more than -180,000,000 and at most 180,000,000, which
+        // 32 bits hold. The fallback is never taken.
+        Self(i32::try_from(within).unwrap_or(0))
+    }
+
+    /// The angle of this many whole degrees.
+    #[must_use]
+    pub fn from_degrees(degrees: i32) -> Self {
+        Self::from_microdegrees(i64::from(degrees) * Self::PER_DEGREE)
+    }
+
+    /// The angle in millionths of a degree.
+    #[must_use]
+    pub const fn microdegrees(self) -> i32 {
+        self.0
+    }
+
+    /// How many quarter turns this is, from -1 to 2, if it is a whole
+    /// number of them.
+    #[must_use]
+    pub const fn quarter_turns(self) -> Option<i32> {
+        if self.0 % Self::QUARTER == 0 {
+            Some(self.0 / Self::QUARTER)
+        } else {
+            None
+        }
+    }
+
+    /// The two angles one after the other.
+    #[must_use]
+    pub fn plus(self, other: Self) -> Self {
+        Self::from_microdegrees(i64::from(self.0) + i64::from(other.0))
+    }
+
+    /// The same angle the other way.
+    #[must_use]
+    pub fn reversed(self) -> Self {
+        Self::from_microdegrees(-i64::from(self.0))
+    }
+
+    /// This angle `count` times over.
+    #[must_use]
+    pub fn times(self, count: i32) -> Self {
+        Self::from_microdegrees(i64::from(self.0) * i64::from(count))
+    }
+}
+
+/// A turn about one of the world's axes, through the part's origin.
+/// Right-handed: a positive angle about Z carries +X towards +Y.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Turn {
+    /// The world axis turned about.
+    pub axis: Axis,
+    /// How far.
+    pub angle: Angle,
+}
+
+/// How a part is turned: a square facing, then turns about world axes in
+/// the order they are listed.
+///
+/// However it is built, an `Orientation` holds no turn that is a whole
+/// number of quarter turns, and no two turns next to each other about the
+/// same axis. Two orientations that are equal here turn a part the same
+/// way. Two that differ may still do so: a list of turns about different
+/// axes is not the only way to write a given facing.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct Orientation {
+    square: Square,
+    turns: Vec<Turn>,
+}
+
+impl Orientation {
+    /// A square facing with no further turn.
+    #[must_use]
+    pub const fn from_square(square: Square) -> Self {
+        Self {
+            square,
+            turns: Vec::new(),
+        }
+    }
+
+    /// A square facing followed by `turns`, in order.
+    #[must_use]
+    pub fn new(square: Square, turns: impl IntoIterator<Item = Turn>) -> Self {
+        let mut orientation = Self::from_square(square);
+        for turn in turns {
+            orientation.turn(turn.axis, turn.angle);
+        }
+        orientation
+    }
+
+    /// The square part.
+    #[must_use]
+    pub const fn square(&self) -> Square {
+        self.square
+    }
+
+    /// The turns that follow the square part, in order. Empty for a part
+    /// that stands square to the world.
+    #[must_use]
+    pub fn turns(&self) -> &[Turn] {
+        &self.turns
+    }
+
+    /// The square facing, if that is all there is.
+    #[must_use]
+    pub fn as_square(&self) -> Option<Square> {
+        self.turns.is_empty().then_some(self.square)
+    }
+
+    /// This orientation followed by one more turn about a world axis.
+    #[must_use]
+    pub fn turned(mut self, about: Axis, angle: Angle) -> Self {
+        self.turn(about, angle);
+        self
+    }
+
+    fn turn(&mut self, about: Axis, angle: Angle) {
+        if let Some(quarters) = angle.quarter_turns() {
+            // A quarter turn Q after a turn R about the axis a is the same
+            // as a turn about the axis Q carries a onto, followed by Q. So Q
+            // moves to the front, into the square part, and each turn it
+            // passes is carried onto a new axis. A turn about an axis the
+            // other way round is the opposite turn about the axis itself.
+            self.square = self.square.turned(about, quarters);
+            for turn in &mut self.turns {
+                let carried = Direction::plus(turn.axis).turned(about, quarters);
+                turn.axis = carried.axis;
+                if !carried.positive {
+                    turn.angle = turn.angle.reversed();
+                }
+            }
+            return;
+        }
+        match self.turns.last().copied() {
+            Some(last) if last.axis == about => {
+                // Two turns about one axis add up. The sum may be nothing,
+                // or a quarter turn to fold away.
+                self.turns.pop();
+                self.turn(about, last.angle.plus(angle));
+            }
+            _ => self.turns.push(Turn { axis: about, angle }),
+        }
+    }
+}
+
+/// Where a part stands in the world.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct Placement {
+    /// Where the origin of the part's frame is: the centre of its bottom
+    /// end.
+    pub origin: Point3,
+    /// How the part's frame is turned.
+    pub orientation: Orientation,
+}
+
+impl Placement {
+    /// Standing square with the world, with the part's origin at `origin`.
+    #[must_use]
+    pub fn at(origin: Point3) -> Self {
+        Self {
+            origin,
+            orientation: Orientation::default(),
+        }
+    }
+
+    /// The same facing, moved by `by`. `None` if a distance does not fit.
+    #[must_use]
+    pub fn moved_by(&self, by: Point3) -> Option<Self> {
+        Some(Self {
+            origin: self.origin.checked_add(by)?,
+            orientation: self.orientation.clone(),
+        })
+    }
+
+    /// Turned by `quarters` quarter turns about the world axis `about`,
+    /// through the point `pivot`. Exact, and four of them in a row give the
+    /// same placement back. `None` if a distance does not fit.
+    #[must_use]
+    pub fn quarter_turned(&self, about: Axis, quarters: i32, pivot: Point3) -> Option<Self> {
+        let from_pivot = self.origin.checked_sub(pivot)?;
+        let turned = Square::IDENTITY.turned(about, quarters).apply(from_pivot);
+        Some(Self {
+            origin: pivot.checked_add(turned)?,
+            orientation: self
+                .orientation
+                .clone()
+                .turned(about, Angle::from_degrees(90).times(quarters)),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    const X: Axis = Axis::X;
+    const Y: Axis = Axis::Y;
+    const Z: Axis = Axis::Z;
+
+    fn degrees(degrees: i32) -> Angle {
+        Angle::from_degrees(degrees)
+    }
+
+    /// In a right-handed frame, a quarter turn about Z carries +X onto +Y
+    /// and +Y onto -X; about X, +Y onto +Z and +Z onto -Y; about Y, +Z onto
+    /// +X and +X onto -Z.
+    #[test]
+    fn a_quarter_turn_is_right_handed() {
+        let turned = |axis, about| Direction::plus(axis).turned(about, 1);
+        assert_eq!(turned(X, Z), Direction::plus(Y));
+        assert_eq!(turned(Y, Z), Direction::minus(X));
+        assert_eq!(turned(Z, Z), Direction::plus(Z));
+        assert_eq!(turned(Y, X), Direction::plus(Z));
+        assert_eq!(turned(Z, X), Direction::minus(Y));
+        assert_eq!(turned(Z, Y), Direction::plus(X));
+        assert_eq!(turned(X, Y), Direction::minus(Z));
+        // Three quarters one way is one quarter the other.
+        assert_eq!(Direction::plus(X).turned(Z, -1), Direction::minus(Y));
+        assert_eq!(Direction::plus(X).turned(Z, 3), Direction::minus(Y));
+    }
+
+    #[test]
+    fn there_are_24_square_facings_and_turning_stays_among_them() {
+        let all = Square::all();
+        let distinct: HashSet<Square> = all.iter().copied().collect();
+        assert_eq!((all.len(), distinct.len()), (24, 24));
+        assert!(distinct.contains(&Square::IDENTITY));
+        for square in &all {
+            for about in Axis::ALL {
+                assert!(distinct.contains(&square.turned(about, 1)));
+                assert_eq!(square.turned(about, 4), *square);
+                assert_eq!(square.turned(about, 1).turned(about, -1), *square);
+            }
+        }
+    }
+
+    /// Every facing is a turn, never a mirror image: its Z is its X crossed
+    /// with its Y. X cross Y = Z, Y cross Z = X, Z cross X = Y, and swapping
+    /// the two reverses the result.
+    #[test]
+    fn every_facing_is_right_handed() {
+        let cross = |one: Direction, other: Direction| one.cross(other);
+        assert_eq!(
+            cross(Direction::plus(X), Direction::plus(Y)),
+            Some(Direction::plus(Z))
+        );
+        assert_eq!(
+            cross(Direction::plus(Y), Direction::plus(Z)),
+            Some(Direction::plus(X))
+        );
+        assert_eq!(
+            cross(Direction::plus(Z), Direction::plus(X)),
+            Some(Direction::plus(Y))
+        );
+        assert_eq!(
+            cross(Direction::plus(Y), Direction::plus(X)),
+            Some(Direction::minus(Z))
+        );
+        assert_eq!(
+            cross(Direction::minus(X), Direction::plus(Y)),
+            Some(Direction::minus(Z))
+        );
+        assert_eq!(cross(Direction::plus(X), Direction::minus(X)), None);
+        for square in Square::all() {
+            assert_eq!(
+                square.direction_of(X).cross(square.direction_of(Y)),
+                Some(square.direction_of(Z))
+            );
+        }
+        assert_eq!(Square::new(Direction::plus(X), Direction::plus(X)), None);
+    }
+
+    /// A quarter turn about Z sends the step (1, 2, 3) to (-2, 1, 3): the
+    /// part's X now runs along the world's Y, and its Y against the world's
+    /// X.
+    #[test]
+    fn a_facing_turns_a_step_exactly_and_back() {
+        let quarter = Square::IDENTITY.turned(Z, 1);
+        let step = Point3::from_nm(1, 2, 3);
+        assert_eq!(quarter.apply(step), Point3::from_nm(-2, 1, 3));
+        // About X: (x, y, z) goes to (x, -z, y).
+        assert_eq!(
+            Square::IDENTITY.turned(X, 1).apply(step),
+            Point3::from_nm(1, -3, 2)
+        );
+        // About Y: (x, y, z) goes to (z, y, -x).
+        assert_eq!(
+            Square::IDENTITY.turned(Y, 1).apply(step),
+            Point3::from_nm(3, 2, -1)
+        );
+        for square in Square::all() {
+            assert_eq!(square.unapply(square.apply(step)), step);
+        }
+        // The one value with no opposite does not panic.
+        let lowest = Point3::from_nm(i64::MIN, 0, 0);
+        assert_eq!(
+            Square::IDENTITY.turned(Z, 2).apply(lowest),
+            Point3::from_nm(i64::MAX, 0, 0)
+        );
+    }
+
+    /// 270 is three quarters round, the same as one quarter back. 190 is
+    /// 170 the other way. Half a turn is written as 180, not -180.
+    #[test]
+    fn whole_turns_are_taken_off_an_angle() {
+        assert_eq!(degrees(270), degrees(-90));
+        assert_eq!(degrees(360), Angle::ZERO);
+        assert_eq!(degrees(190).microdegrees(), -170_000_000);
+        assert_eq!(degrees(-180).microdegrees(), 180_000_000);
+        assert_eq!(degrees(720 + 45).microdegrees(), 45_000_000);
+        assert_eq!(degrees(170).plus(degrees(20)), degrees(-170));
+        assert_eq!(degrees(30).reversed(), degrees(-30));
+        assert_eq!(degrees(180).reversed(), degrees(180));
+        assert_eq!(degrees(90).times(3), degrees(-90));
+        assert_eq!(Angle::from_microdegrees(22_500_000).times(4), degrees(90));
+    }
+
+    #[test]
+    fn only_whole_quarters_count_as_quarter_turns() {
+        assert_eq!(degrees(0).quarter_turns(), Some(0));
+        assert_eq!(degrees(90).quarter_turns(), Some(1));
+        assert_eq!(degrees(180).quarter_turns(), Some(2));
+        assert_eq!(degrees(-90).quarter_turns(), Some(-1));
+        assert_eq!(degrees(45).quarter_turns(), None);
+        assert_eq!(Angle::from_microdegrees(90_000_001).quarter_turns(), None);
+    }
+
+    #[test]
+    fn quarter_turns_fold_into_the_square_part() {
+        let turned = Orientation::default().turned(Z, degrees(90));
+        assert_eq!(turned.as_square(), Some(Square::IDENTITY.turned(Z, 1)));
+        let back = turned.turned(Z, degrees(-90));
+        assert_eq!(back, Orientation::default());
+        // No turn at all changes nothing.
+        assert_eq!(
+            Orientation::default().turned(X, Angle::ZERO),
+            Orientation::default()
+        );
+    }
+
+    /// 30 and 15 about one axis are 45. 45 and 45 are a quarter turn, which
+    /// folds away. 30 and -30 are nothing.
+    #[test]
+    fn turns_about_one_axis_add_up() {
+        let free = Orientation::default()
+            .turned(Z, degrees(30))
+            .turned(Z, degrees(15));
+        assert_eq!(
+            free.turns(),
+            [Turn {
+                axis: Z,
+                angle: degrees(45)
+            }]
+        );
+        assert_eq!(free.as_square(), None);
+        let folded = free.turned(Z, degrees(45));
+        assert_eq!(folded.as_square(), Some(Square::IDENTITY.turned(Z, 1)));
+        let nothing = Orientation::default()
+            .turned(X, degrees(30))
+            .turned(X, degrees(-30));
+        assert_eq!(nothing, Orientation::default());
+    }
+
+    /// A quarter turn about Z carries the X axis onto Y. So "30 about X,
+    /// then a quarter about Z" is "a quarter about Z, then 30 about Y". Half
+    /// a turn about Z carries X onto X reversed, and a turn about a reversed
+    /// axis is the opposite turn: "half about Z, then -30 about X".
+    /// `kerf-geom` checks the same with matrices.
+    #[test]
+    fn a_quarter_turn_moves_in_front_of_the_free_turns() {
+        let tilted = Orientation::default().turned(X, degrees(30));
+        let quarter = tilted.clone().turned(Z, degrees(90));
+        assert_eq!(quarter.square(), Square::IDENTITY.turned(Z, 1));
+        assert_eq!(
+            quarter.turns(),
+            [Turn {
+                axis: Y,
+                angle: degrees(30)
+            }]
+        );
+        let half = tilted.turned(Z, degrees(180));
+        assert_eq!(half.square(), Square::IDENTITY.turned(Z, 2));
+        assert_eq!(
+            half.turns(),
+            [Turn {
+                axis: X,
+                angle: degrees(-30)
+            }]
+        );
+    }
+
+    /// Turns about different axes do not add up, and a turn about the axis
+    /// of the turn before the last does not reach back past it.
+    #[test]
+    fn turns_about_different_axes_stay_apart() {
+        let two = Orientation::default()
+            .turned(X, degrees(30))
+            .turned(Y, degrees(20))
+            .turned(X, degrees(10));
+        assert_eq!(two.turns().len(), 3);
+        // Built from its own parts, an orientation comes out the same.
+        assert_eq!(Orientation::new(two.square(), two.turns().to_vec()), two);
+    }
+
+    /// The origin is 10 from the pivot along X. A quarter turn about Z
+    /// carries +X onto +Y, so it ends 10 along Y, and the part faces a
+    /// quarter turn round. A second pivot shows the pivot is taken off and
+    /// put back: (15, 5, 0) about (5, 5, 0) is (10, 0, 0) from it, which
+    /// turns to (0, 10, 0), giving (5, 15, 0).
+    #[test]
+    fn a_placement_turns_about_a_pivot() {
+        let placement = Placement::at(Point3::from_nm(10, 0, 0));
+        let turned = placement.quarter_turned(Z, 1, Point3::default()).unwrap();
+        assert_eq!(turned.origin, Point3::from_nm(0, 10, 0));
+        assert_eq!(
+            turned.orientation.as_square(),
+            Some(Square::IDENTITY.turned(Z, 1))
+        );
+        let off_centre = Placement::at(Point3::from_nm(15, 5, 0))
+            .quarter_turned(Z, 1, Point3::from_nm(5, 5, 0))
+            .unwrap();
+        assert_eq!(off_centre.origin, Point3::from_nm(5, 15, 0));
+        // Four quarter turns about any pivot give the same placement back.
+        let mut round = placement.clone();
+        for _ in 0..4 {
+            round = round
+                .quarter_turned(X, 1, Point3::from_nm(3, -7, 11))
+                .unwrap();
+        }
+        assert_eq!(round, placement);
+        // A step too far is refused, not wrapped.
+        assert_eq!(
+            Placement::at(Point3::from_nm(i64::MAX, 0, 0)).moved_by(Point3::from_nm(1, 0, 0)),
+            None
+        );
+    }
+}

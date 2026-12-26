@@ -26,6 +26,23 @@ pub enum Axis {
     Z,
 }
 
+impl Axis {
+    /// The three axes, in order.
+    pub const ALL: [Self; 3] = [Self::X, Self::Y, Self::Z];
+
+    /// The axis after this one, going round X, Y, Z and back to X. In a
+    /// right-handed frame a quarter turn about an axis carries the next axis
+    /// onto the one after it.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::X => Self::Y,
+            Self::Y => Self::Z,
+            Self::Z => Self::X,
+        }
+    }
+}
+
 /// A point in some frame, on the nanometre grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Point3 {
@@ -58,6 +75,38 @@ impl Point3 {
             Axis::Y => self.y,
             Axis::Z => self.z,
         }
+    }
+
+    /// The same point with the distance along `axis` replaced.
+    #[must_use]
+    pub const fn with(mut self, axis: Axis, distance: Length) -> Self {
+        match axis {
+            Axis::X => self.x = distance,
+            Axis::Y => self.y = distance,
+            Axis::Z => self.z = distance,
+        }
+        self
+    }
+
+    /// This point moved by `by`, or `None` if a distance does not fit.
+    #[must_use]
+    pub fn checked_add(self, by: Self) -> Option<Self> {
+        Some(Self::new(
+            self.x.checked_add(by.x)?,
+            self.y.checked_add(by.y)?,
+            self.z.checked_add(by.z)?,
+        ))
+    }
+
+    /// The step from `from` to this point, or `None` if a distance does not
+    /// fit.
+    #[must_use]
+    pub fn checked_sub(self, from: Self) -> Option<Self> {
+        Some(Self::new(
+            self.x.checked_sub(from.x)?,
+            self.y.checked_sub(from.y)?,
+            self.z.checked_sub(from.z)?,
+        ))
     }
 }
 

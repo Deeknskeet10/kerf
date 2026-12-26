@@ -1,0 +1,31 @@
+# 0011. How lengths are typed and shown
+
+Status: accepted on 2026-12-26, at the start of milestone 1. It settles item B5 of `docs/spec-risks.md`, which ADR 0002 left for this milestone.
+
+## Context
+
+The SPEC asks that a length field accept `28 1/2`, `28.5"`, `2' 4 1/2"`, `724mm` and simple arithmetic such as `96/3 - 1/8`, and that a typed unit always wins over the project's. A hyphen is the trap: lumber is written `3-1/2` and `2'-4 1/2"`, and read as arithmetic those are 2 1/2 in and 19 1/2 in. The standard Kerf takes its sizes from prints `1-1/2` itself.
+
+Showing has the opposite problem. A length is a whole number of nanometres, and most of them are not a fraction a tape measure has.
+
+## Decision
+
+- **One module, `kerf_core::units`, reads every length field and writes every length the app shows.**
+- **A number with no unit is in the project's units**: inches in either inch setting, millimetres in the metric one. A typed unit wins: `724mm` in an inch project is 724 mm. Units read are `in`, `inch`, `inches` and `"`; `ft`, `foot`, `feet` and `'`; `mm`, `cm` and `m`.
+- **Feet and inches together are one length**: `2' 4 1/2"`, `2'4"`, `2 ft 4 1/2 in`, and with a hyphen straight after the foot mark, `2'-4 1/2"`.
+- **Subtraction needs a space on both sides**, as in the SPEC's own example. A hyphen with no spaces between a whole number and a fraction (`3-1/2`) is refused with a message that shows both readings and how to write each.
+- **Arithmetic is `+`, `-`, `*`, `/` and brackets.** A length may be multiplied or divided by a plain number. Two lengths cannot be multiplied, and a length cannot be divided by a length.
+- **Arithmetic is done in exact fractions and rounded once**, to the nearest nanometre, only if the result falls between two. The reader says when it rounded.
+- **The value is stored, not the text.** `96/3 - 1/8` becomes 31 7/8 in and the expression is gone. Kerf has no stored formulas (SPEC section 7).
+- **Fractional inches show the nearest 1/64 in**, as a whole number and a fraction in lowest terms, with the inch mark. **Decimal inches show at most four places, millimetres at most three.**
+- **A shown length that is not exact is marked with `~`.** A field shows the value it read, so `11/2` typed in an inch project comes back as `5 1/2"`.
+- **Lengths are shown in inches only, without feet**, in the inch settings. Lumber and sheets are named in inches up to 96 and beyond, and one unit in a column is easier to compare.
+- **Messages show the user's text in quotes with control characters escaped.**
+- **Angles are typed and shown in degrees with a decimal point**, down to a millionth of a degree.
+- **Files do not use this module.** They hold the exact spelling of ADR 0010.
+
+## Consequences
+
+- A project in millimetres built from inch stock shows `88.9 mm` for 3 1/2 in, which is exact, and `~1.588 mm` for 1/16 in, where three places are not enough.
+- The fraction a project rounds its display to is 1/64 in for now. A coarser choice (1/16, 1/32) can be added as a setting without changing stored lengths.
+- `3-1/2` costs the user one retype, once, in exchange for never silently reading 3 1/2 as 2 1/2.
