@@ -9,3 +9,10 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+dirs.workspace = true
+kerf-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true

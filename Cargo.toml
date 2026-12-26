@@ -75,6 +75,9 @@ cxx-build = "1.0.206"
 # Small, pure-Rust support crates.
 bytemuck = { version = "1.25", features = ["derive"] }
 clap = { version = "4.6", features = ["derive"] }
+# Where each system keeps a user's files. Only kerf-io names it, to find the
+# folder that copies of unsaved work go to.
+dirs = "7.0"
 # 0.32 is the version boolmesh uses, so the tests share one vector type.
 glam = "0.32"
 png = "0.18"
