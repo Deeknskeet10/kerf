@@ -20,10 +20,12 @@
 //!   when it is drawn again, and the command line's frames and pictures.
 //! - [`shell`] holds the flows of the app round it: the library, the
 //!   fields, the layers, the menus, the files and the copies.
+//! - [`gallery`] makes the pictures that are looked at by eye.
 //!
 //! Set `KERF_TEST_IMAGE_DIR` to a folder to keep the pictures the flows
 //! look at, as PNG files.
 
+mod gallery;
 mod measure;
 mod shell;
 mod view;
