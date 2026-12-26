@@ -15,7 +15,9 @@
 //!   and back. The same document always gives the same bytes.
 //! - [`save`] and [`load`] do the same with a file on the disk. A save is
 //!   written beside the target and moved into place, so a crash leaves the
-//!   old file whole. [`write_in_one_step`] does that for any bytes.
+//!   old file whole. [`write_in_one_step`] does that for any bytes, and
+//!   [`write_beside`] does the first half alone, for a command that writes
+//!   several files and wants all of them in place or none.
 //! - [`Autosave`] keeps a copy of unsaved work in the user's state folder,
 //!   and finds the copies that a run which ended badly left behind.
 //!
@@ -40,7 +42,7 @@ mod test_folder;
 
 pub use autosave::{AUTOSAVE_INTERVAL, Autosave, Recovered};
 pub use error::{Fault, Place, ProjectError};
-pub use files::{load, save, write_in_one_step};
+pub use files::{Beside, load, save, write_beside, write_in_one_step};
 pub use read::from_text;
 pub use write::to_text;
 

@@ -11,6 +11,11 @@
 //! or the new one whole (`docs/adr/0010-the-project-file.md`). The method
 //! is the one `kerf-cli` has used since milestone 0, and this crate owns it
 //! from here on.
+//!
+//! [`write_in_one_step`] is the whole of it, and what nearly every caller
+//! wants. [`write_beside`] is its first half alone, for a command that makes
+//! several files and wants all of them or none: it writes every one beside
+//! its place first, and moves them only when the last is written.
 
 use std::ffi::OsString;
 use std::fs;
@@ -65,17 +70,42 @@ pub fn load(path: &Path) -> Result<Document, ProjectError> {
 /// file that was there before is then as it was, and nothing is left beside
 /// it.
 pub fn write_in_one_step(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
-    Beside::write(path, bytes)?.move_into_place()
+    write_beside(path, bytes)?.move_into_place()
+}
+
+/// Writes `bytes` under another name beside `path`, in the same folder, and
+/// leaves `path` itself as it is. [`Beside::move_into_place`] then puts the
+/// bytes where they belong, and dropping the [`Beside`] takes them away
+/// again.
+///
+/// This is [`write_in_one_step`] in two steps, for a command that writes
+/// several files and must not leave some of them new and some old. It
+/// writes each beside its place, and moves them only when every one is
+/// written. A file that cannot be written then costs nothing: those written
+/// before it are removed as they are dropped, and every file that was there
+/// is as it was.
+///
+/// The moves themselves come one after another. If the first works and the
+/// system refuses the second, the first file is new and the second is as it
+/// was: nothing can take a move back.
+///
+/// # Errors
+///
+/// [`ProjectError::Write`], naming `path` and what the system said. Nothing
+/// is then left beside `path`.
+pub fn write_beside(path: &Path, bytes: &[u8]) -> Result<Beside, ProjectError> {
+    Beside::write(path, bytes)
 }
 
 /// A file's bytes, written under another name beside the place they are to
-/// go, and not yet moved there.
+/// go, and not yet moved there. [`write_beside`] makes one.
 ///
 /// Dropped before [`Beside::move_into_place`] has worked, it removes what
 /// it wrote. So every way a save can fail leaves no half-written file
 /// behind, and leaves the file that was there as it was.
 #[derive(Debug)]
-struct Beside {
+#[must_use = "the bytes are not in place until `move_into_place`, and are removed again on drop"]
+pub struct Beside {
     target: PathBuf,
     written_as: PathBuf,
     in_place: bool,
@@ -138,8 +168,16 @@ impl Beside {
         Ok(beside)
     }
 
-    /// Moves what was written onto the target, replacing what is there.
-    fn move_into_place(mut self) -> Result<(), ProjectError> {
+    /// Moves what was written onto the target, replacing what is there in
+    /// one step: a reader sees the old file or the new one, never half of
+    /// either.
+    ///
+    /// # Errors
+    ///
+    /// [`ProjectError::Write`], naming the target and what the system said.
+    /// The file that was there is then as it was, and what was written
+    /// beside it is removed.
+    pub fn move_into_place(mut self) -> Result<(), ProjectError> {
         fs::rename(&self.written_as, &self.target).map_err(|source| ProjectError::Write {
             file: self.target.clone(),
             source,
@@ -213,7 +251,7 @@ mod tests {
         let folder = TestFolder::new("files-given-up");
         let file = folder.path().join("out.txt");
         fs::write(&file, "old").unwrap();
-        let beside = Beside::write(&file, b"new").unwrap();
+        let beside = write_beside(&file, b"new").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"old");
         assert_eq!(
             names_in(folder.path()).len(),
