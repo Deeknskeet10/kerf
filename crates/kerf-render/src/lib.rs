@@ -5,8 +5,10 @@
 //! The wgpu viewport, picking and offscreen rendering.
 //!
 //! This crate draws into a texture it is given, or offscreen, and knows
-//! nothing about windows, egui or the document. It is handed meshes, where
-//! they stand, and colours.
+//! nothing about windows or egui. The drawing code is handed meshes, where
+//! they stand, and colours. One module, [`SceneBuilder`]'s, knows the
+//! document: it is the single place where a project becomes a [`Scene`], so
+//! the app and `kerf-cli shot` show a project the same way.
 //!
 //! What is drawn is a [`Scene`]: a list of [`Item`]s, each a mesh from
 //! `kerf-geom` with a placement, a colour, a [`Look`] (solid or ghost) and a
@@ -54,6 +56,7 @@ mod light;
 mod lines;
 mod offscreen;
 mod pick;
+mod project;
 mod renderer;
 mod scene;
 mod style;
@@ -65,5 +68,6 @@ pub use camera::Camera;
 pub use error::RenderError;
 pub use offscreen::{Image, ImageSize, Rendered, render_offscreen, render_scene_offscreen};
 pub use pick::{Hit, Ray};
+pub use project::{NoShape, SceneBuilder, Showing};
 pub use renderer::{SceneRenderer, TARGET_FORMAT};
 pub use scene::{Ground, Item, Look, Mark, Scene};

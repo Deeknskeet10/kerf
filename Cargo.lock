@@ -1836,6 +1836,7 @@ version = "0.0.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "kerf-core",
  "kerf-geom",
  "png",
  "pollster",
