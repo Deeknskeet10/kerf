@@ -161,6 +161,7 @@
           postInstall = ''
             install -D -m 644 ${./packaging/linux/kerf.desktop} "$out/share/applications/kerf.desktop"
             install -D -m 644 ${./packaging/linux/kerf.svg} "$out/share/icons/hicolor/scalable/apps/kerf.svg"
+            install -D -m 644 ${./LICENSE} "$out/share/licenses/kerf/LICENSE"
           '';
 
           # winit and wgpu open their libraries by name at run time. Record
@@ -251,9 +252,12 @@
       # another driver. So the line the app prints is held to its form, to
       # the count of frames and to the adapter as well.
       #
-      # The app has no time limit of its own. A window that the display
-      # server never shows gets no frames, and then the 60 seconds are all
-      # that ends the run.
+      # The app has no time limit of its own. Under Wayland a window that the
+      # compositor never shows gets no frames, and then the 60 seconds are
+      # all that ends the run. Under X11 that is not so: the app draws its
+      # frames whether or not the window is on the screen, and these checks
+      # take the app's word for the count. A review of milestone 0 dumped
+      # the X server's screen and found the window on it; no check does.
       startApp = ''
         appProgram=${kerf}/bin/kerf
 
@@ -366,7 +370,7 @@
 
           if [ "$status" -eq 124 ] || { [ "$status" -eq 137 ] && [ "$milliseconds" -ge 60000 ]; }; then
             echo "error: $label: the app was still running after 60 seconds and was stopped." >&2
-            echo "It said nothing about that itself: a window that the display server never shows gets no frames." >&2
+            echo "It said nothing about that itself: under Wayland a window that the compositor never shows gets no frames." >&2
             exit 1
           fi
           if [ "$status" -ne 0 ]; then
@@ -569,7 +573,26 @@
                 echo "error: $piece.expect.json is missing or empty" >&2
                 exit 1
               fi
+              if [ "$(tail -n 1 "$out/$piece.step")" != "END-ISO-10303-21;" ]; then
+                echo "error: $piece.step does not end as a STEP file does" >&2
+                exit 1
+              fi
             done
+
+            # What is in each file, as far as text can show without a reader:
+            # one solid for each part, under the part's name. FreeCAD reads
+            # the solids themselves in `just spike-step`.
+            holds() {
+              found="$(grep -c -F "$2" "$out/$1.step" || true)"
+              if [ "$found" != "$3" ]; then
+                echo "error: $1.step holds \"$2\" on $found lines, and it must be on $3" >&2
+                exit 1
+              fi
+            }
+            holds jointed "MANIFOLD_SOLID_BREP(" 1
+            holds jointed "PRODUCT('Demo part'" 1
+            holds legs "MANIFOLD_SOLID_BREP(" 2
+            holds legs "PRODUCT('Leg'" 2
           '';
         };
 
@@ -878,6 +901,12 @@
                 echo "error: Exec names \"$program\", and the package has no such program ($file)" >&2
                 exit 1
               fi
+              # A click must start the app, and the package has a second
+              # program that shows nothing.
+              if [ "$(basename "$file")" != "${kerf.meta.mainProgram}" ]; then
+                echo "error: Exec names $program, and the app is ${kerf.meta.mainProgram}" >&2
+                exit 1
+              fi
               echo "Exec: $program -> $file"
 
               # An icon name is looked up in the icon theme's folders, with
@@ -967,8 +996,14 @@
 
         shellHook = ''
           # The source folder is synchronised between machines, so cargo's
-          # output must stay out of it.
-          export CARGO_TARGET_DIR="''${CARGO_TARGET_DIR:-$HOME/.cache/kerf/target}"
+          # output must stay out of it. Each checkout has a folder of its
+          # own, named by its path: in a shared folder a review of milestone
+          # 0 found one checkout running what another had built.
+          if [ -z "''${CARGO_TARGET_DIR:-}" ]; then
+            checkout="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+            export CARGO_TARGET_DIR="$HOME/.cache/kerf/target-$(printf '%s' "$checkout" | sha256sum | cut -c 1-12)"
+            unset checkout
+          fi
 
           # Programs built by cargo are not patched the way the package is, so
           # they find the libraries they open by name through this path.

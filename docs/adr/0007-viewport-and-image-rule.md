@@ -24,7 +24,7 @@ The app's 3D view and the command line's `shot` must show the same picture, or a
 
 - One more full-size texture and one more pass per picture: about 5 ms at 1280 x 720 on the software driver.
 - A machine whose GPU has only an OpenGL driver draws on its GPU, not on a software Vulkan driver. The price is the second variable in every software-Vulkan check.
-- `draw` on a lost device may return without an error: wgpu 30 reports a lost device through the device's one callback and not through error scopes. Reading the pixels back does fail, so `render_offscreen` cannot return a picture from a lost device. The app owns its device and must set that callback itself, or its view goes stale without a word.
+- `draw` on a lost device may return without an error: wgpu 30 reports a lost device through the device's one callback and not through error scopes. Reading the pixels back does fail, so `render_offscreen` cannot return a picture from a lost device. The app owns its device and must set that callback itself, or its view goes stale without a word. One case is outside our reach: a device that is lost during the wait for the pixels makes wgpu 30 panic inside `Device::poll` before Kerf is told, so `render_offscreen` cannot turn that into an error. The headless picture is where Kerf itself waits in this way.
 - With one light fixed to the camera, a face that is seen nearly edge-on can get the ambient share only: within 27 degrees of edge-on when it points down the picture, within 8 degrees when it points left. Two parts with parallel faces merge into one shade where they overlap. Outlines, in milestone 1, are the cure for both.
 - OpenGL ES has not been run. Desktop OpenGL gives the same bytes as Vulkan on the same GPU.
 
@@ -33,7 +33,7 @@ The app's 3D view and the command line's `shot` must show the same picture, or a
 On 2026-12-24, at commit `0f7f8af`, the renderer's 46 tests pass on an Intel GPU through Vulkan and through OpenGL, on Mesa's software Vulkan driver in the dev shell and in the Nix sandbox, on Direct3D 12's software adapter (Windows CI) and on Apple's Metal device (macOS CI).
 
 - **Lit, by the plan's rule.** In the home view the three visible faces of a box come out at 187, 166 and 135 of 255 against 187.4, 165.8 and 134.5 by hand, in the order of the light's angle to each (34, 58 and 80 degrees). The pairs are 21 and 31 apart, where the rule asks for 8, and all lie between 16 and 250.
-- **Linear light.** A half-covered white pixel reads 187 against 187.5 by hand. The planted fault, averaging bytes, reads 128 and fails the test.
+- **Linear light.** A half-covered white pixel reads 187 against 187.5 by hand. The planted fault, averaging bytes, reads 128 and fails the test. Averaging as light is what the drivers tested do (Mesa's Intel driver through Vulkan and OpenGL, and Mesa's software Vulkan driver), not something wgpu promises: a driver may average the stored bytes. That test draws through the real pipeline, so it fails on such a driver, and the fix would then be to average in a shader of our own.
 - **The finishing pass changes no byte**: 0 of 921,600 pixels differ from the adapter's own encoding.
 - **Depth and anti-aliasing**: each has a planted fault that its test catches.
 - **Repeatable**: two sandbox builds give the same bytes.

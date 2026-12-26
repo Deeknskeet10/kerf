@@ -15,7 +15,7 @@ The research before the build ran on NixOS 26.05. That release reaches end of li
 - **`Cargo.lock` is committed and every command passes `--locked`.**
 - **The egui family is pinned exactly** (`=0.38.1`), and wgpu and winit are the versions it uses (30 and 0.30), although wgpu 31 exists. `deny.toml` fails the build if a second version of wgpu, egui or winit appears.
 - **Manifold is 4.0.0 exactly**, with `manifold3d = "=0.5.1"`. nixpkgs ships 3.5.x, so `nix/manifold.nix` builds 4.0.0 as a static library with the flags the crate's own build script uses. A test in `kerf-geom` asserts the linked version, because the build cannot.
-- **Build output stays out of the source folder**, which is synchronised between machines: the dev shell points `CARGO_TARGET_DIR` at `~/.cache/kerf/target`, and the Nix recipes leave no `result` link.
+- **Build output stays out of the source folder**, which is synchronised between machines: the dev shell points `CARGO_TARGET_DIR` at a folder under `~/.cache/kerf/` that is named by the checkout's path, so two checkouts never share one, and the Nix recipes leave no `result` link.
 
 Versions resolved by the lock files on 2026-12-23:
 

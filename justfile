@@ -34,7 +34,7 @@ shot out:
 
 # Fail if a second version of wgpu, egui or winit is in the dependency graph.
 deny:
-    cargo deny check bans
+    cargo deny --locked check bans
 
 # Build the Nix package and print its store path. Leaves no `result` link.
 package *args:
