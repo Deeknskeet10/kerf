@@ -13,13 +13,28 @@
 //! - [`show`] writes a length in the project's [`Units`], and says whether
 //!   what it wrote is the length itself or the nearest value the setting
 //!   can write. A [`Shown`] that is not exact prints with `~` before it.
+//! - [`read`] reads a length field: a number in the project's units or with
+//!   a unit of its own, feet and inches, and simple arithmetic. It works in
+//!   exact fractions, rounds once to the nanometre, and says if it did.
+//!   What it refuses comes back as an [`EntryError`] to show beside the
+//!   field.
 //! - [`drag_step`] and [`round_to`] give a drag the steps it moves in.
+//!
+//! A field shows the value it read, not the text: `11/2` typed in an inch
+//! project comes back as `5 1/2"`, and what [`show`] writes, [`read`] reads
+//! back to the same length whenever it was exact.
 //!
 //! Files do not use this module. They hold the one exact spelling that
 //! [`Length`](crate::Length) itself reads and writes (ADR 0010).
 
+mod error;
+mod lex;
+mod ratio;
+mod read;
 mod show;
 
+pub use error::EntryError;
+pub use read::{Read, read};
 pub use show::{Shown, drag_step, round_to, show};
 
 /// The units a project shows its lengths in.
