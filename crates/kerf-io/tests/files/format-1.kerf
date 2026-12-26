@@ -1,0 +1,133 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# A project file of format 1, kept so that every later Kerf is tested
+# against it (docs/adr/0010-the-project-file.md). From the `kerf` line on it
+# is byte for byte what Kerf writes. Do not edit it: a later format gets a
+# file of its own beside this one, and this one must keep opening.
+#
+# The stock in it is made up for the tests. No catalogue lists it, and none
+# of its sizes is a real lumber size.
+
+kerf = 1
+units = "millimetres"
+default_species = "oak"
+
+[[species]]
+key = "pine"
+name = "Pine"
+kind = "softwood"
+colour = "#c8aa78"
+
+[[species]]
+key = "oak"
+name = "Oak"
+kind = "hardwood"
+colour = "#b08858"
+
+[[species]]
+key = "birch-ply"
+name = "Birch plywood"
+kind = "panel"
+colour = "#e2c9a0"
+
+[[stock]]
+key = "plank"
+name = "Plank"
+category = "dimension"
+width = "90 mm"
+thickness = "30 mm"
+suggested_length = "600 mm"
+lengths = ["2400 mm", "3000 mm"]
+grain = "along-length"
+species = ["pine", "oak"]
+source = "made up for the tests"
+
+[[stock]]
+key = "sheet"
+name = "Sheet"
+category = "sheet"
+width = { suggested = "600 mm", most = "1200 mm" }
+thickness = "18 mm"
+suggested_length = "600 mm"
+lengths = ["2400 mm"]
+grain = "along-length"
+species = ["birch-ply"]
+source = "made up for the tests"
+
+[[stock]]
+key = "block"
+name = "Block of \"anything\""
+category = "other"
+width = { suggested = "50 mm" }
+thickness = { suggested = "50 mm" }
+suggested_length = "100 mm"
+lengths = []
+grain = "none"
+species = []
+source = ""
+
+[[layer]]
+id = 1
+name = "Frame"
+visibility = "shown"
+locked = false
+
+[[layer]]
+id = 2
+name = "Top"
+visibility = "hidden"
+locked = true
+
+[[layer]]
+id = 5
+name = "Notes"
+visibility = "ghosted"
+locked = false
+
+[[part]]
+id = 1
+name = "Leg"
+stock = "plank"
+species = "oak"
+layer = 1
+length = "28 1/2 in"
+at = ["0 in", "0 in", "0 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 2
+name = "Rail"
+stock = "plank"
+species = "pine"
+layer = 1
+length = "724 mm"
+width = "70 mm"
+thickness = "3/4 in"
+at = ["-1 1/2 in", "100.5 mm", "28 1/2 in"]
+facing = ["+y", "-x"]
+
+[[part]]
+id = 3
+name = "Top"
+stock = "sheet"
+species = "birch-ply"
+layer = 2
+length = "1500 mm"
+width = "600 mm"
+at = ["0 in", "0 in", "743 mm"]
+facing = ["+z", "+x"]
+turns = [{ about = "z", degrees = "22.5" }, { about = "x", degrees = "-0.000001" }]
+
+[[part]]
+id = 7
+name = "Glue block"
+stock = "block"
+species = "oak"
+layer = 5
+length = "100 mm"
+width = "50 mm"
+thickness = "0.000001 mm"
+at = ["-0.000001 mm", "1/64 in", "-724 mm"]
+facing = ["-z", "-y"]
