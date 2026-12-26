@@ -9,7 +9,9 @@
 //! against. Those numbers do not come from the export. They are measured on
 //! the mesh that the boolean kernel makes from the same tree, so the check
 //! sets two kernels that share no code against each other: Manifold's
-//! triangles and OpenCASCADE's faces.
+//! triangles and OpenCASCADE's faces. What comes before the kernels is
+//! shared: the tree, its conversion to millimetres and its checks. Only the
+//! numbers worked by hand in the tests hold those.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -50,7 +52,8 @@ pub struct Piece {
 /// the file should hold to that path. Returns a line that says what was
 /// written.
 ///
-/// Nothing is written unless everything could be worked out.
+/// Nothing is written unless everything could be worked out, and a file
+/// that was there is replaced in one step or left as it was.
 ///
 /// # Errors
 ///
@@ -60,6 +63,9 @@ pub fn export(out: &Path, expect: Option<&Path>, pieces: &[Piece]) -> Result<Str
     files::check_target(out)?;
     if let Some(expect) = expect {
         files::check_target(expect)?;
+        if files::same_place(out, expect)? {
+            return Err(CliError::SamePlace(out.to_owned()));
+        }
     }
     let time_stamp = time::stamp()?;
 
@@ -85,9 +91,16 @@ pub fn export(out: &Path, expect: Option<&Path>, pieces: &[Piece]) -> Result<Str
         None => None,
     };
 
-    files::write(out, file.text.as_bytes())?;
-    if let (Some(expect), Some(expected)) = (expect, expected) {
-        files::write(expect, expected.as_bytes())?;
+    // Both files are saved before either is put in place, so a failure to
+    // save one leaves neither, and leaves what was there as it was.
+    let step = files::save(out, file.text.as_bytes())?;
+    let expected = match (expect, expected) {
+        (Some(expect), Some(expected)) => Some(files::save(expect, expected.as_bytes())?),
+        _ => None,
+    };
+    step.put_in_place()?;
+    if let Some(expected) = expected {
+        expected.put_in_place()?;
     }
 
     let mut line = format!("wrote {}:", out.display());

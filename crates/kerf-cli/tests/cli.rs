@@ -292,6 +292,67 @@ fn a_bad_source_date_epoch_is_refused() {
     }
 }
 
+/// One path given for both files of an export is refused before any work
+/// is done, however the path is written the second time.
+#[test]
+fn one_path_for_both_files_of_an_export_is_refused() {
+    let scratch = Scratch::new("one-path-twice");
+    let step = scratch.file("out.step");
+    let the_same = scratch.0.join(".").join("out.step");
+
+    for command in ["demo-step", "demo-legs"] {
+        let output = kerf_cli(&[
+            word(command),
+            word(&step),
+            word("--expect"),
+            word(&the_same),
+        ]);
+        failed_with(command, &output, 1, "are the same file");
+        assert!(scratch.holds().is_empty(), "{command}: wrote a file");
+    }
+}
+
+/// A pipe that nobody reads: every write to it fails.
+fn nobody_reads() -> std::io::PipeWriter {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer
+}
+
+/// When the program cannot say its one line it does not panic, and the exit
+/// status is still one of the three that `src/main.rs` documents.
+#[test]
+fn output_that_cannot_be_written_is_not_a_panic() {
+    // A command line that cannot be understood, and nowhere to say so.
+    let output = Command::new(env!("CARGO_BIN_EXE_kerf-cli"))
+        .arg("no-such-command")
+        .stderr(nobody_reads())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(text(&output.stdout), "");
+
+    // A picture that is drawn and written, and nowhere to say so: the one
+    // failure that leaves its file, as `src/main.rs` says.
+    let scratch = Scratch::new("nobody-reads");
+    let picture = scratch.file("out.png");
+    let output = Command::new(env!("CARGO_BIN_EXE_kerf-cli"))
+        .arg("shot")
+        .arg(&picture)
+        .stdout(nobody_reads())
+        .output()
+        .unwrap();
+    let complained = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{complained}");
+    assert!(!complained.contains("panicked"), "{complained}");
+    assert!(
+        complained.starts_with("kerf-cli: the work is done, but standard output cannot be written")
+            && complained.trim_end().lines().count() == 1,
+        "{complained:?}"
+    );
+    assert_eq!(scratch.holds(), ["out.png"]);
+}
+
 /// A failed export leaves the file that was there as it was.
 #[test]
 fn a_failed_export_does_not_touch_the_file_it_was_to_replace() {
@@ -418,6 +479,49 @@ mod with_step {
         text.matches(needle).count()
     }
 
+    /// The six numbers of a part's box in the expectations file, held
+    /// against numbers worked by hand, to a millionth of a millimetre.
+    fn assert_box(solid: &serde_json::Value, by_hand: [f64; 6]) {
+        let found: Vec<_> = solid["bbox_mm"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|number| number.as_f64().unwrap())
+            .collect();
+        assert_eq!(found.len(), 6, "{found:?}");
+        for (found, by_hand) in found.iter().zip(by_hand) {
+            assert!(
+                (found - by_hand).abs() <= 1e-6,
+                "the box is {found:?} where {by_hand} was worked out"
+            );
+        }
+    }
+
+    /// If the second file cannot be saved, the first is not put in place:
+    /// the export before this one is still there, and nothing is beside it.
+    #[test]
+    fn a_second_file_that_cannot_be_written_leaves_the_first_as_it_was() {
+        let scratch = Scratch::new("second-file-fails");
+        let step = scratch.file("out.step");
+        fs::write(&step, "the export before this one").unwrap();
+        // No system this program is built for allows a file name of 300
+        // letters.
+        let name_too_long = scratch.file(&format!("{}.json", "a".repeat(300)));
+
+        let output = kerf_cli(&[
+            word("demo-legs"),
+            word(&step),
+            word("--expect"),
+            word(&name_too_long),
+        ]);
+        failed_with("name too long", &output, 1, "cannot write");
+        assert_eq!(
+            fs::read_to_string(&step).unwrap(),
+            "the export before this one"
+        );
+        assert_eq!(scratch.holds(), ["out.step"]);
+    }
+
     /// The plan's piece: 125.75 cubic inches = 2,060,673.298 mm3 and 15 flat
     /// faces (the arithmetic is in `src/demo.rs`). The volume and the face
     /// count in the line it prints are OpenCASCADE's, from the solid that
@@ -455,6 +559,13 @@ mod with_step {
             serde_json::from_str(&fs::read_to_string(&expect).unwrap()).unwrap();
         assert_eq!(expected["solids"][0]["name"], "Demo part");
         assert_eq!(expected["solids"][0]["faces"], 15);
+        // The part stands where it was drawn: 88.9 / 2 = 44.45 either side on
+        // X, 38.1 / 2 = 19.05 either side on Y, and 24 in + 1 in of tenon =
+        // 635 mm up (the arithmetic is in `src/demo.rs`).
+        assert_box(
+            &expected["solids"][0],
+            [-44.45, -19.05, 0.0, 44.45, 19.05, 635.0],
+        );
         assert_eq!(scratch.holds().len(), 2);
     }
 
@@ -538,5 +649,20 @@ mod with_step {
             .map(|solid| solid["name"].as_str().unwrap().to_owned())
             .collect();
         assert_eq!(names, ["Leg", "Leg001"]);
+        // Where each leg stands, from the arithmetic in `src/demo.rs`: the
+        // first where it was drawn, 24 in = 609.6 mm tall; the second a
+        // quarter turn about Z and 12 in = 304.8 mm along X, so 304.8 - 19.05
+        // = 285.75 to 304.8 + 19.05 = 323.85 on X and 44.45 either side on Y.
+        // A box has six faces.
+        assert_box(
+            &expected["solids"][0],
+            [-44.45, -19.05, 0.0, 44.45, 19.05, 609.6],
+        );
+        assert_box(
+            &expected["solids"][1],
+            [285.75, -44.45, 0.0, 323.85, 44.45, 609.6],
+        );
+        assert_eq!(expected["solids"][0]["faces"], 6);
+        assert_eq!(expected["solids"][1]["faces"], 6);
     }
 }

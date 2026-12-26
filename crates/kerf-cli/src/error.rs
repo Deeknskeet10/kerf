@@ -63,6 +63,12 @@ pub enum CliError {
     /// The path a file was to be written to is a folder.
     #[error("cannot write {}: it is a folder", .0.display())]
     IsAFolder(PathBuf),
+    /// Two files a command was to write are one file.
+    #[error(
+        "cannot write {}: the STEP file and the file for --expect are the same file",
+        .0.display()
+    )]
+    SamePlace(PathBuf),
     /// The file could not be written.
     #[error("cannot write {}: {source}", .file.display())]
     Write {

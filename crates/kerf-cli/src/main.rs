@@ -12,7 +12,9 @@
 //! - 0: the command did what it was asked, and says so in one line on
 //!   standard output.
 //! - 1: the command failed. One line on standard error says why, and no
-//!   file is written.
+//!   file is written or changed. The one exception: if the work was done
+//!   and only the line on standard output could not be written, the files
+//!   are in place and the status is still 1.
 //! - 2: the command line could not be understood. One line on standard
 //!   error says why.
 
@@ -23,6 +25,7 @@ mod shot;
 mod step;
 mod time;
 
+use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -158,6 +161,20 @@ fn what_is_wrong(report: &str) -> String {
     said.strip_prefix("error: ").unwrap_or(&said).to_owned()
 }
 
+/// Says `line` on standard output. `println!` would panic where this
+/// returns an error, as when the output is a pipe that nobody reads.
+fn say(line: &str) -> io::Result<()> {
+    let mut output = io::stdout().lock();
+    writeln!(output, "{line}")?;
+    output.flush()
+}
+
+/// Says `line` on standard error. If that cannot be written there is
+/// nowhere left to say so, and the exit status still tells.
+fn complain(line: &str) {
+    let _ = writeln!(io::stderr().lock(), "kerf-cli: {line}");
+}
+
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -171,17 +188,23 @@ fn main() -> ExitCode {
                 | ErrorKind::MissingSubcommand => "no command was given".to_owned(),
                 _ => what_is_wrong(&mistake.render().to_string()),
             };
-            eprintln!("kerf-cli: {said} (try --help)");
+            complain(&format!("{said} (try --help)"));
             return ExitCode::from(2);
         }
     };
     match run(cli.command) {
-        Ok(done) => {
-            println!("{}", one_line(&done));
-            ExitCode::SUCCESS
-        }
+        Ok(done) => match say(&one_line(&done)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                complain(&format!(
+                    "the work is done, but standard output cannot be written: {}",
+                    one_line(&error.to_string())
+                ));
+                ExitCode::FAILURE
+            }
+        },
         Err(error) => {
-            eprintln!("kerf-cli: {}", one_line(&error.to_string()));
+            complain(&one_line(&error.to_string()));
             ExitCode::FAILURE
         }
     }

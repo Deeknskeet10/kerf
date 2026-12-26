@@ -4,10 +4,15 @@
 
 //! Rules about the workspace as a whole.
 //!
-//! `AGENTS.md` holds a table of which crate may depend on which, and three
-//! rules about who may name a boolean library, OpenCASCADE and the GPU. This
-//! test reads that table and `cargo metadata`, so the table stays the one
-//! place where the layering is written down. It lives in `kerf-cli` because
+//! `AGENTS.md` holds a table of which crate may depend on which, and rules
+//! about who may name a boolean library and OpenCASCADE. Three more rules
+//! here come from `docs/milestone-0-plan.md`, section 3: only `kerf-render`
+//! and `kerf-app` may name wgpu, only `kerf-app` may name the UI toolkit, and
+//! only `kerf-step` may have a build script. This test reads that table and
+//! `cargo metadata`, so the table stays the one place where the layering is
+//! written down. It also holds two of `AGENTS.md`'s rules that a compiler
+//! does not: no float where lengths are held, and every crate under the
+//! workspace's lint settings. It lives in `kerf-cli` because
 //! the workspace has no root package, and this crate sits near the top.
 
 // The helpers below are not `#[test]` functions, so clippy.toml's exemption
@@ -405,9 +410,7 @@ fn source_files(folder: &Path, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(folder).expect("folder is readable") {
         let path = entry.expect("entry is readable").path();
         if path.is_dir() {
-            if path.file_name().is_some_and(|name| name != "target") {
-                source_files(&path, found);
-            }
+            source_files(&path, found);
         } else if is_source_file(&path) {
             found.push(path);
         }
@@ -517,4 +520,136 @@ fn the_licence_file_is_the_mpl() {
     assert!(text.starts_with("Mozilla Public License Version 2.0\n"));
     assert!(text.contains("Exhibit A - Source Code Form License Notice"));
     assert!(text.contains("Exhibit B - \"Incompatible With Secondary Licenses\" Notice"));
+}
+
+/// The crates that hold lengths and never floats: the document, the stock
+/// data, the files and the joints. `AGENTS.md`: "Never store a length as a
+/// float", and millimetres as floats are made only in `kerf-geom` and
+/// `kerf-render`.
+const WHOLE_NUMBER_CRATES: [&str; 4] = ["kerf-core", "kerf-catalog", "kerf-io", "kerf-joints"];
+
+/// What a line's comment must hold for the line to name a float type in one
+/// of [`WHOLE_NUMBER_CRATES`]. It is followed by the reason.
+const NOT_A_LENGTH: &str = "not a length:";
+
+/// The numbers of the lines of `text`, counted from 1, that name `f32` or
+/// `f64` in code without [`NOT_A_LENGTH`] in a comment on the same line.
+///
+/// This reads lines and not Rust. It finds the type's name, also as the
+/// ending of a number (`1.5_f64`) or as part of a name (`as_f64`). It does
+/// not find a float written with no type, such as `let half = 0.5;`. Such a
+/// number cannot be stored in a field or cross a function without its type
+/// being named, and storing is what the rule forbids.
+fn lines_that_name_a_float(text: &str) -> Vec<usize> {
+    let names_a_float = |code: &str| {
+        ["f32", "f64"].iter().any(|float| {
+            code.match_indices(float).any(|(at, _)| {
+                let before = code[..at].chars().next_back();
+                let after = code[at + float.len()..].chars().next();
+                // `of64` and `f640` are other words.
+                !before.is_some_and(|before| before.is_ascii_alphabetic())
+                    && !after.is_some_and(|after| after.is_ascii_alphanumeric() || after == '_')
+            })
+        })
+    };
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            let (code, comment) = line.split_once("//").unwrap_or((line, ""));
+            names_a_float(code) && !comment.contains(NOT_A_LENGTH)
+        })
+        .map(|(index, _)| index + 1)
+        .collect()
+}
+
+#[test]
+fn the_float_check_finds_a_float_and_leaves_other_words() {
+    let text = "\
+struct Board {
+    length: f64,
+    // an f64 in a comment is not code
+    of64: i64,
+    half: i64, // was f32 once
+}
+fn as_f64() {}
+let third = 1.0_f32 / 3.0;
+let ratio: f64 = 0.5; // not a length: a share of the whole
+let f640 = 1;
+let wide = thin as f32;";
+    assert_eq!(lines_that_name_a_float(text), [2, 7, 8, 11]);
+}
+
+#[test]
+fn no_float_is_named_where_lengths_are_held() {
+    let mut found = Vec::new();
+    for name in WHOLE_NUMBER_CRATES {
+        let mut files = Vec::new();
+        source_files(&workspace_root().join("crates").join(name), &mut files);
+        assert!(!files.is_empty(), "{name} has no source files");
+        for file in files {
+            if file.extension().is_some_and(|extension| extension == "rs") {
+                let text = fs::read_to_string(&file).expect("source file is readable");
+                for line in lines_that_name_a_float(&text) {
+                    found.push(format!("{}:{line}", file.display()));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a float is named where lengths are held. A length is a `Length`. If this is not a \
+         length, say so in a comment on the line (\"// {NOT_A_LENGTH} ...\"):\n{}",
+        found.join("\n")
+    );
+}
+
+/// True if a crate's manifest takes the workspace's lint settings: a
+/// `[lints]` table whose first entry is `workspace = true`.
+///
+/// Those settings are how `AGENTS.md`'s "user input never panics" is held
+/// (`unwrap` and `expect` are warnings, and `just check` denies warnings)
+/// and how `unsafe` is kept inside `kerf-step`. A crate that leaves the
+/// table out compiles and passes every other check.
+fn takes_the_workspace_lints(manifest: &str) -> bool {
+    let mut lines = manifest
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .skip_while(|line| *line != "[lints]");
+    lines.next().is_some()
+        && lines
+            .next()
+            .is_some_and(|line| line.replace(' ', "") == "workspace=true")
+}
+
+#[test]
+fn the_lint_check_rejects_a_manifest_without_the_table() {
+    assert!(takes_the_workspace_lints(
+        "[package]\nname = \"a\"\n\n[lints]\n# shared\nworkspace = true\n"
+    ));
+    assert!(!takes_the_workspace_lints("[package]\nname = \"a\"\n"));
+    assert!(!takes_the_workspace_lints(
+        "[package]\nname = \"a\"\n\n[lints.clippy]\nunwrap_used = \"allow\"\n"
+    ));
+    assert!(!takes_the_workspace_lints("[lints]\nworkspace = false\n"));
+}
+
+#[test]
+fn every_crate_takes_the_workspace_lints() {
+    let crates = workspace_root().join("crates");
+    let mut seen = 0;
+    for entry in fs::read_dir(&crates).expect("crates/ is readable") {
+        let manifest = entry.expect("entry is readable").path().join("Cargo.toml");
+        if manifest.is_file() {
+            seen += 1;
+            let text = fs::read_to_string(&manifest).expect("manifest is readable");
+            assert!(
+                takes_the_workspace_lints(&text),
+                "{} does not take the workspace's lint settings: add `[lints]` with `workspace = true`",
+                manifest.display()
+            );
+        }
+    }
+    // The nine crates of AGENTS.md's table.
+    assert_eq!(seen, read_agents_table().len());
 }

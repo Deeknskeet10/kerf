@@ -24,7 +24,7 @@ expect_used = "warn"
 
 [workspace.dependencies]
 # Workspace crates. AGENTS.md holds the table of allowed dependencies, and
-# crates/kerf-cli/tests/layering.rs fails the build on any other edge.
+# crates/kerf-cli/tests/workspace_rules.rs fails the build on any other edge.
 kerf-catalog = { path = "crates/kerf-catalog" }
 kerf-core = { path = "crates/kerf-core" }
 kerf-geom = { path = "crates/kerf-geom" }
