@@ -35,7 +35,7 @@ pub fn shot(out: &Path) -> Result<String, CliError> {
     let (lowest, highest) = mesh.bounds().ok_or(CliError::NothingLeft("demo part"))?;
     let rendered = render_offscreen(&mesh, &Camera::home(lowest, highest), SIZE)?;
 
-    files::write(out, &png(&rendered.image)?)?;
+    kerf_io::write_in_one_step(out, &png(&rendered.image)?)?;
     Ok(format!(
         "wrote {}: {} x {}, drawn by {}",
         out.display(),

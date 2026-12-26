@@ -23,6 +23,7 @@ clap.workspace = true
 kerf-catalog.workspace = true
 kerf-core.workspace = true
 kerf-geom.workspace = true
+kerf-io.workspace = true
 kerf-render.workspace = true
 kerf-step.workspace = true
 png.workspace = true

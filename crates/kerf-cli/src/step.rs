@@ -91,16 +91,18 @@ pub fn export(out: &Path, expect: Option<&Path>, pieces: &[Piece]) -> Result<Str
         None => None,
     };
 
-    // Both files are saved before either is put in place, so a failure to
-    // save one leaves neither, and leaves what was there as it was.
-    let step = files::save(out, file.text.as_bytes())?;
+    // Both files are written beside their places before either is moved
+    // there, so a failure to write one leaves neither, and leaves what was
+    // there as it was. This is why the export uses the two steps of
+    // `kerf_io::write_beside` and not `kerf_io::write_in_one_step`.
+    let step = kerf_io::write_beside(out, file.text.as_bytes())?;
     let expected = match (expect, expected) {
-        (Some(expect), Some(expected)) => Some(files::save(expect, expected.as_bytes())?),
+        (Some(expect), Some(expected)) => Some(kerf_io::write_beside(expect, expected.as_bytes())?),
         _ => None,
     };
-    step.put_in_place()?;
+    step.move_into_place()?;
     if let Some(expected) = expected {
-        expected.put_in_place()?;
+        expected.move_into_place()?;
     }
 
     let mut line = format!("wrote {}:", out.display());

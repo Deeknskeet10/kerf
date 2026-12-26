@@ -38,6 +38,10 @@ pub enum CliError {
     /// The STEP file could not be made.
     #[error("{0}")]
     Step(#[from] kerf_step::StepError),
+    /// A file could not be written. The message is `kerf-io`'s own, and it
+    /// names the file.
+    #[error("{0}")]
+    Project(#[from] kerf_io::ProjectError),
     /// `SOURCE_DATE_EPOCH` is set to something that is not a time.
     #[error(
         "SOURCE_DATE_EPOCH is \"{0}\", which is not a whole number of seconds since 1970 \
@@ -69,7 +73,8 @@ pub enum CliError {
         .0.display()
     )]
     SamePlace(PathBuf),
-    /// The file could not be written.
+    /// The folder a file was to go into could not be looked up. The writing
+    /// itself is `kerf-io`'s, and its failures are [`CliError::Project`].
     #[error("cannot write {}: {source}", .file.display())]
     Write {
         /// The file that was to be written.

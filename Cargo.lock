@@ -1791,6 +1791,7 @@ dependencies = [
  "kerf-catalog",
  "kerf-core",
  "kerf-geom",
+ "kerf-io",
  "kerf-render",
  "kerf-step",
  "png",
