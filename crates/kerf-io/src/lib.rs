@@ -2,15 +2,20 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Project files: writing and reading. Exports, cut lists and stock packing
-//! come in milestone 3.
+//! Project files: writing, reading, and saving in one step. Exports, cut
+//! lists and stock packing come in milestone 3.
 //!
 //! A project is one TOML file (`docs/adr/0010-the-project-file.md`). This
 //! crate owns its layout. `kerf-core` holds what a project is and has no
 //! code for files: [`to_text`] writes a `kerf_core::Document` out, and
 //! [`from_text`] builds one through `Document::new`, so a file that breaks
 //! one of the document's rules is refused with that rule's own message.
-//! The same document always gives the same bytes.
+//!
+//! - [`to_text`] and [`from_text`] turn a document into the text of a file
+//!   and back. The same document always gives the same bytes.
+//! - [`save`] and [`load`] do the same with a file on the disk. A save is
+//!   written beside the target and moved into place, so a crash leaves the
+//!   old file whole. [`write_in_one_step`] does that for any bytes.
 //!
 //! # The format's number
 //!
@@ -22,11 +27,16 @@
 //! with a message that says a newer Kerf wrote it.
 
 mod error;
+mod files;
 mod read;
 mod spelling;
 mod write;
 
+#[cfg(test)]
+mod test_folder;
+
 pub use error::{Fault, Place, ProjectError};
+pub use files::{load, save, write_in_one_step};
 pub use read::from_text;
 pub use write::to_text;
 

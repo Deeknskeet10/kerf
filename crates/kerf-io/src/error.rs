@@ -81,6 +81,20 @@ pub enum ProjectError {
     },
 }
 
+impl ProjectError {
+    /// The same error, naming `file` if it is a fault in a text that had no
+    /// file yet.
+    pub(crate) fn in_file(self, file: &Path) -> Self {
+        match self {
+            Self::Unreadable { file: None, fault } => Self::Unreadable {
+                file: Some(file.to_owned()),
+                fault,
+            },
+            other => other,
+        }
+    }
+}
+
 /// The file as a message names it.
 fn named(file: Option<&Path>) -> String {
     file.map_or_else(
@@ -330,5 +344,22 @@ mod tests {
             key: "length",
         };
         assert_eq!(inside.to_string(), "line 31: `length` of a [[part]]");
+    }
+
+    #[test]
+    fn a_fault_in_a_text_names_the_file_once_it_has_one() {
+        let from_text = ProjectError::Unreadable {
+            file: None,
+            fault: Fault::Empty,
+        };
+        assert_eq!(
+            from_text.to_string(),
+            "cannot open the project: the file is empty"
+        );
+        let from_file = from_text.in_file(Path::new("bench.kerf"));
+        assert_eq!(
+            from_file.to_string(),
+            "cannot open bench.kerf: the file is empty"
+        );
     }
 }
