@@ -4,10 +4,10 @@
 
 //! What any kernel must do, on trees whose answer is known by hand.
 //!
-//! Every case runs on both kernels, and all but the last expect the same of
-//! both. Nothing here has a flush face: a cut
-//! that is open on a side reaches 1 mm past it. Flush and nearly flush faces
-//! are the subject of `flush_probe.rs`.
+//! Every case runs on both kernels, and all but one expect the same of both
+//! (`a_moved_result_with_two_shells_on_one_edge_feeds_another_operation`).
+//! Nothing here has a flush face: a cut that is open on a side reaches 1 mm
+//! past it. Flush and nearly flush faces are the subject of `flush_probe.rs`.
 //!
 //! The boxes are in whole millimetres, so each expected volume is a few
 //! multiplications written above its test.
@@ -646,11 +646,78 @@ fn grown(by: usize) -> SolidMm {
     cuboid([-by; 3], [10.0 + by; 3])
 }
 
-/// A tree exactly `levels` deep, nested through `wrap`: level 1 is the cube
-/// grown by 1 mm, and each level after it wraps the one before together
-/// with the cube grown by 1 mm more.
-fn nested(levels: usize, wrap: impl Fn(SolidMm, SolidMm) -> SolidMm) -> SolidMm {
-    (2..=levels).fold(grown(1), |inner, level| wrap(grown(level), inner))
+/// A tree exactly `levels` deep: `innermost` is level 1, and each level
+/// after it is `wrap` of its own number and the level before.
+fn nested(levels: usize, innermost: SolidMm, wrap: impl Fn(usize, SolidMm) -> SolidMm) -> SolidMm {
+    (2..=levels).fold(innermost, |inner, level| wrap(level, inner))
+}
+
+/// Level 1 is the cube grown by 1 mm, and each level joins the one before
+/// to the cube grown by 1 mm more.
+fn through_a_union_member(levels: usize) -> SolidMm {
+    nested(levels, grown(1), |level, inner| {
+        SolidMm::Union(vec![grown(level), inner])
+    })
+}
+
+/// The same cubes as [`through_a_union_member`], each level keeping what the
+/// level before shares with the larger cube.
+fn through_an_intersection_member(levels: usize) -> SolidMm {
+    nested(levels, grown(1), |level, inner| {
+        SolidMm::Intersection(vec![grown(level), inner])
+    })
+}
+
+/// Level 1 is the cube grown by 1 mm, with sides of 12. Each level after it
+/// is a cube with the level before cut out of it: at an even level the cube
+/// grown by 3 mm, with sides of 16, and at an odd level the cube grown by
+/// 2 mm, with sides of 14.
+///
+/// Level 2 is the 16 cube less the 12 cube: a hollow box with walls 2 mm
+/// thick. Level 3 is the 14 cube less that hollow box. The 14 cube lies
+/// inside the 16 cube, so all of it that is outside the 12 cube is wall
+/// and goes, and what is left is the 12 cube again. So every odd level is
+/// the 12 cube and every even level the hollow box, and the mesh never
+/// grows. The faces are at -1 and 11, at -2 and 12 and at -3 and 13: no two
+/// are flush.
+fn through_a_cut_list(levels: usize) -> SolidMm {
+    nested(levels, grown(1), |level, inner| {
+        difference(grown(if level % 2 == 0 { 3 } else { 2 }), vec![inner])
+    })
+}
+
+/// Level 1 is a bar 150 long and 10 x 10 across, from x = 0. Each level
+/// after it is the level before with 1 mm sawn off its far end, by a cutter
+/// 2 mm thick that reaches 1 mm past that end and 1 mm past the bar on its
+/// four sides.
+///
+/// Before level `n` cuts, the bar ends at x = 152 - n: 150 for level 2. The
+/// cutter of level `n` runs from x = 151 - n to 153 - n, so its near face is
+/// 1 mm inside the bar and its far face 1 mm outside, and the bar is left
+/// ending at 151 - n. Every cut has to be made for the next to do the same:
+/// the length that is left counts the levels.
+fn through_the_stock_of_a_difference(levels: usize) -> SolidMm {
+    let bar = cuboid([0.0, 0.0, 0.0], [150.0, 10.0, 10.0]);
+    nested(levels, bar, |level, inner| {
+        let near = (151 - level) as f64;
+        let saw = cuboid([near, -1.0, -1.0], [near + 2.0, 11.0, 11.0]);
+        difference(inner, vec![saw])
+    })
+}
+
+/// A quarter turn about Z, which takes (x, y, z) to (-y, x, z), then a shift
+/// by (1, 2, 3). Every number in it is exact.
+const QUARTER_TURN_AND_A_STEP: RigidMm = RigidMm {
+    rotation: [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+    translation: [1.0, 2.0, 3.0],
+};
+
+/// Level 1 is the cube, and each level after it is the level before moved by
+/// [`QUARTER_TURN_AND_A_STEP`].
+fn through_a_move(levels: usize) -> SolidMm {
+    nested(levels, cube(), |_, inner| {
+        moved(inner, QUARTER_TURN_AND_A_STEP)
+    })
 }
 
 /// The deepest tree that is allowed is evaluated, on each kernel, in a debug
@@ -658,68 +725,167 @@ fn nested(levels: usize, wrap: impl Fn(SolidMm, SolidMm) -> SolidMm) -> SolidMm 
 /// recursion and a stack that runs out ends the process, so this test is
 /// what says the limit is low enough. One level more is the typed error.
 ///
-/// The hand numbers are for a limit of 128, where the largest cube has sides
-/// of 10 + 2 x 128 = 266 mm:
+/// A tree can be nested five ways, and a `SolidMm` has no sixth: through a
+/// member of a union, a member of an intersection, a cut, the stock of a
+/// difference, and what a move moves. Each is taken to the limit here. The
+/// hand numbers are for a limit of 128, which is 127 operations on top of
+/// the innermost shape:
 ///
 /// - **Through a union member.** Each level joins a larger cube to what is
-///   inside it, so the answer is the largest: 266 x 266 = 70,756, and
-///   70,756 x 266 = 18,821,096 mm3, in one shell.
+///   inside it, so the answer is the largest, with sides of 10 + 2 x 128 =
+///   266 mm: 266 x 266 = 70,756, and 70,756 x 266 = 18,821,096 mm3, in one
+///   shell.
 /// - **Through an intersection member.** What is in all of them is the
 ///   smallest, the cube grown by 1 mm: 12 x 12 x 12 = 1,728 mm3.
-/// - **Through a cut list.** Each level is a cube with the level before cut
-///   out of it, so the wood alternates: cube 128 less cube 127, cube 126
-///   less cube 125, and so on down to cube 2 less cube 1. That is 64 hollow
-///   boxes one inside the other, each with an outer and an inner wall: 128
-///   shells. The pair with sides `b + 2` and `b` holds
-///   `(b + 2)^3 - b^3 = 6 b^2 + 12 b + 8`, and `b = 8 + 4 j` for `j` from 1
-///   to 64, which is `96 j^2 + 432 j + 488`. The sum of `j` is 64 x 65 / 2 =
-///   2,080 and of `j^2` is 64 x 65 x 129 / 6 = 89,440, so the volume is
-///   96 x 89,440 + 432 x 2,080 + 488 x 64 = 8,586,240 + 898,560 + 31,232 =
-///   9,516,032 mm3.
+/// - **Through a cut list.** 128 is even, so the answer is the hollow box
+///   of [`through_a_cut_list`]: 16 x 16 x 16 = 4,096 less 1,728 is
+///   2,368 mm3, in two shells, the outside and the wall of the hollow.
+/// - **Through the stock of a difference.** Level 128 leaves the bar of
+///   [`through_the_stock_of_a_difference`] ending at x = 151 - 128 = 23:
+///   23 x 10 x 10 = 2,300 mm3 of the 150 x 10 x 10 = 15,000 it began with,
+///   which is 127 cuts of 100 mm3 each.
+/// - **Through a move.** 127 moves, each a quarter turn about Z and a shift
+///   by (1, 2, 3). Call one move T. Four quarter turns are no turn, and the
+///   four shifts, each turned by the moves after it, are (1, 2, 3),
+///   (-2, 1, 3), (-1, -2, 3) and (2, -1, 3), which add up to (0, 0, 12). So
+///   four moves are a shift of 12 up Z, and 124 moves a shift of 31 x 12 =
+///   372. The three left over turn (x, y, z) to (y, -x, z) and shift by
+///   (1, 2, 3) + (-2, 1, 3) + (-1, -2, 3) = (-2, 1, 9). All 127 together
+///   take (x, y, z) to (y - 2, 1 - x, z + 381), and the cube from (0, 0, 0)
+///   to (10, 10, 10) to the cube from (-2, -9, 381) to (8, 1, 391), with
+///   every step exact: 1,000 mm3 in one shell, with its corners there to
+///   the bit.
+///
+/// **What one watched call costs.** The watchdog's limit, 10 s, is for one
+/// call of one kernel on one tree, which here is all 127 operations. Every
+/// tree above keeps its mesh at one box or two however deep it goes, so
+/// that the call stays small. Measured in a debug build, as processor time
+/// for the one call:
+///
+/// | Nested through | Manifold | boolmesh |
+/// | --- | --- | --- |
+/// | a union member | 3 ms | 30 ms |
+/// | an intersection member | 3 ms | 35 ms |
+/// | a cut list | 6 ms | 55 ms |
+/// | the stock of a difference | 11 ms | 85 ms |
+/// | a move | under 1 ms | under 1 ms |
+///
+/// So the dearest call is under a hundredth of the limit. The tree this
+/// test used before for the cut list added a shell at every level, 128 in
+/// the end. On the same machine that one call cost Manifold 0.12 s and
+/// boolmesh 1.6 s, and the reviewers of milestone 0 measured 2.2 s on
+/// theirs: a fifth of the limit, which a busy machine stretched past it.
+///
+/// The stack a tree needs comes from how deep it is and not from how large
+/// its mesh is. Run on threads with smaller and smaller stacks, the old
+/// tree for the cut list and the new one are both evaluated on 576 KiB by
+/// Manifold and on 656 KiB by boolmesh, and both run out 16 KiB below that
+/// (`MAX_DEPTH` in `src/prepare.rs` has the table). So the small trees
+/// prove the same thing about the limit.
 #[test]
 fn the_deepest_tree_allowed_is_evaluated_on_a_default_thread() {
     assert_eq!(MAX_DEPTH, 128, "the hand numbers below are for 128 levels");
-    let largest_mm3 = 18_821_096.0;
-    let union = |outer, inner| SolidMm::Union(vec![outer, inner]);
-    let intersection = |outer, inner| SolidMm::Intersection(vec![outer, inner]);
-    let cut = |outer, inner| difference(outer, vec![inner]);
 
     expect_solid(
         "128 levels through a union member",
-        &nested(MAX_DEPTH, union),
-        largest_mm3,
+        &through_a_union_member(MAX_DEPTH),
+        18_821_096.0,
         1,
-        largest_mm3,
+        18_821_096.0,
     );
     expect_solid(
         "128 levels through an intersection member",
-        &nested(MAX_DEPTH, intersection),
-        largest_mm3,
+        &through_an_intersection_member(MAX_DEPTH),
+        1728.0,
         1,
         1728.0,
     );
     expect_solid(
         "128 levels through a cut list",
-        &nested(MAX_DEPTH, cut),
-        largest_mm3,
-        128,
-        9_516_032.0,
+        &through_a_cut_list(MAX_DEPTH),
+        4096.0,
+        2,
+        2368.0,
+    );
+    expect_solid(
+        "128 levels through the stock of a difference",
+        &through_the_stock_of_a_difference(MAX_DEPTH),
+        15_000.0,
+        1,
+        2300.0,
+    );
+    on_each_kernel(
+        "128 levels through a move",
+        &through_a_move(MAX_DEPTH),
+        |label, result| {
+            let mesh = result.unwrap_or_else(|error| panic!("{label}: {error}"));
+            let report = check_mesh(&mesh);
+            assert!(report.is_valid(), "{label}: {report:?}");
+            assert_eq!(report.bodies, 1, "{label}: {report:?}");
+            assert_eq!(report.volume_mm3, CUBE_MM3, "{label}");
+            assert_eq!(
+                sorted_bits(&mesh.positions),
+                sorted_bits(&corners([-2.0, -9.0, 381.0], [8.0, 1.0, 391.0])),
+                "{label}"
+            );
+        },
     );
 
     let why = "it is nested more than 128 levels deep";
     expect_refused(
         "129 levels through a union member",
-        &nested(MAX_DEPTH + 1, union),
+        &through_a_union_member(MAX_DEPTH + 1),
         why,
     );
     expect_refused(
         "129 levels through an intersection member",
-        &nested(MAX_DEPTH + 1, intersection),
+        &through_an_intersection_member(MAX_DEPTH + 1),
         why,
     );
     expect_refused(
         "129 levels through a cut list",
-        &nested(MAX_DEPTH + 1, cut),
+        &through_a_cut_list(MAX_DEPTH + 1),
         why,
+    );
+    expect_refused(
+        "129 levels through the stock of a difference",
+        &through_the_stock_of_a_difference(MAX_DEPTH + 1),
+        why,
+    );
+    expect_refused(
+        "129 levels through a move",
+        &through_a_move(MAX_DEPTH + 1),
+        why,
+    );
+}
+
+/// Hollow boxes one inside another: the one case here with more than three
+/// shells.
+///
+/// Level 1 is the cube grown by 1 mm, and each level after it is the cube
+/// grown by 1 mm more with the level before cut out of it, eight levels in
+/// all. The wood alternates: cube 8 less cube 7, cube 6 less cube 5, cube 4
+/// less cube 3 and cube 2 less cube 1. That is four hollow boxes one inside
+/// the other, each with an outer and an inner wall: 8 shells.
+///
+/// The cube grown by `n` has sides of 10 + 2 n, so the four hold
+///
+/// - 26^3 - 24^3 = 17,576 - 13,824 = 3,752
+/// - 22^3 - 20^3 = 10,648 - 8,000 = 2,648
+/// - 18^3 - 16^3 = 5,832 - 4,096 = 1,736
+/// - 14^3 - 12^3 = 2,744 - 1,728 = 1,016
+///
+/// which is 9,152 mm3, on a stock of 17,576.
+#[test]
+fn hollow_boxes_one_inside_another_are_two_shells_each() {
+    let boxes = nested(8, grown(1), |level, inner| {
+        difference(grown(level), vec![inner])
+    });
+    expect_solid(
+        "four hollow boxes one inside another",
+        &boxes,
+        17_576.0,
+        8,
+        9152.0,
     );
 }

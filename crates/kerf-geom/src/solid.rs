@@ -33,8 +33,17 @@ use kerf_core::{Axis, Length, Point3};
 /// short of that. Up to here a float also holds every whole number of
 /// nanometres exactly, so the conversion to millimetres rounds only once.
 ///
-/// The kernels are tested out to 10 m from the origin, not out to this
-/// limit.
+/// That is what a float tells apart, and a kernel tells apart less. The
+/// default kernel works to about 1e-12 of the largest coordinate in an
+/// operation, which at this limit is 1.1e-6 mm: one nanometre. So at the
+/// limit a cut one nanometre deep can be lost with no error, and was when
+/// the review of milestone 0 tried it; [`crate::MAX_COORDINATE_MM`] has
+/// what was measured. The kernels are tested out to 10 m from the origin,
+/// not out to this limit.
+///
+/// The limit holds each coordinate of a shape. A part is placed by a move
+/// when it is evaluated, and a move can put a corner further out than
+/// this: see [`crate::MAX_COORDINATE_MM`].
 pub const MAX_COORDINATE: i64 = 1 << 40;
 
 /// Why a shape cannot be built.
@@ -153,6 +162,10 @@ impl Prism {
     /// outline in order, either way round, and are stored counter-clockwise
     /// seen from the positive end of `axis`.
     ///
+    /// That gives an outline one direction, not one form: the corner the
+    /// list starts from is kept as given. The same shape written from
+    /// another corner is stored differently and does not compare equal.
+    ///
     /// Whether the outline is convex is judged here exactly, in whole
     /// nanometres. A kernel is handed floats, and [`crate::check_tree`]
     /// judges the outline again as the kernel will see it, with products
@@ -244,10 +257,20 @@ impl Prism {
 /// A tree is built by Kerf's own code from a part and its joints. It is a
 /// few levels deep, and it is never read from a file. Nothing here limits
 /// how deep one may be nested, and copying, comparing and dropping a tree
-/// all go down it by recursion, as [`Solid::to_mm`] does; a tree tens of
-/// thousands of levels deep would run out of stack. The limit on depth,
-/// [`crate::MAX_DEPTH`], is enforced where a tree is evaluated
-/// ([`crate::check_tree`]).
+/// all go down it by recursion, as [`Solid::to_mm`] does. The limit on
+/// depth, [`crate::MAX_DEPTH`], is enforced where a tree is evaluated
+/// ([`crate::check_tree`]), which is after `to_mm` has gone down it.
+///
+/// So a tree from 129 levels up to about a thousand gets the typed error,
+/// and a deeper one ends the process with a stack that has run out, before
+/// anything can refuse it. Measured in the review of milestone 0, in a
+/// debug build on a thread with a 2 MiB stack, nested through a member of
+/// a list: `to_mm` and a copy get through 1,000 levels and not 2,000,
+/// comparing gets through 4,000 and not 8,000, and dropping through 8,000
+/// and not 16,000. Nested through the stock of a difference, `to_mm`, a
+/// copy and dropping get two to four times as far. Code that builds a tree
+/// keeps it shallow: the cuts of a part go in one list, not each inside
+/// the one before.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Solid {
     /// An axis-aligned box.
@@ -341,19 +364,86 @@ mod tests {
         );
     }
 
+    /// Each of a box's six coordinates is held to the reach, 2^40 nm either
+    /// way: at the reach the box is taken, and one nanometre past it is
+    /// refused. The box runs from -1 to 1 along the other two axes, so it
+    /// has a size along all three and only the reach can refuse it.
+    #[test]
+    fn each_coordinate_of_a_box_is_held_to_the_reach() {
+        let far = MAX_COORDINATE;
+        let corners = |which: usize, value: i64| {
+            let mut all = [-1, -1, -1, 1, 1, 1];
+            all[which] = value;
+            Cuboid::new(
+                Point3::from_nm(all[0], all[1], all[2]),
+                Point3::from_nm(all[3], all[4], all[5]),
+            )
+        };
+        // The three low coordinates, then the three high ones.
+        for which in 0..3 {
+            assert!(corners(which, -far).is_ok(), "coordinate {which}");
+            assert_eq!(
+                corners(which, -far - 1),
+                Err(SolidError::TooFar),
+                "coordinate {which}"
+            );
+        }
+        for which in 3..6 {
+            assert!(corners(which, far).is_ok(), "coordinate {which}");
+            assert_eq!(
+                corners(which, far + 1),
+                Err(SolidError::TooFar),
+                "coordinate {which}"
+            );
+        }
+    }
+
+    /// Where a prism starts and ends is held to the reach as its outline
+    /// is: at the reach it is taken, and one nanometre past it is refused.
+    /// The start is below the end each time, so only the reach can refuse
+    /// it.
+    #[test]
+    fn the_two_ends_of_a_prism_are_held_to_the_reach() {
+        let nm = Length::from_nm;
+        let far = MAX_COORDINATE;
+        let triangle = || outline(&[[0, 0], [4, 0], [0, 3]]);
+        assert!(Prism::new(Axis::Z, triangle(), nm(-far), nm(far)).is_ok());
+        assert_eq!(
+            Prism::new(Axis::Z, triangle(), nm(-far - 1), nm(0)),
+            Err(SolidError::TooFar)
+        );
+        assert_eq!(
+            Prism::new(Axis::Z, triangle(), nm(0), nm(far + 1)),
+            Err(SolidError::TooFar)
+        );
+    }
+
     #[test]
     fn a_triangle_and_a_square_are_convex() {
         assert!(prism(&[[0, 0], [4, 0], [0, 3]]).is_ok());
         assert!(prism(&[[0, 0], [4, 0], [4, 4], [0, 4]]).is_ok());
     }
 
-    /// Corners given clockwise are turned round, so one shape has one form.
+    /// Corners given clockwise are turned round, so an outline is stored in
+    /// one direction. It is not stored in one form: the list is reversed
+    /// and nothing more, so it starts from whichever corner that leaves
+    /// first. The clockwise list here ends at (0, 0), and reversed it starts
+    /// there, as the counter-clockwise list does, so these two are equal.
+    /// The same triangle written from (4, 0) is the same shape, and is
+    /// stored as given and is not equal.
     #[test]
     fn an_outline_is_stored_counter_clockwise() {
         let counter_clockwise = prism(&[[0, 0], [4, 0], [0, 3]]).unwrap();
         let clockwise = prism(&[[0, 3], [4, 0], [0, 0]]).unwrap();
         assert_eq!(clockwise, counter_clockwise);
         assert_eq!(clockwise.outline(), outline(&[[0, 0], [4, 0], [0, 3]]));
+
+        let from_another_corner = prism(&[[4, 0], [0, 3], [0, 0]]).unwrap();
+        assert_eq!(
+            from_another_corner.outline(),
+            outline(&[[4, 0], [0, 3], [0, 0]])
+        );
+        assert_ne!(from_another_corner, counter_clockwise);
     }
 
     #[test]
@@ -422,9 +512,10 @@ mod tests {
         );
     }
 
-    /// A 2x4 that is 24 in long: 88,900,000 nm wide, 38,100,000 nm thick and
-    /// 609,600,000 nm long. Half the width is 44,450,000 and half the
-    /// thickness is 19,050,000.
+    /// A blank 88,900,000 nm wide, 38,100,000 nm thick and 609,600,000 nm
+    /// long: 88.9 x 38.1 x 609.6 mm, with a width and a thickness that are
+    /// even numbers of nanometres. Half the width is 44,450,000 and half
+    /// the thickness is 19,050,000.
     #[test]
     fn a_blank_sits_on_its_bottom_end_centred_on_the_grain() {
         let blank = stock_blank(

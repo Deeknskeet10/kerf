@@ -193,6 +193,35 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
 ///
 /// This is the yardstick for every geometry test, so it trusts nothing about
 /// the mesh: indices may be out of range and coordinates may be anything.
+///
+/// # What it does not see
+///
+/// It looks at how the triangles are joined by their indices, never at
+/// where they are. So it calls some meshes valid that are not a solid. The
+/// review of milestone 0 ran these:
+///
+/// - Two shells in the same place, each with its own corners: valid, twice
+///   the volume, 2 bodies.
+/// - A shell and its inside-out copy, each with its own corners: valid, a
+///   volume of zero, 2 bodies. Two triangles back to back are the same in
+///   small: valid, zero, 1 body.
+/// - Surfaces that pass through each other: nothing here looks for that.
+/// - A coordinate near the largest float is finite, so the mesh is valid,
+///   and the volume worked out from it is not a number.
+///
+/// # Where the volume loses digits
+///
+/// The volume here and [`Mesh::centre_of_mass`] are each summed about one
+/// corner of the whole mesh. For one compact part that costs no digits,
+/// wherever the part is. With bodies far apart in one mesh, that corner is
+/// far from all of them but one, and digits go. Measured in the review on
+/// two boxes of about two litres each at opposite corners of a cube: with
+/// the cube 10 m across, the volume is off by 5e-12 of the whole, well
+/// inside the plan's rule of 1e-9; 100 m across, by 5e-9; 1 km across, by
+/// 1e-5, and the centre of mass by 3 mm. Apart along one axis only, at
+/// 2.2 km, it is still off by under 1e-11. Hundreds of kilometres apart,
+/// further than a [`crate::Solid`] reaches but not further than moves can
+/// put two parts, the sign of the volume is lost too.
 #[must_use]
 pub fn check_mesh(mesh: &Mesh) -> MeshReport {
     let finite = mesh
@@ -203,9 +232,11 @@ pub fn check_mesh(mesh: &Mesh) -> MeshReport {
     let corner = |index: u32| mesh.positions.get(index as usize).copied();
 
     // Volumes are summed about a corner of the mesh, not the origin, so that
-    // a part far from the origin does not lose digits. The corner is the
-    // first one a counted triangle uses: a corner that no triangle uses may
-    // lie anywhere, and summing about one far away loses the same digits.
+    // one part far from the origin does not lose digits. Bodies far apart in
+    // one mesh still do: see this function's documentation. The corner is
+    // the first one a counted triangle uses: a corner that no triangle uses
+    // may lie anywhere, and summing about one far away loses the same
+    // digits.
     let mut reference: Option<[f64; 3]> = None;
 
     let mut indices_exist = true;
@@ -351,10 +382,10 @@ mod tests {
         assert!(report.is_valid());
     }
 
-    /// A box of 3.5 x 1.5 x 96 inches, which is 88.9 x 38.1 x 2438.4 mm, with
-    /// a corner at (10000.1, 10000.1, 10000.1): about 10 m from the origin
-    /// along every axis, and with no corner on a whole number, so that a sum
-    /// about the origin would not come out exact by luck.
+    /// A box of 88.9 x 38.1 x 2438.4 mm, sizes that no float holds exactly,
+    /// with a corner at (10000.1, 10000.1, 10000.1): about 10 m from the
+    /// origin along every axis, and with no corner on a whole number, so
+    /// that a sum about the origin would not come out exact by luck.
     ///
     /// 88.9 x 38.1 = 3,387.09, and 3,387.09 x 2,438.4 = 6,774,180 +
     /// 1,354,836 + 130,064.256 = 8,259,080.256 mm3.
@@ -496,17 +527,37 @@ mod tests {
         }
     }
 
-    /// 2 km from the origin along every axis, a 10 x 20 x 30 mm box still
-    /// has its centre in its middle: the sum is taken about a corner of the
-    /// mesh, so the distance costs no digits.
+    /// About a kilometre from the origin along every axis, which is inside
+    /// the reach of a solid, a box still has its centre in its middle: the
+    /// sum is taken about a corner of the mesh, so the distance costs no
+    /// digits.
+    ///
+    /// The numbers are ones no float holds exactly, so that a sum about the
+    /// origin cannot come out right by luck. The box has a corner at
+    /// (1,000,000.1, 900,000.3, -800,000.7) and is 70.3 x 25.7 x 1200.9 mm,
+    /// so its middle is at
+    ///
+    /// - 1,000,000.1 + 70.3 / 2 = 1,000,000.1 + 35.15 = 1,000,035.25
+    /// - 900,000.3 + 25.7 / 2 = 900,000.3 + 12.85 = 900,013.15
+    /// - -800,000.7 + 1200.9 / 2 = -800,000.7 + 600.45 = -799,400.25
+    ///
+    /// Every coordinate here is between 2^19 and 2^20 mm from zero, where
+    /// one float step is 2^-33 mm, about 1.2e-10 mm. A corner as stored is
+    /// within a step of its decimal and the answer is rounded again, so the
+    /// centre is held to 1e-9 mm, under nine steps. Summed about the origin
+    /// it misses by about 3 mm along each axis: 3.6, 3.2 and 2.9 mm, with
+    /// that fault planted.
     #[test]
     fn the_centre_of_mass_far_from_the_origin_keeps_its_digits() {
-        let far = 2.0e6;
-        let mesh = box_mesh([far, far, far], [far + 10.0, far + 20.0, far + 30.0]);
-        assert_eq!(
-            mesh.centre_of_mass(),
-            Some([far + 5.0, far + 10.0, far + 15.0])
+        let corner = [1_000_000.1, 900_000.3, -800_000.7];
+        let mesh = box_mesh(
+            corner,
+            [corner[0] + 70.3, corner[1] + 25.7, corner[2] + 1200.9],
         );
+        let centre = mesh.centre_of_mass().unwrap();
+        for (found, expected) in centre.iter().zip([1_000_035.25, 900_013.15, -799_400.25]) {
+            assert!((found - expected).abs() <= 1e-9, "{centre:?}");
+        }
     }
 
     #[test]
@@ -574,6 +625,23 @@ mod tests {
         assert!(!check_mesh(&mesh).finite);
         mesh.positions[3][1] = f64::INFINITY;
         assert!(!check_mesh(&mesh).finite);
+    }
+
+    /// `finite` looks at every corner in `positions`, also one that no
+    /// triangle uses. A box that is sound in every other way, 10 x 20 x 30 =
+    /// 6,000 mm3, with one more corner that is not a finite number: not
+    /// finite and so not valid, and nothing else about it changes.
+    #[test]
+    fn a_coordinate_that_is_not_a_number_is_reported_in_a_corner_no_triangle_uses() {
+        for broken in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut mesh = box_mesh([0.0, 0.0, 0.0], [10.0, 20.0, 30.0]);
+            mesh.positions.push([0.0, broken, 0.0]);
+            let report = check_mesh(&mesh);
+            assert!(!report.finite, "{broken}");
+            assert!(!report.is_valid(), "{broken}");
+            assert!(report.closed && report.consistently_oriented, "{broken}");
+            assert_eq!((report.volume_mm3, report.bodies), (6000.0, 1));
+        }
     }
 
     #[test]

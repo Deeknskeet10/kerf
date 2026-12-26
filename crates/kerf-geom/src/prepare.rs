@@ -25,24 +25,70 @@ use crate::{KernelError, Mesh, RigidMm, SolidMm, outline_point};
 /// default thread at some hundreds of levels, and in a release build at
 /// some thousands. So the limit is set where a debug build on a default
 /// thread has room to spare, and `tests/kernel_contract.rs` evaluates
-/// trees of exactly this depth on each kernel, nested three ways, on a
-/// default test thread: every debug run of the tests proves the limit.
-/// Raise it only with that test passing.
+/// trees of exactly this depth on each kernel, nested each of the five
+/// ways a tree can be, on a default test thread: every debug run of the
+/// tests proves the limit. Raise it only with that test passing.
+///
+/// What the limit needs was measured on those five trees in a debug build,
+/// each run on threads with smaller and smaller stacks. The smallest stack,
+/// in steps of 16 KiB, on which a tree 128 levels deep is evaluated:
+///
+/// | Nested through | Manifold | boolmesh (tests only) |
+/// | --- | --- | --- |
+/// | a member of a union | 592 KiB | 656 KiB |
+/// | a member of an intersection | 592 KiB | 656 KiB |
+/// | a cut | 576 KiB | 656 KiB |
+/// | the stock of a difference | 400 KiB | 512 KiB |
+/// | what a move moves | 400 KiB | 480 KiB |
+///
+/// So the adapter Kerf ships needs about 0.6 MiB at the limit, and a 2 MiB
+/// thread has about 3.4 times that. A caller on a smaller stack has less:
+/// 1 MiB is about 1.7 times the need, and no test runs on a stack smaller
+/// than 2 MiB. The review of milestone 0 measured the same to within one
+/// step, and found that Manifold's need does not grow with the size of the
+/// meshes at the bottom of the tree.
 ///
 /// A part with every cut nested inside the one before is as deep as it
 /// has cuts, a few dozen.
 pub const MAX_DEPTH: usize = 128;
 
-/// The furthest from the origin a coordinate may be, as the float a kernel
-/// is handed: 2^40 nanometres in millimetres, about 1.1 km. It is
+/// The largest size any one number in a tree may have, as the float a
+/// kernel is handed: 2^40 nanometres in millimetres, about 1.1 km. It is
 /// [`crate::MAX_COORDINATE`] as [`crate::Solid::to_mm`] writes it, and the
 /// one place this number is written as a float.
 ///
-/// No [`crate::Solid`] reaches further. Up to here two corners a nanometre
-/// apart are different floats, and no product of three sizes comes near
-/// the largest float, so nothing a library works out from the corners can
-/// overflow. The kernels are tested out to 10 m from the origin, not out
-/// to this limit.
+/// No corner of a [`crate::Solid`] is further from the origin along an
+/// axis. Up to here two corners a nanometre apart are different floats, and
+/// no product of three sizes comes near the largest float, so nothing a
+/// library works out from the corners can overflow.
+///
+/// **It bounds each number, not where a move puts a corner.** The corners
+/// of a shape and the shift of a move are each held to it, one number at a
+/// time. A shape at the edge under a move to the edge passes
+/// [`check_tree`] and ends up twice as far out, and each further move can
+/// add as much again. A tree has at most [`MAX_DEPTH`] - 1 = 127 moves
+/// above a shape. A corner is at most sqrt(3) x 1.1 km from the origin, a
+/// turn keeps that distance to within the slack of a move, and a shift
+/// adds at most sqrt(3) x 1.1 km, so no corner ends up more than 128 x
+/// sqrt(3) x 1.1 km, about 244 km, from the origin. A float step there is
+/// 2^-25 mm, a thirtieth of a nanometre, so two corners a nanometre apart
+/// are still different floats.
+///
+/// **What a float tells apart is not what a kernel tells apart.** The
+/// default kernel works to about 1e-12 of the largest coordinate in an
+/// operation (`src/manifold.rs`). At this limit that is 1.1e-6 mm, one
+/// nanometre, where a float step is 2.3e-10 mm. The review of milestone 0
+/// measured what that does. A pocket 1 nm deep in the face of a 100 mm
+/// cube is cut with the cube 0.1 m, 10 m, 100 m and 500 m from the
+/// origin; at this limit the default kernel hands back the cube whole, as
+/// a sound mesh and with no error. A pocket 2 nm deep is cut there too.
+/// And of 400 random trees of boxes on a grid of 0.95 nm, placed 1,048 m
+/// from the origin, 108 came back wrong with no error, 68 as nothing where
+/// wood should be left and 40 with the wrong volume; on a grid of 1 mm in
+/// the same place all 400 were right. No part is a
+/// kilometre from the origin and no cut is a nanometre deep, so nothing a
+/// user does meets this. The kernels are tested out to 10 m from the
+/// origin, not out to this limit.
 pub const MAX_COORDINATE_MM: f64 = 1_099_511.627_776;
 
 /// How far a move may be from a rotation. The rows of a rotation written in
@@ -80,11 +126,43 @@ fn check_numbers(what: &str, values: impl IntoIterator<Item = f64>) -> Result<()
 /// # Errors
 ///
 /// Returns [`KernelError::InvalidTree`] if the tree holds a number that is
-/// not finite or is further from the origin than a [`crate::Solid`] can
-/// reach, a box with no size along an axis, a prism with no length or with
-/// an outline that is not convex and counter-clockwise, an intersection of
-/// nothing, a move that is not a rotation and a shift, or more than
-/// [`MAX_DEPTH`] levels of nesting.
+/// not finite or is larger than [`MAX_COORDINATE_MM`] either way, a box
+/// with no size along an axis, a prism with no length or with an outline
+/// that fails the test below, an intersection of nothing, a move that is
+/// not a rotation and a shift, or more than [`MAX_DEPTH`] levels of
+/// nesting.
+///
+/// # The test an outline has to pass
+///
+/// At every corner the outline must turn left, and it must go around once.
+/// The turn at a corner is worked out in floats from that corner and its
+/// two neighbours as they are given: two differences along each axis, two
+/// products and their difference, each rounded. It has to come out above
+/// zero. Going around once is judged from the signs of the steps along
+/// each axis, which is exact.
+///
+/// Where every difference and product is exact, as with corners on whole
+/// millimetres, that is the rule "convex, counter-clockwise, no three
+/// corners in a line". Elsewhere the rounding goes both ways:
+///
+/// - An outline that is convex by less than the rounding can be refused.
+///   See the sliver below.
+/// - An outline with three corners exactly in a line can pass, because the
+///   turn there comes out a little above zero instead of zero. The corners
+///   (0.1, 0), (0.4, 1.2), (0.1, 0.3) and (0, 0) do: the second is four
+///   times the third, as floats too, so those two and the last are in a
+///   line, and the turn at the third comes out at 1.4e-17, one step of a
+///   float the size of the two products. A kernel is then handed a corner
+///   in the middle of a straight side. The review of milestone 0 ran both
+///   kernels on this outline, alone, cut from a cube and joined to one,
+///   and each gave a sound mesh of the right volume; no test here holds
+///   that. The same corners in whole nanometres are refused by
+///   [`crate::Prism::new`], which works exactly.
+///
+/// So what is refused is an outline whose turn, as worked out here, is
+/// zero or below at some corner, or that does not go around once. That is
+/// not every outline an exact rule would refuse, and it is some that an
+/// exact rule would take.
 ///
 /// # A `Solid` that does not pass
 ///
@@ -95,13 +173,15 @@ fn check_numbers(what: &str, values: impl IntoIterator<Item = f64>) -> Result<()
 /// - **Too deep.** Nothing limits how deep a `Solid` is nested. Trees are
 ///   built by Kerf's own code from a part and its joints, a few levels
 ///   deep, and are never read from a file; the limit is enforced here,
-///   where a tree is evaluated.
+///   where a tree is evaluated. A tree some thousand levels deep does not
+///   get this far: [`crate::Solid::to_mm`] goes down it by recursion and
+///   runs out of stack first (see [`crate::Solid`]).
 /// - **An intersection of nothing.** `Solid::Intersection` can hold an
 ///   empty list, which has no meaning.
 /// - **A sliver of a prism.** [`crate::Prism::new`] judges an outline
 ///   exactly, in whole nanometres. Here it is judged as the kernel will
 ///   see it, in floats, with products that are rounded. An outline that
-///   is convex by less than that rounding is refused.
+///   is convex by less than that rounding can be refused.
 pub fn check_tree(solid: &SolidMm) -> Result<(), KernelError> {
     check_node(solid, 1)
 }
@@ -168,9 +248,10 @@ fn sign_changes(values: impl Iterator<Item = f64>) -> usize {
         .count()
 }
 
-/// The same rules as [`crate::Prism::new`], on floats. Returns the number of
-/// corners: a prism's two rings of them are indexed with 32 bits, which
-/// bounds the outline.
+/// The rules of [`crate::Prism::new`], judged on floats and so with
+/// rounding: [`check_tree`] says what that lets through and what it keeps
+/// out. Returns the number of corners: a prism's two rings of them are
+/// indexed with 32 bits, which bounds the outline.
 fn check_prism(outline: &[[f64; 2]], from: f64, to: f64) -> Result<u32, KernelError> {
     check_numbers(
         "a prism has a coordinate",
@@ -302,9 +383,14 @@ pub fn cuboid_mesh(min: [f64; 3], max: [f64; 3]) -> Result<Mesh, KernelError> {
 /// # Errors
 ///
 /// Returns [`KernelError::InvalidTree`] if a number is not finite or is out
-/// of reach, the outline has fewer than three corners, is not convex and
-/// counter-clockwise seen from the positive end of `axis`, or `to` is not
-/// above `from`.
+/// of reach, the outline has fewer than three corners or fails the test
+/// that [`check_tree`] describes, or `to` is not above `from`. That test is
+/// made in floats: the outline must turn left at every corner, seen from
+/// the positive end of `axis`, and go around once. It refuses an outline
+/// that is not convex or is clockwise. Three corners in a line are refused
+/// where the arithmetic is exact, and can pass where it is rounded; the
+/// mesh then has a corner in the middle of a straight side, and two of its
+/// side faces lie in one plane.
 pub fn prism_mesh(
     axis: Axis,
     outline: &[[f64; 2]],
@@ -791,16 +877,121 @@ mod tests {
         );
     }
 
-    /// A box inside 127 unions is 128 levels deep and passes. One more union
-    /// does not.
+    /// The slack is 1e-9, held here from both sides: a miss of 0.999e-9
+    /// passes and a miss of 1.001e-9 does not.
+    ///
+    /// **Rows off a right angle.** The rows (1, 0, 0), (e, 1, 0) and
+    /// (0, 0, 1). The first two multiply to 1 x e + 0 x 1 + 0 x 0, which is
+    /// e exactly, where rows at right angles give 0. The second row times
+    /// itself is e x e + 1, and e x e is about 1e-18, far less than half a
+    /// float step at one (1.1e-16), so in floats it is exactly 1. The
+    /// matrix misses by e and by nothing else.
+    ///
+    /// **A row too long.** The first row (1 + d, 0, 0) times itself is
+    /// 1 + 2 d + d x d: a miss of 2 d, to within the rounding of 1 + d and
+    /// of the product, under two float steps at one, 4.4e-16. So d =
+    /// 0.4995e-9 misses by 0.999e-9 and d = 0.5005e-9 by 1.001e-9, each
+    /// 1e-12 from the slack: two thousand times that rounding.
     #[test]
-    fn a_tree_nested_too_deep_is_refused() {
-        let nested =
-            |levels: usize| (1..levels).fold(unit_box(), |inner, _| SolidMm::Union(vec![inner]));
-        assert_eq!(check_tree(&nested(MAX_DEPTH)), Ok(()));
+    fn a_move_may_miss_a_rotation_by_the_slack_and_no_more() {
+        let moved = |rotation: [[f64; 3]; 3]| {
+            check_tree(&SolidMm::Moved(
+                Box::new(unit_box()),
+                RigidMm {
+                    rotation,
+                    translation: [0.0, 0.0, 0.0],
+                },
+            ))
+        };
+        let off_square = |e: f64| moved([[1.0, 0.0, 0.0], [e, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        let too_long = |d: f64| moved([[1.0 + d, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        let refused = Err(invalid("a move is not a rotation and a shift"));
+
+        assert_eq!(off_square(0.999e-9), Ok(()));
+        assert_eq!(off_square(1.001e-9), refused);
+        // The other way off square misses by as much.
+        assert_eq!(off_square(-0.999e-9), Ok(()));
+        assert_eq!(off_square(-1.001e-9), refused);
+
+        assert_eq!(too_long(0.4995e-9), Ok(()));
+        assert_eq!(too_long(0.5005e-9), refused);
+        // A row too short by the same.
+        assert_eq!(too_long(-0.4995e-9), Ok(()));
+        assert_eq!(too_long(-0.5005e-9), refused);
+    }
+
+    /// The reach holds each number in a tree, one at a time, and not where
+    /// a move puts a corner.
+    ///
+    /// A 1 mm cube with its far corner at the reach along X, under a shift
+    /// by the reach along X. Every number in the tree is within the reach,
+    /// so the tree passes. The move puts the far corner at twice the reach,
+    /// 2 x 1,099,511.627776 = 2,199,023.255552 mm, and the default kernel
+    /// hands the cube back there. Taking 1 from the reach, and adding the
+    /// reach to either, are exact in floats, so the cube is still exactly
+    /// 1 mm3.
+    #[test]
+    fn the_reach_holds_each_number_and_not_where_a_move_puts_a_corner() {
+        let reach = MAX_COORDINATE_MM;
+        let twice = 2_199_023.255_552;
+        assert_eq!(reach + reach, twice);
+
+        let at_the_edge = SolidMm::Cuboid {
+            min: [reach - 1.0, 0.0, 0.0],
+            max: [reach, 1.0, 1.0],
+        };
+        let shift = RigidMm {
+            translation: [reach, 0.0, 0.0],
+            ..RigidMm::IDENTITY
+        };
+        assert_eq!(shift.apply([reach, 1.0, 1.0]), [twice, 1.0, 1.0]);
+
+        let tree = SolidMm::Moved(Box::new(at_the_edge), shift);
+        assert_eq!(check_tree(&tree), Ok(()));
+        let mesh = crate::default_kernel().evaluate(&tree).unwrap();
+        let report = check_mesh(&mesh);
+        assert!(report.is_valid(), "{report:?}");
+        assert_eq!(report.bodies, 1);
+        assert_eq!(report.volume_mm3, 1.0);
         assert_eq!(
-            reason(check_tree(&nested(MAX_DEPTH + 1))),
-            "it is nested more than 128 levels deep"
+            mesh.bounds(),
+            Some(([twice - 1.0, 0.0, 0.0], [twice, 1.0, 1.0]))
         );
+    }
+
+    /// A box under 127 nodes is 128 levels deep and passes. Under 128 nodes
+    /// it is 129 deep and does not. A level counts the same along each of
+    /// the five ways down a tree: into a member of a union, a member of an
+    /// intersection, a cut, the stock of a difference, and what a move
+    /// moves. A way that did not count would let a tree of any depth
+    /// through to a kernel, which goes down it by recursion.
+    #[test]
+    fn a_tree_nested_too_deep_is_refused_whichever_way_it_is_nested() {
+        type Wrap = fn(SolidMm) -> SolidMm;
+        let ways: [(&str, Wrap); 5] = [
+            ("a member of a union", |inner| SolidMm::Union(vec![inner])),
+            ("a member of an intersection", |inner| {
+                SolidMm::Intersection(vec![inner])
+            }),
+            ("a cut", |inner| {
+                SolidMm::Difference(Box::new(unit_box()), vec![inner])
+            }),
+            // No cuts at all, so the stock is the only way down.
+            ("the stock of a difference", |inner| {
+                SolidMm::Difference(Box::new(inner), vec![])
+            }),
+            ("what a move moves", |inner| {
+                SolidMm::Moved(Box::new(inner), RigidMm::IDENTITY)
+            }),
+        ];
+        for (way, wrap) in ways {
+            let nested = |levels: usize| (1..levels).fold(unit_box(), |inner, _| wrap(inner));
+            assert_eq!(check_tree(&nested(MAX_DEPTH)), Ok(()), "through {way}");
+            assert_eq!(
+                check_tree(&nested(MAX_DEPTH + 1)),
+                Err(invalid("it is nested more than 128 levels deep")),
+                "through {way}"
+            );
+        }
     }
 }

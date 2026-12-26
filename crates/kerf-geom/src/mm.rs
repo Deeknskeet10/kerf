@@ -33,6 +33,10 @@ impl RigidMm {
     /// This is how a crate that may not turn a length into a float itself
     /// says where a part stands: it gives the shift in whole nanometres, and
     /// the conversion happens here.
+    ///
+    /// Nothing is checked here: `by` may be any point. A shift past the
+    /// reach of a solid is refused by [`crate::check_tree`] when the tree
+    /// it is in is evaluated.
     #[must_use]
     pub fn shift(by: Point3) -> Self {
         Self {
@@ -109,14 +113,21 @@ pub const fn outline_point(axis: Axis, corner: [f64; 2], along: f64) -> [f64; 3]
     }
 }
 
-/// A length in millimetres. Exact for every length a [`Solid`] can hold,
-/// because those stay within the whole numbers a float stores exactly; the
-/// division is then rounded once, to the nearest float.
+/// A length in millimetres. For every length a [`Solid`] can hold this is
+/// the nearest float: those stay within the whole numbers a float stores
+/// exactly, so the cast changes nothing and the division is rounded once.
+///
+/// [`RigidMm::shift`] comes through here too, with a point that nothing has
+/// checked. Up to 2^53 nm, about 9,000 km, the same holds. Past that the
+/// cast rounds and the division rounds again, and the result can be the
+/// float next to the nearest one. [`crate::check_tree`] refuses any shift
+/// past 2^40 nm, so no such number reaches a kernel.
 fn mm(length: Length) -> f64 {
     #[expect(
         clippy::cast_precision_loss,
-        reason = "Solid's constructors keep every coordinate within MAX_COORDINATE, \
-                  which a float holds exactly"
+        reason = "exact up to 2^53 nm, which covers every coordinate of a Solid; \
+                  RigidMm::shift can pass a longer length, which is rounded here \
+                  and then refused by check_tree as out of reach"
     )]
     let nm = length.nm() as f64;
     nm / 1e6
@@ -129,7 +140,9 @@ impl Solid {
     /// tree is. Trees are built by Kerf's own code from a part and its
     /// joints, a few levels deep, and are never read from a file. The limit
     /// on depth, [`crate::MAX_DEPTH`], is enforced where a tree is evaluated
-    /// ([`crate::check_tree`]).
+    /// ([`crate::check_tree`]), which is after this has run: a tree between
+    /// one and two thousand levels deep runs out of stack here, in a debug
+    /// build on a 2 MiB thread, before it can be refused (see [`Solid`]).
     #[must_use]
     pub fn to_mm(&self) -> SolidMm {
         let all = |solids: &[Self]| solids.iter().map(Self::to_mm).collect();

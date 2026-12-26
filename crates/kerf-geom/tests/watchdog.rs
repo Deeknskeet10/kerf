@@ -51,8 +51,10 @@ fn a_call_that_never_comes_back_ends_the_process() {
     }
 
     // A directory Cargo makes for the tests, inside the build directory.
-    let report =
-        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("watchdog-planted-hang.txt");
+    // Two runs of this test can share that directory at the same moment,
+    // so the file carries this process's id and each run has its own.
+    let report = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("watchdog-planted-hang-{}.txt", std::process::id()));
     std::fs::write(&report, "the run has not finished\n").unwrap();
 
     let output = Command::new(std::env::current_exe().unwrap())
@@ -71,8 +73,12 @@ fn a_call_that_never_comes_back_ends_the_process() {
         said.contains("HANG: no result in 200ms from the planted case"),
         "{said}"
     );
+    // Read, then removed before it is judged, so that no run leaves a file
+    // behind whether it passes or not.
+    let reported = std::fs::read_to_string(&report).unwrap();
+    std::fs::remove_file(&report).unwrap();
     assert_eq!(
-        std::fs::read_to_string(&report).unwrap(),
+        reported,
         "HANG: no result in 200ms from the planted case. Ending the process.\n"
     );
 }
