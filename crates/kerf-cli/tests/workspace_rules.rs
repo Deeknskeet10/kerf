@@ -282,9 +282,21 @@ fn the_parser_reads_every_form_in_the_table() {
             .may_depend_on
     };
 
-    // "everything below"
-    assert_eq!(allowed("kerf-app").len(), 8);
-    assert!(!allowed("kerf-app").contains("kerf-app"));
+    // "everything below except `kerf-step`": STEP export runs in the
+    // separate `kerf-cli` program, so that a crash in C++ cannot take the
+    // app and unsaved work with it (`docs/adr/0004-step-route.md`).
+    assert_eq!(
+        *allowed("kerf-app"),
+        set(&[
+            "kerf-cli",
+            "kerf-render",
+            "kerf-io",
+            "kerf-joints",
+            "kerf-geom",
+            "kerf-catalog",
+            "kerf-core",
+        ])
+    );
     // "everything below except `kerf-app`": the seven rows under kerf-cli.
     assert_eq!(
         *allowed("kerf-cli"),

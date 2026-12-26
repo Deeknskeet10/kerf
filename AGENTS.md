@@ -23,7 +23,7 @@ Dependencies point downward only. CI enforces this.
 
 | Crate | Owns | May depend on |
 | --- | --- | --- |
-| `kerf-app` | Windows, panels, tools, input | everything below |
+| `kerf-app` | Windows, panels, tools, input | everything below except `kerf-step` |
 | `kerf-cli` | Headless validate, cut list, export, render | everything below except `kerf-app` |
 | `kerf-step` | STEP export, optional at build time | `kerf-joints`, `kerf-geom`, `kerf-core` |
 | `kerf-render` | wgpu viewport, picking, offscreen rendering | `kerf-geom`, `kerf-core` |
