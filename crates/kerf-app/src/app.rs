@@ -43,6 +43,9 @@ pub struct KerfApp {
     exit_after_frames: Option<u64>,
     /// How many frames have been drawn.
     frames_shown: u64,
+    /// The last frame counted, by egui's own number for it. egui may run
+    /// the app's `ui` more than once for one frame.
+    counted_frame: Option<u64>,
     /// Whether the app has asked its window to close because the command
     /// line's frames are up.
     asked_to_close: bool,
@@ -79,6 +82,7 @@ impl KerfApp {
             pictures: Pictures::new(options.pictures),
             exit_after_frames: options.exit_after_frames,
             frames_shown: 0,
+            counted_frame: None,
             asked_to_close: false,
             device_report,
             outcome,
@@ -193,8 +197,15 @@ impl eframe::App for KerfApp {
             return;
         }
 
-        self.frames_shown += 1;
-        self.outcome.frames_shown(self.frames_shown);
+        // A widget may ask for its first try at a frame to be thrown away,
+        // and egui then runs this again for the same frame. Only one of
+        // those reaches the window, so a frame is counted once.
+        let frame = ui.ctx().cumulative_frame_nr();
+        if self.counted_frame != Some(frame) {
+            self.counted_frame = Some(frame);
+            self.frames_shown += 1;
+            self.outcome.frames_shown(self.frames_shown);
+        }
         if self
             .exit_after_frames
             .is_some_and(|wanted| self.frames_shown < wanted)
@@ -206,6 +217,12 @@ impl eframe::App for KerfApp {
     }
 
     fn on_exit(&mut self) {
+        // The last frame's own drawing may have made the device report an
+        // error after `logic` last looked. This runs before the window
+        // library takes the device down, so shutting down cannot set it off.
+        if let Some(error) = self.device_report.lock().take() {
+            self.outcome.fail(error);
+        }
         // The window was closed by hand, or by the window manager.
         self.fail_if_a_picture_is_unsaved();
     }

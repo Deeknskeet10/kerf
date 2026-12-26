@@ -90,6 +90,15 @@ pub enum AppError {
         /// The first file that was asked for and not written.
         path: PathBuf,
     },
+    /// The window closed before it had shown the frames the command line
+    /// asked for, as when someone closes it by hand.
+    #[error("the window closed after {frames} of the {wanted} frames it was to show")]
+    ClosedEarly {
+        /// How many frames had been shown.
+        frames: u64,
+        /// How many `--exit-after-frames` asked for.
+        wanted: u64,
+    },
     /// The line that says what was shown could not be printed.
     #[error("what the window showed could not be written to standard output: {0}")]
     ReportNotWritten(String),

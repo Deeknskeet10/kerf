@@ -77,4 +77,30 @@ mod tests {
         }
         assert_eq!(part.home, Camera::home(lowest, highest));
     }
+
+    /// The window shows the part the right way round: its width along X,
+    /// its thickness along Y and its length up Z (`docs/adr/0001`).
+    ///
+    /// The catalogue's 2x4 is 3 1/2 in wide and 1 1/2 in thick, which
+    /// `kerf-catalog`'s tests hold against the printed table, and the demo
+    /// part is 24 in long. In millimetres: 3.5 x 25.4 = 88.9, so 44.45
+    /// either side of the middle on X; 1.5 x 25.4 = 38.1, so 19.05 either
+    /// side on Y; and 24 x 25.4 = 609.6 up from the bottom end at 0.
+    #[test]
+    fn the_demo_part_lies_as_the_frame_says() {
+        let part = build().expect("the demo part builds from the built-in catalogue");
+        let (lowest, highest) = part.mesh.bounds().expect("the demo part has a surface");
+        let by_hand = ([-44.45, -19.05, 0.0], [44.45, 19.05, 609.6]);
+        for axis in 0..3 {
+            assert!(
+                (lowest[axis] - by_hand.0[axis]).abs() < 1e-9
+                    && (highest[axis] - by_hand.1[axis]).abs() < 1e-9,
+                "axis {axis}: the part reaches from {} to {}, and by hand it is {} to {}",
+                lowest[axis],
+                highest[axis],
+                by_hand.0[axis],
+                by_hand.1[axis]
+            );
+        }
+    }
 }

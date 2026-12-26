@@ -867,21 +867,7 @@ fn a_device_error_no_one_waited_for_stops_the_app_and_does_not_panic() {
     let mut bench = Bench::new();
     bench.harness.run();
 
-    // A texture with no size is refused by the device.
-    let _refused = bench.gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("kerf-app test texture with no size"),
-        size: wgpu::Extent3d {
-            width: 0,
-            height: 0,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: kerf_render::TARGET_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+    ask_for_a_texture_the_device_refuses(&bench);
 
     bench.harness.step();
     let stopped = bench.outcome.result().expect_err("the app stops");
@@ -1221,5 +1207,75 @@ fn closing_the_window_by_hand_before_a_picture_is_saved_is_an_error() {
     assert_eq!(
         bench.outcome.result(),
         Err(AppError::PictureNotSaved { frames, path })
+    );
+}
+
+/// Makes the device report an error that nothing is waiting for: a texture
+/// with no size is refused.
+fn ask_for_a_texture_the_device_refuses(bench: &Bench) {
+    let _refused = bench.gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("kerf-app test texture with no size"),
+        size: wgpu::Extent3d {
+            width: 0,
+            height: 0,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: kerf_render::TARGET_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+}
+
+/// A device error raised after the app last looked, as the closing frame's
+/// own drawing might raise one, is still the reason the app gives when its
+/// window has gone.
+#[test]
+fn a_device_error_after_the_last_frame_is_still_the_reason_given() {
+    let mut bench = Bench::new();
+    bench.harness.run();
+    assert_eq!(bench.outcome.result(), Ok(()));
+
+    ask_for_a_texture_the_device_refuses(&bench);
+    eframe::App::on_exit(bench.harness.state_mut());
+
+    let stopped = bench.outcome.result().expect_err("the error is kept");
+    assert!(matches!(stopped, AppError::Gpu(_)), "{stopped:?}");
+}
+
+/// A widget may ask egui to throw its first try at a frame away, and egui
+/// then runs the app's `ui` a second time for that frame. Five frames of
+/// two passes each are five frames shown, not ten: `--exit-after-frames`
+/// counts what reaches the window.
+#[test]
+fn a_frame_that_takes_two_passes_is_counted_once() {
+    let mut bench = Bench::new();
+    bench.harness.run();
+    let shown = bench.app().frames_shown();
+    let (frames, passes) = (
+        bench.harness.ctx.cumulative_frame_nr(),
+        bench.harness.ctx.cumulative_pass_nr(),
+    );
+
+    bench.harness.ctx.on_begin_pass(
+        "kerf-app test: every frame takes two passes",
+        std::sync::Arc::new(|ui: &mut egui::Ui| ui.ctx().request_discard("kerf-app test")),
+    );
+    for _ in 0..5 {
+        bench.harness.step();
+    }
+
+    assert_eq!(bench.harness.ctx.cumulative_frame_nr() - frames, 5);
+    assert_eq!(
+        bench.harness.ctx.cumulative_pass_nr() - passes,
+        10,
+        "the test is only a test if each frame took two passes"
+    );
+    assert_eq!(bench.app().frames_shown() - shown, 5);
+    assert_eq!(
+        bench.outcome.showed().map(|showed| showed.frames),
+        Some(bench.app().frames_shown())
     );
 }

@@ -52,8 +52,12 @@ pub fn orbit(camera: Camera, drag: Drag) -> Camera {
     if !(drag.right.is_finite() && drag.down.is_finite()) {
         return camera;
     }
+    let yaw = (camera.yaw_degrees - drag.right * DEGREES_PER_PIXEL).rem_euclid(360.0);
+    // A hair below zero comes out of the line above as 360 exactly, because
+    // the nearest number to "360 less a hair" is 360.
+    let yaw = if yaw < 360.0 { yaw } else { 0.0 };
     Camera {
-        yaw_degrees: (camera.yaw_degrees - drag.right * DEGREES_PER_PIXEL).rem_euclid(360.0),
+        yaw_degrees: yaw,
         pitch_degrees: (camera.pitch_degrees + drag.down * DEGREES_PER_PIXEL)
             .clamp(-STEEPEST_PITCH_DEGREES, STEEPEST_PITCH_DEGREES),
         ..camera
@@ -135,6 +139,33 @@ mod tests {
 
     fn turned(right: f64, down: f64) -> Camera {
         orbit(start(), Drag { right, down })
+    }
+
+    /// Yaw is kept from 0 up to 360 and never reaches it: a drag too small
+    /// to turn the view at all, to the right from yaw 0, leaves yaw at 0.
+    #[test]
+    fn yaw_never_comes_out_as_a_whole_turn() {
+        let facing = Camera {
+            yaw_degrees: 0.0,
+            ..start()
+        };
+        let after = orbit(
+            facing,
+            Drag {
+                right: 1e-300,
+                down: 0.0,
+            },
+        );
+        assert_eq!(after.yaw_degrees, 0.0);
+        // One pixel to the right is half a degree back from a whole turn.
+        let after = orbit(
+            facing,
+            Drag {
+                right: 1.0,
+                down: 0.0,
+            },
+        );
+        assert_eq!(after.yaw_degrees, 359.5);
     }
 
     /// Half a degree for each pixel:

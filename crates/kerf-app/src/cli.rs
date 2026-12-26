@@ -10,11 +10,14 @@
 //! window before and after.
 //!
 //! A command line that cannot be read ends the program with status 2 and
-//! the reader's own message. That is `clap`'s doing, in [`Cli::parse`].
+//! the reader's own message. That is `clap`'s doing, through
+//! [`Cli::read_from`].
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
-use clap::Parser;
+use clap::error::ErrorKind;
+use clap::{CommandFactory as _, Parser};
 
 use crate::orbit::Drag;
 
@@ -60,6 +63,31 @@ pub struct Cli {
     pub picture_after: Option<PathBuf>,
 }
 
+impl Cli {
+    /// Reads a command line, the program's name first.
+    ///
+    /// # Errors
+    ///
+    /// `clap`'s report of what is wrong, or its answer to `--help`. One
+    /// mistake is found here and not by `clap`: the same file named for
+    /// both pictures, where the second would replace the first.
+    pub fn read_from<Arguments, Argument>(arguments: Arguments) -> Result<Self, clap::Error>
+    where
+        Arguments: IntoIterator<Item = Argument>,
+        Argument: Into<OsString> + Clone,
+    {
+        let cli = Self::try_parse_from(arguments)?;
+        if cli.picture_before.is_some() && cli.picture_before == cli.picture_after {
+            return Err(Self::command().error(
+                ErrorKind::ArgumentConflict,
+                "--picture-before and --picture-after name the same file, and the second \
+                 picture would replace the first",
+            ));
+        }
+        Ok(cli)
+    }
+}
+
 /// Reads `RIGHT,DOWN`: two numbers of pixels.
 fn parse_drag(text: &str) -> Result<Drag, String> {
     let (right, down) = text
@@ -83,13 +111,12 @@ fn parse_pixels(text: &str, which_way: &str) -> Result<f64, String> {
 
 #[cfg(test)]
 mod tests {
-    use clap::CommandFactory as _;
     use clap::error::ErrorKind;
 
     use super::*;
 
     fn read(arguments: &[&str]) -> Result<Cli, clap::Error> {
-        Cli::try_parse_from(std::iter::once("kerf").chain(arguments.iter().copied()))
+        Cli::read_from(std::iter::once("kerf").chain(arguments.iter().copied()))
     }
 
     /// `clap`'s own check that the options do not contradict each other.
@@ -158,7 +185,7 @@ mod tests {
     /// before a window opens.
     #[test]
     fn a_bad_command_line_is_refused_with_status_2() {
-        let bad: [&[&str]; 12] = [
+        let bad: [&[&str]; 13] = [
             &["--exit-after-frames"],
             &["--exit-after-frames", "0"],
             &["--exit-after-frames", "-3"],
@@ -171,6 +198,14 @@ mod tests {
             &["--no-such-option"],
             &["a-file-the-app-cannot-open-yet.kerf"],
             &["--picture-before"],
+            &[
+                "--picture-before",
+                "same.png",
+                "--drag",
+                "60,20",
+                "--picture-after",
+                "same.png",
+            ],
         ];
         for arguments in bad {
             let error = read(arguments).expect_err("a bad command line");

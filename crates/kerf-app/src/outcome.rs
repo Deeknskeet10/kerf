@@ -108,12 +108,21 @@ impl Outcome {
     /// The reason the app stopped, if it recorded one: then nothing is
     /// printed on standard output. [`AppError::NoRenderState`] if the app
     /// never recorded an adapter, which a window that opened always does.
+    /// [`AppError::ClosedEarly`] if the window closed before it had shown
+    /// the frames that were asked for: a check that reads only the exit
+    /// status must not take that for a full run.
     pub fn report(&self, asked_to_exit_after: Option<u64>) -> Result<Option<String>, AppError> {
         self.result()?;
-        if asked_to_exit_after.is_none() {
+        let Some(wanted) = asked_to_exit_after else {
             return Ok(None);
-        }
+        };
         let showed = self.showed().ok_or(AppError::NoRenderState)?;
+        if showed.frames < wanted {
+            return Err(AppError::ClosedEarly {
+                frames: showed.frames,
+                wanted,
+            });
+        }
         Ok(Some(showed.line()))
     }
 }
@@ -124,8 +133,10 @@ impl Outcome {
 /// # Errors
 ///
 /// [`AppError::ReportNotWritten`] if `out` will not take it, as when
-/// standard output has been closed. The line is what a check reads, so the
-/// program must not end as if it had been said.
+/// standard output is a full disk or a pipe that nobody reads. The line is
+/// what a check reads, so the program must not end as if it had been said.
+/// One case is not seen: a standard output that was closed before the
+/// program started takes every line and keeps none, and reports no error.
 pub fn say(mut out: impl Write, line: &str) -> Result<(), AppError> {
     writeln!(out, "{line}")
         .and_then(|()| out.flush())
@@ -289,6 +300,18 @@ mod tests {
                     .to_owned()
             ))
         );
+
+        // The window closed before its frames were up: an error, so that a
+        // check which reads only the exit status does not take it for a
+        // full run. Exactly as many frames as were asked for is enough.
+        assert_eq!(
+            outcome.report(Some(32)),
+            Err(AppError::ClosedEarly {
+                frames: 31,
+                wanted: 32
+            })
+        );
+        assert!(matches!(outcome.report(Some(31)), Ok(Some(_))));
 
         // Something went wrong: the reason, and no line.
         outcome.fail(AppError::DeviceLost("gone".to_owned()));
