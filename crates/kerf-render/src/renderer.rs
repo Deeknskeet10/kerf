@@ -412,7 +412,7 @@ impl SceneRenderer {
         ready: &Drawable,
         triangles: usize,
     ) -> Result<(), RenderError> {
-        let Some(around) = ready.around else {
+        let Some(around) = ready.reach.map(Ball::round) else {
             // An empty buffer is not allowed, and an empty mesh needs none.
             self.mesh = None;
             return Ok(());

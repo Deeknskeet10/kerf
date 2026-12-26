@@ -3,9 +3,47 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Plain meshes for this crate's tests, built by hand so that a test of the
-//! drawing does not depend on a boolean kernel.
+//! drawing does not depend on a boolean kernel, and plain items to show
+//! them with.
 
-use kerf_geom::Mesh;
+use std::sync::Arc;
+
+use kerf_geom::{Mesh, RigidMm};
+
+use crate::scene::{Item, Look, Mark};
+
+/// The colour of [`item`]: the pale softwood of the plain picture.
+pub(crate) const PALE: [u8; 3] = [230, 205, 160];
+
+/// A solid, unmarked item that can be picked, in [`PALE`].
+pub(crate) fn item(id: u64, mesh: &Arc<Mesh>, placement: RigidMm) -> Item {
+    Item {
+        id,
+        mesh: Arc::clone(mesh),
+        placement,
+        colour: PALE,
+        look: Look::Solid,
+        mark: Mark::None,
+        pickable: true,
+    }
+}
+
+/// The move that shifts everything by `by` millimetres and turns nothing.
+pub(crate) fn shifted(by: [f64; 3]) -> RigidMm {
+    RigidMm {
+        translation: by,
+        ..RigidMm::IDENTITY
+    }
+}
+
+/// A quarter turn about Z, counter-clockwise seen from above: it takes
+/// (x, y) to (-y, x), so +X goes to +Y.
+pub(crate) fn quarter_turn_about_z() -> RigidMm {
+    RigidMm {
+        rotation: [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+        translation: [0.0; 3],
+    }
+}
 
 /// A box as eight corners and twelve triangles, counter-clockwise seen from
 /// outside. Corner `i` has bit 0 for X, bit 1 for Y, bit 2 for Z.

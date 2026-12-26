@@ -32,6 +32,7 @@ mod error;
 mod light;
 mod offscreen;
 mod renderer;
+mod scene;
 #[cfg(test)]
 mod test_shapes;
 
@@ -40,3 +41,4 @@ pub use camera::Camera;
 pub use error::RenderError;
 pub use offscreen::{Image, ImageSize, Rendered, render_offscreen};
 pub use renderer::{SceneRenderer, TARGET_FORMAT};
+pub use scene::{Ground, Item, Look, Mark, Scene};

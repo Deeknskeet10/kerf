@@ -16,7 +16,8 @@ use crate::RenderError;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct Corner {
-    /// Millimetres in the world.
+    /// Millimetres in the mesh's own frame. Where the mesh stands in the
+    /// world is sent beside it, once for each item that shows it.
     pub(crate) position: [f32; 3],
     /// The direction the corner's triangle faces, of length one. All zero
     /// for a triangle with no area, which covers no pixel anyway.
@@ -24,8 +25,8 @@ pub(crate) struct Corner {
 }
 
 /// A ball that holds everything that is drawn: about the middle of the box
-/// round the solid, out to the box's corners. The camera sets the nearest
-/// and farthest depth from it.
+/// round it, out to the box's corners. The camera sets the nearest and
+/// farthest depth from it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Ball {
     /// The middle, in millimetres in the world.
@@ -34,18 +35,48 @@ pub(crate) struct Ball {
     pub(crate) radius: f64,
 }
 
+impl Ball {
+    /// The ball round a box, given the box's lowest and highest corner:
+    /// about its middle, out to its corners.
+    pub(crate) fn round((lowest, highest): (DVec3, DVec3)) -> Self {
+        Self {
+            centre: (lowest + highest) / 2.0,
+            radius: (highest - lowest).length() / 2.0,
+        }
+    }
+}
+
+/// A box in millimetres: its lowest corner, then its highest.
+pub(crate) type Reach = (DVec3, DVec3);
+
+/// The smallest box that holds both boxes.
+pub(crate) fn joined(first: Option<Reach>, second: Option<Reach>) -> Option<Reach> {
+    match (first, second) {
+        (Some((low, high)), Some((lowest, highest))) => Some((low.min(lowest), high.max(highest))),
+        (one, other) => one.or(other),
+    }
+}
+
 /// A mesh made ready to draw.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Drawable {
     /// Three corners for each triangle.
     pub(crate) corners: Vec<Corner>,
-    /// The ball round them. `None` if there are no triangles: an empty solid
-    /// is nowhere.
-    pub(crate) around: Option<Ball>,
+    /// The box round the corners that a triangle uses, in the mesh's own
+    /// frame. `None` if there are no triangles: an empty solid is nowhere.
+    pub(crate) reach: Option<Reach>,
+}
+
+impl Drawable {
+    /// The ball round the mesh where it lies in its own frame.
+    #[cfg(test)]
+    pub(crate) fn around(&self) -> Option<Ball> {
+        self.reach.map(Ball::round)
+    }
 }
 
 /// Turns a mesh into three corners per triangle, each with the triangle's
-/// normal, and finds the ball round them.
+/// normal, and finds the box round them.
 ///
 /// The mesh is derived from what the user made, so nothing about it is
 /// trusted: an index that points at no corner, or a coordinate that is not a
@@ -79,7 +110,7 @@ pub(crate) fn drawable(mesh: &Mesh) -> Result<Drawable, RenderError> {
     let mut corners = Vec::with_capacity(mesh.triangles.len().saturating_mul(3));
     // The box round the corners that a triangle uses. A corner that is in
     // the mesh and in no triangle is not drawn and does not count.
-    let mut reach: Option<(DVec3, DVec3)> = None;
+    let mut reach: Option<Reach> = None;
     for &[a, b, c] in &mesh.triangles {
         let (a, b, c) = (corner(a)?, corner(b)?, corner(c)?);
         // Counter-clockwise seen from outside, so this points outward.
@@ -94,13 +125,7 @@ pub(crate) fn drawable(mesh: &Mesh) -> Result<Drawable, RenderError> {
             *highest = highest.max(position);
         }
     }
-    Ok(Drawable {
-        corners,
-        around: reach.map(|(lowest, highest)| Ball {
-            centre: (lowest + highest) / 2.0,
-            radius: (highest - lowest).length() / 2.0,
-        }),
-    })
+    Ok(Drawable { corners, reach })
 }
 
 #[cfg(test)]
@@ -150,7 +175,7 @@ mod tests {
         // A corner that no triangle uses is not drawn, and does not stretch
         // the ball.
         mesh.positions.push([9000.0, 9000.0, 9000.0]);
-        let ball = drawable(&mesh).unwrap().around.unwrap();
+        let ball = drawable(&mesh).unwrap().around().unwrap();
         assert_eq!(ball.centre.to_array(), [30.0, 65.0, 330.0]);
         assert!((ball.radius - 304.0148).abs() < 1e-4, "{}", ball.radius);
         for corner in &mesh.positions[..8] {
@@ -163,7 +188,23 @@ mod tests {
     fn an_empty_mesh_has_no_corners_and_no_ball() {
         let ready = drawable(&Mesh::default()).unwrap();
         assert_eq!(ready.corners, []);
-        assert_eq!(ready.around, None);
+        assert_eq!(ready.reach, None);
+        assert_eq!(ready.around(), None);
+    }
+
+    /// Two boxes become the one box that holds both, and a box joined with
+    /// nothing is itself.
+    #[test]
+    fn two_boxes_join_into_the_box_that_holds_both() {
+        let low = (DVec3::new(0.0, 5.0, -1.0), DVec3::new(2.0, 6.0, 0.0));
+        let high = (DVec3::new(1.0, -3.0, 0.0), DVec3::new(9.0, 5.5, 4.0));
+        assert_eq!(
+            joined(Some(low), Some(high)),
+            Some((DVec3::new(0.0, -3.0, -1.0), DVec3::new(9.0, 6.0, 4.0)))
+        );
+        assert_eq!(joined(Some(low), None), Some(low));
+        assert_eq!(joined(None, Some(high)), Some(high));
+        assert_eq!(joined(None, None), None);
     }
 
     #[test]
