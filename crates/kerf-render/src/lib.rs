@@ -31,6 +31,7 @@ mod drawable;
 mod error;
 mod light;
 mod offscreen;
+mod pick;
 mod renderer;
 mod scene;
 #[cfg(test)]
@@ -40,5 +41,6 @@ pub use adapter::{AdapterReport, Backend, DeviceType};
 pub use camera::Camera;
 pub use error::RenderError;
 pub use offscreen::{Image, ImageSize, Rendered, render_offscreen};
+pub use pick::{Hit, Ray};
 pub use renderer::{SceneRenderer, TARGET_FORMAT};
 pub use scene::{Ground, Item, Look, Mark, Scene};
