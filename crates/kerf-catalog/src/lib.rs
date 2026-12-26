@@ -58,9 +58,10 @@ use kerf_core::{Length, Species, SpeciesId, Stock, StockId};
 pub use error::{CatalogError, Disagreement, Entry};
 
 /// The files compiled into Kerf, each with the name an error gives it.
-const BUILTIN: [(&str, &str); 3] = [
+const BUILTIN: [(&str, &str); 4] = [
     ("softwood.toml", include_str!("../data/softwood.toml")),
     ("hardwood.toml", include_str!("../data/hardwood.toml")),
+    ("sheet.toml", include_str!("../data/sheet.toml")),
     ("species.toml", include_str!("../data/species.toml")),
 ];
 

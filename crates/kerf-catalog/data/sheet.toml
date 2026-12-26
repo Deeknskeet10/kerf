@@ -1,0 +1,317 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Sheet goods: structural plywood.
+#
+# The layout of this file is described at the top of softwood.toml. Every
+# size was read from the place its `cite` lines name. Do not type a size
+# from memory.
+#
+# How the standard gives a thickness, and what Kerf takes from it:
+#
+# - Plywood is sold by a "performance category" such as 3/4. That is a
+#   name, not a size. Table 10 gives, for each category, the least and the
+#   most a panel may measure, once for sanded panels and once for unsanded,
+#   touch-sanded and overlaid ones.
+# - Kerf uses the least thickness of a sanded panel. That figure lies inside
+#   the unsanded range of the same category too, and it is the figure the
+#   standard's appendix D suggests a mill prints on a sanded panel. The most
+#   a sanded panel may measure is kept beside it.
+# - A sheet in the shop may measure anything between the two, so the user
+#   should measure it and give the project that thickness.
+# - This standard says its millimetre values are the ones that count, and
+#   the inch values in brackets are for information. So `record` is "mm"
+#   for the thicknesses, the other way round from softwood lumber.
+#
+# The standard sets no sheet size. It says its grade rules are written for
+# a panel of 1220 mm by 2440 mm, which it also gives as 48 in by 96 in, and
+# apply in proportion to other sizes. For those two rows Kerf uses the inch
+# values, against the standard's own rule about units: 1220 mm is 48 in
+# rounded up to the nearest 10 mm, and a sheet that is assumed wider than
+# it is would let a part be laid out that cannot be cut from it.
+#
+# Not here, each for want of a source that is free to read and names the
+# size: OSB (PS 2-25 was read: it names no panel size, and it gives one
+# range of thickness with no figure for a sanded face), hardwood plywood,
+# MDF and hardboard.
+
+schema = 2
+
+# Not stock sizes, and from no source. This is where a new part starts when
+# it is dropped into the view: its length, and its width, which a sheet does
+# not settle.
+[new_part]
+length = "24 in"
+free_width = "24 in"
+
+[[source]]
+designation = "PS 1-22"
+title = "Structural Plywood"
+publisher = "U.S. Department of Commerce, National Institute of Standards and Technology"
+edition = "PS 1-22"
+date = "October 2023"
+address = "https://www.nist.gov/document/ps-1-22-final-clean-10-02-2023"
+retrieved = 2026-12-26
+sha256 = "9081197f83a768203338c568b7a2a06745ba503dc996f0fab9a728131fbe1555"
+pages = 71
+
+# ---------------------------------------------------------------------------
+# Thickness: Table 10, the columns for sanded grades. `mm` and `inch` are
+# the row's minimum, `most` its maximum.
+# ---------------------------------------------------------------------------
+
+[[size]]
+key = "plywood-thickness-1/4-sanded"
+side = "thickness"
+measures = "minimum thickness, sanded panel"
+mm = "5.95 mm"
+inch = "0.234 in"
+most.mm = "6.75 mm"
+most.inch = "0.266 in"
+record = "mm"
+cite.source = "PS 1-22"
+cite.table = "Table 10"
+cite.page = 44
+cite.row = "1/4 performance category, sanded grades"
+
+[[size]]
+key = "plywood-thickness-11/32-sanded"
+side = "thickness"
+measures = "minimum thickness, sanded panel"
+mm = "8.33 mm"
+inch = "0.328 in"
+most.mm = "9.13 mm"
+most.inch = "0.359 in"
+record = "mm"
+cite.source = "PS 1-22"
+cite.table = "Table 10"
+cite.page = 44
+cite.row = "11/32 performance category, sanded grades"
+
+[[size]]
+key = "plywood-thickness-3/8-sanded"
+side = "thickness"
+measures = "minimum thickness, sanded panel"
+mm = "9.13 mm"
+inch = "0.359 in"
+most.mm = "9.92 mm"
+most.inch = "0.391 in"
+record = "mm"
+cite.source = "PS 1-22"
+cite.table = "Table 10"
+cite.page = 44
+cite.row = "3/8 performance category, sanded grades"
+
+[[size]]
+key = "plywood-thickness-15/32-sanded"
+side = "thickness"
+measures = "minimum thickness, sanded panel"
+mm = "11.51 mm"
+inch = "0.453 in"
+most.mm = "12.30 mm"
+most.inch = "0.484 in"
+record = "mm"
+cite.source = "PS 1-22"
+cite.table = "Table 10"
+cite.page = 44
+cite.row = "15/32 performance category, sanded grades"
+
+[[size]]
+key = "plywood-thickness-1/2-sanded"
+side = "thickness"
+measures = "minimum thickness, sanded panel"
+mm = "12.30 mm"
+inch = "0.484 in"
+most.mm = "13.10 mm"
+most.inch = "0.516 in"
+record = "mm"
+cite.source = "PS 1-22"
+cite.table = "Table 10"
+cite.page = 44
+cite.row = "1/2 performance category, sanded grades"
+
+[[size]]
+key = "plywood-thickness-19/32-sanded"
+side = "thickness"
+measures = "minimum thickness, sanded panel"
+mm = "14.68 mm"
+inch = "0.578 in"
+most.mm = "15.48 mm"
+most.inch = "0.609 in"
+record = "mm"
+cite.source = "PS 1-22"
+cite.table = "Table 10"
+cite.page = 44
+cite.row = "19/32 performance category, sanded grades"
+
+[[size]]
+key = "plywood-thickness-5/8-sanded"
+side = "thickness"
+measures = "minimum thickness, sanded panel"
+mm = "15.48 mm"
+inch = "0.609 in"
+most.mm = "16.27 mm"
+most.inch = "0.641 in"
+record = "mm"
+cite.source = "PS 1-22"
+cite.table = "Table 10"
+cite.page = 44
+cite.row = "5/8 performance category, sanded grades"
+
+[[size]]
+key = "plywood-thickness-23/32-sanded"
+side = "thickness"
+measures = "minimum thickness, sanded panel"
+mm = "17.86 mm"
+inch = "0.703 in"
+most.mm = "18.65 mm"
+most.inch = "0.734 in"
+record = "mm"
+cite.source = "PS 1-22"
+cite.table = "Table 10"
+cite.page = 44
+cite.row = "23/32 performance category, sanded grades"
+
+[[size]]
+key = "plywood-thickness-3/4-sanded"
+side = "thickness"
+measures = "minimum thickness, sanded panel"
+mm = "18.65 mm"
+inch = "0.734 in"
+most.mm = "19.45 mm"
+most.inch = "0.766 in"
+record = "mm"
+cite.source = "PS 1-22"
+cite.table = "Table 10"
+cite.page = 44
+cite.row = "3/4 performance category, sanded grades"
+
+# ---------------------------------------------------------------------------
+# The sheet: the panel the grade rules of section 5.4 are written for. The
+# millimetre figures are the inch ones rounded to the nearest 10 mm, which
+# `check_rounded_to` says, since their digits alone would promise more.
+# ---------------------------------------------------------------------------
+
+[[size]]
+key = "plywood-panel-width"
+side = "width"
+measures = "panel size the grades are written for"
+inch = "48 in"
+mm = "1220 mm"
+record = "inch"
+check_rounded_to = "10 mm"
+cite.source = "PS 1-22"
+cite.table = "Section 5.4"
+cite.page = 16
+cite.row = "The panel the veneer grade requirements apply to, its shorter side"
+
+[[size]]
+key = "plywood-panel-length"
+side = "length"
+measures = "panel size the grades are written for"
+inch = "96 in"
+mm = "2440 mm"
+record = "inch"
+check_rounded_to = "10 mm"
+cite.source = "PS 1-22"
+cite.table = "Section 5.4"
+cite.page = 16
+cite.row = "The panel the veneer grade requirements apply to, its longer side"
+
+# ---------------------------------------------------------------------------
+# Stock. The standard's definition of plywood (section 2.46, page 11) says
+# the grain of the outer layers generally runs along the panel's long side.
+# `species` is what the stock is usually sold in, a judgement about the
+# market.
+# ---------------------------------------------------------------------------
+
+[[stock]]
+id = "plywood-1/4"
+name = "1/4 plywood"
+category = "sheet"
+grain = "along length"
+thickness = "plywood-thickness-1/4-sanded"
+width = { free = true, most = "plywood-panel-width" }
+lengths = "plywood-panel-length"
+species = ["fir-plywood", "pine-plywood"]
+
+[[stock]]
+id = "plywood-11/32"
+name = "11/32 plywood"
+category = "sheet"
+grain = "along length"
+thickness = "plywood-thickness-11/32-sanded"
+width = { free = true, most = "plywood-panel-width" }
+lengths = "plywood-panel-length"
+species = ["fir-plywood", "pine-plywood"]
+
+[[stock]]
+id = "plywood-3/8"
+name = "3/8 plywood"
+category = "sheet"
+grain = "along length"
+thickness = "plywood-thickness-3/8-sanded"
+width = { free = true, most = "plywood-panel-width" }
+lengths = "plywood-panel-length"
+species = ["fir-plywood", "pine-plywood"]
+
+[[stock]]
+id = "plywood-15/32"
+name = "15/32 plywood"
+category = "sheet"
+grain = "along length"
+thickness = "plywood-thickness-15/32-sanded"
+width = { free = true, most = "plywood-panel-width" }
+lengths = "plywood-panel-length"
+species = ["fir-plywood", "pine-plywood"]
+
+[[stock]]
+id = "plywood-1/2"
+name = "1/2 plywood"
+category = "sheet"
+grain = "along length"
+thickness = "plywood-thickness-1/2-sanded"
+width = { free = true, most = "plywood-panel-width" }
+lengths = "plywood-panel-length"
+species = ["fir-plywood", "pine-plywood"]
+
+[[stock]]
+id = "plywood-19/32"
+name = "19/32 plywood"
+category = "sheet"
+grain = "along length"
+thickness = "plywood-thickness-19/32-sanded"
+width = { free = true, most = "plywood-panel-width" }
+lengths = "plywood-panel-length"
+species = ["fir-plywood", "pine-plywood"]
+
+[[stock]]
+id = "plywood-5/8"
+name = "5/8 plywood"
+category = "sheet"
+grain = "along length"
+thickness = "plywood-thickness-5/8-sanded"
+width = { free = true, most = "plywood-panel-width" }
+lengths = "plywood-panel-length"
+species = ["fir-plywood", "pine-plywood"]
+
+[[stock]]
+id = "plywood-23/32"
+name = "23/32 plywood"
+category = "sheet"
+grain = "along length"
+thickness = "plywood-thickness-23/32-sanded"
+width = { free = true, most = "plywood-panel-width" }
+lengths = "plywood-panel-length"
+species = ["fir-plywood", "pine-plywood"]
+
+[[stock]]
+id = "plywood-3/4"
+name = "3/4 plywood"
+category = "sheet"
+grain = "along length"
+thickness = "plywood-thickness-3/4-sanded"
+width = { free = true, most = "plywood-panel-width" }
+lengths = "plywood-panel-length"
+species = ["fir-plywood", "pine-plywood"]
