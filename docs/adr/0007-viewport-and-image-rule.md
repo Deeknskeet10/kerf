@@ -84,3 +84,14 @@ Faults planted in a scratch copy of the package, and what each gave:
 - **No libxkbcommon under X11: the app panics** inside the `xkbcommon-dl` crate, with exit status 101, where every other missing library gives exit status 1 and one line. The check catches it by the status and by "panicked". The panic is in a dependency's start-up code and is reached only by a package that lacks the library, so it is recorded here and not worked round.
 
 The desktop entry and the icon are in `packaging/linux/`, and the `desktop-entry` check holds the installed entry to `desktop-file-validate` with no warnings, to a program and an icon that exist in the package, and to the app's own window id.
+
+## Milestone 1: a scene of many parts (2026-12-26)
+
+The first record describes one mesh in one colour. From milestone 1 the renderer draws a `Scene`: many items, each with its own placement, colour, look and mark, and a grid on the ground. The plain one-part picture is kept as it was, and still matches `nix/reference/shot.png` byte for byte. Four choices in the scene are hard to reverse:
+
+- **A document becomes a scene in one place**, `kerf_render::SceneBuilder`. The app's view and `kerf-cli shot` both go through it, so a hidden layer, a ghosted layer and a species' colour mean the same in both. This is why `kerf-render` depends on `kerf-core`, which the crate table allows.
+- **A mesh is known by its `Arc`.** The renderer sends each mesh to the adapter once and keeps it while scenes go on using it. The builder keeps one mesh for each part size, so moving a part sends nothing. A mesh built again with the same contents is sent again.
+- **Lines are ribbons widened in the shader**, measured in pixels and nudged toward the eye by a count of pixels, not drawn as the adapter's own lines. Marks differ by line weight as well as colour: 1 pixel for a part's edges, 3 for the part under the pointer, 5 for a selected part.
+- **A selected part is outlined faintly through whatever stands in front of it**, so that a selection behind another part can still be seen.
+
+Picking is done on the processor, by following a ray through every triangle of every item that can be picked. That is enough for a few hundred box-like parts. Parts with cut joints will want a box test first, and that is left for the milestone that adds them.

@@ -29,3 +29,15 @@ Showing has the opposite problem. A length is a whole number of nanometres, and 
 - A project in millimetres built from inch stock shows `88.9 mm` for 3 1/2 in, which is exact, and `~1.588 mm` for 1/16 in, where three places are not enough.
 - The fraction a project rounds its display to is 1/64 in for now. A coarser choice (1/16, 1/32) can be added as a setting without changing stored lengths.
 - `3-1/2` costs the user one retype, once, in exchange for never silently reading 3 1/2 as 2 1/2.
+
+## Settled while building it (2026-12-26)
+
+The module was built to this record, and these points, which the record left open, were decided in the build. They are held by tests in `crates/kerf-core/src/units/`.
+
+- **Three limits keep a field from being a way to stall the app:** text over 200 characters, a number of more than 24 digits, and brackets more than 16 deep are each refused with their own message.
+- **Units are read in capitals as well:** `724 MM`, `2 IN`.
+- **A fraction written with no spaces is one number.** `3 / 1/2` is 6. That is what lets `28 1/2` and `1/2"` read as people write them.
+- **Nothing is divided by a length**, a plain number included: `6 / 2 in` is refused, as is a length times a length.
+- **After feet, the inch mark may be left off:** `2' 4` is 2 ft 4 in. The hyphen joins feet and inches only straight after the `'` mark.
+- **Refused, with a message that says why:** a unit after a bracket, a leading `+`, `x` for times, and the typographic marks ′ ″ ’ ”.
+- **Messages show the user's text between curved quotation marks**, so that an inch mark inside it needs no escaping.

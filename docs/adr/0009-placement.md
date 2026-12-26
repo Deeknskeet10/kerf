@@ -22,3 +22,8 @@ The SPEC gives a part a placement and no type for it, and asks for rotation that
 - Two orientations that turn a part the same way can be written differently (a list of turns about different axes is not unique). They are compared as written.
 - Snapping to a part at a free angle waits for the free-angle shape that ADR 0001 defers to the first joint that needs one.
 - A mirrored copy is still not decided (risk B9). A `Square` is always a turn, never a mirror image.
+
+## Snapping, as built (2026-12-26)
+
+- **A drag is always snapped from where the pointer puts the part, never from the last snapped place.** `snap_move` works on each axis by itself, so with several parts near, or one part and the ground, a snap on one axis can bring a second snap on another axis into reach. Snapping the answer again could then move the part a second time. The app never does that: every pointer move starts again from the unsnapped place, so the part follows the pointer and does not creep. Two tests in `crates/kerf-geom/src/snap.rs` pin the cases.
+- **A dragged end face snaps to faces only**, not to a centre and not to the ground.

@@ -27,3 +27,7 @@ Milestone 1 fixes the project file, so what a project holds has to be decided fi
 - "Rip" and "plane" are not commands. The user sets a width, and the app says what that means in the shop.
 - Undoing a visibility change is a step like any other. If that proves a nuisance, the fix is in the app (not recording such steps), not in the model.
 - Milestone 2's joints add commands and a list to `Contents`. Removing a part will then also remove its joints in one `All`.
+
+## Numbers at the top of the range (2026-12-26)
+
+A part's or a layer's number may be anything 64 bits hold, and a file written by hand may use the largest. A new number is one more than the highest in use; when that does not exist, it is the lowest number from 1 that is free. A number above 9,223,372,036,854,775,807 is written into the project file as it is. Kerf reads it back, but a strict TOML tool may refuse the file. Kerf itself never makes such a number, so this is left as it is.

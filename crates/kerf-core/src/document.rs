@@ -367,18 +367,22 @@ impl Document {
         Some(part.size(self.stock(&part.stock)?))
     }
 
-    /// A number no part has: one more than the highest in use.
+    /// A number no part has: one more than the highest in use. If the
+    /// highest is the largest number there is, which only a file written by
+    /// hand can hold, it is the lowest number from 1 that is free.
     #[must_use]
     pub fn next_part_id(&self) -> PartId {
-        let highest = self.held.parts.iter().map(|part| part.id.get()).max();
-        PartId::new(highest.map_or(1, |highest| highest.saturating_add(1)))
+        PartId::new(free_number(
+            self.held.parts.iter().map(|part| part.id.get()),
+        ))
     }
 
-    /// A number no layer has: one more than the highest in use.
+    /// A number no layer has, found as [`Self::next_part_id`] finds one.
     #[must_use]
     pub fn next_layer_id(&self) -> LayerId {
-        let highest = self.held.layers.iter().map(|layer| layer.id.get()).max();
-        LayerId::new(highest.map_or(1, |highest| highest.saturating_add(1)))
+        LayerId::new(free_number(
+            self.held.layers.iter().map(|layer| layer.id.get()),
+        ))
     }
 
     /// Whether `part` may be in this document: its names exist here and its
@@ -461,6 +465,30 @@ pub(crate) fn check_sizing(part: &Part, side: Side, stock: &Stock) -> Result<(),
             side,
         }),
     }
+}
+
+/// A number that is not among `in_use`: one more than the highest, or, when
+/// the highest is the last number there is, the lowest from 1 that is free.
+fn free_number(in_use: impl Iterator<Item = u64>) -> u64 {
+    let mut numbers: Vec<u64> = in_use.collect();
+    numbers.sort_unstable();
+    let Some(&highest) = numbers.last() else {
+        return 1;
+    };
+    if let Some(next) = highest.checked_add(1) {
+        return next;
+    }
+    // Walk up from 1 past every number that is taken. The walk ends below
+    // the highest, because that many numbers cannot all be in use.
+    let mut free = 1_u64;
+    for number in numbers {
+        if number == free {
+            free = free.saturating_add(1);
+        } else if number > free {
+            break;
+        }
+    }
+    free
 }
 
 pub(crate) fn check_layer(layer: &Layer) -> Result<(), ModelError> {

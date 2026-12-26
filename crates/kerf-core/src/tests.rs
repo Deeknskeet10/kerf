@@ -144,6 +144,31 @@ fn a_document_answers_questions_about_its_parts() {
     assert_eq!(document.next_layer_id(), LayerId::new(3));
 }
 
+/// A file written by hand may hold the largest number there is. One more
+/// does not exist, so the next number is the lowest that is free: with
+/// parts 0, 1, 2, 4 and the largest, that is 3; with layers 1, 2 and the
+/// largest, 3 as well. A part made with it goes in.
+#[test]
+fn the_next_number_is_free_even_past_the_largest() {
+    let mut contents = contents();
+    for number in [0, 2, 4, u64::MAX] {
+        contents.parts.push(part(number, &plank()));
+    }
+    contents
+        .layers
+        .push(Layer::new(LayerId::new(u64::MAX), "Last"));
+    let mut document = Document::new(contents).unwrap();
+    assert_eq!(document.next_part_id(), PartId::new(3));
+    assert_eq!(document.next_layer_id(), LayerId::new(3));
+
+    let new = part(document.next_part_id().get(), &plank());
+    let add = Command::add_part(&document, new);
+    document.apply(add).unwrap();
+    assert_eq!(document.parts().len(), 6);
+    // Now 0 to 4 are taken, and 5 is next.
+    assert_eq!(document.next_part_id(), PartId::new(5));
+}
+
 #[test]
 fn a_new_part_takes_what_its_stock_settles_and_starts_the_rest() {
     let of_plank = part(1, &plank());
