@@ -35,6 +35,9 @@ mod ratio;
 mod read;
 mod show;
 
+#[cfg(test)]
+mod tests;
+
 pub use angle::{read_angle, show_angle};
 pub use error::EntryError;
 pub use read::{Read, read};
