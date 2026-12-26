@@ -10,7 +10,7 @@
 //! thing.
 
 use kerf_catalog::Catalog;
-use kerf_core::demo;
+use kerf_core::{StockId, demo};
 use kerf_geom::{Kernel as _, Mesh, Solid, default_kernel, stock_blank};
 use kerf_render::Camera;
 
@@ -40,10 +40,12 @@ pub struct DemoPart {
 /// board, or a kernel that gives no mesh.
 pub fn build() -> Result<DemoPart, AppError> {
     let catalog = Catalog::builtin()?;
-    let stock = catalog
-        .stock(demo::STOCK)
+    // The demo part is cut from stock that comes at a set width and thickness.
+    let (width, thickness) = catalog
+        .stock(&StockId::new(demo::STOCK))
+        .and_then(|stock| Some((stock.width.fixed()?, stock.thickness.fixed()?)))
         .ok_or(AppError::NoDemoStock(demo::STOCK))?;
-    let blank = stock_blank(stock.width(), stock.thickness(), demo::LENGTH)?;
+    let blank = stock_blank(width, thickness, demo::LENGTH)?;
     let mesh = default_kernel().evaluate(&Solid::from(blank).to_mm())?;
     let (lowest, highest) = mesh.bounds().ok_or(AppError::EmptyPart)?;
     Ok(DemoPart {

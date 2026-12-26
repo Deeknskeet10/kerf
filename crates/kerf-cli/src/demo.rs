@@ -16,7 +16,7 @@
 
 use kerf_catalog::Catalog;
 use kerf_core::frame::centred_span;
-use kerf_core::{Length, Point3, demo};
+use kerf_core::{Length, Point3, StockId, demo};
 use kerf_geom::{Cuboid, Mesh, RigidMm, Solid, default_kernel, stock_blank};
 use kerf_geom::{Kernel as _, check_mesh};
 
@@ -38,10 +38,11 @@ const TENON_LENGTH: Length = sixty_fourths(64);
 /// its thickness.
 fn section() -> Result<(Length, Length), CliError> {
     let catalog = Catalog::builtin()?;
-    let stock = catalog
-        .stock(demo::STOCK)
-        .ok_or(CliError::NoSuchStock(demo::STOCK))?;
-    Ok((stock.width(), stock.thickness()))
+    // The demo part is cut from stock that comes at a set width and thickness.
+    catalog
+        .stock(&StockId::new(demo::STOCK))
+        .and_then(|stock| Some((stock.width.fixed()?, stock.thickness.fixed()?)))
+        .ok_or(CliError::NoSuchStock(demo::STOCK))
 }
 
 /// `first + second`, or an error if the sum does not fit.

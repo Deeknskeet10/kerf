@@ -484,7 +484,7 @@ fn the_notice_is_asked_of_code_scripts_and_data_files() {
         "crates/kerf-core/src/lib.rs",
         "crates/kerf-step/cpp/shim.cc",
         "crates/kerf-step/cpp/shim.h",
-        "crates/kerf-render/src/scene.wgsl",
+        "crates/kerf-render/src/solids.wgsl",
         "crates/kerf-step/tests/verify_step.py",
         "crates/kerf-catalog/data/softwood.toml",
     ] {
