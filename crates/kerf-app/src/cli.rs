@@ -4,10 +4,11 @@
 
 //! The app's command line.
 //!
-//! The app needs no options to be used. The ones here let a start-up check
-//! run it without a hand on the mouse: close after so many frames and say
-//! what was shown, turn the view as a drag would, and save a picture of the
-//! window before and after.
+//! The app needs no options to be used. A project file may be named, and
+//! the app opens it. The options let a start-up check run the app without
+//! a hand on the mouse: close after so many frames and say what was shown,
+//! turn the view as a drag would, and save a picture of the window before
+//! and after.
 //!
 //! A command line that cannot be read ends the program with status 2 and
 //! the reader's own message. That is `clap`'s doing, through
@@ -31,6 +32,10 @@ const CHECKS: &str = "For checking the app";
     about = "Kerf: design woodworking projects by drag and drop."
 )]
 pub struct Cli {
+    /// A project file to open. Without one the app opens an empty project
+    #[arg(value_name = "FILE")]
+    pub file: Option<PathBuf>,
+
     /// Close the window by itself once this many frames have been shown and
     /// every picture asked for below has been saved, then say in one line
     /// how many frames were shown and which graphics adapter drew them
@@ -130,12 +135,30 @@ mod tests {
         assert_eq!(
             read(&[]).expect("no options is a good command line"),
             Cli {
+                file: None,
                 exit_after_frames: None,
                 picture_before: None,
                 drag: None,
                 picture_after: None,
             }
         );
+    }
+
+    /// A project file is named by itself, before or after the options.
+    #[test]
+    fn a_project_file_is_named_by_itself() {
+        assert_eq!(
+            read(&["bench.kerf"]).expect("a file alone").file,
+            Some(PathBuf::from("bench.kerf"))
+        );
+        let cli = read(&["--exit-after-frames", "30", "plans/bench.kerf"])
+            .expect("a file after an option");
+        assert_eq!(cli.file, Some(PathBuf::from("plans/bench.kerf")));
+        assert_eq!(cli.exit_after_frames, Some(30));
+        let cli = read(&["plans/bench.kerf", "--exit-after-frames", "30"])
+            .expect("a file before an option");
+        assert_eq!(cli.file, Some(PathBuf::from("plans/bench.kerf")));
+        assert_eq!(cli.exit_after_frames, Some(30));
     }
 
     #[test]
@@ -154,6 +177,7 @@ mod tests {
         assert_eq!(
             cli,
             Cli {
+                file: None,
                 exit_after_frames: Some(30),
                 picture_before: Some(PathBuf::from("before.png")),
                 drag: Some(Drag {
@@ -196,7 +220,8 @@ mod tests {
             &["--drag", "0,inf"],
             &["--picture-after", "after.png"],
             &["--no-such-option"],
-            &["a-file-the-app-cannot-open-yet.kerf"],
+            // One project at a time.
+            &["one.kerf", "two.kerf"],
             &["--picture-before"],
             &[
                 "--picture-before",
@@ -228,6 +253,7 @@ mod tests {
             "--picture-before <FILE>",
             "--drag <RIGHT,DOWN>",
             "--picture-after <FILE>",
+            "[FILE]",
             CHECKS,
         ] {
             assert!(

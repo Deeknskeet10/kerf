@@ -19,7 +19,7 @@ use eframe::egui;
 
 use crate::error::{AppError, one_line};
 use crate::orbit::Drag;
-use crate::view::PartView;
+use crate::viewport::Viewport;
 
 /// How many frames in a row the view must be shown at one size, after the
 /// first at that size, before the first picture is taken.
@@ -132,7 +132,7 @@ impl Pictures {
     /// [`AppError::SavePicture`] if a picture cannot be written, and
     /// [`AppError::PictureNeverCame`] if one that was asked for has not
     /// come in the time the app allows.
-    pub fn advance(&mut self, ctx: &egui::Context, view: &mut PartView) -> Result<(), AppError> {
+    pub fn advance(&mut self, ctx: &egui::Context, view: &mut Viewport) -> Result<(), AppError> {
         loop {
             self.stage = match self.stage {
                 Stage::Settling => {

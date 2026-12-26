@@ -1,0 +1,996 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The project that is open, and everything the user can do to it.
+//!
+//! A [`Session`] owns the document's [`Editor`], the file it lives in, what
+//! is selected, the layer new parts go to, the stock library and the copies
+//! of unsaved work. It knows nothing about windows: the panels and the view
+//! call one method here for each thing the user does, show the error's own
+//! words when a method refuses, and read what to draw from
+//! [`Session::document`].
+//!
+//! Three rules hold after every method:
+//!
+//! - The document changed only through [`Editor::run`], [`Editor::undo`]
+//!   and [`Editor::redo`], so every change is one step that can be undone.
+//! - The selection holds only parts that exist and are in a layer that is
+//!   shown. A part that is hidden or ghosted cannot be picked, so it is not
+//!   kept selected either. A locked part can be selected: it is looked at,
+//!   and the document refuses to change it.
+//! - The current layer exists.
+
+mod place;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use kerf_catalog::Catalog;
+use kerf_core::{
+    Axis, Command, Dimension, Document, Editor, Layer, LayerId, Length, ModelError, Part, PartId,
+    Point3, Side, Sizing, Species, SpeciesId, StateId, Stock, StockId, Units, Visibility,
+};
+use kerf_geom::extent;
+use kerf_io::{AUTOSAVE_INTERVAL, Autosave, ProjectError, Recovered};
+
+/// The name of the one layer a new project starts with.
+const FIRST_LAYER: &str = "Layer 1";
+
+/// What a project that has never been saved is called.
+pub const UNTITLED: &str = "Untitled";
+
+/// Why the session did not do what was asked. Nothing has changed then.
+///
+/// The messages are for the user: the app shows them as they are.
+#[derive(Debug, thiserror::Error)]
+pub enum SessionError {
+    /// The document refused the change.
+    #[error(transparent)]
+    Model(#[from] ModelError),
+    /// A file could not be opened, saved, or kept as a copy.
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+    /// A stock was asked for that the library does not list.
+    #[error("the library has no stock with the key \"{0}\"")]
+    NotInLibrary(StockId),
+    /// A wood was asked for that neither the project nor the library has.
+    #[error("neither the project nor the library has a wood with the key \"{0}\"")]
+    NoSuchWood(SpeciesId),
+    /// A part was named that the project does not hold.
+    #[error("{0} is not in the project")]
+    NoSuchPart(PartId),
+    /// Something was to be done to the selected parts, and none is selected.
+    #[error("no part is selected")]
+    NothingSelected,
+    /// Save was asked for and the project has no file yet.
+    #[error("the project has no file yet: use Save As and give it a name")]
+    NeverSaved,
+    /// A part's sizes make no box to lay down.
+    #[error("a part of that size cannot be laid down")]
+    NoBox,
+    /// No free place was found for a new part.
+    #[error("there is no room left on the ground for another part")]
+    NoRoom,
+    /// The part would land further away than a length can say.
+    #[error("that is too far away for Kerf to place a part")]
+    TooFar,
+}
+
+/// The number of one state of one project in a [`Session`].
+///
+/// An editor's own [`StateId`] starts again when another project is opened,
+/// so the session counts its projects too. Two equal revisions from one
+/// session mean an equal document. What is worked out from the document,
+/// such as the scene on show, is keyed by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Revision {
+    project: u64,
+    state: StateId,
+}
+
+/// Which point of a part its position is given for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Anchor {
+    /// The corner of the part's box with the lowest X, Y and Z. Its Z is
+    /// nought when the part rests on the ground.
+    LowestCorner,
+    /// The middle of the part's bottom end, for a part at a free angle,
+    /// which has no exact box.
+    BottomEnd,
+}
+
+/// Which way a layer moves in the user's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shift {
+    /// One place towards the top of the list.
+    Up,
+    /// One place towards the bottom.
+    Down,
+}
+
+/// The open project and what the user is doing with it.
+#[derive(Debug)]
+pub struct Session {
+    catalog: Catalog,
+    editor: Editor,
+    /// How many projects this session has held before this one.
+    project: u64,
+    /// The file the project lives in. `None` until it is first saved.
+    path: Option<PathBuf>,
+    selection: BTreeSet<PartId>,
+    current_layer: LayerId,
+    /// `None` where the system has no folder for copies of unsaved work.
+    autosave: Option<Autosave>,
+    /// The revision the copy on the disk holds.
+    copied: Option<Revision>,
+    /// When a copy was last written or tried, counted from the app's start.
+    copy_tried: Option<Duration>,
+    /// The copy this project was opened from, if it was recovered. It is
+    /// removed once the project is on the disk again some other way.
+    recovered_from: Option<Recovered>,
+}
+
+impl Session {
+    /// A session with an empty project: fractional inches, the library's
+    /// usual wood, one layer, no file.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Model`] if the library's usual wood cannot be in a
+    /// document, which the library's own checks rule out.
+    pub fn new(catalog: Catalog, autosave: Option<Autosave>) -> Result<Self, SessionError> {
+        let editor = empty_project(&catalog)?;
+        let current_layer = first_layer(editor.document());
+        Ok(Self {
+            catalog,
+            editor,
+            project: 0,
+            path: None,
+            selection: BTreeSet::new(),
+            current_layer,
+            autosave,
+            copied: None,
+            copy_tried: None,
+            recovered_from: None,
+        })
+    }
+
+    // ----- Reading ------------------------------------------------------
+
+    /// The project as it is now.
+    #[must_use]
+    pub const fn document(&self) -> &Document {
+        self.editor.document()
+    }
+
+    /// The stock library.
+    #[must_use]
+    pub const fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
+    /// The number of the project's present state.
+    #[must_use]
+    pub const fn revision(&self) -> Revision {
+        Revision {
+            project: self.project,
+            state: self.editor.state(),
+        }
+    }
+
+    /// The file the project lives in, once it has been saved or opened.
+    #[must_use]
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// The project's name for the window's title: its file's name, or
+    /// [`UNTITLED`].
+    #[must_use]
+    pub fn name(&self) -> String {
+        self.path.as_deref().and_then(Path::file_name).map_or_else(
+            || UNTITLED.to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
+
+    /// Whether the project differs from what is on the disk.
+    #[must_use]
+    pub fn is_changed(&self) -> bool {
+        self.editor.is_changed()
+    }
+
+    /// The parts that are selected.
+    #[must_use]
+    pub const fn selection(&self) -> &BTreeSet<PartId> {
+        &self.selection
+    }
+
+    /// The layer a new part goes to.
+    #[must_use]
+    pub const fn current_layer(&self) -> LayerId {
+        self.current_layer
+    }
+
+    /// What Undo would undo, in the words the step was given.
+    #[must_use]
+    pub fn undo_label(&self) -> Option<&str> {
+        self.editor.undo_label()
+    }
+
+    /// What Redo would do again.
+    #[must_use]
+    pub fn redo_label(&self) -> Option<&str> {
+        self.editor.redo_label()
+    }
+
+    /// Whether a part can be picked: it exists, and its layer is shown.
+    #[must_use]
+    pub fn can_select(&self, part: PartId) -> bool {
+        self.document()
+            .layer_of(part)
+            .is_some_and(|layer| layer.visibility == Visibility::Shown)
+    }
+
+    /// The stock a new part of `offered` would be cut from: the project's
+    /// own copy if it has one, which may hold a size the user measured.
+    #[must_use]
+    pub fn stock_for<'a>(&'a self, offered: &'a Stock) -> &'a Stock {
+        self.document().stock_or(offered)
+    }
+
+    /// The wood with this key: the project's copy first, then the
+    /// library's.
+    #[must_use]
+    pub fn wood(&self, id: &SpeciesId) -> Option<&Species> {
+        self.document()
+            .species(id)
+            .or_else(|| self.catalog.species(id))
+    }
+
+    /// The woods a part of `stock` is usually sold in, the commonest first,
+    /// or every wood in the library if the stock names none.
+    #[must_use]
+    pub fn woods_sold(&self, stock: &Stock) -> Vec<&Species> {
+        if stock.species.is_empty() {
+            return self.catalog.all_species().iter().collect();
+        }
+        stock
+            .species
+            .iter()
+            .filter_map(|id| self.wood(id))
+            .collect()
+    }
+
+    /// The woods every selected part can be had in: the ones that each
+    /// part's stock is sold in, in the order the first part's stock lists
+    /// them. Empty if nothing is selected, or if no wood suits them all.
+    #[must_use]
+    pub fn woods_for_selection(&self) -> Vec<&Species> {
+        let document = self.document();
+        let mut stocks = self
+            .selection
+            .iter()
+            .filter_map(|id| document.part(*id))
+            .filter_map(|part| document.stock(&part.stock));
+        let Some(first) = stocks.next() else {
+            return Vec::new();
+        };
+        let mut woods = self.woods_sold(first);
+        for stock in stocks {
+            let sold = self.woods_sold(stock);
+            woods.retain(|wood| sold.iter().any(|other| other.id == wood.id));
+        }
+        woods
+    }
+
+    /// Where a part is, as the properties panel shows it, and which point
+    /// of the part that is.
+    #[must_use]
+    pub fn position_of(&self, id: PartId) -> Option<(Point3, Anchor)> {
+        let document = self.document();
+        let part = document.part(id)?;
+        let size = document.size_of(id)?;
+        Some(match extent(size, &part.placement) {
+            Some(found) => (found.min, Anchor::LowestCorner),
+            None => (part.placement.origin, Anchor::BottomEnd),
+        })
+    }
+
+    // ----- Selecting ----------------------------------------------------
+
+    /// Selects one part and nothing else. A part that cannot be picked
+    /// leaves nothing selected.
+    pub fn select_only(&mut self, part: PartId) {
+        self.selection.clear();
+        if self.can_select(part) {
+            self.selection.insert(part);
+        }
+    }
+
+    /// Adds a part to the selection, or takes it out if it is in.
+    pub fn toggle(&mut self, part: PartId) {
+        if !self.selection.remove(&part) && self.can_select(part) {
+            self.selection.insert(part);
+        }
+    }
+
+    /// Selects nothing.
+    pub fn clear_selection(&mut self) {
+        self.selection.clear();
+    }
+
+    /// Selects every part that can be picked.
+    pub fn select_all(&mut self) {
+        self.selection = self
+            .document()
+            .parts()
+            .iter()
+            .map(|part| part.id)
+            .filter(|id| self.can_select(*id))
+            .collect();
+    }
+
+    /// Selects the part after the selected one, in the order the project
+    /// holds them, or the one before it; round the end to the other end.
+    /// With nothing selected it is the first part, or the last. This is the
+    /// keyboard's way to pick a part.
+    ///
+    /// With `adding`, the part is added to what is selected, as a
+    /// Shift-click adds one, and the end of the list is the end: nothing is
+    /// added past it.
+    pub fn select_neighbour(&mut self, forward: bool, adding: bool) {
+        let pickable: Vec<PartId> = self
+            .document()
+            .parts()
+            .iter()
+            .map(|part| part.id)
+            .filter(|id| self.can_select(*id))
+            .collect();
+        let Some(count) = pickable.len().checked_sub(1) else {
+            self.selection.clear();
+            return;
+        };
+        let from = if forward {
+            self.selection.last()
+        } else {
+            self.selection.first()
+        };
+        let at = from.and_then(|from| pickable.iter().position(|id| id == from));
+        let next = match (at, forward) {
+            (None, true) => Some(0),
+            (None, false) => Some(count),
+            (Some(at), true) if at == count => (!adding).then_some(0),
+            (Some(at), true) => Some(at + 1),
+            (Some(0), false) => (!adding).then_some(count),
+            (Some(at), false) => Some(at - 1),
+        };
+        let Some(next) = next else {
+            return;
+        };
+        if !adding {
+            self.selection.clear();
+        }
+        self.selection.insert(pickable[next]);
+    }
+
+    // ----- Parts --------------------------------------------------------
+
+    /// Adds one part of a stock from the library and selects it.
+    ///
+    /// The part goes to the current layer. It lies flat with its length
+    /// along the world's X, rests on the ground, and is put down clear of
+    /// every other part ([`place::free_place`] has the rule).
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NotInLibrary`] for a key the library does not list,
+    /// and the document's own refusal, as when the current layer is locked.
+    pub fn add_from_library(&mut self, id: &StockId) -> Result<PartId, SessionError> {
+        let document = self.editor.document();
+        let offered = self
+            .catalog
+            .stock(id)
+            .ok_or_else(|| SessionError::NotInLibrary(id.clone()))?;
+        let stock = document.stock_or(offered).clone();
+        let wood = document.species_for(&stock);
+        let species = self
+            .wood(&wood)
+            .ok_or_else(|| SessionError::NoSuchWood(wood.clone()))?
+            .clone();
+
+        let part_id = document.next_part_id();
+        let mut part = Part::of_stock(
+            part_id,
+            stock.name.clone(),
+            &stock,
+            wood,
+            self.current_layer,
+            kerf_core::Placement::default(),
+        );
+        part.placement = place::free_place(document, part.size(&stock))?;
+        let command = Command::place(document, part, &stock, &species);
+        self.editor.run(format!("Add {}", stock.name), command)?;
+        self.selection = BTreeSet::from([part_id]);
+        self.settle();
+        Ok(part_id)
+    }
+
+    /// Removes every selected part, as one step. Returns how many.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`], or the document's refusal if one
+    /// of them is in a locked layer: none is removed then.
+    pub fn delete_selected(&mut self) -> Result<usize, SessionError> {
+        let parts = self.selected()?;
+        let label = match parts.as_slice() {
+            [one] => format!("Delete {}", self.part_name(*one)),
+            many => format!("Delete {} parts", many.len()),
+        };
+        let commands = parts.iter().copied().map(Command::RemovePart).collect();
+        self.run(label, Command::All(commands))?;
+        Ok(parts.len())
+    }
+
+    /// Gives a part another name.
+    ///
+    /// # Errors
+    ///
+    /// The document's refusal: an empty name, a locked layer.
+    pub fn rename_part(&mut self, part: PartId, name: &str) -> Result<(), SessionError> {
+        let name = name.trim().to_owned();
+        self.run("Rename part", Command::SetPartName { part, name })?;
+        Ok(())
+    }
+
+    /// Sets a part's length.
+    ///
+    /// # Errors
+    ///
+    /// The document's refusal: a length of nothing, a locked layer.
+    pub fn set_length(&mut self, part: PartId, length: Length) -> Result<(), SessionError> {
+        self.run("Set length", Command::SetLength { part, length })?;
+        Ok(())
+    }
+
+    /// Sets a part's width or thickness.
+    ///
+    /// On a side the stock settles, the stock's own size means "as the
+    /// stock comes" and is stored so, and any other size becomes the part's
+    /// own: the part is then ripped or planed, and
+    /// [`kerf_core::size_notes`] says which.
+    ///
+    /// # Errors
+    ///
+    /// The document's refusal: a size of nothing, a locked layer.
+    pub fn set_side(&mut self, part: PartId, side: Side, size: Length) -> Result<(), SessionError> {
+        let document = self.document();
+        let held = document.part(part).ok_or(SessionError::NoSuchPart(part))?;
+        let settled = document
+            .stock(&held.stock)
+            .and_then(|stock| stock.side(side).fixed());
+        let sizing = if settled == Some(size) {
+            Sizing::Stock
+        } else {
+            Sizing::Own(size)
+        };
+        self.run(
+            format!("Set {side}"),
+            Command::SetSizing { part, side, sizing },
+        )?;
+        Ok(())
+    }
+
+    /// Puts a side of a part back to the size its stock comes at.
+    ///
+    /// # Errors
+    ///
+    /// The document's refusal: the stock leaves that side free, or the
+    /// layer is locked.
+    pub fn use_stock_size(&mut self, part: PartId, side: Side) -> Result<(), SessionError> {
+        self.run(
+            format!("Use the stock's {side}"),
+            Command::SetSizing {
+                part,
+                side,
+                sizing: Sizing::Stock,
+            },
+        )?;
+        Ok(())
+    }
+
+    /// Moves a part so that its position ([`Session::position_of`]) along
+    /// one axis is `to`. It is not turned.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::TooFar`] if the move does not fit in a length, and
+    /// the document's refusal: out of reach, a locked layer.
+    pub fn set_position(
+        &mut self,
+        part: PartId,
+        axis: Axis,
+        to: Length,
+    ) -> Result<(), SessionError> {
+        let (now, _) = self
+            .position_of(part)
+            .ok_or(SessionError::NoSuchPart(part))?;
+        let held = self
+            .document()
+            .part(part)
+            .ok_or(SessionError::NoSuchPart(part))?;
+        let by = to
+            .checked_sub(now.along(axis))
+            .ok_or(SessionError::TooFar)?;
+        let placement = held
+            .placement
+            .moved_by(Point3::default().with(axis, by))
+            .ok_or(SessionError::TooFar)?;
+        self.run("Move part", Command::SetPlacement { part, placement })?;
+        Ok(())
+    }
+
+    /// Makes every selected part of one wood, as one step. A wood the
+    /// project does not hold yet is brought in from the library first.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`], [`SessionError::NoSuchWood`], or
+    /// the document's refusal if a part is in a locked layer.
+    pub fn set_species(&mut self, wood: &SpeciesId) -> Result<(), SessionError> {
+        let parts = self.selected()?;
+        let document = self.document();
+        let mut commands = Vec::with_capacity(parts.len() + 1);
+        if document.species(wood).is_none() {
+            let species = self
+                .catalog
+                .species(wood)
+                .ok_or_else(|| SessionError::NoSuchWood(wood.clone()))?;
+            commands.push(Command::AddSpecies {
+                species: species.clone(),
+                at: document.all_species().len(),
+            });
+        }
+        commands.extend(parts.iter().map(|part| Command::SetSpecies {
+            part: *part,
+            species: wood.clone(),
+        }));
+        self.run("Change wood", Command::All(commands))?;
+        Ok(())
+    }
+
+    /// Moves every selected part to one layer, as one step.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`], or the document's refusal if the
+    /// layer, or the layer of one of the parts, is locked.
+    pub fn move_selected_to_layer(&mut self, layer: LayerId) -> Result<(), SessionError> {
+        let parts = self.selected()?;
+        let commands = parts
+            .iter()
+            .map(|part| Command::SetLayer { part: *part, layer })
+            .collect();
+        self.run("Move to layer", Command::All(commands))?;
+        Ok(())
+    }
+
+    // ----- Layers -------------------------------------------------------
+
+    /// Makes `layer` the one new parts go to.
+    ///
+    /// # Errors
+    ///
+    /// [`ModelError::NoSuchLayer`] if the project has no such layer.
+    pub fn set_current_layer(&mut self, layer: LayerId) -> Result<(), SessionError> {
+        if self.document().layer(layer).is_none() {
+            return Err(ModelError::NoSuchLayer(layer).into());
+        }
+        self.current_layer = layer;
+        Ok(())
+    }
+
+    /// Adds a layer at the end of the list and makes it the current one.
+    ///
+    /// # Errors
+    ///
+    /// None in practice: the name and the number are made here.
+    pub fn add_layer(&mut self) -> Result<LayerId, SessionError> {
+        let document = self.document();
+        let id = document.next_layer_id();
+        let layer = Layer::new(id, format!("Layer {}", id.get()));
+        let command = Command::add_layer(document, layer);
+        self.run("Add layer", command)?;
+        self.current_layer = id;
+        Ok(id)
+    }
+
+    /// Removes a layer that holds no parts.
+    ///
+    /// # Errors
+    ///
+    /// The document's refusal: the layer still holds parts, or it is the
+    /// last one.
+    pub fn remove_layer(&mut self, layer: LayerId) -> Result<(), SessionError> {
+        self.run("Remove layer", Command::RemoveLayer(layer))?;
+        Ok(())
+    }
+
+    /// Gives a layer another name.
+    ///
+    /// # Errors
+    ///
+    /// The document's refusal: an empty name.
+    pub fn rename_layer(&mut self, layer: LayerId, name: &str) -> Result<(), SessionError> {
+        let name = name.trim().to_owned();
+        self.run("Rename layer", Command::SetLayerName { layer, name })?;
+        Ok(())
+    }
+
+    /// Shows, ghosts or hides a layer. Parts that can no longer be picked
+    /// leave the selection.
+    ///
+    /// # Errors
+    ///
+    /// [`ModelError::NoSuchLayer`].
+    pub fn set_visibility(
+        &mut self,
+        layer: LayerId,
+        visibility: Visibility,
+    ) -> Result<(), SessionError> {
+        let label = match visibility {
+            Visibility::Shown => "Show layer",
+            Visibility::Ghosted => "Ghost layer",
+            Visibility::Hidden => "Hide layer",
+        };
+        self.run(label, Command::SetVisibility { layer, visibility })?;
+        Ok(())
+    }
+
+    /// Locks or unlocks a layer.
+    ///
+    /// # Errors
+    ///
+    /// [`ModelError::NoSuchLayer`].
+    pub fn set_locked(&mut self, layer: LayerId, locked: bool) -> Result<(), SessionError> {
+        let label = if locked { "Lock layer" } else { "Unlock layer" };
+        self.run(label, Command::SetLocked { layer, locked })?;
+        Ok(())
+    }
+
+    /// Moves a layer one place up or down the list. At the end of the list
+    /// it stays where it is.
+    ///
+    /// # Errors
+    ///
+    /// [`ModelError::NoSuchLayer`].
+    pub fn move_layer(&mut self, layer: LayerId, shift: Shift) -> Result<(), SessionError> {
+        let layers = self.document().layers();
+        let at = layers
+            .iter()
+            .position(|held| held.id == layer)
+            .ok_or(ModelError::NoSuchLayer(layer))?;
+        let to = match shift {
+            Shift::Up => at.saturating_sub(1),
+            Shift::Down => (at + 1).min(layers.len() - 1),
+        };
+        self.run("Reorder layers", Command::MoveLayer { layer, to })?;
+        Ok(())
+    }
+
+    // ----- The project --------------------------------------------------
+
+    /// Shows lengths in other units. Nothing else changes.
+    ///
+    /// # Errors
+    ///
+    /// None in practice.
+    pub fn set_units(&mut self, units: Units) -> Result<(), SessionError> {
+        let label = match units {
+            Units::FractionalInches => "Show fractional inches",
+            Units::DecimalInches => "Show decimal inches",
+            Units::Millimetres => "Show millimetres",
+        };
+        self.run(label, Command::SetUnits(units))?;
+        Ok(())
+    }
+
+    /// Undoes the latest step. Returns its label, or `None` if there was
+    /// nothing to undo.
+    ///
+    /// # Errors
+    ///
+    /// None in practice: see [`Editor::undo`].
+    pub fn undo(&mut self) -> Result<Option<String>, SessionError> {
+        let undone = self.editor.undo()?;
+        self.settle();
+        Ok(undone)
+    }
+
+    /// Does again the step that was last undone. Returns its label, or
+    /// `None` if there was nothing to do again.
+    ///
+    /// # Errors
+    ///
+    /// None in practice: see [`Editor::redo`].
+    pub fn redo(&mut self) -> Result<Option<String>, SessionError> {
+        let redone = self.editor.redo()?;
+        self.settle();
+        Ok(redone)
+    }
+
+    // ----- Files --------------------------------------------------------
+
+    /// Starts an empty project in place of this one. What was not saved is
+    /// gone: the app asks first.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Project`] if the copy of the old project's unsaved
+    /// work cannot be removed. The old project is then still open.
+    pub fn new_project(&mut self) -> Result<(), SessionError> {
+        let editor = empty_project(&self.catalog)?;
+        self.forget_copies()?;
+        self.replace(editor, None);
+        Ok(())
+    }
+
+    /// Opens a project file in place of this project. What was not saved
+    /// is gone: the app asks first.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Project`] with the reader's message if the file
+    /// cannot be opened. This project is then still open, as it was.
+    pub fn open(&mut self, path: &Path) -> Result<(), SessionError> {
+        let document = kerf_io::load(path)?;
+        self.forget_copies()?;
+        let mut editor = Editor::new(document);
+        editor.mark_saved();
+        self.replace(editor, Some(path.to_owned()));
+        Ok(())
+    }
+
+    /// Saves the project to its file.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NeverSaved`] if it has no file yet, and
+    /// [`SessionError::Project`] if the file cannot be written: the project
+    /// then still counts as changed.
+    pub fn save(&mut self) -> Result<(), SessionError> {
+        let path = self.path.clone().ok_or(SessionError::NeverSaved)?;
+        self.save_as(&path)
+    }
+
+    /// Saves the project to `path`, which becomes its file.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Project`] if the file cannot be written. The project
+    /// then keeps the file it had and still counts as changed. If the file
+    /// was written and only the copy of unsaved work could not be removed,
+    /// the project is saved and the error says what is left behind.
+    pub fn save_as(&mut self, path: &Path) -> Result<(), SessionError> {
+        kerf_io::save(path, self.editor.document())?;
+        self.editor.mark_saved();
+        self.path = Some(path.to_owned());
+        self.forget_copies()
+    }
+
+    /// Tidies up before the window closes: the copies of unsaved work are
+    /// removed, since the user has either saved or said the changes are not
+    /// wanted.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Project`] if a copy cannot be removed.
+    pub fn close(&mut self) -> Result<(), SessionError> {
+        self.forget_copies()
+    }
+
+    // ----- Copies of unsaved work ---------------------------------------
+
+    /// Writes a copy of the project if one is due: there are unsaved
+    /// changes that the last copy does not hold, and a minute has passed
+    /// since the last one. `now` is the time since the app started. Returns
+    /// whether a copy was written.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Project`] if the copy cannot be written, or if the
+    /// copy this project was recovered from cannot be removed afterwards.
+    pub fn autosave_if_due(&mut self, now: Duration) -> Result<bool, SessionError> {
+        let revision = self.revision();
+        let changed = self.editor.is_changed();
+        let Some(autosave) = &mut self.autosave else {
+            return Ok(false);
+        };
+        if self.copied == Some(revision) || !autosave.is_due(changed, revision.state, now) {
+            return Ok(false);
+        }
+        self.copy_tried = Some(now);
+        autosave.write(
+            self.editor.document(),
+            self.path.as_deref(),
+            revision.state,
+            now,
+        )?;
+        self.copied = Some(revision);
+        // This project is on the disk again, in this run's own copy.
+        if let Some(old) = self.recovered_from.take()
+            && let Err(error) = autosave.discard(&old)
+        {
+            self.recovered_from = Some(old);
+            return Err(error.into());
+        }
+        Ok(true)
+    }
+
+    /// How long until the next copy is due, or `None` if none is wanted:
+    /// nothing is unsaved, the copy holds the present state, or no copies
+    /// are kept. The app asks to be woken then.
+    #[must_use]
+    pub fn next_copy_due_in(&self, now: Duration) -> Option<Duration> {
+        self.autosave.as_ref()?;
+        if !self.editor.is_changed() || self.copied == Some(self.revision()) {
+            return None;
+        }
+        Some(self.copy_tried.map_or(Duration::ZERO, |tried| {
+            (tried + AUTOSAVE_INTERVAL).saturating_sub(now)
+        }))
+    }
+
+    /// The copies of unsaved work that earlier runs left behind, oldest
+    /// first. Empty where no copies are kept.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Project`] if the folder cannot be listed.
+    pub fn left_behind(&self) -> Result<Vec<Recovered>, SessionError> {
+        match &self.autosave {
+            Some(autosave) => Ok(autosave.left_behind()?),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Opens a copy that was left behind, in place of this project. The
+    /// project counts as changed, and its next save goes to the file it
+    /// lived in. The copy itself stays until the project is on the disk
+    /// again: saved, or copied afresh.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Project`] with the reader's message if the copy
+    /// cannot be opened. This project is then still open, as it was.
+    pub fn open_recovered(&mut self, recovered: &Recovered) -> Result<(), SessionError> {
+        let document = kerf_io::load(&recovered.copy)?;
+        self.forget_copies()?;
+        self.replace(Editor::new(document), recovered.project.clone());
+        self.recovered_from = Some(recovered.clone());
+        Ok(())
+    }
+
+    /// Removes a copy that was left behind and is not wanted.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Project`] if it cannot be removed.
+    pub fn discard_recovered(&mut self, recovered: &Recovered) -> Result<(), SessionError> {
+        if let Some(autosave) = &self.autosave {
+            autosave.discard(recovered)?;
+        }
+        Ok(())
+    }
+
+    // ----- Inside -------------------------------------------------------
+
+    /// Makes one change as one undo step, then puts the selection and the
+    /// current layer in order.
+    fn run(&mut self, label: impl Into<String>, command: Command) -> Result<bool, SessionError> {
+        let changed = self.editor.run(label, command)?;
+        self.settle();
+        Ok(changed)
+    }
+
+    /// Keeps the selection to parts that can be picked, and the current
+    /// layer to one that exists.
+    fn settle(&mut self) {
+        let document = self.editor.document();
+        self.selection.retain(|part| {
+            document
+                .layer_of(*part)
+                .is_some_and(|layer| layer.visibility == Visibility::Shown)
+        });
+        if document.layer(self.current_layer).is_none() {
+            self.current_layer = first_layer(document);
+        }
+    }
+
+    /// The selected parts, in order.
+    fn selected(&self) -> Result<Vec<PartId>, SessionError> {
+        if self.selection.is_empty() {
+            return Err(SessionError::NothingSelected);
+        }
+        Ok(self.selection.iter().copied().collect())
+    }
+
+    fn part_name(&self, part: PartId) -> String {
+        self.document()
+            .part(part)
+            .map_or_else(|| part.to_string(), |part| part.name.clone())
+    }
+
+    /// Puts another project in this one's place.
+    fn replace(&mut self, editor: Editor, path: Option<PathBuf>) {
+        self.editor = editor;
+        self.project += 1;
+        self.path = path;
+        self.selection.clear();
+        self.current_layer = first_layer(self.editor.document());
+    }
+
+    /// Removes this run's copy of unsaved work, and the copy the project
+    /// was recovered from.
+    fn forget_copies(&mut self) -> Result<(), SessionError> {
+        let Some(autosave) = &mut self.autosave else {
+            return Ok(());
+        };
+        autosave.clear()?;
+        self.copied = None;
+        if let Some(old) = self.recovered_from.take()
+            && let Err(error) = autosave.discard(&old)
+        {
+            self.recovered_from = Some(old);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+}
+
+/// An editor for an empty project that counts as saved: there is nothing
+/// in it to lose.
+fn empty_project(catalog: &Catalog) -> Result<Editor, ModelError> {
+    let document = Document::empty(
+        Units::FractionalInches,
+        catalog.default_species().clone(),
+        FIRST_LAYER,
+    )?;
+    let mut editor = Editor::new(document);
+    editor.mark_saved();
+    Ok(editor)
+}
+
+/// The first layer in the user's order.
+fn first_layer(document: &Document) -> LayerId {
+    document
+        .layers()
+        .first()
+        .map_or(LayerId::new(1), |layer| layer.id)
+}
+
+/// How one side of a part's section is settled, for the properties panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SideSource {
+    /// The stock comes at this size and the part takes it.
+    FromStock,
+    /// The stock comes at a size and the part has its own instead.
+    OwnInsteadOfStock,
+    /// The stock leaves this side free, so the size is the part's own.
+    Free,
+}
+
+/// How `side` of `part` is settled, given the stock it is cut from.
+#[must_use]
+pub fn side_source(part: &Part, stock: &Stock, side: Side) -> SideSource {
+    match (part.sizing(side), stock.side(side)) {
+        (_, Dimension::Free { .. }) => SideSource::Free,
+        (Sizing::Stock, Dimension::Fixed(_)) => SideSource::FromStock,
+        (Sizing::Own(_), Dimension::Fixed(_)) => SideSource::OwnInsteadOfStock,
+    }
+}

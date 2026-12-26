@@ -1,0 +1,107 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The keyboard shortcuts, each named once.
+//!
+//! The menus show a shortcut beside its entry and [`take`] turns the key
+//! into the entry's own [`Action`], so a shortcut and its entry cannot do
+//! different things.
+//!
+//! No shortcut acts on the project while a text field has the keyboard:
+//! there Delete removes a letter, Ctrl+A selects the text and Ctrl+Z undoes
+//! the typing. The app does not call [`take`] then.
+
+use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
+
+use crate::action::{Action, Actions};
+
+const CTRL: Modifiers = Modifiers::COMMAND;
+const CTRL_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+
+/// File, New.
+pub const NEW: KeyboardShortcut = KeyboardShortcut::new(CTRL, Key::N);
+/// File, Open.
+pub const OPEN: KeyboardShortcut = KeyboardShortcut::new(CTRL, Key::O);
+/// File, Save.
+pub const SAVE: KeyboardShortcut = KeyboardShortcut::new(CTRL, Key::S);
+/// File, Save As.
+pub const SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(CTRL_SHIFT, Key::S);
+/// Edit, Undo.
+pub const UNDO: KeyboardShortcut = KeyboardShortcut::new(CTRL, Key::Z);
+/// Edit, Redo.
+pub const REDO: KeyboardShortcut = KeyboardShortcut::new(CTRL_SHIFT, Key::Z);
+/// Edit, Redo, as some keyboards have it.
+pub const REDO_TOO: KeyboardShortcut = KeyboardShortcut::new(CTRL, Key::Y);
+/// Edit, Delete.
+pub const DELETE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Delete);
+/// Edit, Select all.
+pub const SELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(CTRL, Key::A);
+/// Edit, Select the next part.
+pub const SELECT_NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::PageDown);
+/// Edit, Select the part before.
+pub const SELECT_BEFORE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::PageUp);
+/// Edit, Add the next part to the selection: the keyboard's Shift-click.
+pub const ADD_NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::PageDown);
+/// Edit, Add the part before to the selection.
+pub const ADD_BEFORE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::PageUp);
+/// View, Frame all. The 3D view takes this key itself.
+pub const FRAME_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Home);
+/// View, Zoom in. The 3D view takes this key itself.
+pub const ZOOM_IN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Plus);
+/// View, Zoom out. The 3D view takes this key itself.
+pub const ZOOM_OUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Minus);
+
+/// The shortcuts that act on the project, each with what it asks for.
+///
+/// egui matches a shortcut even when more modifiers are held than it names,
+/// so one that names Shift comes before the same key without it.
+const ALL: [(KeyboardShortcut, Action); 13] = [
+    (SAVE_AS, Action::SaveAs),
+    (SAVE, Action::Save),
+    (NEW, Action::New),
+    (OPEN, Action::Open),
+    (REDO, Action::Redo),
+    (REDO_TOO, Action::Redo),
+    (UNDO, Action::Undo),
+    (SELECT_ALL, Action::SelectAll),
+    (DELETE, Action::DeleteSelected),
+    (
+        ADD_NEXT,
+        Action::SelectNeighbour {
+            forward: true,
+            adding: true,
+        },
+    ),
+    (
+        ADD_BEFORE,
+        Action::SelectNeighbour {
+            forward: false,
+            adding: true,
+        },
+    ),
+    (
+        SELECT_NEXT,
+        Action::SelectNeighbour {
+            forward: true,
+            adding: false,
+        },
+    ),
+    (
+        SELECT_BEFORE,
+        Action::SelectNeighbour {
+            forward: false,
+            adding: false,
+        },
+    ),
+];
+
+/// Turns the shortcuts pressed in this frame into what they ask for. Each
+/// key is used up, so that no widget acts on it as well.
+pub fn take(ctx: &Context, actions: &mut Actions) {
+    for (shortcut, action) in ALL {
+        if ctx.input_mut(|input| input.consume_shortcut(&shortcut)) {
+            actions.push(action);
+        }
+    }
+}

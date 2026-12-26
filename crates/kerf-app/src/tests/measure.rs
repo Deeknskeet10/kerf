@@ -38,6 +38,27 @@ impl Picture {
         f64::from(self.width) * f64::from(self.height)
     }
 
+    /// The part of the picture that starts `left` from the left and `top`
+    /// from the top and is `width` by `height`.
+    pub fn crop(&self, left: u32, top: u32, width: u32, height: u32) -> Self {
+        assert!(
+            left + width <= self.width && top + height <= self.height,
+            "{width} x {height} at ({left}, {top}) is not inside {} x {}",
+            self.width,
+            self.height
+        );
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for y in top..top + height {
+            let from = (y as usize * self.width as usize + left as usize) * 4;
+            rgba.extend_from_slice(&self.rgba[from..from + width as usize * 4]);
+        }
+        Self {
+            width,
+            height,
+            rgba,
+        }
+    }
+
     /// The picture without its alpha: three bytes a pixel.
     pub fn rgb(&self) -> Vec<u8> {
         self.pixels()
@@ -112,6 +133,15 @@ pub fn share_differing(a: &Picture, b: &Picture, by: u8) -> Result<f64, String> 
 /// much nearer.
 const CLEARLY_NOT_BACKGROUND: u8 = 40;
 
+/// How far a corner of the picture may be from another and still count as
+/// the same background, in 255ths in any channel.
+///
+/// The view has a grid on the ground, and a corner of the picture may fall
+/// on one of its lines. The strong lines are white laid on at 11%: over a
+/// background of 32, 36 and 40 that is at most 0.11 x (255 - 32) = 24.5
+/// lighter. Milestone 0 had no grid and allowed 2 here.
+const A_GRID_LINE_AT_MOST: u8 = 26;
+
 /// The smallest and the largest share of the picture the part may take.
 ///
 /// The home view keeps the whole part inside a ball that takes nine tenths
@@ -127,8 +157,9 @@ const PART_SHARE: std::ops::RangeInclusive<f64> = 0.02..=0.60;
 /// background, black, or nothing at all. This asks for three things a blank
 /// view cannot have:
 ///
-/// 1. The four corners are one colour. That is the background: the part is
-///    framed well inside the picture, however the view is turned.
+/// 1. The four corners are one colour, give or take a line of the ground
+///    grid. That is the background: the part is framed well inside the
+///    picture, however the view is turned.
 /// 2. The pixel in the middle is clearly another colour. The camera looks
 ///    at the middle of the part's box, and the part is solid there, so the
 ///    middle of the picture is on the part.
@@ -143,7 +174,7 @@ pub fn not_blank(picture: &Picture) -> Result<f64, String> {
     let background = picture.pixel(0, 0);
     for (x, y) in [(right, 0), (0, bottom), (right, bottom)] {
         let corner = picture.pixel(x, y);
-        if furthest(&corner, &background, 4) > 2 {
+        if furthest(&corner, &background, 4) > A_GRID_LINE_AT_MOST {
             return Err(format!(
                 "the corners are not one colour: {background:?} at the top left and {corner:?} \
                  at ({x}, {y})"

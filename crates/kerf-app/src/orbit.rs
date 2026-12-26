@@ -2,12 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Turning the view round the part.
+//! Turning the view round what it shows.
 //!
-//! [`orbit`] is the arithmetic: a camera and a drag in, a camera out.
-//! [`TurnTool`] is the tool round it: what a press, a move, a release and
-//! Escape each do. Neither knows about the window, so both are tested with
-//! plain numbers.
+//! [`orbit`] is the arithmetic: a camera and a drag in, a camera out. It
+//! knows nothing about the window, so it is tested with plain numbers. The
+//! tool that calls it is in `tool.rs`.
 
 use kerf_render::Camera;
 
@@ -61,63 +60,6 @@ pub fn orbit(camera: Camera, drag: Drag) -> Camera {
         pitch_degrees: (camera.pitch_degrees + drag.down * DEGREES_PER_PIXEL)
             .clamp(-STEEPEST_PITCH_DEGREES, STEEPEST_PITCH_DEGREES),
         ..camera
-    }
-}
-
-/// What the hand, or anything standing in for it, does to the view.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Gesture {
-    /// The button went down on the view.
-    Pressed,
-    /// The pointer moved this far.
-    Moved(Drag),
-    /// The button came up.
-    Released,
-    /// Escape: give the drag up.
-    Cancelled,
-}
-
-/// The tool that turns the view, as a state machine.
-///
-/// ```text
-///   Idle --Pressed--> Following --Released--> Idle
-///                         |
-///                     Cancelled (the view goes back to where the drag began)
-///                         v
-///                     GivenUp --Released--> Idle
-/// ```
-///
-/// A move turns the view only while `Following`. Escape always leaves the
-/// view where it was before the drag, and what the hand does after that is
-/// ignored until the button comes up.
-///
-/// Turning the view changes no part, so a drag is not an undo step.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum TurnTool {
-    /// No drag is under way.
-    Idle,
-    /// The view follows the pointer.
-    Following {
-        /// The view when the button went down, to go back to on Escape.
-        from: Camera,
-    },
-    /// Escape was pressed with the button still down.
-    GivenUp,
-}
-
-impl TurnTool {
-    /// The tool and the camera after `gesture`.
-    #[must_use]
-    pub fn step(self, camera: Camera, gesture: Gesture) -> (Self, Camera) {
-        match (self, gesture) {
-            (Self::Idle, Gesture::Pressed) => (Self::Following { from: camera }, camera),
-            (Self::Following { .. }, Gesture::Moved(drag)) => (self, orbit(camera, drag)),
-            (Self::Following { from }, Gesture::Cancelled) => (Self::GivenUp, from),
-            (Self::Following { .. } | Self::GivenUp, Gesture::Released) => (Self::Idle, camera),
-            // A move with no button down, a second press, Escape with no
-            // drag under way: nothing to do.
-            (Self::Idle | Self::Following { .. } | Self::GivenUp, _) => (self, camera),
-        }
     }
 }
 
@@ -280,63 +222,6 @@ mod tests {
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert_eq!(turned(bad, 0.0), start());
             assert_eq!(turned(0.0, bad), start());
-        }
-    }
-
-    const MOVE: Gesture = Gesture::Moved(Drag {
-        right: 90.0,
-        down: 40.0,
-    });
-
-    /// Press, move, release: the view has turned by the move (yaw 60 - 45,
-    /// pitch 30 + 20) and the tool is idle again.
-    #[test]
-    fn a_whole_drag_turns_the_view_and_leaves_the_tool_idle() {
-        let (tool, camera) = TurnTool::Idle.step(start(), Gesture::Pressed);
-        assert_eq!(tool, TurnTool::Following { from: start() });
-        assert_eq!(camera, start());
-
-        let (tool, camera) = tool.step(camera, MOVE);
-        assert_eq!(tool, TurnTool::Following { from: start() });
-        assert_eq!((camera.yaw_degrees, camera.pitch_degrees), (15.0, 50.0));
-
-        let (tool, camera) = tool.step(camera, Gesture::Released);
-        assert_eq!(tool, TurnTool::Idle);
-        assert_eq!((camera.yaw_degrees, camera.pitch_degrees), (15.0, 50.0));
-    }
-
-    /// Escape in the middle of a drag puts the view back where the drag
-    /// began. Moves after that do nothing until the button comes up, and
-    /// the next drag starts afresh.
-    #[test]
-    fn escape_gives_the_drag_up_and_puts_the_view_back() {
-        let (tool, camera) = TurnTool::Idle.step(start(), Gesture::Pressed);
-        let (tool, camera) = tool.step(camera, MOVE);
-        assert_ne!(camera, start());
-
-        let (tool, camera) = tool.step(camera, Gesture::Cancelled);
-        assert_eq!((tool, camera), (TurnTool::GivenUp, start()));
-
-        let (tool, camera) = tool.step(camera, MOVE);
-        assert_eq!((tool, camera), (TurnTool::GivenUp, start()));
-
-        let (tool, camera) = tool.step(camera, Gesture::Released);
-        assert_eq!((tool, camera), (TurnTool::Idle, start()));
-
-        let (tool, camera) = tool.step(camera, Gesture::Pressed);
-        let (_, camera) = tool.step(camera, MOVE);
-        assert_eq!((camera.yaw_degrees, camera.pitch_degrees), (15.0, 50.0));
-    }
-
-    /// With no button down, nothing the hand does turns the view.
-    #[test]
-    fn nothing_turns_the_view_while_the_tool_is_idle() {
-        for gesture in [MOVE, Gesture::Released, Gesture::Cancelled] {
-            assert_eq!(
-                TurnTool::Idle.step(start(), gesture),
-                (TurnTool::Idle, start()),
-                "{gesture:?}"
-            );
         }
     }
 }

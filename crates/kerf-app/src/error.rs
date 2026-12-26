@@ -6,6 +6,11 @@
 //!
 //! Everything that can stop the app ends up as an [`AppError`]. `main`
 //! prints it as one line and exits with status 1. Nothing here panics.
+//!
+//! These are faults of the machine or of the app itself. What the user
+//! does wrong, such as typing a length that cannot be read or opening a
+//! file that is not a project, never stops the app: it is a
+//! `SessionError`, shown in the window, and the app carries on.
 
 use std::fmt::Display;
 use std::path::PathBuf;
@@ -18,18 +23,9 @@ pub enum AppError {
     /// The built-in stock data would not load.
     #[error("the stock catalogue cannot be used: {0}")]
     Catalog(#[from] kerf_catalog::CatalogError),
-    /// The catalogue loaded, but the demo part's stock is not in it.
-    #[error("the stock catalogue has no \"{0}\", which the demo part is cut from")]
-    NoDemoStock(&'static str),
-    /// The demo part's sizes do not make a board.
-    #[error("the demo part cannot be made: {0}")]
-    Solid(#[from] kerf_geom::SolidError),
-    /// The geometry kernel gave no mesh for the demo part.
-    #[error("the demo part's shape could not be worked out: {0}")]
-    Kernel(#[from] kerf_geom::KernelError),
-    /// The kernel gave a mesh with nothing in it.
-    #[error("the demo part came out with nothing to show")]
-    EmptyPart,
+    /// The empty project the app opens with could not be made.
+    #[error("an empty project could not be started: {0}")]
+    NoProject(String),
 
     /// The windowing system would not give a window.
     #[error("the window could not be opened: {0}")]
@@ -176,7 +172,7 @@ mod tests {
     /// be opened".
     #[test]
     fn the_apps_own_start_up_error_comes_back_as_itself() {
-        let own = AppError::NoDemoStock("a name");
+        let own = AppError::NoProject("a reason".to_owned());
         let boxed = eframe::Error::AppCreation(Box::new(own.clone()));
         assert_eq!(AppError::from(boxed), own);
     }

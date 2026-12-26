@@ -1,0 +1,139 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What the user asked for, as plain values.
+//!
+//! The menus, the panels, the view and the shortcuts do not change
+//! anything themselves. Each says what the user asked for as an [`Action`],
+//! and the app carries the actions out once the frame's widgets are drawn:
+//! one call to the session for each, and the error's own words in the
+//! status line when it refuses. So a menu entry, its shortcut and a button
+//! that do the same thing are the same action and cannot drift apart.
+
+use kerf_core::{Axis, LayerId, Length, PartId, Side, SpeciesId, StockId, Units, Visibility};
+
+use crate::fields::FieldKey;
+use crate::session::Shift;
+
+/// One thing the user asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// File, New.
+    New,
+    /// File, Open.
+    Open,
+    /// File, Save.
+    Save,
+    /// File, Save As.
+    SaveAs,
+    /// File, Quit.
+    Quit,
+
+    /// Edit, Undo.
+    Undo,
+    /// Edit, Redo.
+    Redo,
+    /// Edit, Delete: remove the selected parts.
+    DeleteSelected,
+    /// Edit, Select all.
+    SelectAll,
+    /// Select the next part, or the one before: the keyboard's way to pick.
+    SelectNeighbour {
+        /// The next one, not the one before.
+        forward: bool,
+        /// Add it to what is selected, and do not go round the end.
+        adding: bool,
+    },
+    /// Select nothing.
+    ClearSelection,
+    /// Select this part only.
+    SelectOnly(PartId),
+    /// Add this part to the selection, or take it out.
+    Toggle(PartId),
+
+    /// View: show lengths in these units.
+    SetUnits(Units),
+    /// View, Frame all.
+    FrameAll,
+    /// View, Zoom in.
+    ZoomIn,
+    /// View, Zoom out.
+    ZoomOut,
+
+    /// Add one part of this stock from the library.
+    AddStock(StockId),
+
+    /// Give a part another name.
+    RenamePart(PartId, String),
+    /// Set a part's length.
+    SetLength(PartId, Length),
+    /// Set a part's width or thickness.
+    SetSide(PartId, Side, Length),
+    /// Put a side of a part back to its stock's size.
+    UseStockSize(PartId, Side),
+    /// Move a part along one axis.
+    SetPosition(PartId, Axis, Length),
+    /// Make the selected parts of this wood.
+    SetSpecies(SpeciesId),
+    /// Move the selected parts to this layer.
+    MoveToLayer(LayerId),
+
+    /// Add a layer.
+    AddLayer,
+    /// Remove a layer.
+    RemoveLayer(LayerId),
+    /// Give a layer another name.
+    RenameLayer(LayerId, String),
+    /// Show, ghost or hide a layer.
+    SetVisibility(LayerId, Visibility),
+    /// Lock or unlock a layer.
+    SetLocked(LayerId, bool),
+    /// Move a layer up or down the list.
+    MoveLayer(LayerId, Shift),
+    /// Make a layer the one new parts go to.
+    MakeCurrent(LayerId),
+}
+
+/// An action, and the field it was typed into if it came from one. When
+/// the session refuses the action, the refusal is shown beside that field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// What was asked for.
+    pub action: Action,
+    /// The field it was typed into.
+    pub field: Option<FieldKey>,
+}
+
+/// The actions one frame's widgets asked for, in order.
+#[derive(Debug, Default)]
+pub struct Actions(Vec<Asked>);
+
+impl Actions {
+    /// Asks for `action`.
+    pub fn push(&mut self, action: Action) {
+        self.0.push(Asked {
+            action,
+            field: None,
+        });
+    }
+
+    /// Asks for `action`, which was typed into `field`.
+    pub fn push_from(&mut self, field: FieldKey, action: Action) {
+        self.0.push(Asked {
+            action,
+            field: Some(field),
+        });
+    }
+
+    /// Takes everything that was asked for.
+    pub fn take(&mut self) -> Vec<Asked> {
+        std::mem::take(&mut self.0)
+    }
+
+    /// Whether nothing was asked for.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}

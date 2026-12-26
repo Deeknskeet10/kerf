@@ -2,43 +2,136 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The app's one window: a central panel that holds the view of the part.
+//! The app's one window: a menu bar, the library on the left, the 3D view
+//! in the middle, properties and layers on the right, and a status line.
+//!
+//! The app holds a [`Session`] and draws it. Each frame the widgets say
+//! what the user asked for as [`Action`]s, and once they are all drawn the
+//! app carries the actions out: one call to the session for each, with the
+//! result, or the refusal in its own words, in the status line. Nothing
+//! here changes the project any other way.
+//!
+//! What is open over the window is one [`Dialog`]: nothing, the question
+//! about unsaved changes, the file dialog, or the offer of copies an
+//! earlier run left behind. While one is open the shortcuts do nothing and
+//! Escape closes it.
 //!
 //! The window is drawn only when something has changed. egui calls the app
 //! when the pointer or a key does something, and the app asks for a frame
-//! of its own accord in two cases only, both from the command line: while
-//! it counts frames for `--exit-after-frames`, and while it waits to take a
+//! of its own accord in three cases: after it has carried out an action,
+//! when a copy of unsaved work will be due, and from the command line,
+//! while it counts frames for `--exit-after-frames` or waits to take a
 //! picture of the window.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use eframe::egui::mutex::Mutex;
 use eframe::wgpu;
+use kerf_io::Recovered;
 use kerf_render::AdapterReport;
 
-use crate::demo_part::DemoPart;
+use crate::action::{Action, Actions, Asked};
+use crate::dialogs::{self, Answer, Intent, Recovery};
 use crate::error::{AppError, one_line};
+use crate::fields::Fields;
+use crate::files::{self, FileDialog, InAppDialog, Reply, Request};
 use crate::outcome::Outcome;
+use crate::panels::library::Library;
+use crate::panels::status::Status;
+use crate::panels::{layers, library, menu, properties, status};
 use crate::pictures::{PicturePlan, Pictures};
-use crate::view::PartView;
+use crate::session::{Session, SessionError, UNTITLED};
+use crate::shortcuts;
+use crate::viewport::{KEY_ZOOM, Viewport};
 
-/// What the command line asked of the running app.
+/// The app's name, which ends the window's title.
+pub const APP_NAME: &str = "Kerf";
+
+/// What the title says after the project's name while it has changes that
+/// are not saved.
+pub const CHANGED_MARK: &str = " (not saved)";
+
+/// How wide the library is when the app opens, in points.
+const LIBRARY_WIDTH: f32 = 300.0;
+/// How wide the properties and the layers are when the app opens.
+const SIDE_WIDTH: f32 = 330.0;
+/// How tall the layers are when the app opens.
+const LAYERS_HEIGHT: f32 = 290.0;
+
+/// The longest the app sleeps while a copy of unsaved work is due, so that
+/// a clock that jumps cannot put the copy off for long.
+const LONGEST_NAP: Duration = Duration::from_secs(60);
+
+/// What the command line asked of the running app, and what `main` found
+/// out before the window opened.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Options {
     /// Close the window once this many frames have been shown.
     pub exit_after_frames: Option<u64>,
     /// Pictures of the window to save, and a drag to make between them.
     pub pictures: PicturePlan,
+    /// Why the file named on the command line was not opened, to show in
+    /// the status line.
+    pub not_opened: Option<String>,
+    /// The folder the file dialog starts in. `None` for the project's own
+    /// folder, or the user's home.
+    pub folder: Option<PathBuf>,
 }
 
 /// What the graphics device has reported since the app last looked. The
 /// device reports on whichever thread it likes, between frames.
 type DeviceReport = Arc<Mutex<Option<AppError>>>;
 
+/// What is open over the window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Dialog {
+    /// Nothing: the window is the user's.
+    None,
+    /// The question about changes that are not saved, before doing `then`.
+    Unsaved {
+        /// What the user was about to do.
+        then: Intent,
+    },
+    /// The file dialog, asking for a project to open.
+    OpenFile,
+    /// The file dialog, asking where to save.
+    SaveFile {
+        /// What the user was about to do when the save was asked for, to
+        /// go on with once the project is saved.
+        then: Option<Intent>,
+    },
+    /// The offer of copies of unsaved work that earlier runs left behind.
+    Recovery,
+}
+
 /// The app.
 pub struct KerfApp {
-    view: PartView,
+    session: Session,
+    view: Viewport,
+    fields: Fields,
+    library: Library,
+    status: Status,
+    dialog: Dialog,
+    files: Box<dyn FileDialog>,
+    /// The folder the file dialog was last used in, or was told to start
+    /// in.
+    folder: Option<PathBuf>,
+    /// The copies an earlier run left behind that have not been dealt
+    /// with.
+    left_behind: Vec<Recovered>,
+    /// When the app started. The copies of unsaved work are timed from it.
+    started: Instant,
+    /// The title the window was last given.
+    title: Option<String>,
+    /// Whether the user has agreed that the window may close with the
+    /// project as it is.
+    may_close: bool,
+    /// Whether a text field had the keyboard when the last frame ended.
+    was_typing: bool,
+
     pictures: Pictures,
     exit_after_frames: Option<u64>,
     /// How many frames have been drawn.
@@ -54,7 +147,7 @@ pub struct KerfApp {
 }
 
 impl KerfApp {
-    /// Sets the app up on the window `cc` describes.
+    /// Sets the app up on the window `cc` describes, with `session` open.
     ///
     /// `outcome` is where the app leaves the reason it stopped, if it
     /// stops for a reason, and what it showed; `main` holds the other end.
@@ -62,10 +155,10 @@ impl KerfApp {
     /// # Errors
     ///
     /// [`AppError::NoRenderState`] if the window has no graphics device,
-    /// and [`AppError::Render`] if the device refuses the part.
+    /// and [`AppError::Render`] if the device refuses the view's renderer.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        part: &DemoPart,
+        session: Session,
         options: Options,
         outcome: Outcome,
     ) -> Result<Self, AppError> {
@@ -77,8 +170,40 @@ impl KerfApp {
         // The adapter the window library chose, which draws the window and
         // the view in it.
         outcome.drawn_by(AdapterReport::from(&gpu.adapter.get_info()));
+        set_the_look(&cc.egui_ctx);
+
+        let mut status = match options.not_opened {
+            Some(why) => Status::refused(why),
+            None if session.document().parts().is_empty() => Status::did(HOW_TO_START),
+            None => Status::default(),
+        };
+        // Copies an earlier run left behind are offered as the app opens.
+        let left_behind = match session.left_behind() {
+            Ok(copies) => copies,
+            Err(error) => {
+                status = Status::refused(error);
+                Vec::new()
+            }
+        };
+        let dialog = if left_behind.is_empty() {
+            Dialog::None
+        } else {
+            Dialog::Recovery
+        };
         Ok(Self {
-            view: PartView::new(gpu, part)?,
+            session,
+            view: Viewport::new(gpu)?,
+            fields: Fields::default(),
+            library: Library::default(),
+            status,
+            dialog,
+            files: Box::new(InAppDialog::default()),
+            folder: options.folder,
+            left_behind,
+            started: Instant::now(),
+            title: None,
+            may_close: false,
+            was_typing: false,
             pictures: Pictures::new(options.pictures),
             exit_after_frames: options.exit_after_frames,
             frames_shown: 0,
@@ -93,42 +218,525 @@ impl KerfApp {
     #[cfg(test)]
     pub fn with_fault(
         cc: &eframe::CreationContext<'_>,
-        part: &DemoPart,
+        session: Session,
         options: Options,
         outcome: Outcome,
-        fault: crate::view::Fault,
+        fault: crate::viewport::Fault,
     ) -> Result<Self, AppError> {
-        let mut app = Self::new(cc, part, options, outcome)?;
+        let mut app = Self::new(cc, session, options, outcome)?;
         let gpu = cc
             .wgpu_render_state
             .clone()
             .ok_or(AppError::NoRenderState)?;
-        app.view = PartView::with_fault(gpu, part, fault)?;
+        app.view = Viewport::with_fault(gpu, fault)?;
         Ok(app)
     }
 
-    /// The view of the part.
-    #[cfg(test)]
-    pub fn view(&self) -> &PartView {
-        &self.view
+    /// The window's title: the project's name, a mark while it has changes
+    /// that are not saved, and the app's name.
+    #[must_use]
+    pub fn window_title(session: &Session) -> String {
+        let mark = if session.is_changed() {
+            CHANGED_MARK
+        } else {
+            ""
+        };
+        format!("{}{mark} \u{2014} {APP_NAME}", session.name())
     }
 
-    /// How many frames have been drawn.
-    #[cfg(test)]
-    pub fn frames_shown(&self) -> u64 {
-        self.frames_shown
+    // ----- Carrying out what was asked for ------------------------------
+
+    /// Carries out one thing the user asked for, and says in the status
+    /// line what came of it.
+    fn carry_out(&mut self, ctx: &egui::Context, asked: Asked) {
+        let Asked { action, field } = asked;
+        match self.act(ctx, action) {
+            Ok(said) => {
+                if let Some(key) = field {
+                    self.fields.accept(key);
+                }
+                if let Some(said) = said {
+                    self.status = Status::did(said);
+                }
+            }
+            Err(error) => {
+                if let Some(key) = field {
+                    self.fields.refuse(ctx, key, error.to_string());
+                }
+                self.status = Status::refused(error);
+            }
+        }
     }
 
-    /// The plan for pictures of the window, for a test to meddle with.
-    #[cfg(test)]
-    pub fn pictures_mut(&mut self) -> &mut Pictures {
-        &mut self.pictures
+    /// Does `action`. Returns what to say in the status line, if anything.
+    fn act(&mut self, ctx: &egui::Context, action: Action) -> Result<Option<String>, SessionError> {
+        let session = &mut self.session;
+        let said = match action {
+            Action::New => return Ok(self.begin(ctx, Intent::New)),
+            Action::Open => return Ok(self.begin(ctx, Intent::Open)),
+            Action::Quit => return Ok(self.begin(ctx, Intent::Quit)),
+            Action::Save => return self.save(ctx, None),
+            Action::SaveAs => {
+                self.ask_where_to_save(None);
+                return Ok(None);
+            }
+
+            Action::Undo => match session.undo()? {
+                Some(label) => format!("Undid: {label}."),
+                None => "There is nothing to undo.".to_owned(),
+            },
+            Action::Redo => match session.redo()? {
+                Some(label) => format!("Did again: {label}."),
+                None => "There is nothing to do again.".to_owned(),
+            },
+            Action::DeleteSelected => match session.delete_selected()? {
+                1 => "Deleted 1 part.".to_owned(),
+                count => format!("Deleted {count} parts."),
+            },
+            Action::SelectAll => {
+                session.select_all();
+                selection_note(session)
+            }
+            Action::SelectNeighbour { forward, adding } => {
+                session.select_neighbour(forward, adding);
+                selection_note(session)
+            }
+            Action::ClearSelection => {
+                session.clear_selection();
+                selection_note(session)
+            }
+            Action::SelectOnly(part) => {
+                session.select_only(part);
+                selection_note(session)
+            }
+            Action::Toggle(part) => {
+                session.toggle(part);
+                selection_note(session)
+            }
+
+            Action::SetUnits(units) => {
+                session.set_units(units)?;
+                // What is typed in a field was typed in the old units.
+                self.fields.forget_all();
+                format!("Lengths are shown in {}.", units_name(units))
+            }
+            Action::FrameAll => {
+                self.view.frame_all();
+                "The view shows the whole project.".to_owned()
+            }
+            Action::ZoomIn => {
+                self.view.zoom(KEY_ZOOM);
+                return Ok(None);
+            }
+            Action::ZoomOut => {
+                self.view.zoom(1.0 / KEY_ZOOM);
+                return Ok(None);
+            }
+
+            Action::AddStock(stock) => {
+                let part = session.add_from_library(&stock)?;
+                self.view.reveal(part);
+                added_note(session, part)
+            }
+
+            Action::RenamePart(part, name) => {
+                session.rename_part(part, &name)?;
+                "Renamed the part.".to_owned()
+            }
+            Action::SetLength(part, length) => {
+                session.set_length(part, length)?;
+                "Changed the length.".to_owned()
+            }
+            Action::SetSide(part, side, size) => {
+                session.set_side(part, side, size)?;
+                format!("Changed the {side}.")
+            }
+            Action::UseStockSize(part, side) => {
+                session.use_stock_size(part, side)?;
+                format!("The {side} is the stock\u{2019}s again.")
+            }
+            Action::SetPosition(part, axis, to) => {
+                session.set_position(part, axis, to)?;
+                "Moved the part.".to_owned()
+            }
+            Action::SetSpecies(wood) => {
+                session.set_species(&wood)?;
+                "Changed the wood.".to_owned()
+            }
+            Action::MoveToLayer(layer) => {
+                session.move_selected_to_layer(layer)?;
+                "Moved to the layer.".to_owned()
+            }
+
+            Action::AddLayer => {
+                session.add_layer()?;
+                "Added a layer. New parts go to it.".to_owned()
+            }
+            Action::RemoveLayer(layer) => {
+                session.remove_layer(layer)?;
+                "Removed the layer.".to_owned()
+            }
+            Action::RenameLayer(layer, name) => {
+                session.rename_layer(layer, &name)?;
+                "Renamed the layer.".to_owned()
+            }
+            Action::SetVisibility(layer, visibility) => {
+                session.set_visibility(layer, visibility)?;
+                match visibility {
+                    kerf_core::Visibility::Shown => "The layer is shown.",
+                    kerf_core::Visibility::Ghosted => {
+                        "The layer is a ghost: it can be seen and cannot be picked."
+                    }
+                    kerf_core::Visibility::Hidden => "The layer is hidden.",
+                }
+                .to_owned()
+            }
+            Action::SetLocked(layer, locked) => {
+                session.set_locked(layer, locked)?;
+                if locked {
+                    "The layer is locked: its parts cannot be changed.".to_owned()
+                } else {
+                    "The layer is unlocked.".to_owned()
+                }
+            }
+            Action::MoveLayer(layer, shift) => {
+                session.move_layer(layer, shift)?;
+                "Reordered the layers.".to_owned()
+            }
+            Action::MakeCurrent(layer) => {
+                session.set_current_layer(layer)?;
+                "New parts go to that layer.".to_owned()
+            }
+        };
+        Ok(Some(said))
     }
 
-    /// The first picture that was asked for and is not yet in its file.
-    #[cfg(test)]
-    pub fn unsaved_picture(&self) -> Option<&std::path::Path> {
-        self.pictures.unsaved()
+    // ----- New, Open, Save and closing ----------------------------------
+
+    /// Starts on New, Open or Quit: asks about unsaved changes first if
+    /// there are any, and otherwise goes on at once.
+    fn begin(&mut self, ctx: &egui::Context, then: Intent) -> Option<String> {
+        if self.session.is_changed() {
+            self.dialog = Dialog::Unsaved { then };
+            None
+        } else {
+            self.go_on(ctx, then)
+        }
+    }
+
+    /// Does what the user was about to do, now that the changes are saved
+    /// or are not wanted.
+    fn go_on(&mut self, ctx: &egui::Context, then: Intent) -> Option<String> {
+        self.dialog = Dialog::None;
+        match then {
+            Intent::New => match self.session.new_project() {
+                Ok(()) => {
+                    self.another_project();
+                    Some("Started a new project.".to_owned())
+                }
+                Err(error) => {
+                    self.status = Status::refused(error);
+                    None
+                }
+            },
+            Intent::Open => {
+                let folder = self.dialog_folder();
+                self.files.ask(Request::Open, &folder);
+                self.dialog = Dialog::OpenFile;
+                None
+            }
+            Intent::Quit => {
+                // The copy of unsaved work goes with the changes: they
+                // are saved, or the user has said they are not wanted.
+                if let Err(error) = self.session.close() {
+                    self.status = Status::refused(error);
+                }
+                self.may_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                None
+            }
+        }
+    }
+
+    /// Saves the project to its file, or asks where if it has none. `then`
+    /// is what to go on with once it is saved.
+    fn save(
+        &mut self,
+        ctx: &egui::Context,
+        then: Option<Intent>,
+    ) -> Result<Option<String>, SessionError> {
+        if self.session.path().is_none() {
+            self.ask_where_to_save(then);
+            return Ok(None);
+        }
+        self.session.save()?;
+        let said = format!("Saved {}.", self.session.name());
+        Ok(match then {
+            Some(then) => self.go_on(ctx, then).or(Some(said)),
+            None => Some(said),
+        })
+    }
+
+    fn ask_where_to_save(&mut self, then: Option<Intent>) {
+        let name = match self.session.path() {
+            Some(_) => self.session.name(),
+            None => format!("{UNTITLED}.{}", kerf_io::EXTENSION),
+        };
+        let folder = self.dialog_folder();
+        self.files.ask(Request::Save { name }, &folder);
+        self.dialog = Dialog::SaveFile { then };
+    }
+
+    /// The folder the file dialog opens in: the one it was last used in,
+    /// or the project's own, or the user's home.
+    fn dialog_folder(&self) -> PathBuf {
+        self.folder
+            .clone()
+            .or_else(|| {
+                self.session
+                    .path()
+                    .and_then(Path::parent)
+                    .map(Path::to_owned)
+            })
+            .unwrap_or_else(files::starting_folder)
+    }
+
+    /// Puts the window in order for another project: nothing typed is
+    /// kept, and the view frames the project whole.
+    fn another_project(&mut self) {
+        self.fields.forget_all();
+        self.view.frame_all();
+    }
+
+    /// The user asked the window to close, by its close button or the
+    /// window manager. With changes that are not saved, the close is put
+    /// off and the question is asked.
+    fn hear_close_request(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|input| input.viewport().close_requested()) {
+            return;
+        }
+        // The app is closing itself, or stopping for a fault: a copy of
+        // unsaved work stays where it is, to be offered next time.
+        if self.asked_to_close || self.outcome.failed() || self.may_close {
+            return;
+        }
+        if !self.session.is_changed() {
+            if let Err(error) = self.session.close() {
+                self.status = Status::refused(error);
+            }
+            return;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        // A file dialog that is open is left open: the user is in the
+        // middle of saving.
+        if !self.files.is_open() {
+            self.dialog = Dialog::Unsaved { then: Intent::Quit };
+        }
+        ctx.request_repaint();
+    }
+
+    // ----- What is open over the window ---------------------------------
+
+    /// Draws whatever is open over the window and acts on the answer.
+    fn show_dialog(&mut self, ctx: &egui::Context) {
+        match self.dialog.clone() {
+            Dialog::None => {}
+            Dialog::Unsaved { then } => {
+                let Some(answer) = dialogs::unsaved(ctx, &self.session.name(), then) else {
+                    return;
+                };
+                self.dialog = Dialog::None;
+                let said = match answer {
+                    Answer::Cancel => None,
+                    Answer::Discard => self.go_on(ctx, then),
+                    Answer::Save => match self.save(ctx, Some(then)) {
+                        Ok(said) => said,
+                        Err(error) => {
+                            self.status = Status::refused(error);
+                            None
+                        }
+                    },
+                };
+                if let Some(said) = said {
+                    self.status = Status::did(said);
+                }
+                ctx.request_repaint();
+            }
+            Dialog::OpenFile | Dialog::SaveFile { .. } => self.show_file_dialog(ctx),
+            Dialog::Recovery => {
+                let Some(answer) = dialogs::recovery(ctx, &self.left_behind) else {
+                    return;
+                };
+                self.answer_recovery(answer);
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    fn show_file_dialog(&mut self, ctx: &egui::Context) {
+        let chosen = match self.files.show(ctx) {
+            Reply::Waiting => return,
+            Reply::Closed | Reply::Cancelled => None,
+            Reply::Chosen(file) => Some(file),
+        };
+        let asked_for = std::mem::replace(&mut self.dialog, Dialog::None);
+        ctx.request_repaint();
+        let Some(file) = chosen else {
+            return;
+        };
+        if let Some(folder) = file.parent() {
+            self.folder = Some(folder.to_owned());
+        }
+        let done = match asked_for {
+            Dialog::OpenFile => self.session.open(&file).map(|()| {
+                self.another_project();
+                Some(format!("Opened {}.", self.session.name()))
+            }),
+            Dialog::SaveFile { then } => self.session.save_as(&file).map(|()| {
+                let said = format!("Saved {}.", self.session.name());
+                match then {
+                    Some(then) => self.go_on(ctx, then).or(Some(said)),
+                    None => Some(said),
+                }
+            }),
+            Dialog::None | Dialog::Unsaved { .. } | Dialog::Recovery => Ok(None),
+        };
+        match done {
+            Ok(Some(said)) => self.status = Status::did(said),
+            Ok(None) => {}
+            Err(error) => self.status = Status::refused(error),
+        }
+    }
+
+    fn answer_recovery(&mut self, answer: Recovery) {
+        match answer {
+            Recovery::Leave => {
+                self.dialog = Dialog::None;
+                self.status =
+                    Status::did("The copies are kept. Kerf offers them again when it next starts.");
+            }
+            Recovery::Open(place) => {
+                let Some(copy) = self.left_behind.get(place).cloned() else {
+                    return;
+                };
+                match self.session.open_recovered(&copy) {
+                    Ok(()) => {
+                        self.left_behind.remove(place);
+                        self.dialog = Dialog::None;
+                        self.another_project();
+                        self.status = Status::did(format!(
+                            "Opened the copy of {}. Save it to keep it.",
+                            self.session.name()
+                        ));
+                    }
+                    // The copy stays in the list, to be discarded.
+                    Err(error) => self.status = Status::refused(error),
+                }
+            }
+            Recovery::Discard(place) => {
+                let Some(copy) = self.left_behind.get(place).cloned() else {
+                    return;
+                };
+                match self.session.discard_recovered(&copy) {
+                    Ok(()) => {
+                        self.left_behind.remove(place);
+                        self.status = Status::did("Discarded the copy.");
+                        if self.left_behind.is_empty() {
+                            self.dialog = Dialog::None;
+                        }
+                    }
+                    Err(error) => self.status = Status::refused(error),
+                }
+            }
+        }
+    }
+
+    // ----- Each frame ---------------------------------------------------
+
+    /// Writes a copy of unsaved work if one is due, and asks to be woken
+    /// when the next will be.
+    fn keep_a_copy(&mut self, ctx: &egui::Context) {
+        let now = self.started.elapsed();
+        if let Err(error) = self.session.autosave_if_due(now) {
+            self.status = Status::refused(format_args!(
+                "a copy of your unsaved work could not be kept: {error}"
+            ));
+        }
+        if let Some(wait) = self.session.next_copy_due_in(now) {
+            ctx.request_repaint_after(wait.min(LONGEST_NAP));
+        }
+    }
+
+    /// Gives the window its title, when the title has changed.
+    fn keep_the_title(&mut self, ctx: &egui::Context) {
+        let title = Self::window_title(&self.session);
+        if self.title.as_ref() != Some(&title) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = Some(title);
+        }
+    }
+
+    /// Draws the panels and the view, and gathers what the user asked for.
+    /// `nothing_open` says that no dialog, menu or list of choices is open,
+    /// so the keys that move the view are the view's.
+    fn show_window(
+        &mut self,
+        ui: &mut egui::Ui,
+        actions: &mut Actions,
+        nothing_open: bool,
+    ) -> Result<(), AppError> {
+        let Self {
+            session,
+            view,
+            fields,
+            library,
+            status,
+            ..
+        } = self;
+
+        egui::Panel::top("kerf menu bar").show(ui, |ui| {
+            menu::show_bar(ui, session, actions);
+        });
+        egui::Panel::bottom("kerf status line").show(ui, |ui| {
+            status::show_line(ui, session, status);
+        });
+        let mut hint = None;
+        egui::Panel::left("kerf library")
+            .resizable(true)
+            .default_size(LIBRARY_WIDTH)
+            .min_size(200.0)
+            .show(ui, |ui| {
+                hint = library::show_panel(ui, session, library, actions);
+            });
+        egui::Panel::right("kerf properties and layers")
+            .resizable(true)
+            .default_size(SIDE_WIDTH)
+            .min_size(300.0)
+            .show(ui, |ui| {
+                egui::Panel::bottom("kerf layers")
+                    .resizable(true)
+                    .default_size(LAYERS_HEIGHT)
+                    .min_size(120.0)
+                    .show(ui, |ui| {
+                        layers::show_panel(ui, session, fields, actions);
+                    });
+                egui::ScrollArea::vertical()
+                    .id_salt("kerf properties")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        properties::show_panel(ui, session, fields, actions);
+                    });
+            });
+        if let Some(hint) = hint {
+            *status = Status::did(hint);
+        }
+        let drawn = egui::CentralPanel::no_frame()
+            .show(ui, |ui| view.show(ui, session, actions, nothing_open))
+            .inner;
+        if let Some(problem) = view.take_problem() {
+            *status = Status::refused(problem);
+        }
+        drawn
     }
 
     /// Records why the app is stopping and asks the window to close.
@@ -165,6 +773,50 @@ impl KerfApp {
     }
 }
 
+/// What a test may look at and meddle with.
+#[cfg(test)]
+impl KerfApp {
+    /// The project that is open.
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// The project that is open, for a test to set a scene up with.
+    pub fn session_mut(&mut self) -> &mut Session {
+        &mut self.session
+    }
+
+    /// The 3D view.
+    pub fn view(&self) -> &Viewport {
+        &self.view
+    }
+
+    /// What is open over the window.
+    pub fn dialog(&self) -> &Dialog {
+        &self.dialog
+    }
+
+    /// What the status line says.
+    pub fn status(&self) -> &Status {
+        &self.status
+    }
+
+    /// How many frames have been drawn.
+    pub fn frames_shown(&self) -> u64 {
+        self.frames_shown
+    }
+
+    /// The plan for pictures of the window, for a test to meddle with.
+    pub fn pictures_mut(&mut self) -> &mut Pictures {
+        &mut self.pictures
+    }
+
+    /// The first picture that was asked for and is not yet in its file.
+    pub fn unsaved_picture(&self) -> Option<&Path> {
+        self.pictures.unsaved()
+    }
+}
+
 impl eframe::App for KerfApp {
     /// Runs before each frame is drawn, and also while the window is
     /// hidden and no frame is drawn at all.
@@ -179,6 +831,8 @@ impl eframe::App for KerfApp {
             self.stop(ctx, error);
             return;
         }
+        self.hear_close_request(ctx);
+        self.keep_a_copy(ctx);
         if let Err(error) = self.pictures.advance(ctx, &mut self.view) {
             self.stop(ctx, error);
         }
@@ -188,19 +842,49 @@ impl eframe::App for KerfApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // One panel, the whole window, with nothing round the view.
-        let drawn = egui::CentralPanel::no_frame()
-            .show(ui, |ui| self.view.show(ui))
-            .inner;
-        if let Err(error) = drawn {
-            self.stop(ui.ctx(), error);
+        let ctx = ui.ctx().clone();
+        let mut actions = Actions::default();
+
+        // The shortcuts act on the project only while the window is the
+        // user's and no text is being typed. Escape with a dialog open is
+        // the dialog's, in a field it is the field's, and with a menu or a
+        // list of choices open it closes that.
+        //
+        // egui takes the keyboard out of a field at the start of the frame
+        // in which Escape or Tab is pressed, before the app sees the key,
+        // so a field that had the keyboard when the last frame ended counts
+        // as being typed in.
+        let typing = ctx.text_edit_focused() || self.was_typing;
+        let nothing_open = self.dialog == Dialog::None && !egui::Popup::is_any_open(&ctx);
+        if nothing_open && !typing {
+            shortcuts::take(&ctx, &mut actions);
+            let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+            if escape && !self.view.is_dragging() && !self.session.selection().is_empty() {
+                actions.push(Action::ClearSelection);
+            }
+        }
+
+        if let Err(error) = self.show_window(ui, &mut actions, nothing_open) {
+            self.stop(&ctx, error);
             return;
         }
+        self.show_dialog(&ctx);
+
+        if !actions.is_empty() {
+            for asked in actions.take() {
+                self.carry_out(&ctx, asked);
+            }
+            // The panels were drawn before the change was made.
+            ctx.request_repaint();
+        }
+        self.fields.end_frame();
+        self.was_typing = ctx.text_edit_focused();
+        self.keep_the_title(&ctx);
 
         // A widget may ask for its first try at a frame to be thrown away,
         // and egui then runs this again for the same frame. Only one of
         // those reaches the window, so a frame is counted once.
-        let frame = ui.ctx().cumulative_frame_nr();
+        let frame = ctx.cumulative_frame_nr();
         if self.counted_frame != Some(frame) {
             self.counted_frame = Some(frame);
             self.frames_shown += 1;
@@ -211,9 +895,9 @@ impl eframe::App for KerfApp {
             .is_some_and(|wanted| self.frames_shown < wanted)
         {
             // Nothing has changed, so egui would not draw again.
-            ui.ctx().request_repaint();
+            ctx.request_repaint();
         }
-        self.close_when_finished(ui.ctx());
+        self.close_when_finished(&ctx);
     }
 
     fn on_exit(&mut self) {
@@ -225,6 +909,62 @@ impl eframe::App for KerfApp {
         }
         // The window was closed by hand, or by the window manager.
         self.fail_if_a_picture_is_unsaved();
+    }
+}
+
+/// What the status line says when the app opens on a project with no parts.
+pub const HOW_TO_START: &str =
+    "To start, find a stock in the library on the left and press its Add button.";
+
+/// Gives the window its look.
+fn set_the_look(ctx: &egui::Context) {
+    // One look, whatever the desktop's setting: the 3D view's own colours
+    // do not change with it.
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.all_styles_mut(|style| {
+        // A list that goes on past the end of its panel shows a bar that
+        // says so, without waiting for the pointer to find it.
+        style.spacing.scroll = egui::style::ScrollStyle::solid();
+    });
+}
+
+/// What is selected, for the status line.
+fn selection_note(session: &Session) -> String {
+    let selection = session.selection();
+    let mut selected = selection.iter();
+    match (selected.next(), selection.len()) {
+        (None, _) => "Nothing is selected.".to_owned(),
+        (Some(part), 1) => session.document().part(*part).map_or_else(
+            || "1 part is selected.".to_owned(),
+            |part| format!("{} is selected.", part.name),
+        ),
+        (Some(_), count) => format!("{count} parts are selected."),
+    }
+}
+
+/// What to say when a part has been added from the library.
+fn added_note(session: &Session, part: kerf_core::PartId) -> String {
+    let document = session.document();
+    let name = document
+        .part(part)
+        .map_or_else(|| part.to_string(), |part| part.name.clone());
+    match document.layer_of(part) {
+        // The part is there and cannot be seen: say so.
+        Some(layer) if layer.visibility == kerf_core::Visibility::Hidden => format!(
+            "Added {name} to {}, which is hidden. Show the layer to see the part.",
+            layer.name
+        ),
+        Some(layer) => format!("Added {name} to {}.", layer.name),
+        None => format!("Added {name}."),
+    }
+}
+
+/// A units setting in the words of the status line.
+const fn units_name(units: kerf_core::Units) -> &'static str {
+    match units {
+        kerf_core::Units::FractionalInches => "fractional inches",
+        kerf_core::Units::DecimalInches => "decimal inches",
+        kerf_core::Units::Millimetres => "millimetres",
     }
 }
 
