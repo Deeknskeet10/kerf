@@ -169,6 +169,61 @@ fn the_next_number_is_free_even_past_the_largest() {
     assert_eq!(document.next_part_id(), PartId::new(5));
 }
 
+/// Each note about a size reads as the shop would say it, in the project's
+/// units. 3 1/2 in is 88.9 mm and 1/16 in is 1.5875 mm, which three places
+/// cannot write, so it is marked as rounded.
+#[test]
+fn a_size_note_is_said_in_the_projects_units() {
+    let inches = |sixty_fourths: i64| Length::from_nm(sixty_fourths * 396_875);
+    let ripped = SizeNote::Ripped {
+        from: inches(224),
+        to: inches(192),
+    };
+    assert_eq!(
+        ripped.describe(Units::FractionalInches),
+        "ripped from 3 1/2\" to 3\" wide"
+    );
+    assert_eq!(
+        ripped.describe(Units::Millimetres),
+        "ripped from 88.9 mm to 76.2 mm wide"
+    );
+    let planed = SizeNote::Planed {
+        from: mm(30),
+        to: inches(4),
+    };
+    assert_eq!(
+        planed.describe(Units::Millimetres),
+        "planed from 30 mm to ~1.588 mm thick"
+    );
+    let wider = SizeNote::LargerThanStock {
+        side: Side::Width,
+        stock: mm(1200),
+        part: mm(1500),
+    };
+    assert_eq!(
+        wider.describe(Units::Millimetres),
+        "wider than its stock: 1500 mm against 1200 mm"
+    );
+    let thicker = SizeNote::LargerThanStock {
+        side: Side::Thickness,
+        stock: inches(96),
+        part: inches(128),
+    };
+    assert_eq!(
+        thicker.describe(Units::DecimalInches),
+        "thicker than its stock: 2\" against 1.5\""
+    );
+    // 20 ft is 240 in and 18 ft is 216 in.
+    let longer = SizeNote::LongerThanStock {
+        longest: inches(216 * 64),
+        part: inches(240 * 64),
+    };
+    assert_eq!(
+        longer.describe(Units::FractionalInches),
+        "longer than the longest length listed: 240\" against 216\""
+    );
+}
+
 #[test]
 fn a_new_part_takes_what_its_stock_settles_and_starts_the_rest() {
     let of_plank = part(1, &plank());

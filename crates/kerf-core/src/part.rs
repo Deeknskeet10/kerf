@@ -14,6 +14,7 @@
 //! ripped or planed, and [`size_notes`] says so: that is a real operation in
 //! the shop, and the cut list must show it.
 
+use crate::units::{Units, show};
 use crate::{Axis, Dimension, LayerId, Length, PartId, Placement, Side, SpeciesId, Stock, StockId};
 
 /// Where one side of a part's section comes from.
@@ -164,6 +165,40 @@ pub enum SizeNote {
         /// The length of the part.
         part: Length,
     },
+}
+
+impl SizeNote {
+    /// The note in the words of the shop, with its lengths shown in
+    /// `units`: `ripped from 3 1/2" to 3" wide`. The app's panel and the
+    /// command-line tool both say it this way.
+    #[must_use]
+    pub fn describe(&self, units: Units) -> String {
+        let shown = |length: Length| show(length, units).to_string();
+        match *self {
+            Self::Ripped { from, to } => {
+                format!("ripped from {} to {} wide", shown(from), shown(to))
+            }
+            Self::Planed { from, to } => {
+                format!("planed from {} to {} thick", shown(from), shown(to))
+            }
+            Self::LargerThanStock { side, stock, part } => {
+                let more = match side {
+                    Side::Width => "wider",
+                    Side::Thickness => "thicker",
+                };
+                format!(
+                    "{more} than its stock: {} against {}",
+                    shown(part),
+                    shown(stock)
+                )
+            }
+            Self::LongerThanStock { longest, part } => format!(
+                "longer than the longest length listed: {} against {}",
+                shown(part),
+                shown(longest)
+            ),
+        }
+    }
 }
 
 /// What should be said about the size of `part`, cut from `stock`. Empty
