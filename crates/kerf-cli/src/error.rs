@@ -43,6 +43,14 @@ pub enum CliError {
     /// project the line the fault is on.
     #[error("{0}")]
     Project(#[from] kerf_io::ProjectError),
+    /// A part of a project has no shape to draw.
+    #[error("cannot draw {}: {source}", .file.display())]
+    NoShape {
+        /// The project.
+        file: PathBuf,
+        /// The part, and why it has no shape.
+        source: kerf_render::NoShape,
+    },
     /// `validate --strict` found something to say about the project. The
     /// warnings themselves are on standard output.
     #[error("{} has {}, and --strict allows none", .file.display(), warnings(*.count))]
@@ -83,6 +91,22 @@ pub enum CliError {
         .0.display()
     )]
     SamePlace(PathBuf),
+    /// A picture was to be written to a file that is a project by its name.
+    /// `shot bench.kerf`, with the picture's file forgotten, would
+    /// otherwise replace the project with a picture of the demo part.
+    #[error(
+        "cannot write {}: its name says it is a Kerf project, and the picture would replace \
+         it. The picture's file comes last: kerf-cli shot [PROJECT] <OUT>",
+        .0.display()
+    )]
+    NamedAsAProject(PathBuf),
+    /// A picture was to be written over the project it is a picture of.
+    #[error(
+        "cannot write {}: it is the project that was to be drawn, and the picture would \
+         replace it",
+        .0.display()
+    )]
+    OverTheProject(PathBuf),
     /// The folder a file was to go into could not be looked up. The writing
     /// itself is `kerf-io`'s, and its failures are [`CliError::Project`].
     #[error("cannot write {}: {source}", .file.display())]

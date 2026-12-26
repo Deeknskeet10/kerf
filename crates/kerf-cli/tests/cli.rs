@@ -197,6 +197,48 @@ fn saved(scratch: &Scratch, name: &str, document: &Document) -> PathBuf {
     file
 }
 
+/// A picture as the program wrote it: checked to be 1280 x 720 with four
+/// bytes a pixel, and returned as those bytes, row after row from the top.
+fn picture(file: &Path) -> Vec<u8> {
+    let decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(file).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let frame = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!((frame.width, frame.height), (1280, 720));
+    assert_eq!(frame.color_type, png::ColorType::Rgba);
+    assert_eq!(frame.bit_depth, png::BitDepth::Eight);
+    pixels.truncate(frame.buffer_size());
+    pixels
+}
+
+/// The background of every picture, `docs/adr/0007-viewport-and-image-rule.md`:
+/// sRGB (32, 36, 40). A graphics card may round a colour one step either
+/// way, so a pixel is the background if it is within 2 in every channel,
+/// the allowance the renderer's own tests use.
+fn is_background(pixel: [u8; 4]) -> bool {
+    pixel
+        .iter()
+        .zip([32_u8, 36, 40, 255])
+        .all(|(found, expected)| found.abs_diff(expected) <= 2)
+}
+
+/// Whether a pixel shows the made-up pine, lit or in shade: more red than
+/// green, more green than blue, and bright. The background and the grid's
+/// lines, which are white laid thinly over it, have more blue than red, and
+/// the lines along a part's edges are nearly black.
+fn is_pine(pixel: [u8; 4]) -> bool {
+    pixel[0] > pixel[1] && pixel[1] > pixel[2] && pixel[0] >= 100
+}
+
+fn count(pixels: &[u8], is: fn([u8; 4]) -> bool) -> usize {
+    pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| is(**pixel))
+        .count()
+}
+
 /// What an export says and how it ends when this program was built without
 /// STEP export, or `otherwise` when it was built with it.
 fn step_says(otherwise: &'static str) -> &'static str {
@@ -265,6 +307,56 @@ fn every_bad_input_is_refused_in_one_line_and_writes_nothing() {
             vec![word("shot"), word("--colour"), word(scratch.file("o.png"))],
             2,
             "--colour",
+        ),
+        (
+            // With the picture's file forgotten, the one path given is the
+            // place for a picture of the demo part. A project's name is
+            // refused as that, whether or not the project is there.
+            "picture: the one path is a project by its name",
+            vec![word("shot"), word(scratch.file("bench.kerf"))],
+            1,
+            "its name says it is a Kerf project",
+        ),
+        (
+            "picture: a third path",
+            vec![
+                word("shot"),
+                word(scratch.file("bench.kerf")),
+                word(scratch.file("out.png")),
+                word(scratch.file("more.png")),
+            ],
+            2,
+            "more.png",
+        ),
+        (
+            "project picture: no such project",
+            vec![
+                word("shot"),
+                word(scratch.file("no-such.kerf")),
+                word(scratch.file("out.png")),
+            ],
+            1,
+            "cannot open",
+        ),
+        (
+            "project picture: missing output folder",
+            vec![
+                word("shot"),
+                word(scratch.file("no-such.kerf")),
+                word(scratch.file("no-such-folder/out.png")),
+            ],
+            1,
+            "does not exist",
+        ),
+        (
+            "project picture: the picture is named as a project",
+            vec![
+                word("shot"),
+                word(scratch.file("no-such.kerf")),
+                word(scratch.file("out.KERF")),
+            ],
+            1,
+            "its name says it is a Kerf project",
         ),
         (
             "check: no project named",
@@ -498,7 +590,10 @@ fn help_and_version_are_answers_and_not_mistakes() {
     }
     assert_eq!(text(&help.stderr), "");
 
-    // `validate` takes the project and may be made strict.
+    // The picture's file comes last, and the project before it may be left
+    // out. `validate` takes the project and may be made strict.
+    let shot = done("shot --help", &kerf_cli(&[word("shot"), word("--help")]));
+    assert!(shot.contains("kerf-cli shot [PROJECT] <OUT>"), "{shot}");
     let validate = done(
         "validate --help",
         &kerf_cli(&[word("validate"), word("--help")]),
@@ -578,6 +673,129 @@ fn shot_writes_a_picture_of_the_part() {
         (20_000..200_000).contains(&of_the_part),
         "{of_the_part} of 921,600 pixels are not background"
     );
+}
+
+/// `shot` with a project before the picture's file draws the project: a
+/// picture of the plan's size that shows its parts, and says how many.
+///
+/// The project is two of the made-up planks standing face to face, so the
+/// parts are one block 180 mm wide, 30 mm thick and 600 mm tall. In the home
+/// view that block takes up roughly a tenth of the picture: far more than
+/// 30,000 of its 921,600 pixels and far fewer than 300,000.
+///
+/// A project with no parts gives the ground grid alone: no pixel of the
+/// wood, and the grid's lines on the background. A project whose parts are
+/// all in a hidden layer has nothing to draw either, and its picture is the
+/// empty project's, byte for byte: hiding a layer hides exactly its parts.
+#[test]
+fn shot_draws_a_project_and_an_empty_one_is_the_ground_alone() {
+    let scratch = Scratch::new("shot-project");
+    let mut document = empty_project();
+    stand(&mut document, "Leg", [0, 0, 0]);
+    stand(&mut document, "Leg", [90, 0, 0]);
+    let bench = saved(&scratch, "bench.kerf", &document);
+    let empty = saved(&scratch, "empty.kerf", &empty_project());
+    let layer = document.layers()[0].id;
+    document
+        .apply(kerf_core::Command::SetVisibility {
+            layer,
+            visibility: kerf_core::Visibility::Hidden,
+        })
+        .unwrap();
+    let hidden = saved(&scratch, "hidden.kerf", &document);
+
+    let shot = |project: &Path, what: &str| -> Vec<u8> {
+        let out = project.with_extension("png");
+        let printed = done(what, &kerf_cli(&[word("shot"), word(project), word(&out)]));
+        assert_eq!(printed.trim_end().lines().count(), 1, "{printed}");
+        let starts_with = format!("wrote {}: {what}, 1280 x 720, drawn by ", out.display());
+        assert!(printed.starts_with(&starts_with), "{printed}");
+        assert!(printed.contains("backend "), "{printed}");
+        picture(&out)
+    };
+    let with_parts = shot(&bench, &format!("2 parts of {}", bench.display()));
+    let ground_alone = shot(
+        &empty,
+        &format!("the ground alone, because {} has no parts", empty.display()),
+    );
+    let all_hidden = shot(
+        &hidden,
+        &format!(
+            "the ground alone, because every part of {} is in a hidden layer",
+            hidden.display()
+        ),
+    );
+
+    assert!(
+        with_parts != ground_alone,
+        "the project's picture is the empty one's"
+    );
+    let of_the_wood = count(&with_parts, is_pine);
+    assert!(
+        (30_000..300_000).contains(&of_the_wood),
+        "{of_the_wood} of 921,600 pixels show the wood"
+    );
+    assert_eq!(count(&ground_alone, is_pine), 0);
+    let of_the_grid = count(&ground_alone, |pixel| !is_background(pixel));
+    assert!(
+        (5_000..460_800).contains(&of_the_grid),
+        "{of_the_grid} of 921,600 pixels are not background"
+    );
+    assert!(all_hidden == ground_alone, "a hidden layer left a mark");
+
+    assert_eq!(
+        scratch.holds(),
+        [
+            "bench.kerf",
+            "bench.png",
+            "empty.kerf",
+            "empty.png",
+            "hidden.kerf",
+            "hidden.png"
+        ]
+    );
+}
+
+/// A picture is never written over a project: not when the picture's file
+/// is forgotten and the one path given is the project, not when the project
+/// is named twice, and not when a project under another name is given as
+/// its own picture. Each is refused before anything is drawn, and the
+/// project is as it was.
+#[test]
+fn a_picture_is_never_written_over_a_project() {
+    let scratch = Scratch::new("picture-over-project");
+    let mut document = empty_project();
+    stand(&mut document, "Leg", [0, 0, 0]);
+    let bench = saved(&scratch, "bench.kerf", &document);
+    let before = fs::read(&bench).unwrap();
+    let plain = scratch.file("bench.txt");
+    fs::write(&plain, &before).unwrap();
+    let the_same = scratch.0.join(".").join("bench.txt");
+
+    let by_its_name = "its name says it is a Kerf project";
+    let cases: [(&str, Vec<OsString>, &str); 3] = [
+        (
+            "the picture's file forgotten",
+            vec![word("shot"), word(&bench)],
+            by_its_name,
+        ),
+        (
+            "the project named twice",
+            vec![word("shot"), word(&bench), word(&bench)],
+            by_its_name,
+        ),
+        (
+            "a project under another name as its own picture",
+            vec![word("shot"), word(&plain), word(&the_same)],
+            "it is the project that was to be drawn",
+        ),
+    ];
+    for (case, arguments, says) in &cases {
+        failed_with(case, &kerf_cli(arguments), 1, says);
+        assert_eq!(fs::read(&bench).unwrap(), before, "{case}");
+        assert_eq!(fs::read(&plain).unwrap(), before, "{case}");
+        assert_eq!(scratch.holds(), ["bench.kerf", "bench.txt"], "{case}");
+    }
 }
 
 /// A file with an overlap planted in it: the second plank stands 10 mm

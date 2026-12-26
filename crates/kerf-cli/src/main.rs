@@ -4,8 +4,8 @@
 
 //! The headless command-line program.
 //!
-//! `validate` takes a project file. `shot` and the two `demo-` commands work
-//! on the demo parts built into the program.
+//! `shot` and `validate` take a project file. `shot` without one, and the
+//! two `demo-` commands, work on the demo parts built into the program.
 //!
 //! # Exit status
 //!
@@ -53,8 +53,23 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Draw the built-in demo part and save the picture as a PNG.
+    /// Draw a project, or the built-in demo part, and save the picture as a
+    /// PNG.
+    ///
+    /// With a project, the picture shows it as the app does when it opens:
+    /// every part in the colour of its wood on the ground grid, the parts of
+    /// a ghosted layer faintly and the parts of a hidden layer not at all,
+    /// with everything that is drawn in view. A project with nothing to draw
+    /// gives the grid alone.
+    ///
+    /// Without a project, the picture shows the built-in demo part alone.
+    ///
+    /// The picture is 1280 x 720 pixels. It is never written to a file whose
+    /// name ends in .kerf, so a project cannot be replaced by a picture.
+    #[command(allow_missing_positional = true)]
     Shot {
+        /// The project file to draw. Left out, the demo part is drawn.
+        project: Option<PathBuf>,
         /// The PNG file to write.
         out: PathBuf,
     },
@@ -138,7 +153,11 @@ impl Done {
 
 fn run(command: Command) -> Result<Done, CliError> {
     match command {
-        Command::Shot { out } => shot::shot(&out).map(Done::line),
+        Command::Shot { project: None, out } => shot::shot(&out).map(Done::line),
+        Command::Shot {
+            project: Some(project),
+            out,
+        } => shot::shot_project(&project, &out).map(Done::line),
         Command::Validate { project, strict } => validate::validate(&project, strict),
         Command::DemoStep {
             out,
@@ -288,7 +307,8 @@ mod tests {
     #[test]
     fn the_first_paragraph_of_a_report_is_what_is_wrong() {
         let report = "error: the following required arguments were not provided:\n  <OUT>\n\n\
-                      Usage: kerf-cli shot <OUT>\n\nFor more information, try '--help'.\n";
+                      Usage: kerf-cli shot [PROJECT] <OUT>\n\nFor more information, try \
+                      '--help'.\n";
         assert_eq!(
             what_is_wrong(report),
             "the following required arguments were not provided: <OUT>"
@@ -305,6 +325,27 @@ mod tests {
         let said = what_is_wrong(&mistake.render().to_string());
         assert!(said.contains("<OUT>"), "{said}");
         assert!(!said.contains("Usage"), "{said}");
+    }
+
+    /// `shot` takes the picture's file last. One path is the picture, and
+    /// the demo part is drawn, as in milestone 0. Of two, the first is the
+    /// project. A third is one too many.
+    #[test]
+    fn shot_takes_the_picture_last_and_the_project_before_it() {
+        let parsed = |arguments: &[&str]| Cli::try_parse_from(arguments).map(|cli| cli.command);
+        assert!(matches!(
+            parsed(&["kerf-cli", "shot", "out.png"]),
+            Ok(Command::Shot { project: None, out }) if out == Path::new("out.png")
+        ));
+        assert!(matches!(
+            parsed(&["kerf-cli", "shot", "bench.kerf", "out.png"]),
+            Ok(Command::Shot { project: Some(project), out })
+                if project == Path::new("bench.kerf") && out == Path::new("out.png")
+        ));
+        let mistake =
+            parsed(&["kerf-cli", "shot", "bench.kerf", "out.png", "more.png"]).unwrap_err();
+        let said = what_is_wrong(&mistake.render().to_string());
+        assert!(said.contains("more.png"), "{said}");
     }
 
     /// `validate` takes the project, and `--strict` before it or after.

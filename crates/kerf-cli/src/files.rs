@@ -43,6 +43,32 @@ pub fn check_target(file: &Path) -> Result<(), CliError> {
     }
 }
 
+/// Whether `file` is a Kerf project by its name: it ends in `.kerf`, in
+/// capital or small letters.
+fn named_as_a_project(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|ends| ends.eq_ignore_ascii_case(kerf_io::EXTENSION))
+}
+
+/// [`check_target`] for a picture, which is also never written over a
+/// project.
+///
+/// `shot` takes the picture's file last and the project before it, and the
+/// project may be left out. So `shot bench.kerf`, with the picture's file
+/// forgotten, asks for a picture of the demo part to be written over the
+/// project. A file named as a project is refused as the place for a
+/// picture, whether or not it is there yet.
+///
+/// # Errors
+///
+/// Returns an error that names the file and what is wrong with it.
+pub fn check_picture_target(file: &Path) -> Result<(), CliError> {
+    if named_as_a_project(file) {
+        return Err(CliError::NamedAsAProject(file.to_owned()));
+    }
+    check_target(file)
+}
+
 /// Whether `one` and `other` name the same place in the same folder, however
 /// the folder is written. Both folders must be there: a path that has
 /// passed [`check_target`], or a file that has been read.
@@ -136,6 +162,33 @@ mod tests {
             check_target(&file),
             Err(CliError::NoSuchFolder { file: named, folder: missing })
                 if named == file && missing == folder
+        ));
+    }
+
+    /// A picture is not written to a file named as a project, there or not,
+    /// and the check comes before the one for the folder: the name alone is
+    /// enough. Any other name is checked as every file is.
+    #[test]
+    fn a_picture_is_not_written_where_a_project_is_kept() {
+        for project in ["bench.kerf", "BENCH.KERF", "no-such-folder/bench.Kerf"] {
+            let file = Path::new(project);
+            assert!(
+                matches!(
+                    check_picture_target(file),
+                    Err(CliError::NamedAsAProject(named)) if named == file
+                ),
+                "{project}"
+            );
+        }
+        for picture in ["bench.png", "bench.kerf.png", "kerf", "bench"] {
+            assert!(
+                check_picture_target(Path::new(picture)).is_ok(),
+                "{picture}"
+            );
+        }
+        assert!(matches!(
+            check_picture_target(Path::new("no-such-folder/bench.png")),
+            Err(CliError::NoSuchFolder { .. })
         ));
     }
 }
