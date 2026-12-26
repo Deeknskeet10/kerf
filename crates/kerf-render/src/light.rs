@@ -28,7 +28,7 @@
 /// (1, 4, 8) has length exactly 9, so these three already have length one.
 pub(crate) const TOWARD_LIGHT: [f64; 3] = [1.0 / 9.0, 4.0 / 9.0, 8.0 / 9.0];
 
-/// How a solid and what is behind it are coloured and lit.
+/// How faces and what is behind them are coloured and lit.
 ///
 /// Everything Kerf shows uses [`Shading::PLAN`]. A test may use another, for
 /// example white on black, where the right answer is known without a
@@ -39,7 +39,9 @@ pub(crate) struct Shading {
     /// screen holds them.
     pub(crate) background: [u8; 3],
     /// The colour of a face that the light meets squarely, as a screen
-    /// holds it.
+    /// holds it, for the one part of the plain picture
+    /// ([`crate::SceneRenderer::set_mesh`]). In a scene each item brings its
+    /// own colour.
     pub(crate) part: [u8; 3],
     /// The share of its colour's light that a face gives off whichever way
     /// it points, so that no face is black.
@@ -51,12 +53,12 @@ pub(crate) struct Shading {
 }
 
 impl Shading {
-    /// The look of milestone 0.
+    /// The background and the light of every picture, and the colour of the
+    /// plain picture's one part.
     ///
-    /// The part colour is one pale softwood colour for every part: (230,
-    /// 205, 160). Colours by species and by part come with milestone 1. The
-    /// two shares add up to one, so the brightest a face can be is the part
-    /// colour itself and nothing is ever brighter than a byte can hold.
+    /// That part colour is a pale softwood colour: (230, 205, 160). The two
+    /// shares add up to one, so the brightest a face can be is its own
+    /// colour and nothing is ever brighter than a byte can hold.
     pub(crate) const PLAN: Self = Self {
         background: [32, 36, 40],
         part: [230, 205, 160],
@@ -77,7 +79,12 @@ impl Shading {
 /// This is the sRGB standard's curve (IEC 61966-2-1): a straight piece near
 /// black, then a power of 2.4.
 pub(crate) fn linear_from_shown(byte: u8) -> f64 {
-    let shown = f64::from(byte) / 255.0;
+    linear_from_level(f64::from(byte) / 255.0)
+}
+
+/// [`linear_from_shown`] for a level between two bytes: `shown` runs from 0
+/// to 1 where a byte runs from 0 to 255.
+pub(crate) fn linear_from_level(shown: f64) -> f64 {
     if shown <= 0.040_45 {
         shown / 12.92
     } else {

@@ -37,6 +37,7 @@ mod offscreen;
 mod pick;
 mod renderer;
 mod scene;
+mod style;
 #[cfg(test)]
 mod test_shapes;
 
