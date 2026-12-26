@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! How lengths are shown to the user and read from what the user types
-//! (ADR 0011).
+//! How lengths and angles are shown to the user and read from what the
+//! user types (ADR 0011).
 //!
 //! Inches or metric is a setting of the project and changes only what is
 //! shown: the model holds nanometres either way (`AGENTS.md`). Every length
@@ -18,6 +18,7 @@
 //!   exact fractions, rounds once to the nanometre, and says if it did.
 //!   What it refuses comes back as an [`EntryError`] to show beside the
 //!   field.
+//! - [`show_angle`] and [`read_angle`] do the same for angles, in degrees.
 //! - [`drag_step`] and [`round_to`] give a drag the steps it moves in.
 //!
 //! A field shows the value it read, not the text: `11/2` typed in an inch
@@ -27,12 +28,14 @@
 //! Files do not use this module. They hold the one exact spelling that
 //! [`Length`](crate::Length) itself reads and writes (ADR 0010).
 
+mod angle;
 mod error;
 mod lex;
 mod ratio;
 mod read;
 mod show;
 
+pub use angle::{read_angle, show_angle};
 pub use error::EntryError;
 pub use read::{Read, read};
 pub use show::{Shown, drag_step, round_to, show};
