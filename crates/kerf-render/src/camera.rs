@@ -15,6 +15,8 @@ use crate::RenderError;
 use crate::drawable::Ball;
 use crate::light::TOWARD_LIGHT;
 
+mod pointer;
+
 /// The home view looks from 60 degrees round from +X towards +Y: more at the
 /// Front face than at the Right one.
 const HOME_YAW_DEGREES: f64 = 60.0;
