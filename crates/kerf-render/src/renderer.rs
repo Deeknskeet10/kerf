@@ -8,9 +8,9 @@ use std::num::NonZeroU64;
 
 use kerf_geom::Mesh;
 
+use crate::drawable::{Ball, Corner, Drawable, drawable};
 use crate::error::one_line;
-use crate::light::{Look, linear_colour};
-use crate::scene::{Ball, Corner, Drawable, drawable};
+use crate::light::{Shading, linear_colour};
 use crate::{Camera, RenderError};
 
 /// The format of a texture that [`SceneRenderer::draw`] draws into.
@@ -71,7 +71,7 @@ pub(crate) struct PassSetup {
     /// How a pixel's samples become one colour.
     pub(crate) averaging: Averaging,
     /// The colours and the light.
-    pub(crate) look: Look,
+    pub(crate) shading: Shading,
 }
 
 impl PassSetup {
@@ -81,7 +81,7 @@ impl PassSetup {
         samples: 4,
         depth: true,
         averaging: Averaging::InLinearLight,
-        look: Look::PLAN,
+        shading: Shading::PLAN,
     };
 
     /// The format the solids are drawn in.
@@ -123,7 +123,7 @@ pub(crate) fn guarded<T>(
 }
 
 /// What the scene shader is told for one picture. The layout is that of
-/// `View` in `scene.wgsl`: a matrix and three vectors of four, with no gaps.
+/// `View` in `solids.wgsl`: a matrix and three vectors of four, with no gaps.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct ViewUniform {
@@ -278,7 +278,7 @@ impl SceneRenderer {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("kerf scene shader"),
             source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("srgb.wgsl"), include_str!("scene.wgsl")).into(),
+                concat!(include_str!("srgb.wgsl"), include_str!("solids.wgsl")).into(),
             ),
         });
 
@@ -489,19 +489,19 @@ impl SceneRenderer {
             size.height,
             self.mesh.as_ref().map(|mesh| mesh.around),
         )?;
-        let look = self.setup.look;
-        let [red, green, blue] = linear_colour(look.part).map(|value| value as f32);
+        let shading = self.setup.shading;
+        let [red, green, blue] = linear_colour(shading.part).map(|value| value as f32);
         let view = ViewUniform {
             clip_from_world: sight.clip_from_world.as_mat4().to_cols_array_2d(),
             toward_light: sight.toward_light.as_vec3().extend(0.0).to_array(),
             part_colour: [red, green, blue, 1.0],
-            shares: [look.ambient as f32, look.direct as f32, 0.0, 0.0],
+            shares: [shading.ambient as f32, shading.direct as f32, 0.0, 0.0],
         };
         // What the scene's texture is cleared to. A texture of an sRGB
         // format takes linear light; the other takes the bytes as they are.
         let [red, green, blue] = match self.setup.averaging {
-            Averaging::InLinearLight => linear_colour(look.background),
-            Averaging::OfShownBytes => look.background.map(|byte| f64::from(byte) / 255.0),
+            Averaging::InLinearLight => linear_colour(shading.background),
+            Averaging::OfShownBytes => shading.background.map(|byte| f64::from(byte) / 255.0),
         };
         let background = wgpu::Color {
             r: red,

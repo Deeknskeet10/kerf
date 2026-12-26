@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use kerf_geom::Mesh;
 
+use crate::drawable::drawable;
 use crate::error::one_line;
 use crate::renderer::{PassSetup, SceneRenderer, TARGET_FORMAT, guarded};
-use crate::scene::drawable;
 use crate::{AdapterReport, Camera, RenderError};
 
 /// How long to wait for the adapter to hand a finished picture back before

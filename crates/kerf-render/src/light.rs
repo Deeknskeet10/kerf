@@ -30,11 +30,11 @@ pub(crate) const TOWARD_LIGHT: [f64; 3] = [1.0 / 9.0, 4.0 / 9.0, 8.0 / 9.0];
 
 /// How a solid and what is behind it are coloured and lit.
 ///
-/// Everything Kerf shows uses [`Look::PLAN`]. A test may use another, for
+/// Everything Kerf shows uses [`Shading::PLAN`]. A test may use another, for
 /// example white on black, where the right answer is known without a
 /// colour table.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Look {
+pub(crate) struct Shading {
     /// What a pixel shows where there is no solid: red, green and blue as a
     /// screen holds them.
     pub(crate) background: [u8; 3],
@@ -50,7 +50,7 @@ pub(crate) struct Look {
     pub(crate) direct: f64,
 }
 
-impl Look {
+impl Shading {
     /// The look of milestone 0.
     ///
     /// The part colour is one pale softwood colour for every part: (230,
@@ -124,8 +124,8 @@ mod tests {
 
     #[test]
     fn the_plan_look_never_overflows_a_byte() {
-        let look = Look::PLAN;
-        assert!(look.ambient > 0.0 && look.direct > 0.0);
-        assert!((look.ambient + look.direct - 1.0).abs() < 1e-12);
+        let shading = Shading::PLAN;
+        assert!(shading.ambient > 0.0 && shading.direct > 0.0);
+        assert!((shading.ambient + shading.direct - 1.0).abs() < 1e-12);
     }
 }

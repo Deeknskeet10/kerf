@@ -12,8 +12,8 @@
 use glam::{DMat4, DVec3, DVec4};
 
 use crate::RenderError;
+use crate::drawable::Ball;
 use crate::light::TOWARD_LIGHT;
-use crate::scene::Ball;
 
 /// The home view looks from 60 degrees round from +X towards +Y: more at the
 /// Front face than at the Right one.

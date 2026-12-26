@@ -22,7 +22,7 @@ use kerf_geom::Mesh;
 
 use super::*;
 use crate::camera::Sight;
-use crate::light::Look;
+use crate::light::Shading;
 use crate::renderer::Averaging;
 use crate::test_shapes::{box_mesh, together};
 use crate::{Backend, DeviceType};
@@ -34,7 +34,7 @@ const SIZE: ImageSize = ImageSize {
 };
 
 /// What a pixel shows where there is no solid.
-const BACKGROUND: [u8; 4] = Look::PLAN.background_pixel();
+const BACKGROUND: [u8; 4] = Shading::PLAN.background_pixel();
 
 /// The colour of a face that points up, +Z, seen from the home view's angles
 /// (yaw 60, pitch 30). Worked out by hand in `it_is_lit`.
@@ -598,7 +598,7 @@ fn a_tall_thin_box_is_framed_from_four_angles() {
 /// The eye does see the Front face: it is 1,112.1045 x cos 80 = 193.11 mm
 /// in front of the target, at y = 238.11, and the face is at y = 90.
 ///
-/// Why this fails without the floor, the `max(..., 0.0)` in `scene.wgsl`:
+/// Why this fails without the floor, the `max(..., 0.0)` in `solids.wgsl`:
 /// the Front face would then give off 0.3 - 0.7 x 0.283338 = 0.101663 of
 /// its colour, which a screen holds as (80.11, 70.47, 53.11), and nearer to
 /// straight down it would be black. The app's view can be turned that far.
@@ -1239,7 +1239,7 @@ fn with_one_sample_the_check_above_fails() {
 /// is byte 255 whichever way it faces and the background is byte 0.
 fn the_half_covered_pixels(setup: PassSetup) -> Vec<[u8; 4]> {
     let white_on_black = PassSetup {
-        look: Look {
+        shading: Shading {
             background: [0, 0, 0],
             part: [255, 255, 255],
             ambient: 1.0,

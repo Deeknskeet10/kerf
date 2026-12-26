@@ -27,11 +27,11 @@
 
 mod adapter;
 mod camera;
+mod drawable;
 mod error;
 mod light;
 mod offscreen;
 mod renderer;
-mod scene;
 #[cfg(test)]
 mod test_shapes;
 
