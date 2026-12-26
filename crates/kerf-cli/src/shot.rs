@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use kerf_core::{Length, Point3, Units, demo};
+use kerf_core::{Length, Point3, demo};
 use kerf_geom::RigidMm;
 use kerf_render::{
     Camera, Ground, Image, ImageSize, SceneBuilder, Showing, render_offscreen,
@@ -30,15 +30,6 @@ pub const SIZE: ImageSize = ImageSize {
     width: 1280,
     height: 720,
 };
-
-/// The grid under a project shown in inches: a line every inch, and a
-/// stronger one every 12, which is every foot. A choice of how to draw, not
-/// a size of anything.
-const INCH_GRID: (Length, u32) = (Length::from_nm(Length::NM_PER_INCH), 12);
-
-/// The grid under a project shown in millimetres: a line every 10 mm, and a
-/// stronger one every 10, which is every 100 mm.
-const MM_GRID: (Length, u32) = (Length::from_nm(10 * Length::NM_PER_MM), 10);
 
 /// How far the view of a project with nothing to draw reaches from the
 /// origin, each way along the ground: a metre. That is the patch of grid
@@ -105,7 +96,7 @@ pub fn shot_project(project: &Path, out: &Path) -> Result<String, CliError> {
         .build(
             &document,
             &Showing::default(),
-            Some(ground(document.units())),
+            Some(Ground::for_units(document.units())),
         )
         .map_err(|source| CliError::NoShape {
             file: project.to_owned(),
@@ -130,18 +121,6 @@ pub fn shot_project(project: &Path, out: &Path) -> Result<String, CliError> {
 /// lengths as whole nanometres.
 fn mm(length: Length) -> f64 {
     RigidMm::shift(Point3::new(length, Length::ZERO, Length::ZERO)).translation[0]
-}
-
-/// The grid a project is drawn on: in steps the project's units count in.
-fn ground(units: Units) -> Ground {
-    let (spacing, major_every) = match units {
-        Units::FractionalInches | Units::DecimalInches => INCH_GRID,
-        Units::Millimetres => MM_GRID,
-    };
-    Ground {
-        spacing_mm: mm(spacing),
-        major_every,
-    }
 }
 
 /// The box the view frames when a project has nothing to draw: a square of
@@ -233,30 +212,6 @@ mod tests {
             rgba: vec![0; 8],
         };
         assert!(matches!(png(&image), Err(CliError::Png(_))));
-    }
-
-    /// An inch is 25.4 mm by definition, so the grid of an inch project has
-    /// a line every 25.4 mm and a stronger one every 12 x 25.4 = 304.8 mm, a
-    /// foot. A millimetre project has a line every 10 mm and a stronger one
-    /// every 10 x 10 = 100 mm.
-    #[test]
-    fn the_grid_counts_in_the_projects_units() {
-        for units in [Units::FractionalInches, Units::DecimalInches] {
-            assert_eq!(
-                ground(units),
-                Ground {
-                    spacing_mm: 25.4,
-                    major_every: 12
-                }
-            );
-        }
-        assert_eq!(
-            ground(Units::Millimetres),
-            Ground {
-                spacing_mm: 10.0,
-                major_every: 10
-            }
-        );
     }
 
     /// A metre is 1,000 mm each way from the origin, and the ground is at

@@ -28,9 +28,10 @@ check-step:
 run:
     cargo run --locked -p kerf-app
 
-# Render the built-in demo part to a PNG without a window.
-shot out:
-    cargo run --locked --release -p kerf-cli -- shot "{{ out }}"
+# Render to a PNG without a window: `just shot <project-file> <out.png>` draws
+# a project, and `just shot <out.png>` draws the built-in demo part.
+shot first second="":
+    cargo run --locked --release -p kerf-cli -- shot "{{ first }}" {{ if second == "" { "" } else { '"' + second + '"' } }}
 
 # Fail if a second version of wgpu, egui or winit is in the dependency graph.
 deny:

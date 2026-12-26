@@ -11,7 +11,7 @@ Run inside `nix develop`. Milestone 0 creates these; keep this list correct.
 - `just check`: format check, clippy with warnings denied, all tests. Must pass before any commit.
 - `just check-step`: the same clippy and tests with STEP export built in. Linux only, because it needs OpenCASCADE.
 - `just run`: start the app
-- `just shot <out.png>`: render the built-in demo part without a window. From milestone 1 it takes a project file: `just shot <project-file> <out.png>`.
+- `just shot <project-file> <out.png>`: render a project without a window. With the picture's name alone, `just shot <out.png>`, it renders the built-in demo part, which is what the reference picture holds.
 - `just deny`: fail if a second version of wgpu, egui or winit is in the dependency graph
 - `just package` and `just flake-check`: `nix build` and `nix flake check`, the packaged build and its checks, leaving no `result` link in the tree. The checks cover the package, format, clippy, tests, `deny`, the toolchain version, the kernel test on its first corpus, the STEP files, the software render against `nix/reference/shot.png`, the packaged app's start under an X11 server and under a Wayland compositor (both without a screen), the programs' run paths, and the desktop entry in `packaging/linux/`.
 - `just spike-kernels <table>`: milestone 0's kernel test in full (plan section 6A) in a release build. Writes its table to `<table>` and exits 0 only if every condition holds; about five minutes. With `--corpus-1-only` after the file it runs only what the `kernels` flake check runs.

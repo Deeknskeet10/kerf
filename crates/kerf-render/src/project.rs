@@ -26,7 +26,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use kerf_core::{Document, PartId, PartSize, Visibility};
+use kerf_core::{Document, PartId, PartSize, Units, Visibility};
 use kerf_geom::{Mesh, PartMeshError, part_mesh, rigid_mm};
 
 use crate::{Ground, Item, Look, Mark, Scene};
@@ -41,6 +41,27 @@ pub struct Showing {
     pub hovered: Option<PartId>,
     /// Parts drawn as ghosts, and not picked, whatever their layer says.
     pub ghosted: BTreeSet<PartId>,
+}
+
+impl Ground {
+    /// The grid a project is shown on, in steps its units count in: a line
+    /// every inch and a stronger one every foot, or a line every 10 mm and a
+    /// stronger one every 100 mm. An inch is 25.4 mm by definition. This is
+    /// a choice of how to draw, not a size of anything, and the app and
+    /// `kerf-cli shot` both take it from here.
+    #[must_use]
+    pub const fn for_units(units: Units) -> Self {
+        match units {
+            Units::FractionalInches | Units::DecimalInches => Self {
+                spacing_mm: 25.4,
+                major_every: 12,
+            },
+            Units::Millimetres => Self {
+                spacing_mm: 10.0,
+                major_every: 10,
+            },
+        }
+    }
 }
 
 /// A part whose shape could not be worked out.
@@ -397,6 +418,29 @@ mod tests {
         let grown = builder.build(&document, &Showing::default(), None).unwrap();
         assert!(Arc::ptr_eq(&grown.items[0].mesh, &grown.items[3].mesh));
         assert_eq!(builder.meshes_kept(), 1);
+    }
+
+    /// An inch project has a line every 25.4 mm and a stronger one every
+    /// 12 x 25.4 = 304.8 mm, a foot. A millimetre project has a line every
+    /// 10 mm and a stronger one every 10 x 10 = 100 mm.
+    #[test]
+    fn the_grid_counts_in_the_projects_units() {
+        for units in [Units::FractionalInches, Units::DecimalInches] {
+            assert_eq!(
+                Ground::for_units(units),
+                Ground {
+                    spacing_mm: 25.4,
+                    major_every: 12
+                }
+            );
+        }
+        assert_eq!(
+            Ground::for_units(Units::Millimetres),
+            Ground {
+                spacing_mm: 10.0,
+                major_every: 10
+            }
+        );
     }
 
     #[test]

@@ -125,6 +125,8 @@
           ./AGENTS.md
           ./LICENSE
           ./crates
+          # The sample project, which kerf-cli's tests build again and compare.
+          ./samples
         ];
       };
 
