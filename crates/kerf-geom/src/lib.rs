@@ -21,6 +21,21 @@
 //!    [`prism_mesh`]: those three are building blocks for adapters.
 //! 4. [`check_mesh`] says whether a mesh is a sound closed solid, and is the
 //!    yardstick every geometry test uses.
+//!
+//! And the pieces that say where parts are, which milestone 1 added
+//! (`docs/adr/0009-placement.md`):
+//!
+//! - [`part_mesh`] is the mesh of a part in its own frame, and [`rigid_mm`]
+//!   the matrix that places it: where `kerf-core`'s exact placement becomes
+//!   floats. [`turned_about`] turns a placement by any angle about a point.
+//! - [`extent`] is the exact box, in whole nanometres, of a part that stands
+//!   square to the world. [`bounds_mm`] is a float box for any part, for
+//!   framing a camera, and [`middle`] the point a part is turned about.
+//! - [`contact`] and [`overlaps`] say whether two such boxes touch or
+//!   collide, and [`snap_move`] and [`snap_face`] where a dragged part or a
+//!   dragged face snaps. These compare whole nanometres and have no
+//!   tolerance. There is one contact test, and it is this one: snapping and
+//!   the arrangement of joints must agree about what touches.
 
 mod kernel;
 mod manifold;
@@ -29,6 +44,7 @@ mod mm;
 mod part;
 mod place;
 mod prepare;
+mod snap;
 mod solid;
 mod touch;
 mod world_box;
@@ -40,6 +56,7 @@ pub use mm::{RigidMm, SolidMm, outline_point};
 pub use part::{PartMeshError, part_blank, part_mesh};
 pub use place::{rigid_mm, turned_about};
 pub use prepare::{MAX_COORDINATE_MM, MAX_DEPTH, check_tree, cuboid_mesh, prism_mesh};
+pub use snap::{AxisSnap, SnapKind, SnapTarget, Snapped, snap_face, snap_move};
 pub use solid::{Cuboid, MAX_COORDINATE, Prism, Solid, SolidError, stock_blank};
 pub use touch::{Contact, Which, contact, overlaps};
 pub use world_box::{Extent, bounds_mm, extent, middle};
