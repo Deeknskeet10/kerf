@@ -1,0 +1,227 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Hardwood lumber, by the quarter of an inch of rough thickness.
+#
+# The layout of this file is described at the top of softwood.toml. Every
+# size was read from the place its `cite` lines name. Do not type a size
+# from memory.
+#
+# The trade's own rule book is a paid document. These sizes come from the
+# table of standard hardwood thicknesses in the Forest Products
+# Laboratory's handbook, which is free to read.
+#
+# - The table pairs a rough thickness with the thickness after surfacing on
+#   two sides. A board is named by its rough thickness in quarters of an
+#   inch: 4/4 is the row whose rough thickness is 1 in, 8/4 the row at 2 in.
+#   Kerf lists the surfaced thickness, the one a part is drawn at.
+# - The handbook prints millimetres first and inches in brackets. It also
+#   says the hardwood grading rules are written in inches only (page 2), and
+#   its millimetres are whole numbers, so `record` is "inch".
+# - Hardwood is made to random width, so the width is the part's own.
+# - Rough stock is not listed: nothing is built at the rough thickness.
+
+schema = 2
+
+# Not stock sizes, and from no source. This is where a new part starts when
+# it is dropped into the view: its length, and its width, which a hardwood
+# board does not settle.
+[new_part]
+length = "24 in"
+free_width = "6 in"
+
+# One chapter of the handbook, as its own file.
+[[source]]
+designation = "FPL-GTR-282 chapter 6"
+title = "Wood Handbook: Wood as an Engineering Material. Chapter 6: Commercial Lumber, Round Timbers, and Ties"
+publisher = "U.S. Department of Agriculture, Forest Service, Forest Products Laboratory"
+edition = "General Technical Report FPL-GTR-282"
+date = "March 2021"
+address = "https://research.fs.usda.gov/download/treesearch/62245.pdf"
+retrieved = 2026-12-26
+sha256 = "494758ab3004ed565a5b85f9ed5c443388ebbd4892b77e2af78b7703579a5ff0"
+pages = 28
+
+# ---------------------------------------------------------------------------
+# Thickness: Table 6-4, the surfaced column. Each `cite.row` names the row
+# by its rough thickness.
+# ---------------------------------------------------------------------------
+
+[[size]]
+key = "hardwood-thickness-4/4-surfaced"
+side = "thickness"
+measures = "standard thickness, surfaced two sides"
+inch = "13/16 in"
+mm = "21 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 1 in, surfaced"
+
+[[size]]
+key = "hardwood-thickness-5/4-surfaced"
+side = "thickness"
+measures = "standard thickness, surfaced two sides"
+inch = "1 1/16 in"
+mm = "27 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 1 1/4 in, surfaced"
+
+[[size]]
+key = "hardwood-thickness-6/4-surfaced"
+side = "thickness"
+measures = "standard thickness, surfaced two sides"
+inch = "1 5/16 in"
+mm = "33 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 1 1/2 in, surfaced"
+
+[[size]]
+key = "hardwood-thickness-8/4-surfaced"
+side = "thickness"
+measures = "standard thickness, surfaced two sides"
+inch = "1 3/4 in"
+mm = "44 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 2 in, surfaced"
+
+[[size]]
+key = "hardwood-thickness-10/4-surfaced"
+side = "thickness"
+measures = "standard thickness, surfaced two sides"
+inch = "2 1/4 in"
+mm = "57 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 2 1/2 in, surfaced"
+
+[[size]]
+key = "hardwood-thickness-12/4-surfaced"
+side = "thickness"
+measures = "standard thickness, surfaced two sides"
+inch = "2 3/4 in"
+mm = "70 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 3 in, surfaced"
+
+[[size]]
+key = "hardwood-thickness-16/4-surfaced"
+side = "thickness"
+measures = "standard thickness, surfaced two sides"
+inch = "3 3/4 in"
+mm = "95 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 4 in, surfaced"
+
+# ---------------------------------------------------------------------------
+# Lengths: the handbook's sentence on standard lengths of hardwood lumber.
+# It prints the two ends in metres and the step in millimetres.
+# ---------------------------------------------------------------------------
+
+[[lengths]]
+key = "hardwood-lengths-standard"
+measures = "standard lengths"
+feet.from = "4 ft"
+feet.to = "16 ft"
+feet.step = "1 ft"
+metric.from = "1.2 m"
+metric.to = "4.9 m"
+metric.step = "305 mm"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Standard Dimensions"
+cite.page = 3
+cite.row = "Standard lengths of hardwood lumber"
+
+# ---------------------------------------------------------------------------
+# Stock. `species` is what the stock is usually sold in, a judgement about
+# the market.
+# ---------------------------------------------------------------------------
+
+[[stock]]
+id = "hardwood-4/4"
+name = "4/4 hardwood"
+category = "hardwood"
+grain = "along length"
+thickness = "hardwood-thickness-4/4-surfaced"
+width = { free = true }
+lengths = "hardwood-lengths-standard"
+species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
+
+[[stock]]
+id = "hardwood-5/4"
+name = "5/4 hardwood"
+category = "hardwood"
+grain = "along length"
+thickness = "hardwood-thickness-5/4-surfaced"
+width = { free = true }
+lengths = "hardwood-lengths-standard"
+species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
+
+[[stock]]
+id = "hardwood-6/4"
+name = "6/4 hardwood"
+category = "hardwood"
+grain = "along length"
+thickness = "hardwood-thickness-6/4-surfaced"
+width = { free = true }
+lengths = "hardwood-lengths-standard"
+species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
+
+[[stock]]
+id = "hardwood-8/4"
+name = "8/4 hardwood"
+category = "hardwood"
+grain = "along length"
+thickness = "hardwood-thickness-8/4-surfaced"
+width = { free = true }
+lengths = "hardwood-lengths-standard"
+species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
+
+[[stock]]
+id = "hardwood-10/4"
+name = "10/4 hardwood"
+category = "hardwood"
+grain = "along length"
+thickness = "hardwood-thickness-10/4-surfaced"
+width = { free = true }
+lengths = "hardwood-lengths-standard"
+species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
+
+[[stock]]
+id = "hardwood-12/4"
+name = "12/4 hardwood"
+category = "hardwood"
+grain = "along length"
+thickness = "hardwood-thickness-12/4-surfaced"
+width = { free = true }
+lengths = "hardwood-lengths-standard"
+species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
+
+[[stock]]
+id = "hardwood-16/4"
+name = "16/4 hardwood"
+category = "hardwood"
+grain = "along length"
+thickness = "hardwood-thickness-16/4-surfaced"
+width = { free = true }
+lengths = "hardwood-lengths-standard"
+species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
