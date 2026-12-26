@@ -28,8 +28,10 @@
 mod adapter;
 mod camera;
 mod drawable;
+mod edges;
 mod error;
 mod light;
+mod lines;
 mod offscreen;
 mod pick;
 mod renderer;
