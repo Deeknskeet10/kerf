@@ -13,7 +13,8 @@
 //!
 //! The projects these tests make are cut from stock that is made up for
 //! them, as in `kerf-core`'s and `kerf-io`'s own tests: round metric sizes
-//! that no catalogue lists.
+//! that no catalogue lists. The one project with real stock is the sample
+//! workbench, which `tests/workbench.rs` builds from the catalogue.
 
 // The helpers below are not `#[test]` functions, so clippy.toml's exemption
 // for tests does not reach them.
@@ -195,6 +196,16 @@ fn saved(scratch: &Scratch, name: &str, document: &Document) -> PathBuf {
     let file = scratch.file(name);
     kerf_io::save(&file, document).unwrap();
     file
+}
+
+/// The sample workbench that is kept in the repository, in `samples` at its
+/// root: this crate's folder is two below that.
+fn workbench() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap();
+    root.join("samples").join("workbench.kerf")
 }
 
 /// A picture as the program wrote it: checked to be 1280 x 720 with four
@@ -796,6 +807,30 @@ fn a_picture_is_never_written_over_a_project() {
         assert_eq!(fs::read(&plain).unwrap(), before, "{case}");
         assert_eq!(scratch.holds(), ["bench.kerf", "bench.txt"], "{case}");
     }
+}
+
+/// What `validate` says of the sample workbench, set down by hand from the
+/// design in `tests/workbench.rs`: four legs of 4x4, four aprons and four
+/// stretchers of 2x4, which is 12 parts in the layer "Base", and one top of
+/// 3/4 plywood in the layer "Top". Nothing about it needs a warning.
+#[test]
+fn validate_says_what_the_workbench_holds() {
+    let bench = workbench();
+    let printed = done("workbench", &kerf_cli(&[word("validate"), word(&bench)]));
+    assert_eq!(
+        printed,
+        format!(
+            "{}: 13 parts in 2 layers\n\
+             units: fractional inches\n\
+             layer \"Base\": 12 parts\n\
+             layer \"Top\": 1 part\n\
+             stock \"4x4\": 4 parts\n\
+             stock \"2x4\": 8 parts\n\
+             stock \"3/4 plywood\" (plywood-3/4): 1 part\n\
+             no warnings\n",
+            bench.display()
+        )
+    );
 }
 
 /// A file with an overlap planted in it: the second plank stands 10 mm
