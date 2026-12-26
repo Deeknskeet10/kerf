@@ -55,4 +55,4 @@ Also left out on purpose:
 - `nix/reference/shot.png` is not replaced without the user's go-ahead. The plain render of the demo part must keep giving the same bytes; the new scene features are off in it.
 - No CI job is disabled or allowed to fail softly. A failure only on Windows or macOS is reported and left red (the user's decision of 2026-12-23).
 - Every stock size is copied from a cited source. None is typed from memory.
-- Nothing is merged to `main`, tagged or released. The `milestone-1` branch is pushed for CI only once the user says so: the earlier go-ahead named the `milestone-0` branch.
+- Nothing is merged to `main`, tagged or released. The `milestone-1` branch is pushed for CI: the user allowed it on 2026-12-26.
