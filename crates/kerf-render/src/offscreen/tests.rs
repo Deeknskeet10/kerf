@@ -443,8 +443,10 @@ fn it_is_lit() {
 }
 
 /// From eight sides, every face of the box that the eye can see gets direct
-/// light: the light is fixed to the camera, so turning the view never shows
-/// a face lit by the ambient share alone.
+/// light: the light is fixed to the camera, so turning the view round the
+/// part at the home view's pitch never shows a face lit by the ambient share
+/// alone. From steeply above it does, and
+/// `a_face_turned_away_from_the_light_keeps_the_ambient_share` looks at one.
 ///
 /// The level of the ambient share alone, by hand: 0.3 of the part colour
 /// (0.791298, 0.610496, 0.351533) is (0.237389, 0.183149, 0.105460), which a
@@ -569,6 +571,366 @@ fn a_tall_thin_box_is_framed_from_four_angles() {
         let (_, top) = view.place([20.0, 45.0, 600.0]);
         let (_, bottom) = view.place([20.0, 45.0, 0.0]);
         assert!(bottom - top > 360.0, "yaw {name}: from {top} to {bottom}");
+    }
+}
+
+/// A face that is turned away from the light gives off the ambient share of
+/// its colour, and no less.
+///
+/// The view looks down on the tall thin box from steeply above its Front
+/// face: the home view with yaw 90 and pitch 80. By hand, with sin 80 =
+/// 0.9848078 and cos 80 = 0.1736482:
+///
+/// - The camera's right is (-1, 0, 0), its up (0, -sin 80, cos 80) and its
+///   back (0, cos 80, sin 80). The light's direction is (right + 4 up + 8
+///   back) / 9. Its Y is (8 x 0.1736482 - 4 x 0.9848078) / 9, which is
+///   (1.3891856 - 3.9392312) / 9 = -0.283338. Its Z is (4 x 0.1736482 + 8 x
+///   0.9848078) / 9 = (0.6945928 + 7.8784624) / 9 = 0.952562.
+/// - The Front face points along +Y, so the cosine of the light's angle to
+///   it is -0.283338: it is turned 106.5 degrees from the light. It gives
+///   off the ambient share alone, 0.3 of the part colour, which is
+///   (0.237389, 0.183149, 0.105460) and which a screen holds as (133.74,
+///   118.60, 91.35).
+/// - The Top face points along +Z: 0.3 + 0.7 x 0.952562 = 0.966793 of the
+///   part colour, (0.765021, 0.590223, 0.339859), which a screen holds as
+///   (226.59, 201.94, 157.57).
+///
+/// The eye does see the Front face: it is 1,112.1045 x cos 80 = 193.11 mm
+/// in front of the target, at y = 238.11, and the face is at y = 90.
+///
+/// Why this fails without the floor, the `max(..., 0.0)` in `scene.wgsl`:
+/// the Front face would then give off 0.3 - 0.7 x 0.283338 = 0.101663 of
+/// its colour, which a screen holds as (80.11, 70.47, 53.11), and nearer to
+/// straight down it would be black. The app's view can be turned that far.
+#[test]
+fn a_face_turned_away_from_the_light_keeps_the_ambient_share() {
+    let camera = Camera {
+        yaw_degrees: 90.0,
+        pitch_degrees: 80.0,
+        ..Camera::home(TALL.0, TALL.1)
+    };
+    let view = View::new(camera, SIZE);
+    let light = view.sight.toward_light;
+    assert!(
+        (light.y + 0.283_338).abs() < 1e-6 && (light.z - 0.952_562).abs() < 1e-6,
+        "{light:?}"
+    );
+
+    let image = render_offscreen(&box_mesh(TALL.0, TALL.1), &camera, SIZE)
+        .unwrap()
+        .image;
+    save_for_a_look(&image, "tall-box-from-steeply-above");
+    let front = view.pixel_at(&image, [20.0, 90.0, 300.0]);
+    let top = view.pixel_at(&image, [20.0, 45.0, 600.0]);
+    assert!(
+        close(front, [134, 119, 91, 255]),
+        "the Front face is turned away from the light and shows {front:?}, \
+         not the ambient share (134, 119, 91)"
+    );
+    assert!(
+        close(top, [227, 202, 158, 255]),
+        "the Top face shows {top:?}, not (227, 202, 158)"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Pictures worked out pixel by pixel
+// ---------------------------------------------------------------------------
+
+/// The colour of a face that points straight back at the eye, from any side.
+///
+/// The light points (1, 4, 8) / 9 in the camera's frame: right, up, back.
+/// Such a face points along the camera's back, so the cosine of the light's
+/// angle to it is 8 / 9 = 0.888889, and it gives off 0.3 + 0.7 x 0.888889 =
+/// 0.922222 of its colour. The part colour in linear light is (0.791298,
+/// 0.610496, 0.351533); times that share it is (0.729752, 0.563012,
+/// 0.324191), which a screen holds as (221.90, 197.73, 154.23).
+const FACING: [u8; 4] = [222, 198, 154, 255];
+
+/// A camera at (0, `eye_y`, 0) that looks level along -Y at a target
+/// `distance_mm` in front of it. The world's +X is on its left and +Z is up.
+fn level_along_y(eye_y: f64, distance_mm: f64, field_of_view_degrees: f64) -> Camera {
+    Camera {
+        target_mm: [0.0, eye_y - distance_mm, 0.0],
+        distance_mm,
+        yaw_degrees: 90.0,
+        pitch_degrees: 0.0,
+        field_of_view_degrees,
+    }
+}
+
+/// A flat rectangle at `y` that faces Front, +Y: two triangles,
+/// counter-clockwise seen from the +Y side, and nothing behind them. A box
+/// off to one side shows a second face; this shows one or none.
+fn a_sheet_facing_front(x: [f64; 2], y: f64, z: [f64; 2]) -> Mesh {
+    Mesh {
+        positions: vec![
+            [x[0], y, z[0]],
+            [x[1], y, z[0]],
+            [x[1], y, z[1]],
+            [x[0], y, z[1]],
+        ],
+        triangles: vec![[0, 2, 1], [0, 3, 2]],
+    }
+}
+
+/// Checks every pixel of a picture that must show one upright rectangle of
+/// one colour on the background: `columns` by `rows`, counted from the top
+/// left. Says what is wrong, if anything is.
+fn only_this_rectangle_shows(
+    image: &Image,
+    columns: std::ops::Range<u32>,
+    rows: std::ops::Range<u32>,
+    colour: [u8; 4],
+) -> Result<(), String> {
+    let mut wrong = 0_usize;
+    let mut first = None;
+    let mut off_the_background = 0_usize;
+    for y in 0..image.size.height {
+        for x in 0..image.size.width {
+            let found = image.pixel(x, y).unwrap();
+            if !close(found, BACKGROUND) {
+                off_the_background += 1;
+            }
+            let expected = if columns.contains(&x) && rows.contains(&y) {
+                colour
+            } else {
+                BACKGROUND
+            };
+            if !close(found, expected) {
+                wrong += 1;
+                first.get_or_insert((x, y, found, expected));
+            }
+        }
+    }
+    match first {
+        None => Ok(()),
+        Some((x, y, found, expected)) => Err(format!(
+            "{wrong} pixels are not as worked by hand, the first at ({x}, {y}): {found:?}, not \
+             {expected:?}. {off_the_background} pixels are off the background, and {} must be",
+            columns.len() * rows.len()
+        )),
+    }
+}
+
+/// The part is drawn wherever the camera's target is along the line of
+/// sight: the depths that are drawn follow the mesh, not the target.
+///
+/// The eye is at (0, 600, 0) and looks level along -Y at [`the_box`], taking
+/// in 90 degrees. Only the box's Front face shows; the others point away
+/// from the eye. It is at y = 100, 500 mm in front of the eye. At 90 degrees
+/// the picture reaches as far to each side as the depth: 500 mm over the 50
+/// pixels from the middle of a picture of 100 x 100, so 10 mm to the pixel.
+/// The face is 300 mm wide and 100 mm tall: 30 x 10 pixels about the middle,
+/// columns 35 to 64 and rows 45 to 54, in the colour [`FACING`]. Its edges
+/// run between pixels, so no pixel is a blend.
+///
+/// The three cameras stand at that eye and look the same way. Only the
+/// target differs: 1 mm in front of the eye, at the middle of the box, and
+/// 100 m away. All three give that picture.
+///
+/// Why this fails if the depths do not follow the mesh: a span worked from
+/// the target's distance alone, a tenth of it to a hundred times it, is 0.1
+/// to 100 mm for the first camera and 10 m to 10 km for the last. The box,
+/// 500 to 700 mm from the eye, is in neither.
+#[test]
+fn the_part_is_drawn_wherever_the_target_is_along_the_line_of_sight() {
+    let size = ImageSize {
+        width: 100,
+        height: 100,
+    };
+    let gpu = Headless::new().unwrap();
+    let mut renderer = SceneRenderer::new(&gpu.device, &gpu.queue).unwrap();
+    renderer.set_mesh(&the_box()).unwrap();
+
+    for (name, distance_mm) in [
+        ("1 mm in front of the eye", 1.0),
+        ("at the middle of the box", 600.0),
+        ("100 m from the eye", 100_000.0),
+    ] {
+        let camera = level_along_y(600.0, distance_mm, 90.0);
+        let image = picture(&mut renderer, &camera, size).unwrap();
+        assert_eq!(
+            only_this_rectangle_shows(&image, 35..65, 45..55, FACING),
+            Ok(()),
+            "with the target {name}"
+        );
+    }
+}
+
+/// A part far to one side of a wide view is drawn: what counts for the
+/// depths is how far in front of the eye the part is, not how far away.
+///
+/// The eye is at (0, 1000, 0) and looks level along -Y, taking in 120
+/// degrees across the shorter side of a picture of 640 x 320. The box is
+/// [`the_box`] moved 2 m along -X, which is to the eye's right. By hand, for
+/// the place (-2000, 100, 20) on its Front face:
+///
+/// - It is 900 mm in front of the eye, 2,000 mm to the right and 20 mm up.
+/// - tan 60 degrees = 1.7320508. Up and down the picture reaches 900 x
+///   1.7320508 = 1,558.8457 mm at that depth, and across twice that,
+///   3,117.6914 mm.
+/// - Across: 2,000 / 3,117.6914 = 0.641500 of the way from the middle to the
+///   right edge, so 320 x 1.641500 = 525.28 pixels from the left.
+/// - Down: 20 / 1,558.8457 = 0.012830 of the way up, so 160 x (1 - 0.012830)
+///   = 157.95 pixels from the top.
+///
+/// The face points straight back along the camera's line of sight, so it
+/// has the colour [`FACING`].
+///
+/// Why this fails if the depths are worked from the straight line to the
+/// part: the middle of the box is the root of 2,000^2 + 1,000^2 = 2,236 mm
+/// from the eye, and the ball round it has a radius of 187. The nearest
+/// depth drawn would be (2,236 - 187) x 0.99 = 2,028 mm, and the whole box,
+/// 900 to 1,100 mm in front of the eye, would be cut away.
+#[test]
+fn a_part_far_to_one_side_of_a_wide_view_is_drawn() {
+    let size = ImageSize {
+        width: 640,
+        height: 320,
+    };
+    let camera = level_along_y(1000.0, 1000.0, 120.0);
+    let view = View::new(camera, size);
+    let place = [-2000.0, 100.0, 20.0];
+    let (x, y) = view.place(place);
+    assert!(
+        (x - 525.28).abs() < 0.01 && (y - 157.95).abs() < 0.01,
+        "({x}, {y})"
+    );
+
+    let mesh = box_mesh([-2150.0, -100.0, -50.0], [-1850.0, 100.0, 50.0]);
+    let image = render_offscreen(&mesh, &camera, size).unwrap().image;
+    let found = view.pixel_at(&image, place);
+    assert!(
+        close(found, FACING),
+        "the Front face of a box 2 m to one side shows {found:?}, not {FACING:?}"
+    );
+    // The box is off to the side: the middle of the picture is empty.
+    let middle = image.pixel(320, 160).unwrap();
+    assert!(close(middle, BACKGROUND), "{middle:?}");
+}
+
+/// A new mesh that is far from the one before it is drawn: the depths follow
+/// the mesh that is set now.
+///
+/// The eye is at (0, 1000, 0) and looks level along -Y through a lens that
+/// takes in a tenth of the depth to each side, 2 x atan 0.1 = 11.42 degrees,
+/// into a picture of 100 x 100. First [`the_box`] is set and drawn; it is
+/// 900 mm away and fills the middle of the picture. Then a box of the same
+/// size is set 4.1 m farther along -Y. Its Front face is at y = -4000, 5,000
+/// mm in front of the eye, where the picture reaches 500 mm to each side
+/// over 50 pixels: 10 mm to the pixel. So the face, 300 x 100 mm, is 30 x 10
+/// pixels about the middle, columns 35 to 64 and rows 45 to 54, in the
+/// colour [`FACING`].
+///
+/// Why this fails if the first mesh's ball is kept: its depths end at
+/// (1,000 + 187) x 1.01 = 1,199 mm, and the new box is beyond them.
+#[test]
+fn a_new_mesh_far_from_the_one_before_is_drawn() {
+    let size = ImageSize {
+        width: 100,
+        height: 100,
+    };
+    let lens = 2.0 * 0.1_f64.atan().to_degrees();
+    let camera = level_along_y(1000.0, 5100.0, lens);
+    let gpu = Headless::new().unwrap();
+    let mut renderer = SceneRenderer::new(&gpu.device, &gpu.queue).unwrap();
+
+    renderer.set_mesh(&the_box()).unwrap();
+    let first = picture(&mut renderer, &camera, size).unwrap();
+    let middle = first.pixel(50, 50).unwrap();
+    assert!(close(middle, FACING), "the first box shows {middle:?}");
+
+    renderer
+        .set_mesh(&box_mesh([-150.0, -4200.0, -50.0], [150.0, -4000.0, 50.0]))
+        .unwrap();
+    let second = picture(&mut renderer, &camera, size).unwrap();
+    assert_eq!(
+        only_this_rectangle_shows(&second, 35..65, 45..55, FACING),
+        Ok(()),
+        "the box that was set second, 4.1 m beyond the first"
+    );
+}
+
+/// A face seen from behind is not drawn.
+///
+/// The renderer skips the faces of a solid that point away from the eye. A
+/// closed solid hides them anyway, behind its nearer faces; skipping them
+/// keeps a far face from winning where the two meet along the outline. A
+/// single sheet shows the rule plainly: from the front it is there, and from
+/// behind the picture is empty.
+///
+/// The sheet is the Front face of [`the_box`] alone, at y = 100. From (0,
+/// 600, 0) it is the picture worked out above: 30 x 10 pixels about the
+/// middle of 100 x 100. From (0, -400, 0), 500 mm behind it and looking
+/// along +Y, it would cover the same pixels if it were drawn.
+#[test]
+fn a_face_seen_from_behind_is_not_drawn() {
+    let size = ImageSize {
+        width: 100,
+        height: 100,
+    };
+    let sheet = a_sheet_facing_front([-150.0, 150.0], 100.0, [-50.0, 50.0]);
+    let from_the_front = level_along_y(600.0, 500.0, 90.0);
+    let from_behind = Camera {
+        yaw_degrees: 270.0,
+        ..from_the_front
+    };
+    assert_eq!(from_behind.eye_mm().map(f64::round), [0.0, -400.0, 0.0]);
+
+    let seen = render_offscreen(&sheet, &from_the_front, size)
+        .unwrap()
+        .image;
+    assert_eq!(
+        only_this_rectangle_shows(&seen, 35..65, 45..55, FACING),
+        Ok(()),
+        "the sheet seen from the front"
+    );
+    let hidden = render_offscreen(&sheet, &from_behind, size).unwrap().image;
+    assert_eq!(
+        only_this_rectangle_shows(&hidden, 0..0, 0..0, FACING),
+        Ok(()),
+        "back faces are not drawn, but the sheet seen from behind is in the picture"
+    );
+}
+
+/// A picture whose rows need padding comes back with every pixel in its
+/// place.
+///
+/// The adapter copies a picture out in rows padded to a multiple of 256
+/// bytes, which is 64 pixels. A row of 200 pixels is 800 bytes and is padded
+/// to 1,024; a row of 100 is 400 bytes, padded to 512. The pictures most
+/// tests here draw are 1,280 or 64 wide and need none.
+///
+/// The picture, by hand. A sheet faces Front at y = 100, from x = -700 to
+/// -200 and from z = 100 to 400. The eye is at (0, 700, 0) and looks level
+/// along -Y, taking in 90 degrees, so the sheet is 600 mm in front of it and
+/// the picture reaches 600 mm up and down from its middle.
+///
+/// - At 200 x 120 that is 60 pixels: 10 mm to the pixel. The world's +X is
+///   on the left, so the sheet is 200 to 700 mm right of the middle, columns
+///   120 to 169, and 100 to 400 mm above it, rows 20 to 49.
+/// - At 100 x 60 it is 20 mm to the pixel: columns 60 to 84, rows 10 to 24.
+///
+/// The sheet is off the middle both ways, so a picture that comes back
+/// sheared, shifted or mirrored shows it.
+///
+/// Why this fails if the padding is not skipped: each row then starts where
+/// the bytes of the one before it ended, 224 bytes short of its own start
+/// at 200 pixels, and the sheet comes back as a slanted smear.
+#[test]
+fn a_picture_whose_rows_need_padding_comes_back_with_every_pixel_in_place() {
+    let sheet = a_sheet_facing_front([-700.0, -200.0], 100.0, [100.0, 400.0]);
+    let camera = level_along_y(700.0, 700.0, 90.0);
+    for (width, height, columns, rows) in [(200, 120, 120..170, 20..50), (100, 60, 60..85, 10..25)]
+    {
+        let size = ImageSize { width, height };
+        let image = render_offscreen(&sheet, &camera, size).unwrap().image;
+        assert_eq!(
+            only_this_rectangle_shows(&image, columns, rows, FACING),
+            Ok(()),
+            "a picture of {width} x {height} read back from the adapter"
+        );
     }
 }
 
@@ -1047,6 +1409,35 @@ fn a_picture_with_no_pixels_or_too_many_is_an_error() {
     }
 }
 
+/// A picture may be exactly as long as the longest side that is allowed:
+/// 8,192 pixels is drawn, across and down.
+///
+/// The field of view is that of the shorter side, 2 pixels, so the box is
+/// about 2 pixels across in the middle of the long side and the ends of the
+/// picture are empty.
+#[test]
+fn a_picture_of_exactly_the_longest_side_is_drawn() {
+    let largest = ImageSize {
+        width: 8192,
+        height: 8192,
+    };
+    assert_eq!(check_size(largest, 8192), Ok(()));
+
+    let camera = Camera::home(BOX.0, BOX.1);
+    for (width, height) in [(8192, 2), (2, 8192)] {
+        let drawn = render_offscreen(&the_box(), &camera, ImageSize { width, height });
+        let image = match drawn {
+            Ok(rendered) => rendered.image,
+            Err(error) => panic!("a picture of {width} x {height} must be drawn: {error}"),
+        };
+        assert_eq!(image.rgba.len(), 8192 * 2 * 4);
+        let end = image.pixel(0, 0).unwrap();
+        let middle = image.pixel(width / 2, height / 2).unwrap();
+        assert!(close(end, BACKGROUND), "{width} x {height}: {end:?}");
+        assert!(!close(middle, BACKGROUND), "{width} x {height}: {middle:?}");
+    }
+}
+
 #[test]
 fn a_mesh_that_cannot_be_drawn_is_an_error() {
     let mut mesh = the_box();
@@ -1085,8 +1476,9 @@ fn a_camera_that_cannot_be_used_is_an_error() {
         .unwrap();
 }
 
-/// An error that the device raises comes back as a value. Without the error
-/// scopes in `guarded` the graphics library would panic here.
+/// An error that the device raises comes back as a value, and its message
+/// is one line. Without the error scopes in `guarded` the graphics library
+/// would panic here, and its own message for this error has seven lines.
 #[test]
 fn an_error_from_the_device_is_returned_and_does_not_panic() {
     let gpu = Headless::new().unwrap();
@@ -1114,6 +1506,11 @@ fn an_error_from_the_device_is_returned_and_does_not_panic() {
                 if !message.is_empty()
         ),
         "{error:?}"
+    );
+    let shown = error.to_string();
+    assert!(
+        !shown.contains('\n') && !shown.contains("  "),
+        "the message is not one line: {shown:?}"
     );
 }
 
@@ -1332,8 +1729,120 @@ fn a_texture_of_the_wrong_format_is_an_error() {
     );
 }
 
-/// A device that is lost, as when a driver restarts, never makes this crate
-/// panic and never yields a picture. `destroy` loses the device on purpose.
+/// A texture of the wrong kind is refused in this crate's words, before the
+/// device has to refuse it in its own: one of three dimensions, one with two
+/// layers, one with two mip levels, one with four samples per pixel, and one
+/// that was not made to be drawn into. The renderer still draws afterwards.
+#[test]
+fn a_texture_of_the_wrong_kind_is_refused_in_our_words() {
+    let gpu = Headless::new().unwrap();
+    let camera = Camera::home(BOX.0, BOX.1);
+    let mut renderer = SceneRenderer::new(&gpu.device, &gpu.queue).unwrap();
+    renderer.set_mesh(&the_box()).unwrap();
+
+    let drawn_into = wgpu::TextureUsages::RENDER_ATTACHMENT;
+    let texture = |dimension, layers, mip_level_count, sample_count, usage| {
+        guarded(&gpu.device, "making a texture for a test", || {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("test target of the wrong kind"),
+                size: wgpu::Extent3d {
+                    width: 64,
+                    height: 48,
+                    depth_or_array_layers: layers,
+                },
+                mip_level_count,
+                sample_count,
+                dimension,
+                format: TARGET_FORMAT,
+                usage,
+                view_formats: &[],
+            })
+        })
+        .unwrap()
+    };
+    let (flat, solid) = (wgpu::TextureDimension::D2, wgpu::TextureDimension::D3);
+    let cases = [
+        (
+            texture(solid, 2, 1, 1, drawn_into),
+            "it is 3-dimensional, and it must be 2-dimensional",
+        ),
+        (
+            texture(flat, 2, 1, 1, drawn_into),
+            "it has 2 layers, and it must have one",
+        ),
+        (
+            texture(flat, 1, 2, 1, drawn_into),
+            "it has 2 mip levels, and it must have one",
+        ),
+        (
+            texture(flat, 1, 1, 4, drawn_into),
+            "it has 4 samples per pixel, and it must have one: \
+             the samples are kept inside the renderer",
+        ),
+        (
+            texture(flat, 1, 1, 1, wgpu::TextureUsages::COPY_SRC),
+            "it was not made as a render attachment",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (texture, problem) in &cases {
+        let found = renderer.draw(&camera, texture);
+        if found != Err(RenderError::BadTarget((*problem).to_owned())) {
+            wrong.push(format!("wanted \"{problem}\", found {found:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+    renderer
+        .draw(&camera, &target(&gpu, 64, 48, TARGET_FORMAT))
+        .unwrap();
+}
+
+/// A mesh with more triangles than fit in one buffer on the device is
+/// refused by its number of triangles.
+///
+/// A corner is sent as six numbers of four bytes, 24 bytes, and a triangle
+/// as three corners, 72 bytes. The device here is asked to allow buffers of
+/// 4,096 bytes at most, in place of the 256 MiB every adapter allows, so
+/// that a small mesh meets the limit: 4,096 / 72 = 56.9, so 56 triangles
+/// fit. Four boxes are 48 triangles, 3,456 bytes, and are drawn. Five boxes
+/// are 60 triangles, 4,320 bytes, and are refused. The same sum for 256 MiB,
+/// 268,435,456 / 72, gives 3,728,270 triangles.
+///
+/// The picture is 16 x 16 so that reading it back, 16 rows padded to 256
+/// bytes, fits in a buffer of 4,096 bytes too.
+#[test]
+fn a_mesh_too_large_for_one_buffer_is_refused_by_its_triangle_count() {
+    let gpu = Headless::with_limits(|limits| wgpu::Limits {
+        max_buffer_size: 4096,
+        ..limits
+    })
+    .unwrap();
+    let boxes = |count: usize| (1..count).fold(the_box(), |all, _| together(all, &the_box()));
+    let camera = Camera::home(BOX.0, BOX.1);
+    let size = ImageSize {
+        width: 16,
+        height: 16,
+    };
+    let mut renderer = SceneRenderer::new(&gpu.device, &gpu.queue).unwrap();
+
+    renderer.set_mesh(&boxes(4)).unwrap();
+    let before = picture(&mut renderer, &camera, size).unwrap();
+    assert!(!close(before.pixel(8, 8).unwrap(), BACKGROUND));
+
+    assert_eq!(
+        renderer.set_mesh(&boxes(5)),
+        Err(RenderError::BadMesh(
+            "it has 60 triangles, and this graphics adapter draws at most 56 at once".to_owned()
+        ))
+    );
+    // The mesh that was set before stays.
+    assert!(picture(&mut renderer, &camera, size).unwrap() == before);
+}
+
+/// A device that is already lost when it is used, as after a driver has
+/// restarted, makes nothing here panic and never yields a picture. `destroy`
+/// loses the device on purpose.
 ///
 /// Drawing on a lost device may report nothing: the graphics library tells
 /// the device's owner about the loss through the device's lost callback, and
@@ -1343,8 +1852,12 @@ fn a_texture_of_the_wrong_format_is_an_error() {
 ///
 /// Before the map request in `read_back` was put inside an error scope, this
 /// test panicked inside the graphics library.
+///
+/// This is a loss before the wait in `read_back`. A device that is lost
+/// during that wait is another matter: wgpu 30 panics inside `Device::poll`,
+/// as the comment at the wait shows, and no test can produce that.
 #[test]
-fn a_lost_device_never_panics_and_never_yields_a_picture() {
+fn a_device_lost_before_the_wait_is_an_error_and_never_a_picture() {
     let gpu = Headless::new().unwrap();
     let camera = Camera::home(BOX.0, BOX.1);
     let texture = target(&gpu, 64, 48, TARGET_FORMAT);

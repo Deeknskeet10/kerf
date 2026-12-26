@@ -13,7 +13,6 @@ workspace = true
 [dependencies]
 bytemuck.workspace = true
 glam.workspace = true
-kerf-core.workspace = true
 kerf-geom.workspace = true
 pollster.workspace = true
 thiserror.workspace = true

@@ -5,9 +5,12 @@
 // The scene pass: solids, lit, one flat shade per face.
 //
 // Everything here is in linear light, where twice the number is twice the
-// light. The pass draws into a texture of an sRGB format, so the adapter
-// averages a pixel's samples in linear light too, and turns the result into
-// the values a screen holds once, when it stores them.
+// light. The pass draws into a texture of an sRGB format, which the adapter
+// turns into the values a screen holds once, when it stores them. The
+// drivers Kerf's tests have run on also average a pixel's samples as light
+// for such a texture. A driver may average the stored values instead, and
+// the test `a_half_covered_pixel_holds_half_the_light` fails on one that
+// does. `LIGHT_FORMAT` in `renderer.rs` says more.
 
 struct View {
     // Takes a point in the world, in millimetres, to clip space. Depth runs

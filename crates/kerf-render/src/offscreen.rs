@@ -78,8 +78,8 @@ pub struct Rendered {
 /// The mesh is in millimetres, each triangle counter-clockwise seen from
 /// outside. [`Camera::home`] gives the usual view of it. The picture is drawn
 /// by [`SceneRenderer`], the same code that draws the app's 3D view: lit,
-/// with a depth buffer and four samples per pixel averaged in linear light.
-/// No display is needed.
+/// with a depth buffer and four samples per pixel, which the adapter
+/// averages. No display is needed.
 ///
 /// The adapter is the one the graphics library picks when it is asked the
 /// way the app's window library asks it, so the app and the command line
@@ -212,6 +212,14 @@ impl Headless {
     /// window, so that both get the same adapter. [`render_offscreen`] says
     /// how the library picks.
     pub(crate) fn new() -> Result<Self, RenderError> {
+        Self::with_limits(|limits| limits)
+    }
+
+    /// [`Headless::new`], with the limits the device is asked for passed
+    /// through `adjust` first. A test asks for a small one to meet it.
+    pub(crate) fn with_limits(
+        adjust: impl FnOnce(wgpu::Limits) -> wgpu::Limits,
+    ) -> Result<Self, RenderError> {
         let instance = Self::instance();
         let adapter =
             pollster::block_on(
@@ -241,7 +249,7 @@ impl Headless {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("kerf offscreen"),
             required_features: wgpu::Features::empty(),
-            required_limits: limits,
+            required_limits: adjust(limits),
             ..Default::default()
         }))
         .map_err(|error| RenderError::NoDevice {
@@ -314,6 +322,32 @@ pub(crate) fn read_back(
     .map_err(failed)?;
 
     // Waiting for the copy's submission also runs the answer.
+    //
+    // A device that is lost while this waits does not come back as an error.
+    // In wgpu 30 `Device::poll` returns one only for a timeout or a wrong
+    // submission index and panics on anything else. From
+    // wgpu-30.0.2/src/backend/wgpu_core.rs, in `poll`:
+    //
+    //     Err(err) => {
+    //         if let Some(poll_error) = err.to_poll_error() {
+    //             return Err(poll_error);
+    //         }
+    //
+    //         self.context.handle_error_fatal(err, "Device::poll")
+    //     }
+    //
+    // where `handle_error_fatal` is
+    // `panic!("Error in {operation}: {f}", f = self.format_error(&cause))`,
+    // and from wgpu-core-30.0.2/src/device/life.rs, in `to_poll_error`:
+    //
+    //     WaitIdleError::Timeout => Some(wgt::PollError::Timeout),
+    //     &WaitIdleError::WrongSubmissionIndex(a, b) => {
+    //         Some(wgt::PollError::WrongSubmissionIndex(a, b))
+    //     }
+    //     _ => None,
+    //
+    // A device that was lost before this point is a typed error: the map
+    // request above fails inside its error scope.
     device
         .poll(wgpu::PollType::Wait {
             submission_index: Some(submission),

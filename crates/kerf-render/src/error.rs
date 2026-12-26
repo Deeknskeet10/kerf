@@ -21,9 +21,17 @@ pub(crate) fn one_line(message: &impl Display) -> String {
 
 /// Why a picture could not be drawn.
 ///
-/// Every failure of the graphics adapter ends up here, so the app and the
-/// command-line program can show it. Nothing in this crate panics on a
-/// machine without a usable adapter.
+/// What the graphics library reports as an error ends up here, so the app
+/// and the command-line program can show it: a machine with no usable
+/// adapter, an adapter that will not start, an error the device raises while
+/// drawing, and a device that was already lost when the picture was read
+/// back. Each of those has a test.
+///
+/// One failure does not end up here. A device that is lost while a picture
+/// is being read back, during the wait for the adapter, is fatal inside
+/// wgpu 30: the library panics before this crate is told, and no test can
+/// produce it. The comment at that wait in `offscreen.rs` quotes the
+/// library's lines.
 ///
 /// The messages from the graphics library are kept as text. That keeps its
 /// types out of this crate's interface, which `kerf-cli` uses without naming
@@ -74,4 +82,25 @@ pub enum RenderError {
     /// The picture was drawn but could not be brought back from the adapter.
     #[error("the picture could not be read back from the graphics adapter: {0}")]
     ReadBack(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A message laid out as the graphics library lays its own out, over
+    /// several lines with blank ones and indents, comes out as one line
+    /// with one space between words.
+    #[test]
+    fn a_message_of_several_lines_becomes_one_line() {
+        let from_the_library = "Validation Error\n\nCaused by:\n  In Device::create_texture, \
+                                label = 'too large'\n    Dimension X value 100000 exceeds the \
+                                limit of 8192\n";
+        assert_eq!(from_the_library.lines().count(), 5);
+        assert_eq!(
+            one_line(&from_the_library),
+            "Validation Error Caused by: In Device::create_texture, label = 'too large' \
+             Dimension X value 100000 exceeds the limit of 8192"
+        );
+    }
 }

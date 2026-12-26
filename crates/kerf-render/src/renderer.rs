@@ -23,8 +23,17 @@ pub const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The format the picture is drawn and averaged in. The adapter treats what
 /// is written to it as linear light and stores it as a screen holds it, and
-/// goes the other way when it reads. So a pixel's samples are averaged as
-/// light, not as bytes.
+/// goes the other way when it reads.
+///
+/// Whether the adapter then averages a pixel's samples as light or as the
+/// stored bytes is up to its driver: the Vulkan specification asks for
+/// light and does not require it. The drivers Kerf's tests have run on
+/// average as light: Mesa's Intel driver through Vulkan and through OpenGL,
+/// and Mesa's software Vulkan driver. A driver that averaged bytes would
+/// draw edges too dark, and `a_half_covered_pixel_holds_half_the_light`
+/// fails on it: that test draws in this format through the whole pipeline
+/// and wants byte 188 where such a driver gives 128.
+/// `averaging_bytes_fails_the_check_above` plants that fault to show it.
 const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// 32-bit float depth. Every adapter can draw into it with four samples.
@@ -90,6 +99,9 @@ impl PassSetup {
 /// Without this, the graphics library's answer to an error is to panic. An
 /// error scope catches one kind of error, so there are three, and they have
 /// to be closed innermost first.
+///
+/// Only the validation scope has a test. An out-of-memory or an internal
+/// error cannot be raised on purpose on a real adapter.
 pub(crate) fn guarded<T>(
     device: &wgpu::Device,
     doing: &'static str,
@@ -221,8 +233,9 @@ impl Attachments {
 /// often as the view is turned, without sending it again.
 ///
 /// The picture is drawn with a depth buffer and four samples per pixel. The
-/// samples are averaged in linear light, and the texture that is handed over
-/// receives the result as a screen holds it.
+/// adapter averages the samples, as linear light on every driver Kerf's
+/// tests have run on, and the texture that is handed over receives the
+/// result as a screen holds it.
 pub struct SceneRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -384,7 +397,8 @@ impl SceneRenderer {
     ///
     /// # Errors
     ///
-    /// Returns [`RenderError::BadMesh`] if the mesh cannot be drawn, and
+    /// Returns [`RenderError::BadMesh`] if the mesh cannot be drawn or has
+    /// more triangles than fit in one buffer on the device, and
     /// [`RenderError::Gpu`] if the device reports an error. The mesh that
     /// was set before stays in either case.
     pub fn set_mesh(&mut self, mesh: &Mesh) -> Result<(), RenderError> {
@@ -409,6 +423,18 @@ impl SceneRenderer {
             ))
         })?;
         let bytes: &[u8] = bytemuck::cast_slice(&ready.corners);
+        // The whole mesh goes into one buffer, and the device says how large
+        // a buffer may be: 256 MiB unless its owner asked for another limit,
+        // which is 3,728,270 triangles of 72 bytes. The device would refuse
+        // a larger one in words about buffers; this says it in triangles.
+        let largest = self.device.limits().max_buffer_size;
+        if bytes.len() as wgpu::BufferAddress > largest {
+            let fit = largest / (3 * size_of::<Corner>() as wgpu::BufferAddress);
+            return Err(RenderError::BadMesh(format!(
+                "it has {triangles} triangles, and this graphics adapter draws at most {fit} \
+                 at once"
+            )));
+        }
         let corners = guarded(&self.device, "sending the solid to the adapter", || {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("kerf scene corners"),
@@ -430,17 +456,24 @@ impl SceneRenderer {
     /// Draws the mesh that was set, seen from `camera`, into `target`,
     /// replacing everything in it.
     ///
-    /// `target` must be on the device this renderer was made on, have the
-    /// format [`TARGET_FORMAT`] and one sample per pixel, and be usable as a
-    /// render attachment. Its size is the picture's size, and the camera's
-    /// view is fitted to its shape. The drawing is submitted before this
-    /// returns; the adapter may finish it later.
+    /// `target` must be on the device this renderer was made on. It must be
+    /// a texture of two dimensions with one layer and one mip level, have
+    /// the format [`TARGET_FORMAT`] and one sample per pixel, and be usable
+    /// as a render attachment. Its size is the picture's size, and the
+    /// camera's view is fitted to its shape. The drawing is submitted before
+    /// this returns; the adapter may finish it later.
     ///
     /// # Errors
     ///
-    /// Returns [`RenderError::BadTarget`] if `target` is not as described,
+    /// Returns [`RenderError::BadTarget`] if `target` is not of that kind,
     /// [`RenderError::BadCamera`] if the camera's numbers give no picture,
-    /// and [`RenderError::Gpu`] if the device reports an error.
+    /// and [`RenderError::Gpu`] if the device reports an error, as it does
+    /// for a texture on another device.
+    ///
+    /// # Panics
+    ///
+    /// A texture made by another instance of the graphics library cannot be
+    /// told from one of this device's, and the library panics on it.
     ///
     /// A device that is lost, as when a driver restarts, reports nothing
     /// here. The graphics library tells the device's owner through the
@@ -653,7 +686,26 @@ fn build_finish(device: &wgpu::Device) -> Finish {
 /// Says what is wrong with a texture before the device has to. Its message
 /// would be about attachments and pipelines; this one is about the texture.
 fn check_target(target: &wgpu::Texture) -> Result<(), RenderError> {
-    let problem = if target.format() != TARGET_FORMAT {
+    let dimensions = match target.dimension() {
+        wgpu::TextureDimension::D1 => 1,
+        wgpu::TextureDimension::D2 => 2,
+        wgpu::TextureDimension::D3 => 3,
+    };
+    // The shape first: in a texture of three dimensions the layers are its
+    // depth.
+    let problem = if dimensions != 2 {
+        format!("it is {dimensions}-dimensional, and it must be 2-dimensional")
+    } else if target.depth_or_array_layers() != 1 {
+        format!(
+            "it has {} layers, and it must have one",
+            target.depth_or_array_layers()
+        )
+    } else if target.mip_level_count() != 1 {
+        format!(
+            "it has {} mip levels, and it must have one",
+            target.mip_level_count()
+        )
+    } else if target.format() != TARGET_FORMAT {
         format!(
             "its format is {:?}, and it must be {TARGET_FORMAT:?}",
             target.format()

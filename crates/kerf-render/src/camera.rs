@@ -115,7 +115,7 @@ impl Camera {
         } else if !(self.distance_mm.is_finite() && self.distance_mm > 0.0) {
             format!(
                 "its distance is {} mm, and it must be more than 0",
-                self.distance_mm
+                brief(self.distance_mm)
             )
         } else if !(self.yaw_degrees.is_finite() && self.pitch_degrees.is_finite()) {
             format!(
@@ -125,7 +125,7 @@ impl Camera {
         } else if !(self.field_of_view_degrees > 0.0 && self.field_of_view_degrees < 180.0) {
             format!(
                 "its field of view is {} degrees, and it must be more than 0 and less than 180",
-                self.field_of_view_degrees
+                brief(self.field_of_view_degrees)
             )
         } else {
             return Ok(());
@@ -211,15 +211,19 @@ impl Camera {
 
         let clip_from_world = clip_from_camera * camera_from_world;
         // The adapter gets 32-bit numbers. A camera a long way out, or a
-        // very narrow view, can overflow them.
+        // very narrow view, can overflow them. Any of the three numbers
+        // named here can be the cause.
         if !clip_from_world
             .to_cols_array()
             .iter()
             .all(|value| (*value as f32).is_finite())
         {
+            let [x, y, z] = self.target_mm.map(brief);
             return Err(RenderError::BadCamera(format!(
-                "its numbers are too large to draw with: distance {} mm, target {:?}",
-                self.distance_mm, self.target_mm
+                "its numbers are too large to draw with: distance {} mm, target [{x}, {y}, {z}] \
+                 mm, field of view {} degrees",
+                brief(self.distance_mm),
+                brief(self.field_of_view_degrees)
             )));
         }
 
@@ -228,6 +232,18 @@ impl Camera {
             clip_from_world,
             toward_light: frame.right * right + frame.up * up + frame.back * back,
         })
+    }
+}
+
+/// A number for a message. A very large or a very small one is written with
+/// an exponent, as 1e300, so that the message stays one short line: written
+/// out in full that number has 301 digits.
+fn brief(value: f64) -> String {
+    let size = value.abs();
+    if size >= 1e9 || (size > 0.0 && size < 1e-3) {
+        format!("{value:e}")
+    } else {
+        format!("{value}")
     }
 }
 
@@ -581,6 +597,29 @@ mod tests {
             "{near} to {far}"
         );
 
+        // A ball off to one side. The eye is at (0, 1000, 0) and looks level
+        // along -Y. The ball is about (-2000, 0, 0) with a radius of 100, so
+        // its middle is 1,000 in front of the eye; the 2,000 to the side
+        // does not count. Nearest: 900 x 0.99 = 891. Farthest: 1,100 x 1.01
+        // = 1,111. The straight line from the eye to the ball's middle is
+        // 2,236 long, and a span worked from that would leave the ball out.
+        let level = Camera {
+            target_mm: [0.0, 0.0, 0.0],
+            distance_mm: 1000.0,
+            yaw_degrees: 90.0,
+            pitch_degrees: 0.0,
+            field_of_view_degrees: 35.0,
+        };
+        let to_one_side = Ball {
+            centre: DVec3::new(-2000.0, 0.0, 0.0),
+            radius: 100.0,
+        };
+        let (near, far) = level.depths(Some(to_one_side));
+        assert!(
+            close(near, 891.0, 1e-6) && close(far, 1111.0, 1e-6),
+            "a ball to one side: {near} to {far}"
+        );
+
         // Nothing to draw: any span, as long as it is one.
         let (near, far) = camera.depths(None);
         assert!(near > 0.0 && far > near);
@@ -684,6 +723,22 @@ mod tests {
                 },
                 "its field of view is NaN degrees",
             ),
+            // The lower end of the field of view: none at all, and less
+            // than none.
+            (
+                Camera {
+                    field_of_view_degrees: 0.0,
+                    ..home
+                },
+                "its field of view is 0 degrees",
+            ),
+            (
+                Camera {
+                    field_of_view_degrees: -35.0,
+                    ..home
+                },
+                "its field of view is -35 degrees",
+            ),
             (
                 Camera {
                     distance_mm: 1e300,
@@ -693,10 +748,10 @@ mod tests {
             ),
         ];
         for (camera, expected) in cases {
-            let error = camera.sight(1280, 720, None).unwrap_err();
+            let found = camera.sight(1280, 720, None);
             assert!(
-                matches!(&error, RenderError::BadCamera(message) if message.starts_with(expected)),
-                "{error}"
+                matches!(&found, Err(RenderError::BadCamera(message)) if message.starts_with(expected)),
+                "a camera that must be refused with \"{expected}\" gave {found:?}"
             );
         }
         // The home view of a box with a corner that is not a number is such
@@ -706,5 +761,67 @@ mod tests {
             broken.sight(1280, 720, None),
             Err(RenderError::BadCamera(_))
         ));
+    }
+
+    /// A message is shown in a status line, so it never writes a huge or a
+    /// tiny number out in full: 1e300 has 301 digits that way. And the
+    /// message about numbers too large to draw with names all three numbers
+    /// that can be the cause, the field of view among them: one of 1e-40
+    /// degrees overflows with a distance and a target that are fine.
+    #[test]
+    fn a_message_about_a_huge_number_is_one_short_line() {
+        let plain = Camera {
+            target_mm: [0.0, 0.0, 0.0],
+            distance_mm: 1000.0,
+            yaw_degrees: 0.0,
+            pitch_degrees: 0.0,
+            field_of_view_degrees: 35.0,
+        };
+        let cases = [
+            (
+                Camera {
+                    distance_mm: 1e300,
+                    ..plain
+                },
+                "its numbers are too large to draw with: distance 1e300 mm, target [0, 0, 0] mm, \
+                 field of view 35 degrees",
+            ),
+            (
+                Camera {
+                    target_mm: [0.0, -2.5e200, 0.0],
+                    ..plain
+                },
+                "its numbers are too large to draw with: distance 1000 mm, target [0, -2.5e200, \
+                 0] mm, field of view 35 degrees",
+            ),
+            (
+                Camera {
+                    field_of_view_degrees: 1e-40,
+                    ..plain
+                },
+                "its numbers are too large to draw with: distance 1000 mm, target [0, 0, 0] mm, \
+                 field of view 1e-40 degrees",
+            ),
+            (
+                Camera {
+                    distance_mm: -1e300,
+                    ..plain
+                },
+                "its distance is -1e300 mm, and it must be more than 0",
+            ),
+            (
+                Camera {
+                    field_of_view_degrees: 1e300,
+                    ..plain
+                },
+                "its field of view is 1e300 degrees, and it must be more than 0 and less than 180",
+            ),
+        ];
+        for (camera, expected) in cases {
+            assert_eq!(
+                camera.sight(1280, 720, None),
+                Err(RenderError::BadCamera(expected.to_owned()))
+            );
+        }
     }
 }
