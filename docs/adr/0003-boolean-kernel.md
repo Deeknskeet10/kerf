@@ -1,6 +1,6 @@
 # 0003. The boolean kernel
 
-Status: decided by the user on 2026-12-23. Milestone 0's kernel test (plan section 6, spike A) confirms it or brings it back to the user. The result is added below when the test has run.
+Status: accepted. The user chose Manifold on 2026-12-23 and kept it on 2026-12-24 after the first test run. The rerun under the amended rule and an independent attack on that rerun, both below, found no fault in Manifold. What the test cannot show is listed with them.
 
 ## Context
 
@@ -50,4 +50,39 @@ Limits fixed while building the test, in `kerf-geom`: a tree may be 128 levels d
 
 Consequence already known, whatever is decided: **Kerf must not count the pieces of a part from a mesh's shells** where pieces could touch along an edge only. A feature that asks "is this part in two pieces" needs its own answer.
 
-Decision pending.
+## The user's decision after the first run
+
+On 2026-12-24 the user was shown the result above with three options and chose: "Let's stick with your recommendation, keep Manifold and fix the test." The rule was amended in seven points, written into `docs/milestone-0-plan.md` section 6A before the rerun: the body count is judged under the pairing the mesh itself shows at a four-way edge; where the wood is and the surface area are checked; a third corpus holds closed hollows and contacts along an edge or at a corner only; and the sweep takes its float steps after the move.
+
+## Result of the rerun
+
+Run on 2026-12-24 at commit `943f51d` with `just spike-kernels`. Three full runs, one by the author, one from a clean copy and one on mains power, gave the same table apart from its timing rows. All nine conditions print yes and the command exits 0.
+
+- **Corpus 1**, 1,000 sequences, both forms: Manifold is clean on 8,000 of 8,000 states in each form, with 0 of 4,805,400 cell centres on the wrong side and the surface area inside the rule on every state.
+- **Corpus 3**, 200 sequences built to leave hollows and edge and corner contacts, both forms: Manifold is clean on 1,600 of 1,600 states in each form. 800 states have a four-way edge, and on every one the shell count is the reference's under the mesh's own pairing.
+- **Corpus 2**, slanted prisms, kernel against kernel: 3,200 of 3,200 states agree, and no tested point is on the wrong side.
+- **Sweep:** Manifold inside the bound on 3,298 of 3,298 rows, 136 of them float steps taken 10 m from the origin.
+- **Repeatability:** the same bits on 22,400 of 22,400 evaluations.
+- **Time**, Manifold, a whole tree of eight cuts, 2,000 evaluations on mains power: median about 1.0 to 1.2 ms and 95th centile 2.3 to 2.7 ms, against the SPEC's 5 ms. The largest single evaluation was 5.9 ms all at once and 6.5 ms one cut at a time, and 3 of 2,000 took 5 ms or more either way.
+- **`boolmesh`**, the second kernel: not clean on 8 states of corpus 1 and 28 of corpus 3, each time a doubled sheet of no thickness that the area check sees, and outside the sweep's bound on 86 rows. The plan says a `boolmesh` failure alone does not stop the milestone.
+
+## What an independent attack on the rerun found
+
+Six reports on 2026-12-25: three examiners and three challengers, each working from its own copy with its own code. Their reports are kept outside the repository with the milestone's evidence.
+
+**Manifold's result stands.** Two recounts that share no code with the test (their own reference, shell splitter, winding number and a square-by-square cover test) agree with Manifold on every state of corpus 1 and corpus 3. Manifold is also clean on 2,000 further sequences of corpus 1 and on 1,000 to 1,800 further sequences of corpus 3 from the same generators, and on points 1e-6 mm inside every cell face and corner. Nothing was loosened between the two runs: the seed, the volume rule, the watchdog, the sweep's bound and the corpus sizes are what they were.
+
+**The test is weaker than its table suggests, in ways that did not hide a fault this time:**
+
+- **"The two kernels agree" depends on a reading.** The test counts a state as agreeing when class, soundness, shells and volume agree. It does not ask for the new area and position rules there. With area included, the 36 `boolmesh` states above disagree, two of the nine lines print NO and the command exits 1, through `boolmesh` alone. On later sequences of the same generators the kernels disagree even on the test's own reading, again through `boolmesh`. So the second opinion is weaker than hoped, and the two "agree" lines say less than they seem to.
+- **The position check sees only large displacements.** It tests one point at the centre of each cell, and cells can be tens of millimetres long. A result moved bodily by 0.1 mm, and on some states by 25 mm, is called clean; so is a wrong solid made by moving one cut by 0.1 mm, on about one case in six. The recounts used points near every cell face and corner, which see a move of 0.001 mm on every state, and found Manifold right.
+- **The test's own tests do not hold it.** 23 of 43 single-line weakenings of the judge pass the harness's tests, among them every step from a named fault to exit status 1. In the real command the planted faults were named and gave exit status 1.
+- **Smaller points:** a right mesh with a zero-area triangle along a face diagonal can be failed (Manifold returns no such triangle on any state); the timing rows count the smaller of two runs, which the plan does not say; two totals in the table count each point once for each kernel.
+
+**One thing about Manifold itself, reported by one challenger and not rerun by anyone else:** a union of several boxes that meet along a four-way edge can come back with a doubled sheet, with the volume right and the mesh closed (20 of 1,600 states of corpus 3 when each state is asked for as one union of its cells). No corpus builds a part that way, and Kerf's parts are a blank with cuts removed.
+
+## Consequences of the test
+
+- **Manifold is the default kernel** and `boolmesh` stays as a test-only second kernel. Its disagreements are reported, not treated as Manifold's.
+- **Kerf must not count the pieces of a part from a mesh's shells**, and must not take a mesh's surface area as exact, where pieces or hollows could touch along an edge only.
+- **The comparison harness is evidence for this decision, not a regression test to lean on.** `just check` runs its first 50 sequences, which fail if a kernel misbehaves and not if the judge is lenient. If the kernel or its version changes, strengthen the position check first (points near every cell face and corner, as corpus 2 already has) and add tests that carry a planted fault through to the exit status.

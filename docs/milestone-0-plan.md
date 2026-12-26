@@ -144,6 +144,8 @@ Outcomes:
 
 The FreeCAD check is run by `just spike-step` on this machine and at the end of every later milestone. It is not part of `nix flake check`, so a 7.1 GiB download cannot fail the Linux CI job for a reason that has nothing to do with the code.
 
+**Result, 2026-12-25.** Fail, on "the program aborts on accepted input": the pinned OpenCASCADE build crashes on some accepted parts. The plan's own two files pass. The result, the user's decisions and the work that is deferred are in `docs/adr/0004-step-route.md`.
+
 ### C. Offscreen rendering with a software Vulkan driver
 
 - 1280 x 720, 4x anti-aliasing, a depth buffer, core `wgpu` features and default limits only. The adapter's name, backend and type are printed.
