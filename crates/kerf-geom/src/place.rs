@@ -149,6 +149,31 @@ pub(crate) fn nearest_nm(nm: f64) -> Option<Length> {
     Some(Length::from_nm(whole))
 }
 
+/// Float millimetres as a length: the nearest whole nanometre, a half going
+/// away from zero.
+///
+/// This is the way back from the pointer to the document. Where the
+/// pointer's ray meets the ground or a face is worked out in float
+/// millimetres, and a document holds whole nanometres. The caller rounds
+/// the answer to the step a drag moves in (`kerf_core::units::round_to`).
+///
+/// `None` if `mm` is not a number or does not fit in 64 bits of nanometres.
+#[must_use]
+pub fn length_from_mm(mm: f64) -> Option<Length> {
+    nearest_nm(mm * 1e6)
+}
+
+/// A point in float millimetres as a point of the document: each of the
+/// three through [`length_from_mm`].
+#[must_use]
+pub fn point_from_mm(mm: [f64; 3]) -> Option<Point3> {
+    Some(Point3::new(
+        length_from_mm(mm[0])?,
+        length_from_mm(mm[1])?,
+        length_from_mm(mm[2])?,
+    ))
+}
+
 /// The placement after a turn of any angle about the world axis `about`,
 /// through the point `pivot`.
 ///
@@ -217,6 +242,32 @@ mod tests {
     /// 1.4142135623730951 / 2 = 0.7071067811865476, which the standard
     /// library has as one over the square root of 2.
     const COS_45: f64 = std::f64::consts::FRAC_1_SQRT_2;
+
+    /// 28 1/2 in is 723.9 mm, which is 723,900,000 nm. 0.4 nm is nearer to
+    /// nothing and 0.6 nm is nearer to one. What is not a number, or is too
+    /// far for 64 bits (10^19 mm is 10^25 nm), has no length.
+    #[test]
+    fn float_millimetres_come_back_as_the_nearest_nanometre() {
+        assert_eq!(length_from_mm(723.9), Some(Length::from_nm(723_900_000)));
+        assert_eq!(length_from_mm(-38.1), Some(Length::from_nm(-38_100_000)));
+        assert_eq!(length_from_mm(0.000_000_4), Some(Length::from_nm(0)));
+        assert_eq!(length_from_mm(0.000_000_6), Some(Length::from_nm(1)));
+        assert_eq!(length_from_mm(-0.000_000_6), Some(Length::from_nm(-1)));
+        assert_eq!(length_from_mm(f64::NAN), None);
+        assert_eq!(length_from_mm(f64::INFINITY), None);
+        assert_eq!(length_from_mm(1e19), None);
+
+        // A point on the 1/64 in grid goes out to millimetres and comes
+        // back as itself: 28 1/2 in, -1 1/2 in and 3/4 in.
+        let exact = Point3::new(
+            Length::from_nm(723_900_000),
+            Length::from_nm(-38_100_000),
+            Length::from_nm(19_050_000),
+        );
+        assert_eq!(point_mm(exact), [723.9, -38.1, 19.05]);
+        assert_eq!(point_from_mm(point_mm(exact)), Some(exact));
+        assert_eq!(point_from_mm([0.0, f64::NAN, 0.0]), None);
+    }
 
     fn degrees(degrees: i32) -> Angle {
         Angle::from_degrees(degrees)

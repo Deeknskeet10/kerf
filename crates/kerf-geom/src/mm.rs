@@ -133,8 +133,10 @@ fn mm(length: Length) -> f64 {
     nm / 1e6
 }
 
-/// A point in millimetres: each of its three lengths through [`mm`].
-pub(crate) fn point_mm(point: Point3) -> [f64; 3] {
+/// A point of the document in float millimetres, for drawing and for the
+/// pointer's arithmetic. [`crate::point_from_mm`] is the way back.
+#[must_use]
+pub fn point_mm(point: Point3) -> [f64; 3] {
     [mm(point.x), mm(point.y), mm(point.z)]
 }
 
