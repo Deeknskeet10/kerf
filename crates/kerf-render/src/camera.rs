@@ -229,10 +229,15 @@ impl Camera {
             )));
         }
 
+        // The size of one pixel at a depth of one: the shorter side takes in
+        // twice `half` over its pixels.
+        let pixel = 2.0 * half / f64::from(width.min(height).max(1));
+
         let [right, up, back] = TOWARD_LIGHT;
         Ok(Sight {
             clip_from_world,
             toward_light: frame.right * right + frame.up * up + frame.back * back,
+            depth_per_pixel: near * far / (far - near) * pixel,
         })
     }
 }
@@ -269,6 +274,16 @@ pub(crate) struct Sight {
     pub(crate) clip_from_world: DMat4,
     /// The direction towards the light, in the world, of length one.
     pub(crate) toward_light: DVec3,
+    /// What to take from a point's depth in clip space, before the divide,
+    /// to draw it as if it were one pixel nearer the eye: at its distance
+    /// divided by one plus the size of a pixel at a depth of one. It is the
+    /// same number for every point, near or far.
+    ///
+    /// A line that lies on a face is drawn a few of these nearer than the
+    /// face, so that the face cannot hide it by a rounding error. Counted in
+    /// pixels, the nudge is as large on the screen at any distance: a line
+    /// can only show through something thinner than those few pixels.
+    pub(crate) depth_per_pixel: f64,
 }
 
 impl Sight {
@@ -632,6 +647,53 @@ mod tests {
         };
         let (near, far) = camera.depths(Some(behind));
         assert!(near > 0.0 && far > near);
+    }
+
+    /// The depth of one pixel, by hand for the home view of the tall box in
+    /// a picture of 1,280 x 720.
+    ///
+    /// - The depths drawn are 800.0088 to 1,430.2805 (worked out above), so
+    ///   nearest times farthest over their difference is 800.0088 x
+    ///   1,430.2805 / 630.2717 = 1,144,237.0 / 630.2717 = 1,815.466.
+    /// - A pixel at a depth of one: the shorter side takes in 2 x tan 17.5
+    ///   degrees = 0.6305976 over 720 pixels, so 0.000875830.
+    /// - Together: 1,815.466 x 0.000875830 = 1.59004.
+    ///
+    /// And what it means: taking `k` of these from a point's depth before
+    /// the divide gives the depth of the point on the same line of sight at
+    /// its distance divided by 1 + `k` pixels. That is checked for points
+    /// near and far, without hand numbers: it is an identity.
+    #[test]
+    fn the_depth_of_a_pixel_moves_a_point_towards_the_eye() {
+        let camera = Camera::home(TALL.0, TALL.1);
+        let sight = camera.sight(1280, 720, Some(ball_of(TALL))).unwrap();
+        assert!(
+            close(sight.depth_per_pixel, 1.59004, 1e-4),
+            "{}",
+            sight.depth_per_pixel
+        );
+
+        // In a tall picture the shorter side is the width, and the number
+        // is the same: 720 pixels take in the same angle.
+        let tall = camera.sight(720, 1280, Some(ball_of(TALL))).unwrap();
+        assert!(close(tall.depth_per_pixel, sight.depth_per_pixel, 1e-12));
+
+        let eye = DVec3::from_array(camera.eye_mm());
+        let pixel = 2.0 * 17.5_f64.to_radians().tan() / 720.0;
+        assert!(close(pixel, 0.000_875_830, 1e-9), "{pixel}");
+        for corner in corners_of(TALL) {
+            let corner = DVec3::from_array(corner);
+            for pixels in [1.0, 2.5, -3.0] {
+                let clip = sight.clip_from_world * corner.extend(1.0);
+                let nudged = (clip.z - pixels * sight.depth_per_pixel) / clip.w;
+                let nearer = eye + (corner - eye) / (1.0 + pixels * pixel);
+                let depth = sight.clip_from_world.project_point3(nearer).z;
+                assert!(
+                    close(nudged, depth, 1e-9),
+                    "{corner:?} by {pixels} pixels: {nudged} and {depth}"
+                );
+            }
+        }
     }
 
     /// The light comes over the viewer's right shoulder, and in the home

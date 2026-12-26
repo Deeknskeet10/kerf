@@ -5,22 +5,41 @@
 //! The wgpu viewport, picking and offscreen rendering.
 //!
 //! This crate draws into a texture it is given, or offscreen, and knows
-//! nothing about windows or egui.
+//! nothing about windows, egui or the document. It is handed meshes, where
+//! they stand, and colours.
 //!
-//! There are two ways in, and they run the same drawing code:
+//! What is drawn is a [`Scene`]: a list of [`Item`]s, each a mesh from
+//! `kerf-geom` with a placement, a colour, a [`Look`] (solid or ghost) and a
+//! [`Mark`] (hovered, selected or neither), and an optional [`Ground`] grid.
+//! Solid items get dark lines along their edges, so that two faces of one
+//! shade, or two parts of one wood, are told apart.
 //!
-//! - [`SceneRenderer`] draws on a device that the caller owns. The mesh is
-//!   handed over once with [`SceneRenderer::set_mesh`]; after that
-//!   [`SceneRenderer::draw`] draws it from any [`Camera`] into a texture. The
-//!   app uses it on the device it shares with egui.
-//! - [`render_offscreen`] finds an adapter itself, draws with no window and
-//!   returns the pixels. Its signature names no GPU type, so `kerf-cli` can
-//!   call it and write the PNG.
+//! There are two ways to draw, and they run the same drawing code:
+//!
+//! - [`SceneRenderer`] draws on a device that the caller owns. The scene is
+//!   handed over with [`SceneRenderer::set_scene`], which sends each mesh to
+//!   the adapter once; after that [`SceneRenderer::draw`] draws it from any
+//!   [`Camera`] into a texture. The app uses it on the device it shares with
+//!   egui.
+//! - [`render_scene_offscreen`] finds an adapter itself, draws with no
+//!   window and returns the pixels. Its signature names no GPU type, so
+//!   `kerf-cli` can call it and write the PNG.
+//!
+//! [`render_offscreen`] and [`SceneRenderer::set_mesh`] are the plain way
+//! in: one mesh in one colour, with no edge lines and no grid. That picture
+//! is held against a reference image and does not change.
 //!
 //! A [`Camera`] is plain numbers: a target, a distance, two angles and a
-//! field of view. [`Camera::home`] gives the usual view of a box. The light
-//! is fixed to the camera, and the nearest and farthest depths are worked
-//! out here, so there is nothing else for a caller to set.
+//! field of view. [`Camera::home`] gives the usual view of a box, and
+//! [`Camera::panned`] and [`Camera::zoomed`] move it as the pointer asks.
+//! The light is fixed to the camera, and the nearest and farthest depths are
+//! worked out here, so there is nothing else for a caller to set.
+//!
+//! Finding what is under the pointer needs no adapter. [`Camera::ray`] gives
+//! the line of sight through a pixel as a [`Ray`], [`Scene::pick`] follows
+//! it to the nearest item and reports a [`Hit`], and [`Ray::meets_plane`]
+//! follows it to the ground or to a face. [`Camera::project`] goes the other
+//! way, from a point of the world to its pixel.
 //!
 //! A mesh arrives in floating-point millimetres from `kerf-geom`. Nothing
 //! here stores a length.
@@ -44,7 +63,7 @@ mod test_shapes;
 pub use adapter::{AdapterReport, Backend, DeviceType};
 pub use camera::Camera;
 pub use error::RenderError;
-pub use offscreen::{Image, ImageSize, Rendered, render_offscreen};
+pub use offscreen::{Image, ImageSize, Rendered, render_offscreen, render_scene_offscreen};
 pub use pick::{Hit, Ray};
 pub use renderer::{SceneRenderer, TARGET_FORMAT};
 pub use scene::{Ground, Item, Look, Mark, Scene};

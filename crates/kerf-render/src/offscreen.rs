@@ -11,7 +11,8 @@ use kerf_geom::Mesh;
 
 use crate::drawable::drawable;
 use crate::error::one_line;
-use crate::renderer::{PassSetup, SceneRenderer, TARGET_FORMAT, guarded};
+use crate::renderer::{PassSetup, Plan, SceneRenderer, TARGET_FORMAT, guarded};
+use crate::scene::Scene;
 use crate::{AdapterReport, Camera, RenderError};
 
 /// How long to wait for the adapter to hand a finished picture back before
@@ -73,7 +74,49 @@ pub struct Rendered {
     pub adapter: AdapterReport,
 }
 
-/// Draws `mesh`, seen from `camera`, with no window and returns the pixels.
+/// Draws `scene`, seen from `camera`, with no window and returns the pixels.
+///
+/// The picture is the one [`SceneRenderer::set_scene`] and
+/// [`SceneRenderer::draw`] give the app: items in their colours with edge
+/// lines, ghosts, marks and the ground grid. [`Scene::bounds_mm`] gives the
+/// box that [`Camera::home`] frames. No display is needed, and the adapter
+/// is picked as [`render_offscreen`] says.
+///
+/// An empty scene is fine: its picture is the background, and the grid if
+/// one is asked for.
+///
+/// # Errors
+///
+/// Returns a [`RenderError`] if the size is zero or too large, if the camera
+/// or the scene cannot be drawn, if there is no adapter or it will not start,
+/// if the adapter reports an error, or if the picture cannot be read back.
+pub fn render_scene_offscreen(
+    scene: &Scene,
+    camera: &Camera,
+    size: ImageSize,
+) -> Result<Rendered, RenderError> {
+    // Whatever can be refused without an adapter is refused first, so that
+    // a mistake in what was asked for is reported as that mistake on any
+    // machine. Nothing is on the adapter yet, so every mesh is made ready.
+    check_size(size, LARGEST_SIDE)?;
+    camera.sight(size.width, size.height, None)?;
+    let plan = Plan::new(scene, &|_| None, None)?;
+
+    let gpu = Headless::new()?;
+    let mut renderer = SceneRenderer::new(&gpu.device, &gpu.queue)?;
+    renderer.set_plan(plan)?;
+    let image = picture(&mut renderer, camera, size)?;
+    Ok(Rendered {
+        image,
+        adapter: gpu.adapter,
+    })
+}
+
+/// Draws `mesh` alone, seen from `camera`, with no window and returns the
+/// pixels: the plain picture of one part in one colour, with no edge lines
+/// and no grid, as [`SceneRenderer::set_mesh`] draws it. This is the
+/// picture that is held against a reference image, and it does not change.
+/// [`render_scene_offscreen`] draws everything else.
 ///
 /// The mesh is in millimetres, each triangle counter-clockwise seen from
 /// outside. [`Camera::home`] gives the usual view of it. The picture is drawn
@@ -134,7 +177,7 @@ pub(crate) fn render_with(
 
     let gpu = Headless::new()?;
     let mut renderer = SceneRenderer::with_setup(&gpu.device, &gpu.queue, setup)?;
-    renderer.set_drawable(&ready, mesh.triangles.len())?;
+    renderer.set_drawable(&ready)?;
     let image = picture(&mut renderer, camera, size)?;
     Ok(Rendered {
         image,

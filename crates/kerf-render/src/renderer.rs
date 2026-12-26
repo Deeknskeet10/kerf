@@ -2,16 +2,28 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Drawing a solid into a texture, on a device that someone else owns.
+//! Drawing a scene into a texture, on a device that someone else owns.
 
-use std::num::NonZeroU64;
+use std::collections::HashMap;
+use std::sync::Arc;
 
+use glam::DVec3;
 use kerf_geom::Mesh;
 
-use crate::drawable::{Ball, Corner, Drawable, drawable};
+use crate::drawable::{Ball, Corner, Drawable, Reach, drawable};
 use crate::error::one_line;
+use crate::ground::Layout;
 use crate::light::{Shading, linear_colour};
+use crate::lines::{Line, LineCorner, line_corners};
+use crate::scene::Scene;
 use crate::{Camera, RenderError};
+
+mod pipelines;
+mod plan;
+
+use pipelines::{Pipelines, Record, STAYS, ViewUniform, Way};
+pub(crate) use plan::Plan;
+use plan::{Phase, Source};
 
 /// The format of a texture that [`SceneRenderer::draw`] draws into.
 ///
@@ -122,22 +134,73 @@ pub(crate) fn guarded<T>(
     }
 }
 
-/// What the scene shader is told for one picture. The layout is that of
-/// `View` in `solids.wgsl`: a matrix and three vectors of four, with no gaps.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-struct ViewUniform {
-    clip_from_world: [[f32; 4]; 4],
-    toward_light: [f32; 4],
-    part_colour: [f32; 4],
-    shares: [f32; 4],
-}
-
-/// A mesh that is on the adapter, ready to be drawn from any camera.
-struct Uploaded {
+/// Corners that are on the adapter, ready to be drawn from any camera: the
+/// corners of a mesh's triangles, or of the rectangles its lines are drawn
+/// as.
+#[derive(Debug, Clone)]
+struct Sent {
     corners: wgpu::Buffer,
     count: u32,
-    around: Ball,
+}
+
+/// A mesh of a scene that is on the adapter.
+struct Stored {
+    /// Kept so that the place the mesh is known by stays its own: see
+    /// [`plan::key_of`].
+    _mesh: Arc<Mesh>,
+    /// `None` for a mesh with no triangles.
+    faces: Option<Sent>,
+    /// `None` for a mesh with no edges to draw.
+    edges: Option<Sent>,
+    /// The box round the mesh in its own frame. `None` for a mesh with no
+    /// triangles.
+    reach: Option<Reach>,
+}
+
+/// The grid lines that are on the adapter, and the layout they are of.
+struct GroundSent {
+    layout: Layout,
+    /// The four sets of lines, as `GroundLines` has them. `None` for a set
+    /// with no lines in it.
+    sets: [Option<Sent>; 4],
+}
+
+/// One draw of what is shown.
+struct Draw {
+    phase: Phase,
+    way: Way,
+    corners: Sent,
+    /// Which record goes with it.
+    record: u32,
+    /// The middle of the thing drawn, in the world.
+    middle: DVec3,
+}
+
+/// What a picture drawn now would show.
+#[derive(Default)]
+struct Shown {
+    /// In the order they are drawn, but for the ghosts.
+    draws: Vec<Draw>,
+    /// The buffer the draws' records are in. `None` with nothing to draw.
+    records: Option<wgpu::Buffer>,
+    /// The ball round everything that is drawn.
+    around: Option<Ball>,
+}
+
+impl Shown {
+    /// The draws in the order to draw them in from where `eye` is. See
+    /// [`drawing_order`].
+    fn order(&self, eye: DVec3) -> Vec<&Draw> {
+        let steps: Vec<(Phase, DVec3)> = self
+            .draws
+            .iter()
+            .map(|draw| (draw.phase, draw.middle))
+            .collect();
+        drawing_order(&steps, eye)
+            .into_iter()
+            .filter_map(|index| self.draws.get(index))
+            .collect()
+    }
 }
 
 /// The finishing pass, which copies the averaged picture into the texture
@@ -221,16 +284,24 @@ impl Attachments {
     }
 }
 
-/// Draws a solid into a texture.
+/// Draws a scene into a texture.
 ///
 /// This is the one place Kerf's solids are drawn. The app keeps one of these
 /// on the device it shares with egui and shows the texture in a panel;
-/// [`crate::render_offscreen`] makes one on a device of its own. Both get the
-/// same picture, because both run this code.
+/// [`crate::render_scene_offscreen`] and [`crate::render_offscreen`] make
+/// one on a device of their own. All get the same picture, because all run
+/// this code.
 ///
-/// The mesh is handed over once with [`SceneRenderer::set_mesh`] and stays
-/// on the adapter. [`SceneRenderer::draw`] then draws it from any camera, as
-/// often as the view is turned, without sending it again.
+/// What to draw is handed over with [`SceneRenderer::set_scene`]: items of
+/// many colours, ghosts, marks and a ground grid. A mesh is sent to the
+/// adapter the first time a scene shows it and stays there while scenes go
+/// on showing it, so setting a scene again with its parts moved, as a drag
+/// does for every picture, sends a few numbers for each part and no mesh.
+/// [`SceneRenderer::draw`] then draws what was set from any camera, as often
+/// as the view is turned.
+///
+/// [`SceneRenderer::set_mesh`] is the plain way in: one part in one colour,
+/// with no edge lines and no grid.
 ///
 /// The picture is drawn with a depth buffer and four samples per pixel. The
 /// adapter averages the samples, as linear light on every driver Kerf's
@@ -240,15 +311,26 @@ pub struct SceneRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     setup: PassSetup,
-    pipeline: wgpu::RenderPipeline,
-    /// Holds a [`ViewUniform`] for the scene shader.
-    view_uniform: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
+    pipelines: Pipelines,
     /// `None` when bytes are averaged, which needs no finishing pass.
     finish: Option<Finish>,
-    /// `None` until a mesh is set, and for a mesh with no triangles.
-    mesh: Option<Uploaded>,
+    /// The record of the plain picture's one part: it lies where its mesh
+    /// does and has the plan's colour. Written once, when this is made.
+    plain_record: wgpu::Buffer,
+    /// The meshes of the scene that is set, by [`plan::key_of`].
+    store: HashMap<usize, Stored>,
+    /// The grid lines of the scene that is set, or of the last one that had
+    /// a grid.
+    ground: Option<GroundSent>,
+    /// The buffer scenes' records are written to, and how many it holds. It
+    /// is kept from one scene to the next and replaced when one needs more.
+    records: Option<(wgpu::Buffer, usize)>,
+    shown: Shown,
     attachments: Option<Attachments>,
+    /// How many pixels wide a line of width one is drawn.
+    line_scale: f64,
+    /// How many meshes have been sent to the adapter since this was made.
+    meshes_sent: u64,
 }
 
 impl SceneRenderer {
@@ -275,186 +357,290 @@ impl SceneRenderer {
     }
 
     fn build(device: &wgpu::Device, queue: &wgpu::Queue, setup: PassSetup) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("kerf scene shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("srgb.wgsl"), include_str!("solids.wgsl")).into(),
-            ),
-        });
-
-        let view_size = size_of::<ViewUniform>() as wgpu::BufferAddress;
-        let view_uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("kerf scene view"),
-            size: view_size,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        let plain = Record::faces(STAYS, linear_colour(setup.shading.part), 1.0);
+        let plain_record = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("kerf plain record"),
+            size: size_of::<Record>() as wgpu::BufferAddress,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("kerf scene view layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: NonZeroU64::new(view_size),
-                },
-                count: None,
-            }],
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("kerf scene view"),
-            layout: &bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: view_uniform.as_entire_binding(),
-            }],
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("kerf scene pipeline layout"),
-            bind_group_layouts: &[Some(&bind_group_layout)],
-            immediate_size: 0,
-        });
-
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("kerf scene pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Corner>() as wgpu::BufferAddress,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    // Corner::position, then Corner::normal.
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
-                })],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                // A mesh's triangles are counter-clockwise seen from outside
-                // the solid. A triangle seen from inside is skipped: a closed
-                // solid always has a nearer face in front of it, and where the
-                // two meet along the solid's outline their depths are equal,
-                // so drawing both would let rounding pick the wrong one.
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: Some(wgpu::Face::Back),
-                unclipped_depth: false,
-                polygon_mode: wgpu::PolygonMode::Fill,
-                conservative: false,
-            },
-            depth_stencil: setup.depth.then(|| wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                // Depth is cleared to 1, the farthest, and the nearest wins.
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: setup.samples,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(match setup.averaging {
-                    Averaging::InLinearLight => "fragment_main",
-                    Averaging::OfShownBytes => "fragment_shown",
-                }),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: setup.scene_format(),
-                    // Solids are opaque: a pixel is replaced, not mixed.
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        queue.write_buffer(&plain_record, 0, bytemuck::bytes_of(&plain));
 
         Self {
             device: device.clone(),
             queue: queue.clone(),
             setup,
-            pipeline,
-            view_uniform,
-            bind_group,
+            pipelines: Pipelines::new(device, setup),
             finish: (setup.averaging == Averaging::InLinearLight).then(|| build_finish(device)),
-            mesh: None,
+            plain_record,
+            store: HashMap::new(),
+            ground: None,
+            records: None,
+            shown: Shown::default(),
             attachments: None,
+            line_scale: 1.0,
+            meshes_sent: 0,
         }
     }
 
-    /// Hands over the solid to draw, in place of any that was set before.
+    /// Hands over one solid to draw, in place of whatever was set before:
+    /// the plain picture of one part, in the plan's one colour, with no edge
+    /// lines and no grid.
+    ///
+    /// This is the picture `kerf-cli shot` has drawn since milestone 0, and
+    /// the one the flake holds against a reference image, so it must not
+    /// change by a byte. A scene of one item drawn by
+    /// [`SceneRenderer::set_scene`] shows the same faces with edge lines
+    /// over them.
     ///
     /// The mesh is in millimetres, each triangle counter-clockwise seen from
     /// outside; faces seen from inside the solid are not drawn. It is sent
-    /// to the adapter here, once. A mesh with no triangles is fine and draws
-    /// only the background.
+    /// to the adapter here, every time this is called. A mesh with no
+    /// triangles is fine and draws only the background.
     ///
     /// # Errors
     ///
     /// Returns [`RenderError::BadMesh`] if the mesh cannot be drawn or has
     /// more triangles than fit in one buffer on the device, and
-    /// [`RenderError::Gpu`] if the device reports an error. The mesh that
-    /// was set before stays in either case.
+    /// [`RenderError::Gpu`] if the device reports an error. What was set
+    /// before stays in either case.
     pub fn set_mesh(&mut self, mesh: &Mesh) -> Result<(), RenderError> {
         let ready = drawable(mesh)?;
-        self.set_drawable(&ready, mesh.triangles.len())
+        self.set_drawable(&ready)
     }
 
     /// [`SceneRenderer::set_mesh`] for a mesh that has already been checked.
-    pub(crate) fn set_drawable(
-        &mut self,
-        ready: &Drawable,
-        triangles: usize,
-    ) -> Result<(), RenderError> {
-        let Some(around) = ready.reach.map(Ball::round) else {
-            // An empty buffer is not allowed, and an empty mesh needs none.
-            self.mesh = None;
-            return Ok(());
-        };
-        let count = u32::try_from(ready.corners.len()).map_err(|_| {
-            RenderError::BadMesh(format!(
-                "it has {triangles} triangles, more than can be drawn at once"
-            ))
-        })?;
-        let bytes: &[u8] = bytemuck::cast_slice(&ready.corners);
-        // The whole mesh goes into one buffer, and the device says how large
-        // a buffer may be: 256 MiB unless its owner asked for another limit,
-        // which is 3,728,270 triangles of 72 bytes. The device would refuse
-        // a larger one in words about buffers; this says it in triangles.
-        let largest = self.device.limits().max_buffer_size;
-        if bytes.len() as wgpu::BufferAddress > largest {
-            let fit = largest / (3 * size_of::<Corner>() as wgpu::BufferAddress);
-            return Err(RenderError::BadMesh(format!(
-                "it has {triangles} triangles, and this graphics adapter draws at most {fit} \
-                 at once"
-            )));
+    pub(crate) fn set_drawable(&mut self, ready: &Drawable) -> Result<(), RenderError> {
+        let mut shown = Shown::default();
+        // An empty buffer is not allowed, and an empty mesh needs none.
+        if let Some(reach) = ready.reach {
+            // The whole mesh goes into one buffer, and the device says how
+            // large a buffer may be: 256 MiB unless its owner asked for
+            // another limit, which is 3,728,270 triangles of 72 bytes. The
+            // device would refuse a larger one in words about buffers; this
+            // says it in triangles.
+            let corners = ready.corners.len();
+            if let Some(problem) = too_large::<Corner>(&self.device, corners, 3, "triangles") {
+                return Err(RenderError::BadMesh(problem));
+            }
+            let sent = guarded(&self.device, "sending the solid to the adapter", || {
+                send(&self.device, &self.queue, "kerf faces", &ready.corners)
+            })?;
+            if let Some(corners) = sent {
+                self.meshes_sent += 1;
+                shown = Shown {
+                    draws: vec![Draw {
+                        phase: Phase::Faces,
+                        way: Way::Faces,
+                        corners,
+                        record: 0,
+                        middle: DVec3::ZERO,
+                    }],
+                    records: Some(self.plain_record.clone()),
+                    // The part lies where its mesh does, so the ball round
+                    // what is drawn is the ball round the mesh.
+                    around: Some(Ball::round(reach)),
+                };
+            }
         }
-        let corners = guarded(&self.device, "sending the solid to the adapter", || {
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("kerf scene corners"),
-                size: bytes.len() as wgpu::BufferAddress,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.queue.write_buffer(&buffer, 0, bytes);
-            buffer
-        })?;
-        self.mesh = Some(Uploaded {
-            corners,
-            count,
-            around,
-        });
+        self.shown = shown;
+        // The scene that was set before is gone, and its meshes with it.
+        self.store.clear();
+        self.ground = None;
         Ok(())
     }
 
-    /// Draws the mesh that was set, seen from `camera`, into `target`,
-    /// replacing everything in it.
+    /// Hands over a scene to draw, in place of whatever was set before.
+    ///
+    /// A mesh is known by its `Arc` (see [`crate::Item::mesh`]). One that
+    /// this renderer already holds is not sent again, however many items
+    /// show it and wherever they have moved to, and one that the new scene
+    /// no longer shows is let go. The grid's lines are kept likewise, for
+    /// as long as the grid covers the same ground. So setting a scene for
+    /// every picture of a drag costs a few numbers for each item.
+    ///
+    /// An empty scene is fine: it draws the background, and the grid if one
+    /// is asked for.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::BadMesh`] if a mesh cannot be drawn,
+    /// [`RenderError::BadScene`] if an item stands nowhere or the grid
+    /// cannot be laid out, and [`RenderError::Gpu`] if the device reports an
+    /// error. After the first two, what was set before stays. After an
+    /// error from the device nothing is set, and a picture drawn then is all
+    /// background.
+    pub fn set_scene(&mut self, scene: &Scene) -> Result<(), RenderError> {
+        let store = &self.store;
+        let held = |key: usize| store.get(&key).map(|stored| stored.reach);
+        let laid = self.ground.as_ref().map(|ground| ground.layout);
+        let plan = Plan::new(scene, &held, laid)?;
+        self.set_plan(plan)
+    }
+
+    /// [`SceneRenderer::set_scene`] for a scene that has already been worked
+    /// out, against what this renderer holds.
+    pub(crate) fn set_plan(&mut self, plan: Plan) -> Result<(), RenderError> {
+        let Plan {
+            fresh,
+            layout,
+            ground,
+            records,
+            draws,
+            around,
+            used,
+        } = plan;
+
+        // Said in triangles and edges before the device says it in bytes.
+        for mesh in &fresh {
+            let faces = mesh.faces.corners.len();
+            let problem = too_large::<Corner>(&self.device, faces, 3, "triangles")
+                .or_else(|| too_large::<LineCorner>(&self.device, mesh.edges.len(), 6, "edges"));
+            if let Some(problem) = problem {
+                return Err(RenderError::BadMesh(format!(
+                    "item {}: {problem}",
+                    mesh.item
+                )));
+            }
+        }
+        let most_records = usize::try_from(
+            self.device.limits().max_buffer_size / size_of::<Record>() as wgpu::BufferAddress,
+        )
+        .unwrap_or(usize::MAX);
+        if records.len() > most_records {
+            return Err(RenderError::BadScene(format!(
+                "it has {} things to draw, and this graphics adapter draws at most \
+                 {most_records} at once",
+                records.len()
+            )));
+        }
+
+        let (device, queue) = (&self.device, &self.queue);
+        let kept = self.records.clone();
+        let sent = guarded(device, "sending the scene to the adapter", || {
+            let meshes: Vec<(usize, Stored)> = fresh
+                .into_iter()
+                .map(|mesh| {
+                    let stored = Stored {
+                        faces: send(device, queue, "kerf faces", &mesh.faces.corners),
+                        edges: send(device, queue, "kerf edges", &mesh.edges),
+                        reach: mesh.faces.reach,
+                        _mesh: mesh.mesh,
+                    };
+                    (mesh.key, stored)
+                })
+                .collect();
+            let ground = ground.map(|lines| {
+                lines.sets.map(|set| {
+                    let lines: Vec<Line> = set.into_iter().map(Line::plain).collect();
+                    send(device, queue, "kerf ground lines", &line_corners(&lines))
+                })
+            });
+            let records = (!records.is_empty()).then(|| {
+                let (buffer, room) = match kept {
+                    Some((buffer, room)) if room >= records.len() => (buffer, room),
+                    _ => {
+                        // Half as much again, so that a scene that grows by
+                        // a part at a time does not get a new buffer each
+                        // time.
+                        let room = records
+                            .len()
+                            .saturating_add(records.len() / 2)
+                            .max(64)
+                            .min(most_records);
+                        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("kerf scene records"),
+                            size: (room * size_of::<Record>()) as wgpu::BufferAddress,
+                            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
+                        });
+                        (buffer, room)
+                    }
+                };
+                queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&records));
+                (buffer, room)
+            });
+            (meshes, ground, records)
+        });
+        let (meshes, ground, records) = match sent {
+            Ok(sent) => sent,
+            Err(error) => {
+                // The records of the scene that was shown may have been
+                // written over. Nothing is shown until a scene is set that
+                // the device takes.
+                self.shown = Shown::default();
+                self.records = None;
+                return Err(error);
+            }
+        };
+
+        self.meshes_sent += meshes
+            .iter()
+            .filter(|(_, stored)| stored.faces.is_some())
+            .count() as u64;
+        self.store.extend(meshes);
+        self.store.retain(|key, _| used.contains(key));
+        if let (Some(layout), Some(sets)) = (layout, ground) {
+            self.ground = Some(GroundSent { layout, sets });
+        }
+        if let Some(records) = &records {
+            self.records = Some(records.clone());
+        }
+
+        let draws = draws
+            .into_iter()
+            .filter_map(|planned| {
+                let ground = self.ground.as_ref();
+                // A mesh with no triangles, or with no edges to draw, has
+                // nothing on the adapter and is passed over.
+                let corners = match planned.source {
+                    Source::Faces(key) => self.store.get(&key)?.faces.clone()?,
+                    Source::Edges(key) => self.store.get(&key)?.edges.clone()?,
+                    Source::Ground(set) => ground?.sets.get(set)?.clone()?,
+                };
+                Some(Draw {
+                    phase: planned.phase,
+                    way: planned.way,
+                    corners,
+                    record: planned.record,
+                    middle: planned.middle,
+                })
+            })
+            .collect();
+        self.shown = Shown {
+            draws,
+            records: records.map(|(buffer, _)| buffer),
+            around,
+        };
+        Ok(())
+    }
+
+    /// Sets how many pixels wide a line of width one is drawn: 1 unless
+    /// this is called.
+    ///
+    /// Edge lines, outlines and the grid have their widths in pixels. On a
+    /// screen with two pixels to the point they would be half as heavy to
+    /// the eye, and a mark that is told by its weight would be lost. The app
+    /// passes its screen's pixels per point here. The scale is held between
+    /// a half and 8, and one that is not a number counts as 1.
+    pub fn set_line_scale(&mut self, scale: f64) {
+        self.line_scale = if scale.is_finite() {
+            scale.clamp(0.5, 8.0)
+        } else {
+            1.0
+        };
+    }
+
+    /// How many meshes this renderer has sent to the adapter since it was
+    /// made. A test, or the app, reads it before and after setting a scene
+    /// to see that a drag sends none.
+    #[must_use]
+    pub const fn meshes_sent(&self) -> u64 {
+        self.meshes_sent
+    }
+
+    /// Draws what was set, seen from `camera`, into `target`, replacing
+    /// everything in it. With nothing set the picture is all background.
     ///
     /// `target` must be on the device this renderer was made on. It must be
     /// a texture of two dimensions with one layer and one mip level, have
@@ -484,18 +670,20 @@ impl SceneRenderer {
     pub fn draw(&mut self, camera: &Camera, target: &wgpu::Texture) -> Result<(), RenderError> {
         check_target(target)?;
         let size = target.size();
-        let sight = camera.sight(
-            size.width,
-            size.height,
-            self.mesh.as_ref().map(|mesh| mesh.around),
-        )?;
+        let sight = camera.sight(size.width, size.height, self.shown.around)?;
+        let eye = DVec3::from_array(camera.eye_mm());
         let shading = self.setup.shading;
-        let [red, green, blue] = linear_colour(shading.part).map(|value| value as f32);
         let view = ViewUniform {
             clip_from_world: sight.clip_from_world.as_mat4().to_cols_array_2d(),
             toward_light: sight.toward_light.as_vec3().extend(0.0).to_array(),
-            part_colour: [red, green, blue, 1.0],
             shares: [shading.ambient as f32, shading.direct as f32, 0.0, 0.0],
+            screen: [
+                size.width as f32 / 2.0,
+                size.height as f32 / 2.0,
+                self.line_scale as f32,
+                sight.depth_per_pixel as f32,
+            ],
+            eye: eye.as_vec3().extend(1.0).to_array(),
         };
         // What the scene's texture is cleared to. A texture of an sRGB
         // format takes linear light; the other takes the bytes as they are.
@@ -503,6 +691,8 @@ impl SceneRenderer {
             Averaging::InLinearLight => linear_colour(shading.background),
             Averaging::OfShownBytes => shading.background.map(|byte| f64::from(byte) / 255.0),
         };
+        let order = self.shown.order(eye);
+        let record_bytes = size_of::<Record>() as wgpu::BufferAddress;
         let background = wgpu::Color {
             r: red,
             g: green,
@@ -522,7 +712,7 @@ impl SceneRenderer {
                 Attachments::new(&self.device, self.setup, self.finish.as_ref(), size)
             });
             self.queue
-                .write_buffer(&self.view_uniform, 0, bytemuck::bytes_of(&view));
+                .write_buffer(&self.pipelines.view_uniform, 0, bytemuck::bytes_of(&view));
 
             let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
             // Where the scene pass leaves one colour per pixel.
@@ -567,11 +757,28 @@ impl SceneRenderer {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                if let Some(mesh) = &self.mesh {
-                    pass.set_pipeline(&self.pipeline);
-                    pass.set_bind_group(0, &self.bind_group, &[]);
-                    pass.set_vertex_buffer(0, mesh.corners.slice(..));
-                    pass.draw(0..mesh.count, 0..1);
+                if let Some(records) = &self.shown.records {
+                    let mut way = None;
+                    for draw in &order {
+                        // Each record's place in the buffer. One that the
+                        // buffer does not hold is passed over, and none is:
+                        // a draw and its record are made together.
+                        let from = wgpu::BufferAddress::from(draw.record) * record_bytes;
+                        if from + record_bytes > records.size() {
+                            continue;
+                        }
+                        if way != Some(draw.way) {
+                            pass.set_pipeline(self.pipelines.of(draw.way));
+                            if way.is_none() {
+                                // Every pipeline reads the same view.
+                                pass.set_bind_group(0, &self.pipelines.bind_group, &[]);
+                            }
+                            way = Some(draw.way);
+                        }
+                        pass.set_vertex_buffer(0, draw.corners.corners.slice(..));
+                        pass.set_vertex_buffer(1, records.slice(from..from + record_bytes));
+                        pass.draw(0..draw.corners.count, 0..1);
+                    }
                 }
             }
             if let (Some(finish), Some((_, averaged))) = (&self.finish, &attachments.averaged) {
@@ -726,18 +933,124 @@ fn check_target(target: &wgpu::Texture) -> Result<(), RenderError> {
     Err(RenderError::BadTarget(problem))
 }
 
+/// Sends corners to the adapter. `None` for no corners: an empty buffer is
+/// not allowed, and nothing needs one.
+fn send<T: bytemuck::Pod>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &'static str,
+    corners: &[T],
+) -> Option<Sent> {
+    let count = u32::try_from(corners.len())
+        .ok()
+        .filter(|count| *count > 0)?;
+    let bytes: &[u8] = bytemuck::cast_slice(corners);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: bytes.len() as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, bytes);
+    Some(Sent {
+        corners: buffer,
+        count,
+    })
+}
+
+/// Says what is wrong with `corners` corners of type `T`, `each` of them to
+/// one of the named things, if they are more than can be drawn at once. All
+/// of them go into one buffer, and the device says how large a buffer may
+/// be. It would refuse a larger one in words about buffers; this says it in
+/// triangles or edges.
+fn too_large<T>(
+    device: &wgpu::Device,
+    corners: usize,
+    each: usize,
+    things: &str,
+) -> Option<String> {
+    let have = corners / each;
+    if u32::try_from(corners).is_err() {
+        return Some(format!(
+            "it has {have} {things}, more than can be drawn at once"
+        ));
+    }
+    let largest = device.limits().max_buffer_size;
+    let one = (each * size_of::<T>()) as wgpu::BufferAddress;
+    (have as wgpu::BufferAddress * one > largest).then(|| {
+        format!(
+            "it has {have} {things}, and this graphics adapter draws at most {} at once",
+            largest / one
+        )
+    })
+}
+
+/// The order to draw in from where `eye` is, given each draw's step and the
+/// middle of what it draws: the steps in their order, and the ghosts among
+/// themselves from the farthest to the nearest, so that a nearer ghost is
+/// mixed over a farther one. Everything else keeps the order it came in,
+/// and so does a ghost's own pair of draws, faces then edges: the sort
+/// keeps the order of equals.
+fn drawing_order(steps: &[(Phase, DVec3)], eye: DVec3) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..steps.len()).collect();
+    order.sort_by(|&first, &second| {
+        let ((first_phase, first_middle), (second_phase, second_middle)) =
+            (steps[first], steps[second]);
+        first_phase.cmp(&second_phase).then_with(|| {
+            if first_phase == Phase::Ghosts {
+                second_middle
+                    .distance_squared(eye)
+                    .total_cmp(&first_middle.distance_squared(eye))
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+    });
+    order
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The shader reads the uniform as a matrix of sixteen numbers and three
-    /// vectors of four: 28 numbers of four bytes, 112 bytes, with nothing
-    /// between them.
+    /// Ghosts are drawn from the farthest to the nearest, wherever the eye
+    /// is, and everything else in the order it came in.
+    ///
+    /// The draws: a solid's faces, then three ghosts at x = 0, 100 and 200,
+    /// each as faces then edges, then a mark. Seen from x = 1000 the ghost
+    /// at 0 is the farthest; seen from x = -1000 the one at 200 is.
     #[test]
-    fn the_view_uniform_is_laid_out_as_the_shader_reads_it() {
-        assert_eq!(size_of::<ViewUniform>(), 112);
-        assert_eq!(std::mem::offset_of!(ViewUniform, toward_light), 64);
-        assert_eq!(std::mem::offset_of!(ViewUniform, part_colour), 80);
-        assert_eq!(std::mem::offset_of!(ViewUniform, shares), 96);
+    fn ghosts_are_drawn_from_the_farthest_to_the_nearest() {
+        let at = |x: f64| DVec3::new(x, 0.0, 0.0);
+        let steps = [
+            (Phase::Faces, at(500.0)),
+            (Phase::Ghosts, at(100.0)),
+            (Phase::Ghosts, at(100.0)),
+            (Phase::Ghosts, at(0.0)),
+            (Phase::Ghosts, at(0.0)),
+            (Phase::Ghosts, at(200.0)),
+            (Phase::Ghosts, at(200.0)),
+            (Phase::Marks, at(-900.0)),
+        ];
+        assert_eq!(drawing_order(&steps, at(1000.0)), [0, 3, 4, 1, 2, 5, 6, 7]);
+        assert_eq!(drawing_order(&steps, at(-1000.0)), [0, 5, 6, 1, 2, 3, 4, 7]);
+        assert!(drawing_order(&[], at(0.0)).is_empty());
+    }
+
+    /// Steps that came out of order are put in order, and within a step the
+    /// order they came in is kept.
+    #[test]
+    fn the_steps_are_drawn_in_their_order() {
+        let nowhere = DVec3::ZERO;
+        let steps = [
+            (Phase::Marks, nowhere),
+            (Phase::Faces, nowhere),
+            (Phase::Edges, nowhere),
+            (Phase::Faces, nowhere),
+            (Phase::Ground, nowhere),
+            (Phase::Rims, nowhere),
+            (Phase::Behind, nowhere),
+        ];
+        assert_eq!(drawing_order(&steps, nowhere), [1, 3, 4, 2, 6, 5, 0]);
     }
 }
