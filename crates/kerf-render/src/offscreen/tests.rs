@@ -1894,3 +1894,5 @@ fn a_device_lost_before_the_wait_is_an_error_and_never_a_picture() {
          draw and read back {offscreen:?}; set mesh {sent:?}"
     ));
 }
+
+mod scenes;
