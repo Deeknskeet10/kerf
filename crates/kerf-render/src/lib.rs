@@ -30,6 +30,7 @@ mod camera;
 mod drawable;
 mod edges;
 mod error;
+mod ground;
 mod light;
 mod lines;
 mod offscreen;

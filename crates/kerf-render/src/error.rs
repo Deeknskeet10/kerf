@@ -65,6 +65,10 @@ pub enum RenderError {
     /// The solid's mesh cannot be drawn as it is.
     #[error("the solid cannot be drawn: {0}")]
     BadMesh(String),
+    /// The scene cannot be drawn as it is: an item stands nowhere, or the
+    /// ground grid cannot be laid out.
+    #[error("the scene cannot be drawn: {0}")]
+    BadScene(String),
     /// The camera's numbers give no picture.
     #[error("the camera cannot be used: {0}")]
     BadCamera(String),
