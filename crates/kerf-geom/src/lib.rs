@@ -26,17 +26,21 @@ mod kernel;
 mod manifold;
 mod mesh;
 mod mm;
+mod part;
 mod place;
 mod prepare;
 mod solid;
+mod world_box;
 
 pub use kernel::{Kernel, KernelError};
 pub use manifold::ManifoldKernel;
 pub use mesh::{Mesh, MeshReport, check_mesh};
 pub use mm::{RigidMm, SolidMm, outline_point};
+pub use part::{PartMeshError, part_blank, part_mesh};
 pub use place::{rigid_mm, turned_about};
 pub use prepare::{MAX_COORDINATE_MM, MAX_DEPTH, check_tree, cuboid_mesh, prism_mesh};
 pub use solid::{Cuboid, MAX_COORDINATE, Prism, Solid, SolidError, stock_blank};
+pub use world_box::{Extent, bounds_mm, extent, middle};
 
 /// The kernel Kerf evaluates solids with.
 ///
