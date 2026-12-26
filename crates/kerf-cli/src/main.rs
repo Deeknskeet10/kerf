@@ -4,17 +4,20 @@
 
 //! The headless command-line program.
 //!
-//! In milestone 0 it has no project file to read, so its commands work on
-//! the built-in demo parts. From milestone 1 they take a project file.
+//! `validate` takes a project file. `shot` and the two `demo-` commands work
+//! on the demo parts built into the program.
 //!
 //! # Exit status
 //!
-//! - 0: the command did what it was asked, and says so in one line on
-//!   standard output.
+//! - 0: the command did what it was asked, and says so on standard output:
+//!   in one line, or for `validate` in one line for each thing it reports.
 //! - 1: the command failed. One line on standard error says why, and no
-//!   file is written or changed. The one exception: if the work was done
-//!   and only the line on standard output could not be written, the files
-//!   are in place and the status is still 1.
+//!   file is written or changed. There are two exceptions. If the work was
+//!   done and only standard output could not be written, the files are in
+//!   place and the status is still 1. And `validate --strict` on a project
+//!   with warnings gives its report on standard output as it always does,
+//!   then one line on standard error and status 1: the warnings are what
+//!   the user needs to read.
 //! - 2: the command line could not be understood. One line on standard
 //!   error says why.
 
@@ -24,6 +27,7 @@ mod files;
 mod shot;
 mod step;
 mod time;
+mod validate;
 
 use std::io::{self, Write as _};
 use std::path::PathBuf;
@@ -38,7 +42,8 @@ use crate::demo::{Jointed, blank, second_leg_placement};
 use crate::error::CliError;
 use crate::step::Piece;
 
-/// Kerf without a window: pictures and exports from the command line.
+/// Kerf without a window: pictures, checks and exports from the command
+/// line.
 #[derive(Debug, Parser)]
 #[command(name = "kerf-cli", version)]
 struct Cli {
@@ -52,6 +57,26 @@ enum Command {
     Shot {
         /// The PNG file to write.
         out: PathBuf,
+    },
+    /// Open a project and say what it holds and what to look at before
+    /// cutting.
+    ///
+    /// Prints the project's units, its layers and how many parts are cut
+    /// from each stock, then one line for each warning and a last line that
+    /// counts them. There is a warning for a part that is ripped, planed,
+    /// or larger than its stock gives; for two parts that pass through each
+    /// other, which means a joint is still missing there or a part is
+    /// misplaced; and for the parts that stand at a free angle, which
+    /// cannot be tested for that.
+    ///
+    /// The status is 0 if the file opens, with warnings or without. A file
+    /// that does not open is a failure, and the message names the line.
+    Validate {
+        /// The project file to check.
+        project: PathBuf,
+        /// End with status 1 if there is any warning.
+        #[arg(long)]
+        strict: bool,
     },
     /// Save the demo part, with a tenon and a mortise, as a STEP file.
     ///
@@ -90,9 +115,31 @@ fn length(text: &str) -> Result<Length, ParseLengthError> {
     text.parse()
 }
 
-fn run(command: Command) -> Result<String, CliError> {
+/// What a command that ran has to say.
+#[derive(Debug)]
+struct Done {
+    /// For standard output: one line, or for `validate` one line for each
+    /// thing it reports.
+    said: String,
+    /// Why the status is 1 although the command ran and said its piece.
+    /// Only `validate --strict` sets it, for a project with warnings.
+    failed: Option<CliError>,
+}
+
+impl Done {
+    /// A command that did its work and says so in one line.
+    fn line(said: String) -> Self {
+        Self {
+            said: one_line(&said),
+            failed: None,
+        }
+    }
+}
+
+fn run(command: Command) -> Result<Done, CliError> {
     match command {
-        Command::Shot { out } => shot::shot(&out),
+        Command::Shot { out } => shot::shot(&out).map(Done::line),
+        Command::Validate { project, strict } => validate::validate(&project, strict),
         Command::DemoStep {
             out,
             length,
@@ -115,7 +162,7 @@ fn run(command: Command) -> Result<String, CliError> {
                 placement: RigidMm::IDENTITY,
                 faces: sizes.faces(),
             };
-            step::export(&out, expect.as_deref(), &[piece])
+            step::export(&out, expect.as_deref(), &[piece]).map(Done::line)
         }
         Command::DemoLegs { out, expect } => {
             let leg = blank(demo_part::LENGTH)?;
@@ -136,7 +183,7 @@ fn run(command: Command) -> Result<String, CliError> {
                     faces: Some(6),
                 },
             ];
-            step::export(&out, expect.as_deref(), &pieces)
+            step::export(&out, expect.as_deref(), &pieces).map(Done::line)
         }
     }
 }
@@ -161,11 +208,11 @@ fn what_is_wrong(report: &str) -> String {
     said.strip_prefix("error: ").unwrap_or(&said).to_owned()
 }
 
-/// Says `line` on standard output. `println!` would panic where this
+/// Says `lines` on standard output. `println!` would panic where this
 /// returns an error, as when the output is a pipe that nobody reads.
-fn say(line: &str) -> io::Result<()> {
+fn say(lines: &str) -> io::Result<()> {
     let mut output = io::stdout().lock();
-    writeln!(output, "{line}")?;
+    writeln!(output, "{lines}")?;
     output.flush()
 }
 
@@ -193,9 +240,15 @@ fn main() -> ExitCode {
         }
     };
     match run(cli.command) {
-        Ok(done) => match say(&one_line(&done)) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
+        Ok(done) => match (say(&done.said), done.failed) {
+            (Ok(()), None) => ExitCode::SUCCESS,
+            // The command ran and said its piece, and what it found is a
+            // failure all the same.
+            (Ok(()), Some(error)) => {
+                complain(&one_line(&error.to_string()));
+                ExitCode::FAILURE
+            }
+            (Err(error), _) => {
                 complain(&format!(
                     "the work is done, but standard output cannot be written: {}",
                     one_line(&error.to_string())
@@ -212,6 +265,8 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use clap::CommandFactory as _;
 
     use super::*;
@@ -250,6 +305,38 @@ mod tests {
         let said = what_is_wrong(&mistake.render().to_string());
         assert!(said.contains("<OUT>"), "{said}");
         assert!(!said.contains("Usage"), "{said}");
+    }
+
+    /// `validate` takes the project, and `--strict` before it or after.
+    #[test]
+    fn validate_takes_a_project_and_may_be_strict() {
+        let parsed = |arguments: &[&str]| Cli::try_parse_from(arguments).map(|cli| cli.command);
+        assert!(matches!(
+            parsed(&["kerf-cli", "validate", "bench.kerf"]),
+            Ok(Command::Validate { project, strict: false }) if project == Path::new("bench.kerf")
+        ));
+        for arguments in [
+            ["kerf-cli", "validate", "bench.kerf", "--strict"],
+            ["kerf-cli", "validate", "--strict", "bench.kerf"],
+        ] {
+            assert!(matches!(
+                parsed(&arguments),
+                Ok(Command::Validate { project, strict: true })
+                    if project == Path::new("bench.kerf")
+            ));
+        }
+        let mistake = parsed(&["kerf-cli", "validate"]).unwrap_err();
+        let said = what_is_wrong(&mistake.render().to_string());
+        assert!(said.contains("<PROJECT>"), "{said}");
+    }
+
+    /// A command that says one thing says it in one line, whatever a
+    /// library put into the text.
+    #[test]
+    fn a_command_that_did_its_work_says_so_in_one_line() {
+        let done = Done::line("wrote out.png:\n  1280 x 720".to_owned());
+        assert_eq!(done.said, "wrote out.png: 1280 x 720");
+        assert!(done.failed.is_none());
     }
 
     /// A length that starts with a minus sign reaches the length parser,

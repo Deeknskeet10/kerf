@@ -38,10 +38,20 @@ pub enum CliError {
     /// The STEP file could not be made.
     #[error("{0}")]
     Step(#[from] kerf_step::StepError),
-    /// A file could not be written. The message is `kerf-io`'s own, and it
-    /// names the file.
+    /// A project could not be opened, or a file could not be written. The
+    /// message is `kerf-io`'s own: it names the file, and for a fault in a
+    /// project the line the fault is on.
     #[error("{0}")]
     Project(#[from] kerf_io::ProjectError),
+    /// `validate --strict` found something to say about the project. The
+    /// warnings themselves are on standard output.
+    #[error("{} has {}, and --strict allows none", .file.display(), warnings(*.count))]
+    Warnings {
+        /// The project.
+        file: PathBuf,
+        /// How many warnings there are. More than none.
+        count: usize,
+    },
     /// `SOURCE_DATE_EPOCH` is set to something that is not a time.
     #[error(
         "SOURCE_DATE_EPOCH is \"{0}\", which is not a whole number of seconds since 1970 \
@@ -82,4 +92,39 @@ pub enum CliError {
         /// What the system said.
         source: io::Error,
     },
+}
+
+/// `count` warnings, as a person says it.
+fn warnings(count: usize) -> String {
+    if count == 1 {
+        "1 warning".to_owned()
+    } else {
+        format!("{count} warnings")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::CliError;
+
+    #[test]
+    fn a_strict_failure_counts_its_warnings_as_a_person_does() {
+        let failed = |count| {
+            CliError::Warnings {
+                file: PathBuf::from("bench.kerf"),
+                count,
+            }
+            .to_string()
+        };
+        assert_eq!(
+            failed(1),
+            "bench.kerf has 1 warning, and --strict allows none"
+        );
+        assert_eq!(
+            failed(3),
+            "bench.kerf has 3 warnings, and --strict allows none"
+        );
+    }
 }

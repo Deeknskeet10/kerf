@@ -7,7 +7,13 @@
 //!
 //! `src/main.rs` documents the exit status: 0 for done, 1 for a command that
 //! failed, 2 for a command line that could not be understood. A failure is
-//! one line on standard error, nothing on standard output, and no file.
+//! one line on standard error, nothing on standard output, and no file. The
+//! one failure that does print on standard output is `validate --strict` on
+//! a project with warnings, which gives its report first.
+//!
+//! The projects these tests make are cut from stock that is made up for
+//! them, as in `kerf-core`'s and `kerf-io`'s own tests: round metric sizes
+//! that no catalogue lists.
 
 // The helpers below are not `#[test]` functions, so clippy.toml's exemption
 // for tests does not reach them.
@@ -17,6 +23,11 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+use kerf_core::{
+    Category, Colour, Dimension, Document, Grain, Length, Part, PartId, Placement, Point3, Side,
+    Sizing, Species, SpeciesId, SpeciesKind, Stock, StockId, Units,
+};
 
 /// 25 December 2026, 00:00:00 UTC, in seconds since 1970.
 ///
@@ -110,6 +121,82 @@ fn failed_with(case: &str, output: &Output, status: i32, says: &str) -> String {
     complained
 }
 
+/// Holds a run against what `src/main.rs` promises for a command that did
+/// its work, and returns what it printed.
+fn done(case: &str, output: &Output) -> String {
+    let (printed, complained) = (text(&output.stdout), text(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{case}: exit status; it said: {complained}"
+    );
+    assert_eq!(complained, "", "{case}: nothing on standard error");
+    assert!(printed.ends_with('\n'), "{case}: {printed:?}");
+    printed
+}
+
+fn mm(millimetres: i64) -> Length {
+    Length::from_nm(millimetres * Length::NM_PER_MM)
+}
+
+/// A made-up wood, in a colour no part of the picture has but the parts:
+/// more red than green and more green than blue.
+fn pine() -> Species {
+    Species {
+        id: SpeciesId::new("pine"),
+        name: "Pine".to_owned(),
+        kind: SpeciesKind::Softwood,
+        colour: Colour::new(200, 170, 120),
+    }
+}
+
+/// A made-up plank: 90 mm wide and 30 mm thick, with no lengths listed.
+fn plank() -> Stock {
+    Stock {
+        id: StockId::new("plank"),
+        name: "plank".to_owned(),
+        category: Category::Dimension,
+        width: Dimension::Fixed(mm(90)),
+        thickness: Dimension::Fixed(mm(30)),
+        suggested_length: mm(600),
+        lengths: Vec::new(),
+        grain: Grain::AlongLength,
+        species: Vec::new(),
+        source: "made up for the tests".to_owned(),
+    }
+}
+
+/// A project in millimetres with one layer and no parts.
+fn empty_project() -> Document {
+    Document::empty(Units::Millimetres, pine(), "Frame").unwrap()
+}
+
+/// Adds a plank named `name`, 600 mm long, standing square with the middle
+/// of its bottom end at `at` millimetres. So it fills X from 45 mm before
+/// `at` to 45 mm past it, Y from 15 mm before to 15 mm past, and 600 mm up.
+fn stand(document: &mut Document, name: &str, at: [i64; 3]) -> PartId {
+    let id = document.next_part_id();
+    let layer = document.layers()[0].id;
+    let part = Part::of_stock(
+        id,
+        name,
+        &plank(),
+        SpeciesId::new("pine"),
+        layer,
+        Placement::at(Point3::new(mm(at[0]), mm(at[1]), mm(at[2]))),
+    );
+    let command = kerf_core::Command::place(document, part, &plank(), &pine());
+    document.apply(command).unwrap();
+    id
+}
+
+/// Saves `document` as a project file in `scratch` and returns its path.
+fn saved(scratch: &Scratch, name: &str, document: &Document) -> PathBuf {
+    let file = scratch.file(name);
+    kerf_io::save(&file, document).unwrap();
+    file
+}
+
 /// What an export says and how it ends when this program was built without
 /// STEP export, or `otherwise` when it was built with it.
 fn step_says(otherwise: &'static str) -> &'static str {
@@ -178,6 +265,34 @@ fn every_bad_input_is_refused_in_one_line_and_writes_nothing() {
             vec![word("shot"), word("--colour"), word(scratch.file("o.png"))],
             2,
             "--colour",
+        ),
+        (
+            "check: no project named",
+            vec![word("validate")],
+            2,
+            "<PROJECT>",
+        ),
+        (
+            "check: no such project",
+            vec![word("validate"), word(scratch.file("no-such.kerf"))],
+            1,
+            "cannot open",
+        ),
+        (
+            "check: the project is a folder",
+            vec![word("validate"), word("--strict"), word(&scratch.0)],
+            1,
+            "cannot open",
+        ),
+        (
+            "check: an unknown option",
+            vec![
+                word("validate"),
+                word("--lenient"),
+                word(scratch.file("no-such.kerf")),
+            ],
+            2,
+            "--lenient",
         ),
         (
             "STEP: missing output folder",
@@ -378,10 +493,20 @@ fn help_and_version_are_answers_and_not_mistakes() {
     let help = kerf_cli(&[word("--help")]);
     assert_eq!(help.status.code(), Some(0));
     let shown = text(&help.stdout);
-    for command in ["shot", "demo-step", "demo-legs"] {
+    for command in ["shot", "validate", "demo-step", "demo-legs"] {
         assert!(shown.contains(command), "{shown}");
     }
     assert_eq!(text(&help.stderr), "");
+
+    // `validate` takes the project and may be made strict.
+    let validate = done(
+        "validate --help",
+        &kerf_cli(&[word("validate"), word("--help")]),
+    );
+    assert!(
+        validate.contains("kerf-cli validate [OPTIONS] <PROJECT>") && validate.contains("--strict"),
+        "{validate}"
+    );
 
     let version = kerf_cli(&[word("--version")]);
     assert_eq!(version.status.code(), Some(0));
@@ -452,6 +577,185 @@ fn shot_writes_a_picture_of_the_part() {
     assert!(
         (20_000..200_000).contains(&of_the_part),
         "{of_the_part} of 921,600 pixels are not background"
+    );
+}
+
+/// A file with an overlap planted in it: the second plank stands 10 mm
+/// along X from the first and 100 mm up, so it stands inside it.
+///
+/// By hand: the first fills X from -45 to 45 and Z from 0 to 600, the
+/// second X from -35 to 55 and Z from 100 to 700, and both Y from -15 to 15.
+/// They share X from -35 to 45, which is 80 mm, all 30 mm of Y, and Z from
+/// 100 to 600, which is 500 mm. The third plank fills X from -135 to -45:
+/// its face lies against the first one's, which is no overlap, and it is
+/// 10 mm clear of the second.
+///
+/// The file opens, so the status is 0 and the warning is in the report.
+/// `--strict` gives the same report and then fails. With the second plank
+/// moved clear, to X from 155 to 245, there is nothing to warn about and
+/// `--strict` passes.
+#[test]
+fn validate_warns_about_parts_that_pass_through_each_other_and_strict_fails_them() {
+    let scratch = Scratch::new("validate-overlap");
+    let mut document = empty_project();
+    stand(&mut document, "Leg", [0, 0, 0]);
+    let rail = stand(&mut document, "Rail", [10, 0, 100]);
+    stand(&mut document, "Leg", [-90, 0, 0]);
+    let file = saved(&scratch, "overlap.kerf", &document);
+    let holds = format!(
+        "{}: 3 parts in 1 layer\n\
+         units: millimetres\n\
+         layer \"Frame\": 3 parts\n\
+         stock \"plank\": 3 parts\n",
+        file.display()
+    );
+    let report = format!(
+        "{holds}warning: part 1 \"Leg\" and part 2 \"Rail\" pass through each other, sharing a \
+         space 80 mm by 30 mm by 500 mm: a joint is still missing there, or one of them is \
+         misplaced\n\
+         1 warning\n"
+    );
+
+    let printed = done(
+        "with a warning",
+        &kerf_cli(&[word("validate"), word(&file)]),
+    );
+    assert_eq!(printed, report);
+
+    for arguments in [
+        [word("validate"), word("--strict"), word(&file)],
+        [word("validate"), word(&file), word("--strict")],
+    ] {
+        let output = kerf_cli(&arguments);
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(text(&output.stdout), report);
+        assert_eq!(
+            text(&output.stderr),
+            format!(
+                "kerf-cli: {} has 1 warning, and --strict allows none\n",
+                file.display()
+            )
+        );
+    }
+
+    document
+        .apply(kerf_core::Command::SetPlacement {
+            part: rail,
+            placement: Placement::at(Point3::new(mm(200), mm(0), mm(0))),
+        })
+        .unwrap();
+    kerf_io::save(&file, &document).unwrap();
+    let printed = done(
+        "moved clear",
+        &kerf_cli(&[word("validate"), word("--strict"), word(&file)]),
+    );
+    assert_eq!(printed, format!("{holds}no warnings\n"));
+    assert_eq!(scratch.holds(), ["overlap.kerf"]);
+}
+
+/// A part ripped narrower than its stock: the rail is 70 mm wide where its
+/// plank comes 90 mm wide. That is a real step in the shop, so the user is
+/// told, in the words the app uses. It is not a fault in the file: the
+/// status is 0 unless `--strict` asks for no warnings at all.
+#[test]
+fn validate_warns_about_a_part_ripped_narrower_than_its_stock() {
+    let scratch = Scratch::new("validate-ripped");
+    let mut document = empty_project();
+    let rail = stand(&mut document, "Rail", [0, 0, 0]);
+    document
+        .apply(kerf_core::Command::SetSizing {
+            part: rail,
+            side: Side::Width,
+            sizing: Sizing::Own(mm(70)),
+        })
+        .unwrap();
+    let file = saved(&scratch, "ripped.kerf", &document);
+
+    let printed = done("ripped", &kerf_cli(&[word("validate"), word(&file)]));
+    assert!(
+        printed.ends_with(
+            "\nstock \"plank\": 1 part\n\
+             warning: part 1 \"Rail\" is ripped from 90 mm to 70 mm wide\n\
+             1 warning\n"
+        ),
+        "{printed}"
+    );
+
+    let output = kerf_cli(&[word("validate"), word("--strict"), word(&file)]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(text(&output.stdout), printed);
+    assert!(
+        text(&output.stderr).ends_with(" has 1 warning, and --strict allows none\n"),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+/// A file that does not open is a failure with or without `--strict`, and
+/// the one line is the reader's own: it names the file, and the line the
+/// fault is on.
+///
+/// - A word Kerf does not know for the units, which every project file has
+///   on its second line.
+/// - A marker that a merge left where the first `[[layer]]` was, pushing
+///   that line down by one. The reader names the marker's line; how far
+///   along the line it read before giving up is its own business, so the
+///   column is not held to a number.
+/// - Bytes that are not text.
+/// - No file at all.
+#[test]
+fn validate_refuses_a_file_that_does_not_open_and_names_the_line() {
+    let scratch = Scratch::new("validate-broken");
+    let mut document = empty_project();
+    stand(&mut document, "Leg", [0, 0, 0]);
+    let sound = kerf_io::to_text(&document);
+    assert_eq!(sound.lines().nth(1), Some("units = \"millimetres\""));
+    // Counted from 1, as the reader counts lines.
+    let layer_line = 1 + sound.lines().position(|line| line == "[[layer]]").unwrap();
+
+    let unknown_units = scratch.file("unknown-units.kerf");
+    fs::write(
+        &unknown_units,
+        sound.replace("\"millimetres\"", "\"furlongs\""),
+    )
+    .unwrap();
+    let merged = scratch.file("merged.kerf");
+    fs::write(
+        &merged,
+        sound.replacen("[[layer]]", "<<<<<<< HEAD\n[[layer]]", 1),
+    )
+    .unwrap();
+    let not_text = scratch.file("picture.kerf");
+    fs::write(&not_text, [0x89, b'P', b'N', b'G', 0xFF, 0x00]).unwrap();
+    let missing = scratch.file("missing.kerf");
+
+    let cases = [
+        (
+            &unknown_units,
+            "line 2: `units` is \"furlongs\", which Kerf does not know".to_owned(),
+        ),
+        (&merged, format!("line {layer_line}, column ")),
+        (
+            &not_text,
+            "it is not text, so it is not a Kerf project".to_owned(),
+        ),
+        (&missing, String::new()),
+    ];
+    for (file, says) in &cases {
+        for strict in [false, true] {
+            let mut arguments = vec![word("validate"), word(*file)];
+            if strict {
+                arguments.push(word("--strict"));
+            }
+            let case = format!("{} (strict: {strict})", file.display());
+            let said = failed_with(&case, &kerf_cli(&arguments), 1, says);
+            let starts_with = format!("kerf-cli: cannot open {}: {says}", file.display());
+            assert!(said.starts_with(&starts_with), "{case}: {said}");
+        }
+    }
+    assert_eq!(
+        scratch.holds(),
+        ["merged.kerf", "picture.kerf", "unknown-units.kerf"]
     );
 }
 
