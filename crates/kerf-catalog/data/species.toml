@@ -1,0 +1,184 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Wood species: common North American softwoods and hardwoods, and the
+# faces of sheet goods.
+#
+#   key     What stock entries and projects name the species by. It never
+#           changes once a release has shipped it, because saved projects
+#           hold it.
+#   name    What the user sees.
+#   kind    "softwood", "hardwood" or "panel".
+#   colour  Red, green and blue, each 0 to 255, as a screen shows them.
+#
+# A colour here is how Kerf draws the wood. It is a design choice, picked so
+# that the woods look believable and can be told apart on screen. It is not
+# a measurement of anything and has no source.
+#
+# This file holds no physical data: no density, no strength, no movement.
+# If it ever does, each figure needs a source, as every stock size does.
+
+schema = 2
+
+# The species a new project starts with: construction softwood, which is
+# what the first thing most people build is made of.
+default_species = "spf"
+
+# ---------------------------------------------------------------------------
+# Softwoods
+# ---------------------------------------------------------------------------
+
+[[species]]
+key = "spf"
+name = "Spruce-pine-fir (SPF)"
+kind = "softwood"
+colour = [230, 206, 158]
+
+[[species]]
+key = "douglas-fir"
+name = "Douglas fir"
+kind = "softwood"
+colour = [214, 160, 108]
+
+[[species]]
+key = "southern-pine"
+name = "Southern yellow pine"
+kind = "softwood"
+colour = [228, 186, 106]
+
+[[species]]
+key = "hem-fir"
+name = "Hem-fir"
+kind = "softwood"
+colour = [218, 198, 182]
+
+[[species]]
+key = "white-pine"
+name = "Eastern white pine"
+kind = "softwood"
+colour = [242, 228, 184]
+
+[[species]]
+key = "western-red-cedar"
+name = "Western red cedar"
+kind = "softwood"
+colour = [190, 122, 88]
+
+[[species]]
+key = "redwood"
+name = "Redwood"
+kind = "softwood"
+colour = [152, 72, 58]
+
+# ---------------------------------------------------------------------------
+# Hardwoods
+# ---------------------------------------------------------------------------
+
+[[species]]
+key = "red-oak"
+name = "Red oak"
+kind = "hardwood"
+colour = [204, 154, 116]
+
+[[species]]
+key = "white-oak"
+name = "White oak"
+kind = "hardwood"
+colour = [194, 168, 120]
+
+[[species]]
+key = "hard-maple"
+name = "Hard maple"
+kind = "hardwood"
+colour = [240, 220, 198]
+
+[[species]]
+key = "soft-maple"
+name = "Soft maple"
+kind = "hardwood"
+colour = [210, 188, 166]
+
+[[species]]
+key = "cherry"
+name = "Cherry"
+kind = "hardwood"
+colour = [176, 100, 70]
+
+[[species]]
+key = "walnut"
+name = "Walnut"
+kind = "hardwood"
+colour = [96, 68, 52]
+
+[[species]]
+key = "ash"
+name = "Ash"
+kind = "hardwood"
+colour = [212, 200, 152]
+
+[[species]]
+key = "poplar"
+name = "Poplar"
+kind = "hardwood"
+colour = [196, 204, 150]
+
+[[species]]
+key = "birch"
+name = "Birch"
+kind = "hardwood"
+colour = [232, 204, 176]
+
+[[species]]
+key = "hickory"
+name = "Hickory"
+kind = "hardwood"
+colour = [184, 144, 102]
+
+[[species]]
+key = "beech"
+name = "Beech"
+kind = "hardwood"
+colour = [226, 184, 152]
+
+[[species]]
+key = "alder"
+name = "Alder"
+kind = "hardwood"
+colour = [198, 150, 130]
+
+# ---------------------------------------------------------------------------
+# Panel faces. The stock catalogue lists structural plywood only, which is
+# sold with a fir or a pine face. The hardwood faces are here so that a part
+# can be given one all the same.
+# ---------------------------------------------------------------------------
+
+[[species]]
+key = "fir-plywood"
+name = "Fir plywood"
+kind = "panel"
+colour = [224, 178, 124]
+
+[[species]]
+key = "pine-plywood"
+name = "Pine plywood"
+kind = "panel"
+colour = [236, 200, 130]
+
+[[species]]
+key = "birch-plywood"
+name = "Birch plywood"
+kind = "panel"
+colour = [246, 230, 208]
+
+[[species]]
+key = "maple-plywood"
+name = "Maple plywood"
+kind = "panel"
+colour = [250, 240, 224]
+
+[[species]]
+key = "red-oak-plywood"
+name = "Red oak plywood"
+kind = "panel"
+colour = [214, 172, 128]

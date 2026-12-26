@@ -2,32 +2,71 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Softwood lumber sizes.
+# Softwood lumber: boards, dimension lumber and one timber.
 #
 # Every size in this file was read from the printed table that its `cite`
 # lines name. To add a size, open the source, find the row, and copy it.
 # Do not type a size from memory, and do not work one out.
 #
-#   inch   The size as the row prints it in inches, in Kerf's length
-#          syntax. Where the table joins a whole number and a fraction
-#          with a hyphen, write a space. This is the size Kerf uses: the
-#          table says its inch values are the ones that count.
-#   mm     The size as the same row prints it in millimetres. Kerf uses it
-#          only to check `inch`. The two are typed separately and must
-#          agree within the table's rounding, so a slip in either shows.
-#   cite   Where the row is: the source, its table, the page of the file
-#          (counted from 1), and words that pick out the one row.
+# The other data files are laid out the same way. This header is the
+# description for all of them.
 #
-# A [[stock]] entry holds no size. It names its rows by their `key`.
+# [[source]]  A document sizes were read from, recorded once: what it is,
+#             where the file was fetched, on which day, its checksum and how
+#             many pages it has. A file records every source it cites.
+#
+# [[size]]    One row of a printed table: a thickness, a width or a length.
+#
+#   side      "thickness", "width" or "length".
+#   measures  What kind of size the row gives, in words from a short list.
+#             The same words are shown to the user.
+#   inch      The size as the row prints it in inches, in Kerf's length
+#             syntax. Where the table joins a whole number and a fraction
+#             with a hyphen, write a space.
+#   mm        The size as the same row prints it in millimetres.
+#   record    "inch" or "mm": which of the two the source says counts. Kerf
+#             uses that one. The other only checks it: the two are typed
+#             separately and must agree to within half of the last place
+#             the checking value is printed to, so a slip in either shows.
+#   cite      Where the row is: the source, its table (or the heading of
+#             the section, for a size given in the text), the page of the
+#             file counted from 1, and words that pick out the one row.
+#
+#   A row may give its size in one of two other ways:
+#
+#   most      Where the row prints a least and a most, `inch` and `mm` hold
+#             the least, which Kerf uses, and `most.inch` and `most.mm` hold
+#             the most.
+#   nominal   Where the table prints no size, only how much comes off the
+#   off       nominal size, the row holds no `inch` and no `mm`. `nominal`
+#             is the nominal size, `off.inch` and `off.mm` are what comes
+#             off as printed, and `off.from` and `off.to` are the first and
+#             the last nominal size the printed row covers. Kerf works the
+#             size out: nominal less off.
+#
+# [[lengths]] Lengths printed as a range and a step, in feet and in metres.
+#             Kerf uses the feet. The metres only check them.
+#
+# [[stock]]   A kind of stock. It holds no size. It names its rows by their
+#             `key`. `lengths` names a [[lengths]] entry, or for a sheet the
+#             [[size]] row of its one length. A side the stock does not
+#             settle is written `{ free = true }`, with `most` naming the
+#             row of the most it can be, if there is one.
 #
 # The rules are in docs/adr/0006-stock-data-sources.md, and each has a test
 # in crates/kerf-catalog/tests/schema.rs.
 
-schema = 1
+schema = 2
+
+# Not stock sizes, and from no source. This is where a new part starts when
+# it is dropped into the view, before the user sets its length.
+[new_part]
+length = "24 in"
 
 # The standard numbers its editions in its designation. This one replaced
 # PS 20-20 Revision 1. `sha256` is the checksum of the file at `address` on
-# the day in `retrieved`, and `pages` is how many pages that file has.
+# the day in `retrieved`, and `pages` is how many pages that file has. The
+# file was fetched again on 2026-12-26 and had the same checksum.
 [[source]]
 designation = "PS 20-25"
 title = "American Softwood Lumber Standard"
@@ -39,16 +78,171 @@ retrieved = 2026-12-23
 sha256 = "8868066272130bf7a6621b7fda6f9539bf2e26e57975f2c6c00489b6613f51ca"
 pages = 44
 
+# One chapter of the handbook, as its own file. It is cited here for the
+# lengths that yards stock, which PS 20-25 does not give.
+[[source]]
+designation = "FPL-GTR-282 chapter 6"
+title = "Wood Handbook: Wood as an Engineering Material. Chapter 6: Commercial Lumber, Round Timbers, and Ties"
+publisher = "U.S. Department of Agriculture, Forest Service, Forest Products Laboratory"
+edition = "General Technical Report FPL-GTR-282"
+date = "March 2021"
+address = "https://research.fs.usda.gov/download/treesearch/62245.pdf"
+retrieved = 2026-12-26
+sha256 = "494758ab3004ed565a5b85f9ed5c443388ebbd4892b77e2af78b7703579a5ff0"
+pages = 28
+
+# ---------------------------------------------------------------------------
+# Boards: Table 3, the dry columns. The table says its inch values are the
+# ones that count, and that each thickness goes with every width.
+# ---------------------------------------------------------------------------
+
+[[size]]
+key = "board-thickness-1-dry"
+side = "thickness"
+measures = "minimum dressed size, dry"
+inch = "3/4 in"
+mm = "19.1 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Boards, thicknesses, nominal 1, minimum dressed, dry"
+
+[[size]]
+key = "board-width-2-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "1 1/2 in"
+mm = "38.1 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Boards, widths, nominal 2, minimum dressed, dry"
+
+[[size]]
+key = "board-width-3-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "2 1/2 in"
+mm = "63.5 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Boards, widths, nominal 3, minimum dressed, dry"
+
+[[size]]
+key = "board-width-4-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "3 1/2 in"
+mm = "88.9 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Boards, widths, nominal 4, minimum dressed, dry"
+
+[[size]]
+key = "board-width-6-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "5 1/2 in"
+mm = "139.7 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Boards, widths, nominal 6, minimum dressed, dry"
+
+[[size]]
+key = "board-width-8-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "7 1/4 in"
+mm = "184.2 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Boards, widths, nominal 8, minimum dressed, dry"
+
+[[size]]
+key = "board-width-10-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "9 1/4 in"
+mm = "235.0 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Boards, widths, nominal 10, minimum dressed, dry"
+
+[[size]]
+key = "board-width-12-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "11 1/4 in"
+mm = "285.8 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Boards, widths, nominal 12, minimum dressed, dry"
+
+# ---------------------------------------------------------------------------
+# Dimension lumber: Table 3, the dry columns.
+# ---------------------------------------------------------------------------
+
 [[size]]
 key = "dimension-thickness-2-dry"
 side = "thickness"
 measures = "minimum dressed size, dry"
 inch = "1 1/2 in"
 mm = "38.1 mm"
+record = "inch"
 cite.source = "PS 20-25"
 cite.table = "Table 3"
 cite.page = 15
 cite.row = "Dimension, thicknesses, nominal 2, minimum dressed, dry"
+
+[[size]]
+key = "dimension-thickness-4-dry"
+side = "thickness"
+measures = "minimum dressed size, dry"
+inch = "3 1/2 in"
+mm = "88.9 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Dimension, thicknesses, nominal 4, minimum dressed, dry"
+
+[[size]]
+key = "dimension-width-2-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "1 1/2 in"
+mm = "38.1 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Dimension, widths, nominal 2, minimum dressed, dry"
+
+[[size]]
+key = "dimension-width-3-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "2 1/2 in"
+mm = "63.5 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Dimension, widths, nominal 3, minimum dressed, dry"
 
 [[size]]
 key = "dimension-width-4-dry"
@@ -56,12 +250,289 @@ side = "width"
 measures = "minimum dressed size, dry"
 inch = "3 1/2 in"
 mm = "88.9 mm"
+record = "inch"
 cite.source = "PS 20-25"
 cite.table = "Table 3"
 cite.page = 15
 cite.row = "Dimension, widths, nominal 4, minimum dressed, dry"
 
+[[size]]
+key = "dimension-width-6-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "5 1/2 in"
+mm = "139.7 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Dimension, widths, nominal 6, minimum dressed, dry"
+
+[[size]]
+key = "dimension-width-8-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "7 1/4 in"
+mm = "184.2 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Dimension, widths, nominal 8, minimum dressed, dry"
+
+[[size]]
+key = "dimension-width-10-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "9 1/4 in"
+mm = "235.0 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Dimension, widths, nominal 10, minimum dressed, dry"
+
+[[size]]
+key = "dimension-width-12-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+inch = "11 1/4 in"
+mm = "285.8 mm"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Dimension, widths, nominal 12, minimum dressed, dry"
+
+# ---------------------------------------------------------------------------
+# Timbers: Table 3 prints no size for them, only how much comes off the
+# nominal size. For nominal 5 and 6 the dry and the green columns take off
+# the same amount, so a 6x6 has one size either way. From nominal 7 up the
+# two differ, and timbers are often sold green: none is listed until it is
+# decided which to show.
+#
+# One exception, which is why the 6x6 below is not listed in cedar or
+# redwood: section 6.2.5 (Table 5, page 18) gives redwood, western red cedar
+# and northern white cedar their own green widths, and for nominal 6 that is
+# 5 9/16 in, not the 5 1/2 in of this rule.
+# ---------------------------------------------------------------------------
+
+[[size]]
+key = "timber-thickness-6-dry"
+side = "thickness"
+measures = "minimum dressed size, dry"
+nominal = "6 in"
+off.inch = "1/2 in"
+off.mm = "12.7 mm"
+off.from = "5 in"
+off.to = "6 in"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Timbers, 5 and 6 thick, minimum dressed, dry"
+
+[[size]]
+key = "timber-width-6-dry"
+side = "width"
+measures = "minimum dressed size, dry"
+nominal = "6 in"
+off.inch = "1/2 in"
+off.mm = "12.7 mm"
+off.from = "5 in"
+off.to = "6 in"
+record = "inch"
+cite.source = "PS 20-25"
+cite.table = "Table 3"
+cite.page = 15
+cite.row = "Timbers, 5 and 6 wide, minimum dressed, dry"
+
+# ---------------------------------------------------------------------------
+# Lengths. PS 20-25 lists none. The handbook says which lengths of dimension
+# lumber retail yards often hold, for the nominal widths 2, 4, 6, 8, 10 and
+# 12 of lumber that is nominal 2 thick. It says nothing of the kind for
+# boards, for thicker dimension lumber or for timbers, so those have no
+# lengths here.
+# ---------------------------------------------------------------------------
+
+[[lengths]]
+key = "dimension-lengths-retail"
+measures = "lengths often found in retail yards"
+feet.from = "8 ft"
+feet.to = "18 ft"
+feet.step = "2 ft"
+metric.from = "2.4 m"
+metric.to = "5.5 m"
+metric.step = "0.6 m"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Retail Yard Inventory"
+cite.page = 16
+cite.row = "Dimension lumber, the widths and lengths often found"
+
+# ---------------------------------------------------------------------------
+# Stock. `species` is what the stock is usually sold in, the commonest
+# first. It is a judgement about the market, not a measurement.
+#
+# Which boards to list follows the handbook's page 16 too: it names nominal
+# 2, 3, 4, 6, 8, 10 and 12 as the common widths of nominal 1 boards.
+# ---------------------------------------------------------------------------
+
 [[stock]]
+id = "1x2"
+name = "1x2"
+category = "board"
+grain = "along length"
+thickness = "board-thickness-1-dry"
+width = "board-width-2-dry"
+species = ["spf", "white-pine", "southern-pine", "douglas-fir", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "1x3"
+name = "1x3"
+category = "board"
+grain = "along length"
+thickness = "board-thickness-1-dry"
+width = "board-width-3-dry"
+species = ["spf", "white-pine", "southern-pine", "douglas-fir", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "1x4"
+name = "1x4"
+category = "board"
+grain = "along length"
+thickness = "board-thickness-1-dry"
+width = "board-width-4-dry"
+species = ["spf", "white-pine", "southern-pine", "douglas-fir", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "1x6"
+name = "1x6"
+category = "board"
+grain = "along length"
+thickness = "board-thickness-1-dry"
+width = "board-width-6-dry"
+species = ["spf", "white-pine", "southern-pine", "douglas-fir", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "1x8"
+name = "1x8"
+category = "board"
+grain = "along length"
+thickness = "board-thickness-1-dry"
+width = "board-width-8-dry"
+species = ["spf", "white-pine", "southern-pine", "douglas-fir", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "1x10"
+name = "1x10"
+category = "board"
+grain = "along length"
+thickness = "board-thickness-1-dry"
+width = "board-width-10-dry"
+species = ["spf", "white-pine", "southern-pine", "douglas-fir", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "1x12"
+name = "1x12"
+category = "board"
+grain = "along length"
+thickness = "board-thickness-1-dry"
+width = "board-width-12-dry"
+species = ["spf", "white-pine", "southern-pine", "douglas-fir", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "2x2"
+name = "2x2"
+category = "dimension"
+grain = "along length"
+thickness = "dimension-thickness-2-dry"
+width = "dimension-width-2-dry"
+lengths = "dimension-lengths-retail"
+species = ["spf", "douglas-fir", "southern-pine", "hem-fir", "western-red-cedar", "redwood"]
+
+# The handbook's sentence about lengths does not name nominal 3 wide.
+[[stock]]
+id = "2x3"
+name = "2x3"
+category = "dimension"
+grain = "along length"
+thickness = "dimension-thickness-2-dry"
+width = "dimension-width-3-dry"
+species = ["spf", "douglas-fir", "southern-pine", "hem-fir"]
+
+[[stock]]
+id = "2x4"
 name = "2x4"
+category = "dimension"
+grain = "along length"
 thickness = "dimension-thickness-2-dry"
 width = "dimension-width-4-dry"
+lengths = "dimension-lengths-retail"
+species = ["spf", "douglas-fir", "southern-pine", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "2x6"
+name = "2x6"
+category = "dimension"
+grain = "along length"
+thickness = "dimension-thickness-2-dry"
+width = "dimension-width-6-dry"
+lengths = "dimension-lengths-retail"
+species = ["spf", "douglas-fir", "southern-pine", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "2x8"
+name = "2x8"
+category = "dimension"
+grain = "along length"
+thickness = "dimension-thickness-2-dry"
+width = "dimension-width-8-dry"
+lengths = "dimension-lengths-retail"
+species = ["spf", "douglas-fir", "southern-pine", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "2x10"
+name = "2x10"
+category = "dimension"
+grain = "along length"
+thickness = "dimension-thickness-2-dry"
+width = "dimension-width-10-dry"
+lengths = "dimension-lengths-retail"
+species = ["spf", "douglas-fir", "southern-pine", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "2x12"
+name = "2x12"
+category = "dimension"
+grain = "along length"
+thickness = "dimension-thickness-2-dry"
+width = "dimension-width-12-dry"
+lengths = "dimension-lengths-retail"
+species = ["spf", "douglas-fir", "southern-pine", "hem-fir", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "4x4"
+name = "4x4"
+category = "dimension"
+grain = "along length"
+thickness = "dimension-thickness-4-dry"
+width = "dimension-width-4-dry"
+species = ["douglas-fir", "southern-pine", "hem-fir", "spf", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "4x6"
+name = "4x6"
+category = "dimension"
+grain = "along length"
+thickness = "dimension-thickness-4-dry"
+width = "dimension-width-6-dry"
+species = ["douglas-fir", "southern-pine", "hem-fir", "spf", "western-red-cedar", "redwood"]
+
+[[stock]]
+id = "6x6"
+name = "6x6"
+category = "timber"
+grain = "along length"
+thickness = "timber-thickness-6-dry"
+width = "timber-width-6-dry"
+species = ["douglas-fir", "southern-pine", "hem-fir"]

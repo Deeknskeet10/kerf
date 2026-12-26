@@ -7,29 +7,41 @@
 //! Every stock size lives in a data file with its source. No lumber
 //! dimension is written in code.
 //!
-//! A data file has three lists (`docs/adr/0006-stock-data-sources.md`):
+//! The stock and species themselves are `kerf-core`'s types
+//! ([`kerf_core::Stock`], [`kerf_core::Species`]), so that a project can
+//! keep a copy of what it uses. This crate fills them in from its files and
+//! remembers, for each size, the printed row it came from.
+//!
+//! A data file holds these lists (`docs/adr/0006-stock-data-sources.md`):
 //!
 //! - `[[source]]`: a document sizes were read from, recorded once.
 //! - `[[size]]`: one row of a printed table, with the size as printed and a
 //!   citation of the source, table, page and row.
+//! - `[[lengths]]`: lengths printed as a range and a step, with a citation.
 //! - `[[stock]]`: a kind of stock, such as a 2x4. It holds no size. It names
-//!   the row for its thickness and the row for its width.
+//!   the rows its sizes come from.
+//! - `[[species]]`: a wood, with the colour Kerf draws it in.
+//!
+//! The header of `data/softwood.toml` describes every field.
 //!
 //! [`Catalog::from_toml_str`] reads such a file and refuses it whole on the
-//! first fault, with a [`CatalogError`] that names the entry. A [`Stock`]
-//! can only come out of a file that passed, so each of its sizes leads back
-//! to a cited row.
+//! first fault, with a [`CatalogError`] that names the entry. A stock can
+//! only come out of a file that passed, so each of its sizes leads back to
+//! a cited row: [`Catalog::rows_of`] gives them.
 //!
 //! The built-in files are compiled in, so the app and the CLI need no data
 //! folder at run time.
 //!
 //! ```
 //! # fn main() -> Result<(), kerf_catalog::CatalogError> {
+//! use kerf_core::{Dimension, StockId};
+//!
 //! let catalog = kerf_catalog::Catalog::builtin()?;
-//! if let Some(stock) = catalog.stock("2x4") {
-//!     let citation = stock.thickness_row().citation();
-//!     assert_eq!(citation.table(), "Table 3");
-//!     assert!(stock.thickness() < stock.width());
+//! let id = StockId::new("2x4");
+//! if let (Some(stock), Some(rows)) = (catalog.stock(&id), catalog.rows_of(&id)) {
+//!     assert!(matches!(stock.thickness, Dimension::Fixed(_)));
+//!     assert_eq!(rows.thickness().citation().table(), "Table 3");
+//!     assert_eq!(stock.thickness.fixed(), Some(rows.thickness().length()));
 //! }
 //! # Ok(())
 //! # }
@@ -37,49 +49,103 @@
 
 mod error;
 mod load;
+mod printed;
 
 use std::fmt;
 
-use kerf_core::Length;
+use kerf_core::{Length, Species, SpeciesId, Stock, StockId};
 
-pub use error::{CatalogError, Entry};
+pub use error::{CatalogError, Disagreement, Entry};
 
-/// The built-in softwood sizes.
-const SOFTWOOD: &str = include_str!("../data/softwood.toml");
+/// The files compiled into Kerf, each with the name an error gives it.
+const BUILTIN: [(&str, &str); 2] = [
+    ("softwood.toml", include_str!("../data/softwood.toml")),
+    ("species.toml", include_str!("../data/species.toml")),
+];
 
-/// Stock sizes, each with the place it was read from.
+/// Stock and species, and for each stock size the place it was read from.
+///
+/// A catalogue is whole: every species its stock names is in it, it names
+/// one species for a new project to start with, and a
+/// [`kerf_core::Document`] accepts everything it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Catalog {
     sources: Vec<Source>,
+    /// In library order.
     stock: Vec<Stock>,
+    /// The rows behind each stock, in the same order as `stock`.
+    rows: Vec<StockRows>,
+    species: Vec<Species>,
+    default_species: Species,
 }
 
 impl Catalog {
-    /// The catalogue compiled into Kerf.
+    /// The catalogue compiled into Kerf: every built-in file, as one.
     ///
     /// # Errors
     ///
-    /// The built-in file goes through every check a file from anywhere else
-    /// does, so a fault in it is an error here and not a panic. The schema
-    /// test loads it, so a release cannot ship with one.
+    /// The built-in files go through every check a file from anywhere else
+    /// does, so a fault in one is an error here and not a panic. The schema
+    /// test loads them, so a release cannot ship with one.
     pub fn builtin() -> Result<Self, CatalogError> {
-        Self::from_toml_str(SOFTWOOD)
+        let files = BUILTIN
+            .into_iter()
+            .map(|(name, text)| {
+                load::file(text).map_err(|error| CatalogError::InFile {
+                    file: name,
+                    error: Box::new(error),
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        load::merge(files)
     }
 
-    /// Reads a stock data file.
+    /// Reads one data file as a whole catalogue. The file must hold all a
+    /// catalogue needs: the species its stock names, and the species a new
+    /// project starts with.
     ///
     /// # Errors
     ///
     /// The first rule the file breaks, as a [`CatalogError`] that names the
     /// entry and the fault.
     pub fn from_toml_str(text: &str) -> Result<Self, CatalogError> {
-        load::catalog(text)
+        load::merge(vec![load::file(text)?])
     }
 
-    /// The stock entry with this name, such as `2x4`.
+    /// Every kind of stock, in the order a library lists them: boards,
+    /// dimension lumber, timbers, hardwood, sheets, then anything else, and
+    /// within each group from the thinnest to the thickest, and at one
+    /// thickness from the narrowest to the widest.
     #[must_use]
-    pub fn stock(&self, name: &str) -> Option<&Stock> {
-        self.stock.iter().find(|stock| stock.name == name)
+    pub fn all_stock(&self) -> &[Stock] {
+        &self.stock
+    }
+
+    /// The stock with this key, such as `2x4`.
+    #[must_use]
+    pub fn stock(&self, id: &StockId) -> Option<&Stock> {
+        self.stock.iter().find(|stock| stock.id == *id)
+    }
+
+    /// Every species, in the order the data file lists them: softwoods,
+    /// hardwoods, then panel faces.
+    #[must_use]
+    pub fn all_species(&self) -> &[Species] {
+        &self.species
+    }
+
+    /// The species with this key, such as `red-oak`.
+    #[must_use]
+    pub fn species(&self, id: &SpeciesId) -> Option<&Species> {
+        self.species.iter().find(|species| species.id == *id)
+    }
+
+    /// The species a new project starts with. Every catalogue has one: a
+    /// set of files that names none is refused when it is read, so the app
+    /// never has to make one up.
+    #[must_use]
+    pub const fn default_species(&self) -> &Species {
+        &self.default_species
     }
 
     /// Every source the catalogue's sizes were read from.
@@ -95,50 +161,78 @@ impl Catalog {
             .iter()
             .find(|source| source.designation == designation)
     }
+
+    /// The cited rows behind the sizes of the stock with this key, for
+    /// showing where a size comes from. `None` if the catalogue has no such
+    /// stock.
+    #[must_use]
+    pub fn rows_of(&self, id: &StockId) -> Option<&StockRows> {
+        let place = self.stock.iter().position(|stock| stock.id == *id)?;
+        self.rows.get(place)
+    }
 }
 
-/// A kind of stock: a name and the two table rows that give its
-/// cross-section.
-///
-/// A part's +X is its width and +Y its thickness
-/// (`docs/adr/0001-frames-and-the-grid.md`), and `kerf_geom::stock_blank`
-/// takes `(width, thickness, length)` in that order.
+/// The printed rows behind one stock's sizes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stock {
-    name: String,
+pub struct StockRows {
     thickness: SizeRow,
-    width: SizeRow,
+    width: Option<SizeRow>,
+    length: Option<SizeRow>,
+    lengths: Option<LengthRun>,
 }
 
-impl Stock {
-    /// The name it is looked up by.
+impl StockRows {
+    /// The row the thickness was read from.
     #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The thickness: the size along a part's +Y.
-    #[must_use]
-    pub fn thickness(&self) -> Length {
-        self.thickness.length
-    }
-
-    /// The width: the size along a part's +X.
-    #[must_use]
-    pub fn width(&self) -> Length {
-        self.width.length
-    }
-
-    /// The table row the thickness was read from.
-    #[must_use]
-    pub fn thickness_row(&self) -> &SizeRow {
+    pub const fn thickness(&self) -> &SizeRow {
         &self.thickness
     }
 
-    /// The table row the width was read from.
+    /// The row behind the width: the width itself where the stock comes at
+    /// one, and the most a part can be where the width is the part's own
+    /// and a sheet limits it. `None` where the width is free with no limit.
     #[must_use]
-    pub fn width_row(&self) -> &SizeRow {
-        &self.width
+    pub const fn width(&self) -> Option<&SizeRow> {
+        self.width.as_ref()
+    }
+
+    /// The row a sheet's one length was read from.
+    #[must_use]
+    pub const fn length(&self) -> Option<&SizeRow> {
+        self.length.as_ref()
+    }
+
+    /// The range of lengths the stock is sold in, where a source gives one.
+    #[must_use]
+    pub const fn lengths(&self) -> Option<&LengthRun> {
+        self.lengths.as_ref()
+    }
+
+    /// Where the sizes were read and what they measure, as one line for the
+    /// user: a sentence for each place cited. This is what a stock's
+    /// `source` holds.
+    #[must_use]
+    pub fn in_words(&self) -> String {
+        let mut sentences: Vec<String> = Vec::new();
+        let mut add = |citation: &Citation, measures: String| {
+            let sentence = format!(
+                "{}, {}, page {}: {measures}.",
+                citation.source, citation.table, citation.page
+            );
+            // A 2x4's thickness and width come from one table and measure
+            // the same thing, and that is said once.
+            if !sentences.contains(&sentence) {
+                sentences.push(sentence);
+            }
+        };
+        let rows = [Some(&self.thickness), self.width(), self.length()];
+        for row in rows.into_iter().flatten() {
+            add(&row.citation, row.in_words());
+        }
+        if let Some(run) = &self.lengths {
+            add(&run.citation, run.measures.to_string());
+        }
+        sentences.join(" ")
     }
 }
 
@@ -146,9 +240,11 @@ impl Stock {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SizeRow {
     key: String,
-    side: Side,
+    extent: Extent,
     measures: Measure,
     length: Length,
+    most: Option<Length>,
+    rule: Option<Deduction>,
     citation: Citation,
 }
 
@@ -159,61 +255,176 @@ impl SizeRow {
         &self.key
     }
 
-    /// Which side of a piece of stock the row measures.
+    /// Which way across a piece of stock the row measures.
     #[must_use]
-    pub fn side(&self) -> Side {
-        self.side
+    pub const fn extent(&self) -> Extent {
+        self.extent
     }
 
     /// What kind of size the row gives.
     #[must_use]
-    pub fn measures(&self) -> Measure {
+    pub const fn measures(&self) -> Measure {
         self.measures
     }
 
-    /// The size, worked out from the inch value the table prints.
+    /// The size Kerf uses: the printed value the source says counts, or the
+    /// size worked out by the source's rule.
     #[must_use]
-    pub fn length(&self) -> Length {
+    pub const fn length(&self) -> Length {
         self.length
+    }
+
+    /// The most the same row allows, where it prints a least and a most, as
+    /// a plywood thickness is printed. [`SizeRow::length`] is then the
+    /// least.
+    #[must_use]
+    pub const fn most(&self) -> Option<Length> {
+        self.most
+    }
+
+    /// The rule the size was worked out by, where the table prints no size,
+    /// as with timbers.
+    #[must_use]
+    pub const fn rule(&self) -> Option<Deduction> {
+        self.rule
     }
 
     /// Where the row was read.
     #[must_use]
-    pub fn citation(&self) -> &Citation {
+    pub const fn citation(&self) -> &Citation {
         &self.citation
+    }
+
+    /// What the size measures, with what a user needs to know about how it
+    /// was arrived at.
+    fn in_words(&self) -> String {
+        match (self.rule, self.most) {
+            (Some(rule), _) => format!(
+                "{} (nominal {} less {})",
+                self.measures, rule.nominal, rule.off
+            ),
+            (None, Some(most)) => format!("{} (the row allows up to {most})", self.measures),
+            (None, None) => self.measures.to_string(),
+        }
     }
 }
 
-/// A side of a piece of stock's cross-section.
+/// A rule a size was worked out by: so much off the nominal size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
-    /// The thickness: along a part's +Y.
-    Thickness,
-    /// The width: along a part's +X.
-    Width,
+pub struct Deduction {
+    nominal: Length,
+    off: Length,
 }
 
-impl Side {
-    /// The word a data file uses for this side. It is also the name of the
-    /// field of a stock entry that holds this side's row.
+impl Deduction {
+    /// The nominal size the rule was applied to.
     #[must_use]
-    pub fn as_str(self) -> &'static str {
+    pub const fn nominal(self) -> Length {
+        self.nominal
+    }
+
+    /// What the source's row takes off it.
+    #[must_use]
+    pub const fn off(self) -> Length {
+        self.off
+    }
+}
+
+/// Lengths a source gives as a range and a step: every length from
+/// [`LengthRun::from`] to [`LengthRun::to`], [`LengthRun::step`] apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LengthRun {
+    key: String,
+    measures: Measure,
+    from: Length,
+    to: Length,
+    step: Length,
+    citation: Citation,
+}
+
+impl LengthRun {
+    /// The key stock entries name this range by.
+    #[must_use]
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// What kind of lengths these are.
+    #[must_use]
+    pub const fn measures(&self) -> Measure {
+        self.measures
+    }
+
+    /// The shortest length.
+    #[must_use]
+    pub const fn from(&self) -> Length {
+        self.from
+    }
+
+    /// The longest length.
+    #[must_use]
+    pub const fn to(&self) -> Length {
+        self.to
+    }
+
+    /// How far each length is from the next.
+    #[must_use]
+    pub const fn step(&self) -> Length {
+        self.step
+    }
+
+    /// Where the range was read.
+    #[must_use]
+    pub const fn citation(&self) -> &Citation {
+        &self.citation
+    }
+
+    /// Every length of the range, shortest first.
+    #[must_use]
+    pub fn lengths(&self) -> Vec<Length> {
+        let mut lengths = Vec::new();
+        let mut next = Some(self.from);
+        // The loader lets a range through only with a step above nothing
+        // and an end no part may exceed, so this stops after a few hundred
+        // lengths at most.
+        while let Some(length) = next.filter(|length| *length <= self.to) {
+            lengths.push(length);
+            next = length.checked_add(self.step);
+        }
+        lengths
+    }
+}
+
+/// Which way across a piece of stock a row measures.
+///
+/// `kerf-core`'s `Side` names the two sides of a section. A row of a table
+/// may also give a length, as the one length of a sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extent {
+    /// The thickness: along a part's Y.
+    Thickness,
+    /// The width: along a part's X.
+    Width,
+    /// The length: along a part's Z.
+    Length,
+}
+
+impl Extent {
+    /// Every choice.
+    pub const ALL: [Self; 3] = [Self::Thickness, Self::Width, Self::Length];
+
+    /// The word a data file uses for it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Thickness => "thickness",
             Self::Width => "width",
-        }
-    }
-
-    /// The other side, for the message about a swapped pair.
-    pub(crate) fn other(self) -> Self {
-        match self {
-            Self::Thickness => Self::Width,
-            Self::Width => Self::Thickness,
+            Self::Length => "length",
         }
     }
 }
 
-impl fmt::Display for Side {
+impl fmt::Display for Extent {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())
     }
@@ -221,21 +432,50 @@ impl fmt::Display for Side {
 
 /// What kind of size a row gives.
 ///
-/// A size from a lumber table is not a measurement of a board. Milestone 1
-/// decides how the app words this for the user.
+/// A size from a standard is not a measurement of the board in the user's
+/// shop. Each row says what its number stands for, in words that are shown
+/// to the user as they are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measure {
-    /// The least a piece may measure after surfacing, for lumber sold dry.
-    /// The source defines "dry".
+    /// The least a piece of softwood lumber may measure after surfacing,
+    /// sold dry. The source defines "dry".
     MinimumDressedDry,
+    /// The least thickness a sanded plywood panel of a performance category
+    /// may have. The row also gives the most.
+    MinimumSandedPanel,
+    /// The width and length of the plywood panel that the standard's grade
+    /// rules are written for. The standard sets no size for a sheet.
+    GradedPanelSize,
+    /// The standard thickness of hardwood lumber surfaced on two sides.
+    StandardSurfaced,
+    /// Lengths that a handbook says retail yards often hold.
+    RetailYardLengths,
+    /// The standard lengths of a kind of lumber.
+    StandardLengths,
 }
 
 impl Measure {
-    /// The words a data file uses for this kind of size.
+    /// Every choice.
+    pub const ALL: [Self; 6] = [
+        Self::MinimumDressedDry,
+        Self::MinimumSandedPanel,
+        Self::GradedPanelSize,
+        Self::StandardSurfaced,
+        Self::RetailYardLengths,
+        Self::StandardLengths,
+    ];
+
+    /// The words a data file uses for this kind of size, which are also the
+    /// words shown to the user.
     #[must_use]
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::MinimumDressedDry => "minimum dressed size, dry",
+            Self::MinimumSandedPanel => "minimum thickness, sanded panel",
+            Self::GradedPanelSize => "panel size the grades are written for",
+            Self::StandardSurfaced => "standard thickness, surfaced two sides",
+            Self::RetailYardLengths => "lengths often found in retail yards",
+            Self::StandardLengths => "standard lengths",
         }
     }
 }
@@ -262,7 +502,8 @@ impl Citation {
         &self.source
     }
 
-    /// The table, as the source numbers it.
+    /// The table, as the source numbers it. For a size given in the text,
+    /// the heading of the section.
     #[must_use]
     pub fn table(&self) -> &str {
         &self.table
@@ -270,7 +511,7 @@ impl Citation {
 
     /// The page of the source's file, counted from 1.
     #[must_use]
-    pub fn page(&self) -> u32 {
+    pub const fn page(&self) -> u32 {
         self.page
     }
 
@@ -347,7 +588,7 @@ impl Source {
 
     /// How many pages the file has.
     #[must_use]
-    pub fn pages(&self) -> u32 {
+    pub const fn pages(&self) -> u32 {
         self.pages
     }
 }
