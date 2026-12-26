@@ -37,3 +37,51 @@ Reading that standard turned up five things the SPEC does not say:
 
 - Sources for stocked lengths, hardwood thicknesses, sheet goods, dowels and species. Candidates were found and checked during planning but nothing has been transcribed.
 - How the app says "minimum dressed size", and whether a part can carry a measured size that overrides the catalogue (the user's sizing decision in the milestone 0 plan, section 0).
+
+## 2026-12-26: milestone 1, the catalogue filled in
+
+Everything above stays in force. This section records what reading the next three sources turned up, and how the data files grew to hold it. The files are now schema 2, and `crates/kerf-catalog/data/softwood.toml` describes every field at its top.
+
+### What the sources say that the first one did not
+
+- **Not every source counts in inches.** PS 1-22, the plywood standard, says its SI values are the standard and its inch values are for information. Its thicknesses are printed in millimetres to two places with inches to three beside them.
+- **A plywood thickness is a range, not a size.** A sheet is sold by a "performance category" such as 3/4, which is a name. Table 10 gives each category a least and a most, once for sanded panels and once for unsanded ones. No single figure is "the" thickness.
+- **The plywood standard sets no sheet size.** It says only that its grade rules are written for a 1220 mm by 2440 mm (48 in by 96 in) panel and apply in proportion to others. Those millimetres are a rounded conversion: 48 in is 1219.2 mm, and section 1.4 says conversions are approximate where exactness is not at issue.
+- **The hardwood trade's rule book is a paid document.** The Forest Products Laboratory's Wood Handbook (FPL-GTR-282, chapter 6) is free and has a table of standard thicknesses, rough and surfaced on two sides. It prints whole millimetres with inches in brackets, and says the hardwood grading rules are written in inches only.
+- **The handbook also gives lengths**: the standard lengths of hardwood lumber, and the lengths retail yards often hold of dimension lumber that is nominal 2 thick and nominal 2, 4, 6, 8, 10 or 12 wide. It gives none for boards, thicker dimension lumber or timbers.
+- **PS 20-25 gives redwood and the cedars green widths of their own** (section 6.2.5, Table 5). For nominal 6 that is 5 9/16 in, where the timber rule gives 5 1/2 in.
+
+### Decisions
+
+- **A row says which of its two printed values counts**: `record = "inch"` or `record = "mm"`. Kerf uses that one and the other only checks it. This replaces "the inch value counts", which was true of PS 20-25 alone.
+- **The two printed values must agree to within half of the last place the checking value is printed to.** For PS 20-25 that is still 0.05 mm. For a millimetre value checked by inches printed to three places it is 0.0005 in. Where a source rounded further than its digits show, the row says so (`check_rounded_to = "10 mm"`), so that the allowance is written down and not guessed.
+- **A row that prints a least and a most holds both**, and Kerf uses the least. For plywood that is the least thickness of a sanded panel. It lies inside the unsanded range of the same category as well, and it is the figure the standard's appendix D suggests a mill prints on a sanded panel. The wording a user sees says the row allows more, and how much.
+- **A sheet is 48 in by 96 in**, the inch figures, although the plywood standard counts in millimetres. 1220 mm is 0.8 mm more than 48 in, and a sheet assumed wider than it is would let a part be laid out that cannot be cut from it. This is the one place a row goes against its source's rule about units, and the file says so.
+- **A row that gives a rule holds the parts of the sum as printed**: the nominal size, what comes off in both units, and the first and last nominal size the printed row covers. The loader does the subtraction, refuses a nominal size the row does not cover, and a test does the sum again by hand. Only the 6x6 is worked out this way. From nominal 7 up the dry and green columns differ and timbers are often sold green, so none is listed until it is decided which to show. Because of Table 5 the 6x6 is not listed in cedar or redwood.
+- **Lengths printed as a range and a step are one `[[lengths]]` entry** with its own citation. The feet are used and the metres check them, by the same agreement rule.
+- **A stock entry still holds no numbers.** It names its rows, and now also its range of lengths. A width the stock does not settle is written `{ free = true }`, with the row of the most it can be where a sheet limits it.
+- **Where a new part starts is not a stock size.** The length and the free width a new part is given are in a `[new_part]` table at the top of each file, with a comment that they come from no source. They are 24 in long, 24 in wide for a sheet and 6 in wide for hardwood.
+- **Each data file records the sources it cites.** The built-in files are read as one catalogue. A source recorded in two files is one source if the two records are the same letter for letter, and a fault if they differ.
+- **The stock and species types are `kerf-core`'s** (ADR 0008). The loader fills them in, keeps the cited rows beside each stock, and writes the stock's `source` line from those rows: the source, table and page, and what the size measures. `kerf-core`'s own rules are run on every catalogue as it is loaded.
+- **Species have no source because they hold no measurement.** A species is a key, a name, a kind and the colour Kerf draws it in, which is a design choice. If a species ever carries density or movement, each figure needs a source as a stock size does.
+- **The schema version went from 1 to 2**, and a file of any other version is refused for its version. There is no migration: the only schema 1 file was the built-in one, which was rewritten. User stock files, when they exist, will need one from then on.
+
+### Sources read
+
+| Cited as | Document | Fetched from | Day | SHA-256 | Pages |
+| --- | --- | --- | --- | --- | --- |
+| PS 20-25 | American Softwood Lumber Standard, NIST, January 2025 | `https://www.nist.gov/document/ps-20-25-final` | 2026-12-23 | `8868066272130bf7a6621b7fda6f9539bf2e26e57975f2c6c00489b6613f51ca` | 44 |
+| PS 1-22 | Structural Plywood, NIST, October 2023 | `https://www.nist.gov/document/ps-1-22-final-clean-10-02-2023` | 2026-12-26 | `9081197f83a768203338c568b7a2a06745ba503dc996f0fab9a728131fbe1555` | 71 |
+| FPL-GTR-282 chapter 6 | Wood Handbook, chapter 6, Forest Products Laboratory, March 2021 | `https://research.fs.usda.gov/download/treesearch/62245.pdf` | 2026-12-26 | `494758ab3004ed565a5b85f9ed5c443388ebbd4892b77e2af78b7703579a5ff0` | 28 |
+
+The handbook chapter was fetched from the Forest Service's research portal. The Forest Products Laboratory's own site refused the automated request. PS 2-25, the standard for OSB and other structural panels, was read as well and is not cited: nothing is taken from it.
+
+### Not shipped, and why
+
+- **OSB.** PS 2-25 names no panel size and gives one range of thickness per category, with a label that may sit above the least. Which figure to show needs a decision.
+- **Hardwood plywood, MDF, hardboard, dowels and metric stock.** No free source that names the sizes was read.
+- **Timbers of nominal 7 and over**, for the reason above.
+- **Rough hardwood, and the surfaced thicknesses under 13/16 in.** Nothing is built at the rough thickness. One thin row of the handbook's table prints 9 mm beside 7/16 in, which do not agree, so that row cannot be used.
+- **Other softwood sizes in Table 3**: board thicknesses other than nominal 1, the nominal 5, 7, 9, 11, 14 and 16 widths, and nominal 3 thick dimension lumber. They are in the table and can be added row by row when wanted.
+- **Lengths for boards, the 2x3, the 4x4, the 4x6 and the 6x6.** No source that was read gives them.
+- **A radius for eased edges.** Still no source.
