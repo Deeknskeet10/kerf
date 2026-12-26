@@ -30,6 +30,7 @@ mod part;
 mod place;
 mod prepare;
 mod solid;
+mod touch;
 mod world_box;
 
 pub use kernel::{Kernel, KernelError};
@@ -40,6 +41,7 @@ pub use part::{PartMeshError, part_blank, part_mesh};
 pub use place::{rigid_mm, turned_about};
 pub use prepare::{MAX_COORDINATE_MM, MAX_DEPTH, check_tree, cuboid_mesh, prism_mesh};
 pub use solid::{Cuboid, MAX_COORDINATE, Prism, Solid, SolidError, stock_blank};
+pub use touch::{Contact, Which, contact, overlaps};
 pub use world_box::{Extent, bounds_mm, extent, middle};
 
 /// The kernel Kerf evaluates solids with.
