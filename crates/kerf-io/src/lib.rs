@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Project files: writing, reading, and saving in one step. Exports, cut
-//! lists and stock packing come in milestone 3.
+//! Project files: writing, reading, saving in one step, and copies of
+//! unsaved work. Exports, cut lists and stock packing come in milestone 3.
 //!
 //! A project is one TOML file (`docs/adr/0010-the-project-file.md`). This
 //! crate owns its layout. `kerf-core` holds what a project is and has no
@@ -16,6 +16,8 @@
 //! - [`save`] and [`load`] do the same with a file on the disk. A save is
 //!   written beside the target and moved into place, so a crash leaves the
 //!   old file whole. [`write_in_one_step`] does that for any bytes.
+//! - [`Autosave`] keeps a copy of unsaved work in the user's state folder,
+//!   and finds the copies that a run which ended badly left behind.
 //!
 //! # The format's number
 //!
@@ -26,6 +28,7 @@
 //! opens it. A file with a higher number than this Kerf knows is refused
 //! with a message that says a newer Kerf wrote it.
 
+mod autosave;
 mod error;
 mod files;
 mod read;
@@ -35,6 +38,7 @@ mod write;
 #[cfg(test)]
 mod test_folder;
 
+pub use autosave::{AUTOSAVE_INTERVAL, Autosave, Recovered};
 pub use error::{Fault, Place, ProjectError};
 pub use files::{load, save, write_in_one_step};
 pub use read::from_text;
