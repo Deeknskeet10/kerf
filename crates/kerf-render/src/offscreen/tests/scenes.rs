@@ -2081,6 +2081,10 @@ fn a_row_of_legs(colour: [u8; 3]) -> Scene {
 ///   untroubled, troubled, and each of them selected.
 /// - `trouble-mark-pale-stripes` and `trouble-mark-dark-stripes`: where the
 ///   troubled leg's stripes cross its upright edge, six times larger.
+/// - `trouble-mark-table`: the table, with its top and one leg troubled.
+///
+/// `the_stripes_stay_on_their_item_and_behind_what_hides_it` saves
+/// `trouble-mark-behind` too.
 #[test]
 fn the_trouble_mark_can_be_looked_at() {
     let (_gpu, mut renderer) = a_renderer();

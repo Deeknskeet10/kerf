@@ -13,13 +13,18 @@
 //! This crate does not know joints either. A part's finished shape, with its
 //! joints cut, is worked out by whoever calls and handed over in [`Shapes`];
 //! [`SceneBuilder::build_with_shapes`] draws each part with the mesh it was
-//! handed, and a part that was handed none as the box of its three sizes.
+//! handed, and a part that was handed none as the box of its three sizes. A
+//! part whose shape could not be worked out is named there too, and is
+//! drawn with the trouble mark, so that its blank is not taken for the part
+//! as it will be cut.
 //!
 //! What is drawn is a [`Scene`]: a list of [`Item`]s, each a mesh from
 //! `kerf-geom` with a placement, a colour, a [`Look`] (solid or ghost) and a
 //! [`Mark`] (hovered, selected or neither), and an optional [`Ground`] grid.
 //! Solid items get dark lines along their edges, so that two faces of one
-//! shade, or two parts of one wood, are told apart.
+//! shade, or two parts of one wood, are told apart. An item that is
+//! [troubled](Item::troubled) has slanting stripes across its faces, like a
+//! caution tape: a pattern, since colour is never the only signal.
 //!
 //! There are two ways to draw, and they run the same drawing code:
 //!

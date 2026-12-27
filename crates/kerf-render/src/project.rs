@@ -20,6 +20,8 @@
 //!   That mesh is worked out here and kept, so parts of one size share one
 //!   mesh, and a scene built again after a part has only moved sends nothing
 //!   new to the adapter.
+//! - A part whose shape could not be worked out is named in [`Shapes`] too,
+//!   and wears the trouble mark over whatever it is drawn with.
 //!
 //! What the document does not hold is given beside it in a [`Showing`]:
 //! which parts are selected, which one the pointer is over, and which are
@@ -92,6 +94,21 @@ pub struct Shapes {
     /// sizes. A mesh for a part that the document does not hold, or that is
     /// in a hidden layer, is passed over.
     pub meshes: HashMap<PartId, Arc<Mesh>>,
+    /// The parts whose shape could not be worked out: a joint in them could
+    /// not be cut. Each is drawn with the mesh it is handed in
+    /// [`Shapes::meshes`], which is for the caller to choose and is as a
+    /// rule the box of its blank, or as its box if it is handed none; and
+    /// it wears the trouble mark, so that the blank is not taken for the
+    /// part as it will be cut. [`crate::Item::troubled`] says what the mark
+    /// looks like.
+    ///
+    /// Being troubled changes nothing else: the part is picked, selected,
+    /// hovered, ghosted and hidden as any other. A part that the document
+    /// does not hold is passed over here too.
+    ///
+    /// This is here and not in [`Showing`] because it comes from the same
+    /// working-out as the meshes do, and is out of date when they are.
+    pub troubled: BTreeSet<PartId>,
 }
 
 /// A part whose shape could not be worked out.
@@ -145,6 +162,8 @@ impl SceneBuilder {
     /// same `Arc`, and is picked by it: a ray through the opening of a
     /// mortise goes on to the mortise's floor. A part with none is drawn as
     /// the box of its three sizes, which is worked out here and kept by size.
+    /// A part in [`Shapes::troubled`] is drawn the same way and wears the
+    /// trouble mark.
     ///
     /// The id of each item is its part's number, so [`Scene::pick`] answers
     /// with a part number.
@@ -211,7 +230,7 @@ impl SceneBuilder {
                 ],
                 look: if ghost { Look::Ghost } else { Look::Solid },
                 mark,
-                troubled: false,
+                troubled: shapes.troubled.contains(&part.id),
                 pickable: !ghost,
             });
         }
@@ -508,7 +527,98 @@ mod tests {
                 .iter()
                 .map(|(number, mesh)| (id(*number), Arc::clone(mesh)))
                 .collect(),
+            troubled: BTreeSet::new(),
         }
+    }
+
+    /// A troubled part is drawn with what it is handed and wears the mark,
+    /// and nothing else about it changes.
+    ///
+    /// Part 1 is handed the mortised plank and is not troubled. Part 2 is
+    /// troubled and handed a blank of its own, which is what a caller does
+    /// for a part whose joint could not be cut. Part 3 is troubled and
+    /// handed nothing, and gets the box of its sizes. Part 4 is neither.
+    /// Part 99 is troubled and is not in the document.
+    ///
+    /// Then the same with part 2 selected, part 3 under the pointer, and
+    /// part 4's layer ghosted with part 4 troubled: the marks and the ghost
+    /// are what they are for an untroubled part, and part 2 can be picked.
+    /// Then with the frame hidden: its troubled parts are left out.
+    #[test]
+    fn a_troubled_part_wears_the_mark_on_the_shape_it_is_handed() {
+        let mortised = mortised();
+        let blank = Arc::new(part_mesh(document().parts()[1].size(&plank())).unwrap());
+        let mut shapes = handed(&[(1, &mortised), (2, &blank)]);
+        shapes.troubled = BTreeSet::from([id(2), id(3), id(99)]);
+        let mut builder = SceneBuilder::new();
+        let mut document = document();
+
+        let scene = builder
+            .build_with_shapes(&document, &Showing::default(), &shapes, None)
+            .unwrap();
+        assert_eq!(ids(&scene), [1, 2, 3, 4]);
+        let troubled =
+            |scene: &Scene| -> Vec<bool> { scene.items.iter().map(|item| item.troubled).collect() };
+        assert_eq!(troubled(&scene), [false, true, true, false]);
+        assert!(Arc::ptr_eq(&scene.items[0].mesh, &mortised));
+        assert!(Arc::ptr_eq(&scene.items[1].mesh, &blank));
+        assert_eq!(scene.items[2].mesh.triangles.len(), 12);
+        assert_eq!(
+            scene.items[2].mesh.bounds(),
+            Some(([-45.0, -15.0, 0.0], [45.0, 15.0, 600.0]))
+        );
+        for item in &scene.items {
+            assert_eq!(
+                (item.look, item.mark, item.pickable),
+                (Look::Solid, Mark::None, true)
+            );
+        }
+        // No shapes handed in: nothing is troubled.
+        let plain = builder.build(&document, &Showing::default(), None).unwrap();
+        assert_eq!(troubled(&plain), [false; 4]);
+
+        shapes.troubled.insert(id(4));
+        set_visibility(&mut document, TOP, Visibility::Ghosted);
+        let showing = Showing {
+            selected: BTreeSet::from([id(2)]),
+            hovered: Some(id(3)),
+            ghosted: BTreeSet::new(),
+        };
+        let scene = builder
+            .build_with_shapes(&document, &showing, &shapes, None)
+            .unwrap();
+        assert_eq!(troubled(&scene), [false, true, true, true]);
+        let shown: Vec<(Look, Mark, bool)> = scene
+            .items
+            .iter()
+            .map(|item| (item.look, item.mark, item.pickable))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (Look::Solid, Mark::None, true),
+                (Look::Solid, Mark::Selected, true),
+                (Look::Solid, Mark::Hovered, true),
+                (Look::Ghost, Mark::None, false),
+            ]
+        );
+        // Part 2 stands 200 mm along X. A ray at the middle of its Front
+        // face, at y = 15, meets it 185 mm on: a troubled part is picked.
+        let hit = scene
+            .pick(&crate::Ray {
+                origin_mm: [200.0, 200.0, 300.0],
+                direction: [0.0, -1.0, 0.0],
+            })
+            .unwrap();
+        assert_eq!(hit.id, 2);
+        assert!((hit.distance_mm - 185.0).abs() < 1e-9, "{hit:?}");
+
+        set_visibility(&mut document, FRAME, Visibility::Hidden);
+        let scene = builder
+            .build_with_shapes(&document, &showing, &shapes, None)
+            .unwrap();
+        assert_eq!(ids(&scene), [4]);
+        assert_eq!(troubled(&scene), [true]);
     }
 
     /// A part that is handed a shape is drawn with that very mesh, the same
