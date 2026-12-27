@@ -4,12 +4,20 @@
 
 //! The kinds of joint Kerf has, one module each. [`crate::Registry::builtin`]
 //! names them.
+//!
+//! A kind is added here in two lines, its `mod` and its name in
+//! [`named`], and once in the registry. The crate's root takes [`named`]
+//! whole, so it needs no line for a new kind.
 
 mod butt;
 mod mortise_and_tenon;
 
-pub use butt::Butt;
-pub use mortise_and_tenon::MortiseAndTenon;
+/// Every kind by the name of its type. The crate's root re-exports this
+/// module whole.
+pub mod named {
+    pub use super::butt::Butt;
+    pub use super::mortise_and_tenon::MortiseAndTenon;
+}
 
 use kerf_core::{Joint, Length, Value};
 

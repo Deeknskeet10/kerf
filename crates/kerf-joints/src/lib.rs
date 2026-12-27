@@ -43,7 +43,7 @@ pub use clash::{Clash, Clashes, clashes};
 pub use derived::{Deed, Derived, Feature, JointState, Shaped, Worked};
 pub use detect::{Offer, Offers, detect, new_joint, offers, swapped};
 pub use kind::{Case, Finding, JointKind, Level, Refusal};
-pub use kinds::{Butt, MortiseAndTenon};
+pub use kinds::named::*;
 pub use param::{Choice, Limits, Param, ParamKind, Resolved, Values};
 pub use registry::Registry;
 pub use result::{Growth, JointResult, PartCut, Piece, Step, Void};
