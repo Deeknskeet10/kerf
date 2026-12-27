@@ -30,6 +30,8 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use eframe::egui::mutex::Mutex;
 use eframe::wgpu;
+use kerf_core::Angle;
+use kerf_core::units::show_angle;
 use kerf_io::Recovered;
 use kerf_render::AdapterReport;
 
@@ -40,10 +42,11 @@ use crate::fields::Fields;
 use crate::files::{self, FileDialog, InAppDialog, Reply, Request};
 use crate::outcome::Outcome;
 use crate::panels::library::Library;
+use crate::panels::properties::TurnEntry;
 use crate::panels::status::Status;
 use crate::panels::{layers, library, menu, properties, status};
 use crate::pictures::{PicturePlan, Pictures};
-use crate::session::{Session, SessionError, UNTITLED};
+use crate::session::{Session, SessionError, UNTITLED, axis_name};
 use crate::shortcuts;
 use crate::viewport::{KEY_ZOOM, Viewport};
 
@@ -58,8 +61,10 @@ pub const CHANGED_MARK: &str = " (not saved)";
 const LIBRARY_WIDTH: f32 = 300.0;
 /// How wide the properties and the layers are when the app opens.
 const SIDE_WIDTH: f32 = 330.0;
-/// How tall the layers are when the app opens.
-const LAYERS_HEIGHT: f32 = 290.0;
+/// How tall the layers are when the app opens: room for two layers, so
+/// that the properties of a part, with its turns, fit above them in a
+/// window 800 points tall. More layers scroll, and the edge can be dragged.
+const LAYERS_HEIGHT: f32 = 220.0;
 
 /// The longest the app sleeps while a copy of unsaved work is due, so that
 /// a clock that jumps cannot put the copy off for long.
@@ -113,6 +118,8 @@ pub struct KerfApp {
     view: Viewport,
     fields: Fields,
     library: Library,
+    /// The angle typed in the properties panel, and the axis chosen for it.
+    turn: TurnEntry,
     status: Status,
     dialog: Dialog,
     files: Box<dyn FileDialog>,
@@ -195,6 +202,7 @@ impl KerfApp {
             view: Viewport::new(gpu)?,
             fields: Fields::default(),
             library: Library::default(),
+            turn: TurnEntry::default(),
             status,
             dialog,
             files: Box::new(InAppDialog::default()),
@@ -338,6 +346,32 @@ impl KerfApp {
                 self.view.reveal(part);
                 added_note(session, part)
             }
+            Action::Duplicate => {
+                let count = session.duplicate_selected()?;
+                if let Some(copy) = session.selection().first() {
+                    self.view.reveal(*copy);
+                }
+                match count {
+                    1 => "Made a copy beside the part. The copy is selected.".to_owned(),
+                    count => {
+                        format!("Made {count} copies beside the parts. The copies are selected.")
+                    }
+                }
+            }
+            Action::QuarterTurn(about, quarters) => {
+                session.turn_selected(about, Angle::from_degrees(90).times(quarters))?;
+                let back = if quarters < 0 { " back" } else { "" };
+                format!("Turned a quarter turn{back} about {}.", axis_name(about))
+            }
+            Action::TurnBy(about, angle) => {
+                session.turn_selected(about, angle)?;
+                format!("Turned {} about {}.", show_angle(angle), axis_name(about))
+            }
+            Action::SquareUp => match session.square_up_selected()? {
+                0 => "Every selected part stands square already.".to_owned(),
+                1 => "Squared the part up.".to_owned(),
+                count => format!("Squared {count} parts up."),
+            },
 
             Action::RenamePart(part, name) => {
                 session.rename_part(part, &name)?;
@@ -690,6 +724,7 @@ impl KerfApp {
             view,
             fields,
             library,
+            turn,
             status,
             ..
         } = self;
@@ -724,7 +759,7 @@ impl KerfApp {
                     .id_salt("kerf properties")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        properties::show_panel(ui, session, fields, actions);
+                        properties::show_panel(ui, session, fields, turn, actions);
                     });
             });
         if let Some(hint) = hint {

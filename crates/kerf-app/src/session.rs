@@ -21,7 +21,8 @@
 //!   and the document refuses to change it.
 //! - The current layer exists.
 
-mod place;
+mod arrange;
+pub mod place;
 #[cfg(test)]
 mod tests;
 
@@ -31,10 +32,11 @@ use std::time::Duration;
 
 use kerf_catalog::Catalog;
 use kerf_core::{
-    Axis, Command, Dimension, Document, Editor, Layer, LayerId, Length, ModelError, Part, PartId,
-    Point3, Side, Sizing, Species, SpeciesId, StateId, Stock, StockId, Units, Visibility,
+    Angle, Axis, Command, Dimension, Document, Editor, Layer, LayerId, Length, ModelError,
+    Orientation, Part, PartId, Placement, Point3, Side, Sizing, Species, SpeciesId, StateId, Stock,
+    StockId, Units, Visibility,
 };
-use kerf_geom::extent;
+use kerf_geom::{extent, middle};
 use kerf_io::{AUTOSAVE_INTERVAL, Autosave, ProjectError, Recovered};
 
 /// The name of the one layer a new project starts with.
@@ -418,6 +420,114 @@ impl Session {
         self.selection = BTreeSet::from([part_id]);
         self.settle();
         Ok(part_id)
+    }
+
+    /// Whether a part is in a locked layer, so that it cannot be changed.
+    #[must_use]
+    pub fn is_locked(&self, part: PartId) -> bool {
+        self.document()
+            .layer_of(part)
+            .is_some_and(|layer| layer.locked)
+    }
+
+    /// Turns the selected parts together by `angle` about a world axis,
+    /// through the middle of the box round them, as one step. After a turn
+    /// about a level axis they are lifted or lowered so that their lowest
+    /// point is where it was: what lay on the ground still does.
+    ///
+    /// A whole number of quarter turns is exact, and four of them bring a
+    /// part that stands square back to the nanometre.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`], [`SessionError::TooFar`], and the
+    /// document's refusal if a part is in a locked layer.
+    pub fn turn_selected(&mut self, about: Axis, angle: Angle) -> Result<(), SessionError> {
+        let parts = self.selected()?;
+        let command = arrange::turned(self.document(), &parts, about, angle)?;
+        let label = if angle.quarter_turns().is_some() {
+            format!("Quarter turn about {}", axis_name(about))
+        } else {
+            format!("Turn about {}", axis_name(about))
+        };
+        self.run(label, command)?;
+        Ok(())
+    }
+
+    /// Drops the free turns of every selected part, so that each stands
+    /// square to the world again with the facing it had before it was
+    /// turned off square. A part straightens where it is: its middle
+    /// (`kerf_geom::middle`) stays at the same place, to the nanometre it
+    /// was rounded to while the part was turned. Returns how many parts
+    /// were squared up; none is no step.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`], [`SessionError::TooFar`], and the
+    /// document's refusal if a part is in a locked layer.
+    pub fn square_up_selected(&mut self) -> Result<usize, SessionError> {
+        let parts = self.selected()?;
+        let document = self.document();
+        let mut commands = Vec::new();
+        for part in parts.iter().filter_map(|id| document.part(*id)) {
+            if part.placement.orientation.as_square().is_some() {
+                continue;
+            }
+            let size = document
+                .size_of(part.id)
+                .ok_or(SessionError::NoSuchPart(part.id))?;
+            let squared = Placement {
+                origin: part.placement.origin,
+                orientation: Orientation::from_square(part.placement.orientation.square()),
+            };
+            // Squared up about its bottom end the middle would swing away:
+            // move the part back by as much.
+            let back = middle(size, &part.placement)
+                .checked_sub(middle(size, &squared))
+                .ok_or(SessionError::TooFar)?;
+            commands.push(Command::SetPlacement {
+                part: part.id,
+                placement: squared.moved_by(back).ok_or(SessionError::TooFar)?,
+            });
+        }
+        let count = commands.len();
+        if count > 0 {
+            self.run("Square up", Command::All(commands))?;
+        }
+        Ok(count)
+    }
+
+    /// Whether a selected part is turned off square, so that Square up has
+    /// something to do.
+    #[must_use]
+    pub fn selection_is_off_square(&self) -> bool {
+        let document = self.document();
+        self.selection
+            .iter()
+            .filter_map(|id| document.part(*id))
+            .any(|part| part.placement.orientation.as_square().is_none())
+    }
+
+    /// Copies the selected parts, as one step, and selects the copies. Each
+    /// copy is its original but for its number and its place. The copies
+    /// stand together as the originals do, moved along +Y until they are
+    /// clear of every part. Returns how many parts were copied.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`], [`SessionError::TooFar`], and the
+    /// document's refusal if a part is in a locked layer.
+    pub fn duplicate_selected(&mut self) -> Result<usize, SessionError> {
+        let parts = self.selected()?;
+        let (command, copies) = arrange::copies(self.document(), &parts)?;
+        let label = match parts.as_slice() {
+            [one] => format!("Duplicate {}", self.part_name(*one)),
+            many => format!("Duplicate {} parts", many.len()),
+        };
+        self.run(label, command)?;
+        self.selection = copies;
+        self.settle();
+        Ok(parts.len())
     }
 
     /// Removes every selected part, as one step. Returns how many.
@@ -964,6 +1074,16 @@ fn empty_project(catalog: &Catalog) -> Result<Editor, ModelError> {
     let mut editor = Editor::new(document);
     editor.mark_saved();
     Ok(editor)
+}
+
+/// A world axis as the app writes it.
+#[must_use]
+pub const fn axis_name(axis: Axis) -> &'static str {
+    match axis {
+        Axis::X => "X",
+        Axis::Y => "Y",
+        Axis::Z => "Z",
+    }
 }
 
 /// The first layer in the user's order.

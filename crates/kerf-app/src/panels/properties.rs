@@ -9,17 +9,27 @@
 //! into. With several parts selected: how many, and the wood, the layer
 //! and Delete for all of them at once, each as one step to undo.
 //!
+//! Either way there is a Turn section: quarter turns about each of the
+//! world's axes and back, a turn by an angle that is typed, and Square up,
+//! which drops the turns by an angle again. Each quarter turn has a key,
+//! named in `shortcuts`.
+//!
+//! While a selected part is in a locked layer everything that would change
+//! it is shown disabled, under a line that says why and what to do.
+//!
 //! The panel reads what the model says and repeats it. Which woods a stock
 //! is sold in, whether a side is the stock's or the part's own, and what a
 //! size that differs from the stock means are all asked of the model.
 
 use eframe::egui;
+use kerf_core::units::read_angle;
 use kerf_core::{Axis, Document, LayerId, Part, PartId, Side, SpeciesId, Stock, size_notes};
 
 use crate::action::{Action, Actions};
-use crate::fields::{FieldKey, Fields, Named, show_problem};
+use crate::fields::{FieldKey, Fields, NOT_CHANGED, Named, problem_text, select_all, show_problem};
 use crate::panels::{library, row};
-use crate::session::{Anchor, Session, SideSource, side_source};
+use crate::session::{Anchor, Session, SideSource, axis_name, side_source};
+use crate::shortcuts;
 
 /// The name of the field that holds a part's name.
 pub const NAME: &str = "Name";
@@ -45,10 +55,63 @@ pub const NOTHING_SELECTED: &str =
 /// What is shown in a choice when the selected parts differ.
 pub const MIXED: &str = "Not all the same";
 
+/// The name of the field that holds the angle to turn by.
+pub const ANGLE: &str = "Angle to turn by, in degrees";
+/// The name of the button that turns the selected parts by that angle.
+pub const TURN_BY_ANGLE: &str = "Turn by the angle";
+/// The button that drops the turns by an angle.
+pub const SQUARE_UP: &str = "Square up";
+/// What the panel says while a selected part is in a locked layer.
+pub const LOCKED_ONE: &str = "This part\u{2019}s layer is locked, so the part cannot be changed. \
+                              Unlock the layer in the list below to change it.";
+/// The same for several selected parts.
+pub const LOCKED_SOME: &str = "A selected part is in a locked layer, so these parts cannot be \
+                               changed together. Unlock the layer in the list below.";
+
 /// How wide a field is, in points.
 const FIELD: f32 = 96.0;
 /// How wide a choice is, in points.
 const CHOICE: f32 = 190.0;
+/// How wide the angle's field is, in points.
+const ANGLE_FIELD: f32 = 52.0;
+
+/// The name of the button that turns the selected parts a quarter turn
+/// about a world axis, or a quarter turn back.
+#[must_use]
+pub fn quarter_turn_button(about: Axis, back: bool) -> String {
+    let back = if back { " back" } else { "" };
+    format!("Quarter turn{back} about {}", axis_name(about))
+}
+
+/// The name of the choice of the axis a typed angle turns about.
+#[must_use]
+pub fn about_choice(about: Axis) -> String {
+    format!("Turn by the angle about {}", axis_name(about))
+}
+
+/// What the Turn section remembers between frames: the angle that is
+/// typed, and the axis it turns about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnEntry {
+    /// What is typed in the angle's field.
+    pub angle: String,
+    /// The world axis the angle turns about.
+    pub about: Axis,
+    /// Why what is typed could not be read, until it is typed over.
+    problem: Option<String>,
+}
+
+impl Default for TurnEntry {
+    fn default() -> Self {
+        Self {
+            angle: "45".to_owned(),
+            // Turning a part where it lies, as on a turntable, is the turn
+            // most often wanted.
+            about: Axis::Z,
+            problem: None,
+        }
+    }
+}
 
 /// The name of the button that puts a side back to its stock's size.
 #[must_use]
@@ -77,6 +140,7 @@ pub fn show_panel(
     ui: &mut egui::Ui,
     session: &Session,
     fields: &mut Fields,
+    turn: &mut TurnEntry,
     actions: &mut Actions,
 ) {
     ui.add_space(4.0);
@@ -84,13 +148,133 @@ pub fn show_panel(
     ui.add_space(2.0);
     let selection = session.selection();
     let mut selected = selection.iter().copied();
-    match (selected.next(), selection.len()) {
-        (None, _) => {
-            ui.add(egui::Label::new(egui::RichText::new(NOTHING_SELECTED).weak()).wrap());
-        }
-        (Some(part), 1) => one_part(ui, session, part, fields, actions),
-        (Some(_), count) => several_parts(ui, session, count, actions),
+    let first = selected.next();
+    if first.is_none() {
+        ui.add(egui::Label::new(egui::RichText::new(NOTHING_SELECTED).weak()).wrap());
+        return;
     }
+    // A part in a locked layer cannot be changed, and the document refuses
+    // a change to several parts if one of them cannot be. The fields are
+    // shown, so that the sizes can be read, and take nothing.
+    let locked = selection.iter().any(|part| session.is_locked(*part));
+    if locked {
+        let why = if selection.len() == 1 {
+            LOCKED_ONE
+        } else {
+            LOCKED_SOME
+        };
+        ui.add(egui::Label::new(why).wrap());
+        ui.add_space(2.0);
+    }
+    ui.add_enabled_ui(!locked, |ui| {
+        match (first, selection.len()) {
+            (None, _) => {}
+            (Some(part), 1) => one_part(ui, session, part, fields, actions),
+            (Some(_), count) => several_parts(ui, session, count, actions),
+        }
+        ui.separator();
+        turn_section(ui, session, turn, actions);
+        ui.separator();
+        if ui.button(delete_button(selection.len())).clicked() {
+            actions.push(Action::DeleteSelected);
+        }
+    });
+}
+
+/// The Turn section: quarter turns about each world axis and back, a turn
+/// by a typed angle, and Square up.
+fn turn_section(ui: &mut egui::Ui, session: &Session, turn: &mut TurnEntry, actions: &mut Actions) {
+    ui.strong("Turn");
+    for (back, name) in [(false, "Quarter turn"), (true, "Turn back")] {
+        row(ui, name, |ui, _| {
+            for about in Axis::ALL {
+                let (key, key_back) = shortcuts::turn_keys(about);
+                let key = ui
+                    .ctx()
+                    .format_shortcut(if back { &key_back } else { &key });
+                let way = match (about, back) {
+                    (Axis::Z, false) => "as on a turntable, counter-clockwise seen from above",
+                    (Axis::Z, true) => "as on a turntable, clockwise seen from above",
+                    (_, false) => "counter-clockwise seen from the end of the axis's arrow",
+                    (_, true) => "clockwise seen from the end of the axis's arrow",
+                };
+                let pressed = ui
+                    .button(format!("about {}", axis_name(about)))
+                    .accessible_name(quarter_turn_button(about, back))
+                    .on_hover_text(format!(
+                        "{}: {way}. Key: {key}.",
+                        quarter_turn_button(about, back)
+                    ))
+                    .clicked();
+                if pressed {
+                    actions.push(Action::QuarterTurn(about, if back { -1 } else { 1 }));
+                }
+            }
+        });
+    }
+
+    let mut asked = false;
+    row(ui, "By angle", |ui, _| {
+        let field = ui
+            .add(egui::TextEdit::singleline(&mut turn.angle).desired_width(ANGLE_FIELD))
+            .accessible_name(ANGLE)
+            .on_hover_text(
+                "Degrees, counter-clockwise seen from the end of the axis's arrow. A minus \
+                 sign turns the other way.",
+            );
+        if field.gained_focus() {
+            // Typing replaces the angle, as it does in every other field.
+            select_all(ui.ctx(), field.id, &turn.angle);
+        }
+        if field.changed() {
+            turn.problem = None;
+        }
+        // Enter in the field turns, as the button does.
+        asked |= field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        // Round buttons, of which the chosen one holds a dot: which axis is
+        // chosen is told by a shape, and not by a colour alone.
+        ui.spacing_mut().item_spacing.x = 6.0;
+        for about in Axis::ALL {
+            ui.radio_value(&mut turn.about, about, axis_name(about))
+                .accessible_name(about_choice(about))
+                .on_hover_text(about_choice(about));
+        }
+        asked |= ui
+            .button("Turn")
+            .accessible_name(TURN_BY_ANGLE)
+            .on_hover_text(TURN_BY_ANGLE)
+            .clicked();
+    });
+    if asked {
+        match read_angle(&turn.angle) {
+            Ok(angle) => {
+                turn.problem = None;
+                actions.push(Action::TurnBy(turn.about, angle));
+            }
+            Err(error) => turn.problem = Some(error.to_string()),
+        }
+    }
+    if let Some(problem) = &turn.problem {
+        let text = problem_text(ui, &format!("{NOT_CHANGED} {problem}"));
+        ui.add(egui::Label::new(text).wrap());
+    }
+
+    let off_square = session.selection_is_off_square();
+    ui.horizontal(|ui| {
+        let square_up = ui
+            .add_enabled(off_square, egui::Button::new(SQUARE_UP))
+            .on_hover_text(
+                "Takes the turns by an angle off again, so that the part stands square the \
+                 way it faced before them.",
+            )
+            .on_disabled_hover_text("Every selected part stands square already.");
+        if square_up.clicked() {
+            actions.push(Action::SquareUp);
+        }
+        if off_square {
+            ui.weak("turned off square");
+        }
+    });
 }
 
 /// The properties of one part.
@@ -109,16 +293,6 @@ fn one_part(
         return;
     };
     let units = document.units();
-    if document.layer(part.layer).is_some_and(|layer| layer.locked) {
-        ui.add(
-            egui::Label::new(
-                "This part\u{2019}s layer is locked, so the part cannot be changed. Unlock the \
-                 layer in the list below to change it.",
-            )
-            .wrap(),
-        );
-        ui.add_space(2.0);
-    }
 
     let key = FieldKey::PartName(id);
     row(ui, NAME, |ui, label| {
@@ -187,11 +361,6 @@ fn one_part(
             show_problem(ui, fields, key);
         }
     }
-
-    ui.separator();
-    if ui.button(delete_button(1)).clicked() {
-        actions.push(Action::DeleteSelected);
-    }
 }
 
 /// What stands after a width or a thickness: where the size comes from,
@@ -243,11 +412,6 @@ fn several_parts(ui: &mut egui::Ui, session: &Session, count: usize, actions: &m
         )
         .wrap(),
     );
-
-    ui.separator();
-    if ui.button(delete_button(count)).clicked() {
-        actions.push(Action::DeleteSelected);
-    }
 }
 
 /// The one value every item has, or `None` if they differ or there are

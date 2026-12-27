@@ -20,6 +20,8 @@ use kerf_core::{
 use kerf_geom::{Extent, extent, overlaps};
 use kerf_io::Autosave;
 
+mod arranging;
+
 use super::place::{gap, lying_flat};
 use super::*;
 use crate::test_folder::TestFolder;

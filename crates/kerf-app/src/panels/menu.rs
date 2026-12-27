@@ -19,6 +19,8 @@ use crate::shortcuts;
 pub const UNDO: &str = "Undo";
 /// The Redo entry when there is nothing to do again.
 pub const REDO: &str = "Redo";
+/// The entry that copies the selected parts.
+pub const DUPLICATE: &str = "Duplicate";
 
 /// The Undo entry for a step with this label.
 #[must_use]
@@ -107,6 +109,14 @@ pub fn show_bar(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
             ui.separator();
             let some_selected = !session.selection().is_empty();
             let some_parts = !session.document().parts().is_empty();
+            entry(
+                ui,
+                DUPLICATE,
+                Some(&shortcuts::DUPLICATE),
+                some_selected,
+                Action::Duplicate,
+                actions,
+            );
             entry(
                 ui,
                 "Delete",

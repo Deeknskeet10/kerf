@@ -119,7 +119,7 @@ pub fn free_place(document: &Document, size: PartSize) -> Result<Placement, Sess
 /// and otherwise its three sizes added together, out from its origin in
 /// every direction. No point of a part is further from its origin than
 /// that, however it is turned.
-fn reach_of(document: &Document, part: &Part) -> Option<Extent> {
+pub(super) fn reach_of(document: &Document, part: &Part) -> Option<Extent> {
     let size = document.size_of(part.id)?;
     if let Some(exact) = extent(size, &part.placement) {
         return Some(exact);

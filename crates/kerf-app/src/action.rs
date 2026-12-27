@@ -11,7 +11,9 @@
 //! status line when it refuses. So a menu entry, its shortcut and a button
 //! that do the same thing are the same action and cannot drift apart.
 
-use kerf_core::{Axis, LayerId, Length, PartId, Side, SpeciesId, StockId, Units, Visibility};
+use kerf_core::{
+    Angle, Axis, LayerId, Length, PartId, Side, SpeciesId, StockId, Units, Visibility,
+};
 
 use crate::fields::FieldKey;
 use crate::session::Shift;
@@ -63,6 +65,15 @@ pub enum Action {
 
     /// Add one part of this stock from the library.
     AddStock(StockId),
+    /// Edit, Duplicate: copy the selected parts.
+    Duplicate,
+    /// Turn the selected parts about a world axis by this many quarter
+    /// turns: 1 is a quarter turn, -1 a quarter turn back.
+    QuarterTurn(Axis, i32),
+    /// Turn the selected parts about a world axis by an angle.
+    TurnBy(Axis, Angle),
+    /// Stand the selected parts square to the world again.
+    SquareUp,
 
     /// Give a part another name.
     RenamePart(PartId, String),

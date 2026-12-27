@@ -13,6 +13,7 @@
 //! the typing. The app does not call [`take`] then.
 
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
+use kerf_core::Axis;
 
 use crate::action::{Action, Actions};
 
@@ -45,6 +46,27 @@ pub const SELECT_BEFORE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NON
 pub const ADD_NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::PageDown);
 /// Edit, Add the part before to the selection.
 pub const ADD_BEFORE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::PageUp);
+/// Edit, Duplicate.
+pub const DUPLICATE: KeyboardShortcut = KeyboardShortcut::new(CTRL, Key::D);
+/// A quarter turn of the selected parts about each world axis: the axis's
+/// own letter. With Shift it is the quarter turn back.
+pub const TURN: [(Axis, KeyboardShortcut, KeyboardShortcut); 3] = [
+    (
+        Axis::X,
+        KeyboardShortcut::new(Modifiers::NONE, Key::X),
+        KeyboardShortcut::new(Modifiers::SHIFT, Key::X),
+    ),
+    (
+        Axis::Y,
+        KeyboardShortcut::new(Modifiers::NONE, Key::Y),
+        KeyboardShortcut::new(Modifiers::SHIFT, Key::Y),
+    ),
+    (
+        Axis::Z,
+        KeyboardShortcut::new(Modifiers::NONE, Key::Z),
+        KeyboardShortcut::new(Modifiers::SHIFT, Key::Z),
+    ),
+];
 /// View, Frame all. The 3D view takes this key itself.
 pub const FRAME_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Home);
 /// View, Zoom in. The 3D view takes this key itself.
@@ -56,7 +78,7 @@ pub const ZOOM_OUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Ke
 ///
 /// egui matches a shortcut even when more modifiers are held than it names,
 /// so one that names Shift comes before the same key without it.
-const ALL: [(KeyboardShortcut, Action); 13] = [
+const ALL: [(KeyboardShortcut, Action); 14] = [
     (SAVE_AS, Action::SaveAs),
     (SAVE, Action::Save),
     (NEW, Action::New),
@@ -65,6 +87,7 @@ const ALL: [(KeyboardShortcut, Action); 13] = [
     (REDO_TOO, Action::Redo),
     (UNDO, Action::Undo),
     (SELECT_ALL, Action::SelectAll),
+    (DUPLICATE, Action::Duplicate),
     (DELETE, Action::DeleteSelected),
     (
         ADD_NEXT,
@@ -104,4 +127,26 @@ pub fn take(ctx: &Context, actions: &mut Actions) {
             actions.push(action);
         }
     }
+    // After the list above, which has used up Ctrl+Z and Ctrl+Y: a letter
+    // alone does not match a key pressed with Ctrl. The turn back is tried
+    // first, because a letter alone also matches the letter with Shift.
+    for (axis, turn, turn_back) in TURN {
+        if ctx.input_mut(|input| input.consume_shortcut(&turn_back)) {
+            actions.push(Action::QuarterTurn(axis, -1));
+        }
+        if ctx.input_mut(|input| input.consume_shortcut(&turn)) {
+            actions.push(Action::QuarterTurn(axis, 1));
+        }
+    }
+}
+
+/// The turn key for an axis and the key for the turn back.
+#[must_use]
+pub fn turn_keys(about: Axis) -> (KeyboardShortcut, KeyboardShortcut) {
+    let (_, turn, turn_back) = match about {
+        Axis::X => TURN[0],
+        Axis::Y => TURN[1],
+        Axis::Z => TURN[2],
+    };
+    (turn, turn_back)
 }
