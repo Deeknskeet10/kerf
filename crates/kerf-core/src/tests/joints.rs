@@ -205,6 +205,30 @@ fn a_joint_must_name_two_different_parts_that_exist() {
     );
 }
 
+/// A kind numbers its rules from 1, so no joint was ever made under rules
+/// 0. The project file refuses such a joint, and the document must too, or
+/// a document could be saved that does not open again.
+#[test]
+fn a_joint_is_made_under_rules_numbered_from_one() {
+    let butt = Meeting::Butt {
+        meets: Member::new(RAIL, Face::Top),
+        receives: Member::new(POST, Face::Right),
+    };
+    let mut unnumbered = joint(1, butt);
+    unnumbered.rules = 0;
+    let refusal = refused_joint(unnumbered);
+    assert_eq!(refusal, bad(1, JointFault::NoRules));
+    assert_eq!(
+        refusal.to_string(),
+        "joint 1 is not in order: its rules are number 0, and a kind's rules are numbered from 1"
+    );
+    let mut first = joint(1, butt);
+    first.rules = 1;
+    let mut contents = three_parts();
+    contents.joints.push(first);
+    Document::new(contents).expect("rules 1 is the first");
+}
+
 /// A part is met on a side: met on an end, it would be the part that
 /// meets. A corner is at an end. A share of a crossing is cut from a side,
 /// a splice is between two ends, and parts side by side meet on sides.

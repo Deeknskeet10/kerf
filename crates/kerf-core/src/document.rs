@@ -187,6 +187,9 @@ pub enum JointFault {
     LengthOutOfRange(String),
     /// A slope it sets has no rise or no run.
     NoSlope(String),
+    /// Its rules are number 0. A kind numbers its rules from 1, so no
+    /// joint was ever made under rules 0.
+    NoRules,
 }
 
 impl fmt::Display for JointFault {
@@ -205,6 +208,8 @@ impl fmt::Display for JointFault {
                 formatter,
                 "its \"{key}\" is a slope, which needs a rise and a run of more than nothing"
             ),
+            Self::NoRules => formatter
+                .write_str("its rules are number 0, and a kind's rules are numbered from 1"),
         }
     }
 }
@@ -544,6 +549,9 @@ impl Document {
         }
         if !faces_suit(&joint.meeting) {
             return Err(bad(JointFault::WrongFace));
+        }
+        if joint.rules == 0 {
+            return Err(bad(JointFault::NoRules));
         }
         for (place, setting) in joint.settings.iter().enumerate() {
             check_text("a setting's key", &setting.key)?;
