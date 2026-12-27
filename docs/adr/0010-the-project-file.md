@@ -35,3 +35,10 @@ A woodworking review of milestone 1 found that a sheet measured at 3/4 in was ca
 A table is one kind or the other, told apart by the key only one of them has (`suggested` or `least`). A table with both keys, or with neither, is refused and not read as the nearer kind. A range with no `most` is refused for that key. A range whose least is above its most reads and is then refused by the model's own rule, like any other stock that is not in order.
 
 **The format's number stays 1.** No file has been released, so the promise above has not started to run. The change only adds a form: every file of format 1 written before it still opens, and the kept sample of format 1 in `kerf-io`'s tests is unchanged and still read byte for byte. A Kerf built before this change refuses a file that holds a range, with a message that names the line. From the first release on, a change of this kind raises the number.
+
+## What a save keeps and makes sure of (2026-12-26)
+
+Two things were found in review of "writes beside the target and moves the result into place", and both are done on systems of the Unix kind only.
+
+- **The new file has the permissions of the file it replaces.** A save used to give the file what the system gives any new file, so a project kept readable by its owner alone became readable by everyone. The file written beside the target now has the target's permissions from its first moment. The set-user, set-group and sticky bits are not carried over. Where the target is a link, the link is replaced as before, and the new file gets what any new file gets.
+- **After the move, the folder is written through to the disk**, so that a save that was reported outlasts a power cut. **If the folder cannot be written through, the save is still reported as done.** By then the file is in place, and the only error a save has says "cannot write", which would be false and would leave the app holding a document as not saved. What is not known in that case is whether the move would outlast a power cut, and the worst that follows is the old file, whole, which is what every save risked before.
