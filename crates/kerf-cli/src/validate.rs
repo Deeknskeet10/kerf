@@ -965,14 +965,18 @@ mod tests {
                     part_label(document, other),
                     refusal.says
                 );
-                // A refusal may also stand its parts in each other, as a
-                // butt does whose rail was pushed into its post; that is
-                // the clash check's to say, after the joints.
+                // A refusal's parts may have other things said of them: a
+                // part ripped narrower than its stock, said before the
+                // joints, or two parts standing in each other, as a butt
+                // does whose rail was pushed into its post, said after
+                // them. Those are other tests'. Of the joint there is this
+                // one warning and no other.
                 let warnings = report(document).warnings;
-                assert_eq!(warnings.first(), Some(&expected), "{}", refusal.case.name);
-                for clash in &warnings[1..] {
-                    assert!(clash.ends_with("run into each other."), "{clash}");
-                }
+                let of_joints: Vec<&String> = warnings
+                    .iter()
+                    .filter(|warning| warning.starts_with("joint "))
+                    .collect();
+                assert_eq!(of_joints, [&expected], "{}", refusal.case.name);
             }
         }
     }
