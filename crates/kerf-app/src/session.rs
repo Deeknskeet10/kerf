@@ -325,6 +325,25 @@ impl Session {
         woods
     }
 
+    /// Every wood there is to choose from: the library's, in its order, and
+    /// then any the project holds that the library does not, as a project
+    /// made elsewhere may. Where both hold a wood, the project's copy is
+    /// the one given.
+    #[must_use]
+    pub fn all_woods(&self) -> Vec<&Species> {
+        let document = self.document();
+        let listed = self
+            .catalog
+            .all_species()
+            .iter()
+            .map(|species| document.species(&species.id).unwrap_or(species));
+        let own = document
+            .all_species()
+            .iter()
+            .filter(|species| self.catalog.species(&species.id).is_none());
+        listed.chain(own).collect()
+    }
+
     /// Where a part is, as the properties panel shows it, and which point
     /// of the part that is.
     #[must_use]

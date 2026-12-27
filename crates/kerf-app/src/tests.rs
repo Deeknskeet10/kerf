@@ -34,6 +34,7 @@ mod start;
 mod tools;
 mod turning;
 mod view;
+mod woods;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;

@@ -25,7 +25,7 @@
 
 use eframe::egui;
 use kerf_core::units::show;
-use kerf_core::{Category, Dimension, Side, Stock, StockId, Units};
+use kerf_core::{Category, Dimension, Side, Species, Stock, StockId, Units};
 
 use crate::action::{Action, Actions};
 use crate::panels::plate;
@@ -33,6 +33,9 @@ use crate::session::Session;
 
 /// The name of the search field.
 pub const SEARCH_FIELD: &str = "Search the library";
+/// What the empty search field offers to look for. Each of the three finds
+/// something in the library, and a test holds it to that.
+pub const SEARCH_HINT: &str = "2x4, plywood, oak\u{2026}";
 
 /// What the library panel remembers between frames.
 #[derive(Debug, Default)]
@@ -146,14 +149,50 @@ pub fn hover_text(stock: &Stock, units: Units) -> String {
 }
 
 /// Whether a stock is listed for what is typed in the search field: every
-/// word typed is somewhere in its name, its key or its heading, whatever
-/// the capitals.
+/// word typed is somewhere in its name, its key, its heading or the name of
+/// a wood it is sold in, whatever the capitals. `sold_in` is those woods,
+/// as the session gives them. So "oak" finds the boards that are sold in
+/// red oak, though no row is called oak.
 #[must_use]
-pub fn matches(stock: &Stock, search: &str) -> bool {
-    let within = format!("{} {} {}", stock.name, stock.id, heading(stock.category)).to_lowercase();
+pub fn matches(stock: &Stock, sold_in: &[&Species], search: &str) -> bool {
+    let mut within = format!("{} {} {}", stock.name, stock.id, heading(stock.category));
+    for wood in sold_in {
+        within.push(' ');
+        within.push_str(&wood.name);
+    }
+    let within = within.to_lowercase();
     search
         .split_whitespace()
         .all(|word| within.contains(&word.to_lowercase()))
+}
+
+/// The woods whose names hold a word that is typed in the search field,
+/// in the order given and each once. They are named under the field, so
+/// that a row listed for its wood is not a puzzle: the row itself does not
+/// say what it is sold in.
+#[must_use]
+pub fn woods_searched_for<'a>(woods: &[&'a Species], search: &str) -> Vec<&'a str> {
+    let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
+    woods
+        .iter()
+        .filter(|wood| {
+            let name = wood.name.to_lowercase();
+            words.iter().any(|word| name.contains(word))
+        })
+        .map(|wood| wood.name.as_str())
+        .collect()
+}
+
+/// What stands under the search field when a word typed there is in the
+/// name of a wood.
+#[must_use]
+pub fn woods_note(names: &[&str]) -> Option<String> {
+    let listed = match names {
+        [] => return None,
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} or {last}", first.join(", ")),
+    };
+    Some(format!("Includes stock sold in {listed}."))
 }
 
 /// Draws the library. Returns a hint for the status line when a row is
@@ -170,10 +209,37 @@ pub fn show_panel(
     ui.add(
         egui::TextEdit::singleline(&mut library.search)
             .id(egui::Id::unique("kerf library search"))
-            .hint_text("2x4, plywood, oak\u{2026}")
+            .hint_text(SEARCH_HINT)
             .desired_width(f32::INFINITY),
     )
     .labelled_by(label.id);
+
+    // What is listed, and the woods among those it is sold in that were
+    // searched for by name.
+    let listed: Vec<(&Stock, Vec<&Species>)> = session
+        .catalog()
+        .all_stock()
+        .iter()
+        .map(|offered| (offered, session.woods_sold(offered)))
+        .filter(|(offered, sold_in)| matches(offered, sold_in, &library.search))
+        .collect();
+    let sold_in: Vec<&Species> = session
+        .all_woods()
+        .into_iter()
+        .filter(|wood| {
+            listed
+                .iter()
+                .any(|(_, sold_in)| sold_in.iter().any(|sold| sold.id == wood.id))
+        })
+        .collect();
+    // Said only where a row is there for its wood alone: a search for
+    // plywood finds every sheet by its name, and needs no telling.
+    let for_its_wood = listed
+        .iter()
+        .any(|(offered, _)| !matches(offered, &[], &library.search));
+    if for_its_wood && let Some(note) = woods_note(&woods_searched_for(&sold_in, &library.search)) {
+        ui.add(egui::Label::new(egui::RichText::new(note).weak()).wrap());
+    }
     ui.add_space(4.0);
 
     let units = session.document().units();
@@ -184,12 +250,7 @@ pub fn show_panel(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let mut under: Option<Category> = None;
-            let mut listed = 0_usize;
-            for offered in session.catalog().all_stock() {
-                if !matches(offered, &library.search) {
-                    continue;
-                }
-                listed += 1;
+            for (offered, _) in &listed {
                 if under != Some(offered.category) {
                     if under.is_some() {
                         ui.add_space(6.0);
@@ -217,7 +278,7 @@ pub fn show_panel(
                     }
                 }
             }
-            if listed == 0 {
+            if listed.is_empty() {
                 ui.weak(format!(
                     "No stock matches \u{201c}{}\u{201d}.",
                     library.search.trim()
@@ -578,17 +639,145 @@ mod tests {
     #[test]
     fn the_search_wants_every_word() {
         let two_by_four = stock("2x4");
-        assert!(matches(&two_by_four, ""));
-        assert!(matches(&two_by_four, "   "));
-        assert!(matches(&two_by_four, "2x4"));
-        assert!(matches(&two_by_four, "2X4"));
-        assert!(matches(&two_by_four, "lumber 2x"));
-        assert!(!matches(&two_by_four, "2x6"));
-        assert!(!matches(&two_by_four, "2x4 plywood"));
+        assert!(matches(&two_by_four, &[], ""));
+        assert!(matches(&two_by_four, &[], "   "));
+        assert!(matches(&two_by_four, &[], "2x4"));
+        assert!(matches(&two_by_four, &[], "2X4"));
+        assert!(matches(&two_by_four, &[], "lumber 2x"));
+        assert!(!matches(&two_by_four, &[], "2x6"));
+        assert!(!matches(&two_by_four, &[], "2x4 plywood"));
 
         let sheet = stock("plywood-3/4");
-        assert!(matches(&sheet, "sheet"));
-        assert!(matches(&sheet, "PLY"));
-        assert!(!matches(&sheet, "lumber"));
+        assert!(matches(&sheet, &[], "sheet"));
+        assert!(matches(&sheet, &[], "PLY"));
+        assert!(!matches(&sheet, &[], "lumber"));
+    }
+
+    /// The woods a stock is sold in, as the catalogue lists them.
+    fn sold_in<'a>(catalog: &'a Catalog, stock: &Stock) -> Vec<&'a Species> {
+        stock
+            .species
+            .iter()
+            .map(|id| catalog.species(id).expect("the catalogue has the wood"))
+            .collect()
+    }
+
+    /// The search finds a stock by the name of a wood it is sold in, though
+    /// no row is called by a wood.
+    ///
+    /// By hand, from the catalogue's own lists: a 4/4 hardwood board is
+    /// sold in red oak and in walnut, and a 2x4 in western red cedar and in
+    /// southern yellow pine and in neither of the first two. The test first
+    /// checks that the catalogue still says so. So "oak" and "walnut" find
+    /// the board and not the 2x4, and "cedar" and "pine" find the 2x4 and
+    /// not the board. A wood and a size narrow it to the one row.
+    #[test]
+    fn a_wood_typed_in_the_search_finds_the_stock_sold_in_it() {
+        let catalog = Catalog::builtin().expect("the built-in catalogue loads");
+        let board = stock("hardwood-4/4");
+        let stud = stock("2x4");
+        let sells = |stock: &Stock, wood: &str| {
+            sold_in(&catalog, stock)
+                .iter()
+                .any(|species| species.name == wood)
+        };
+        for wood in ["Red oak", "Walnut"] {
+            assert!(sells(&board, wood) && !sells(&stud, wood), "{wood}");
+        }
+        for wood in ["Western red cedar", "Southern yellow pine"] {
+            assert!(sells(&stud, wood) && !sells(&board, wood), "{wood}");
+        }
+        let finds = |stock: &Stock, search: &str| matches(stock, &sold_in(&catalog, stock), search);
+
+        for search in ["oak", "walnut", "WALNUT", "red oak"] {
+            assert!(finds(&board, search), "{search} finds the board");
+            assert!(!finds(&stud, search), "{search} does not find the 2x4");
+        }
+        for search in ["cedar", "pine", "Yellow Pine"] {
+            assert!(finds(&stud, search), "{search} finds the 2x4");
+            assert!(!finds(&board, search), "{search} does not find the board");
+        }
+        assert!(finds(&board, "walnut 4/4"));
+        assert!(!finds(&stock("hardwood-8/4"), "walnut 4/4"));
+        assert!(!finds(&board, "walnut 2x4"));
+
+        // Each of the four finds something in the library, and not all of
+        // it: by the rule, a stock is found for a wood exactly when the
+        // word is in the name of a wood it lists, or in its own.
+        for search in ["oak", "pine", "walnut", "cedar"] {
+            let found: Vec<&Stock> = catalog
+                .all_stock()
+                .iter()
+                .filter(|stock| finds(stock, search))
+                .collect();
+            assert!(!found.is_empty(), "nothing is found for {search}");
+            assert!(
+                found.len() < catalog.all_stock().len(),
+                "everything is found for {search}"
+            );
+            for stock in catalog.all_stock() {
+                let by_wood = sold_in(&catalog, stock)
+                    .iter()
+                    .any(|species| species.name.to_lowercase().contains(search));
+                assert_eq!(
+                    finds(stock, search),
+                    by_wood || matches(stock, &[], search),
+                    "{search}: {}",
+                    stock.name
+                );
+            }
+        }
+    }
+
+    /// The empty search field offers three things to look for. Each of
+    /// them finds something.
+    #[test]
+    fn every_word_the_search_hint_offers_finds_something() {
+        let catalog = Catalog::builtin().expect("the built-in catalogue loads");
+        let offered: Vec<&str> = SEARCH_HINT
+            .trim_end_matches('\u{2026}')
+            .split(", ")
+            .collect();
+        assert_eq!(offered, ["2x4", "plywood", "oak"]);
+        for word in offered {
+            assert!(
+                catalog.all_stock().iter().any(|stock| matches(
+                    stock,
+                    &sold_in(&catalog, stock),
+                    word
+                )),
+                "the hint offers {word}, which finds nothing"
+            );
+        }
+    }
+
+    /// The woods that were searched for are named, each once and in the
+    /// order they were given, in a sentence as people write a short list.
+    #[test]
+    fn the_woods_that_were_searched_for_are_named_in_a_sentence() {
+        let catalog = Catalog::builtin().expect("the built-in catalogue loads");
+        let all: Vec<&Species> = catalog.all_species().iter().collect();
+        let oaks = woods_searched_for(&all, "oak 4/4");
+        assert!(oaks.contains(&"Red oak") && oaks.contains(&"White oak"));
+        assert!(
+            oaks.iter().all(|name| name.to_lowercase().contains("oak")),
+            "{oaks:?}"
+        );
+        assert_eq!(woods_searched_for(&all, ""), Vec::<&str>::new());
+        assert_eq!(woods_searched_for(&all, "2x4"), Vec::<&str>::new());
+
+        assert_eq!(woods_note(&[]), None);
+        assert_eq!(
+            woods_note(&["Red oak"]).as_deref(),
+            Some("Includes stock sold in Red oak.")
+        );
+        assert_eq!(
+            woods_note(&["Red oak", "White oak"]).as_deref(),
+            Some("Includes stock sold in Red oak or White oak.")
+        );
+        assert_eq!(
+            woods_note(&["Red oak", "White oak", "Walnut"]).as_deref(),
+            Some("Includes stock sold in Red oak, White oak or Walnut.")
+        );
     }
 }

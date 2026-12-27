@@ -1,0 +1,92 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The wood of a part, looked for by name in the library.
+//!
+//! Which woods a stock is sold in is read from the catalogue or from the
+//! project and never written here: a wood the test names is checked against
+//! those lists first.
+
+use kerf_core::Stock;
+
+use super::Bench;
+use super::sheet::picture;
+use super::turning::{part, stock};
+use crate::panels::library;
+
+/// The search field's own hint offers "oak". Typed there, it lists the
+/// stock that is sold in an oak, says under the field which woods it took
+/// the word for, and leaves out the stock that is sold in none.
+///
+/// By hand, from the catalogue's lists, which the test reads: a 4/4
+/// hardwood board lists red oak and a 2x4 lists no wood with oak in its
+/// name. The woods named under the field are the ones with "oak" in their
+/// name that some listed stock is sold in, in the library's order.
+#[test]
+fn a_search_for_a_wood_lists_the_stock_that_is_sold_in_it() {
+    let mut bench = Bench::new("woods-search");
+    let units = bench.session().document().units();
+    let row = |stock: &Stock| library::row_text(stock, units);
+    let (board, stud) = (stock(&bench, "hardwood-4/4"), stock(&bench, "2x4"));
+    let named_oak = |bench: &Bench, stock: &Stock| {
+        bench
+            .session()
+            .woods_sold(stock)
+            .iter()
+            .any(|wood| wood.name.to_lowercase().contains("oak"))
+    };
+    assert!(named_oak(&bench, &board) && !named_oak(&bench, &stud));
+    assert!(bench.says(&row(&board)) && bench.says(&row(&stud)));
+    assert!(!bench.mentions("Includes stock sold in"));
+
+    bench.type_into(library::SEARCH_FIELD, "oak");
+    assert!(bench.says(&row(&board)), "the board sold in oak is listed");
+    assert!(!bench.says(&row(&stud)), "the 2x4 is not");
+    assert!(!bench.mentions("No stock matches"));
+    let session = bench.session();
+    let oaks: Vec<&str> = session
+        .all_woods()
+        .into_iter()
+        .filter(|wood| wood.name.to_lowercase().contains("oak"))
+        .filter(|wood| {
+            session.catalog().all_stock().iter().any(|stock| {
+                session
+                    .woods_sold(stock)
+                    .iter()
+                    .any(|sold| sold.id == wood.id)
+            })
+        })
+        .map(|wood| wood.name.as_str())
+        .collect();
+    assert!(oaks.contains(&"Red oak") && oaks.contains(&"White oak"));
+    let note = library::woods_note(&oaks).expect("some oak is sold");
+    assert!(bench.says(&note), "{note}");
+    picture(&mut bench, "4-a-search-for-oak");
+
+    // The other woods a woodworker would type find something too.
+    for word in ["pine", "walnut", "cedar", "Walnut 4/4"] {
+        bench.type_into(library::SEARCH_FIELD, word);
+        assert!(!bench.mentions("No stock matches"), "{word} finds nothing");
+        assert!(bench.mentions("Includes stock sold in"), "{word}");
+    }
+    assert!(bench.says(&row(&board)), "walnut in 4/4 is the board");
+    assert!(!bench.says(&row(&stock(&bench, "hardwood-8/4"))));
+
+    // Every sheet is found by its own name: nothing is said about woods.
+    bench.type_into(library::SEARCH_FIELD, "plywood");
+    assert!(bench.says(&row(&stock(&bench, "plywood-3/4"))));
+    assert!(!bench.mentions("Includes stock sold in"));
+
+    // And a wood nobody sells still finds nothing, and says so.
+    bench.type_into(library::SEARCH_FIELD, "zebrawood");
+    assert!(bench.mentions("No stock matches"));
+    assert!(!bench.mentions("Includes stock sold in"));
+
+    // A stock found by its wood is added like any other.
+    bench.type_into(library::SEARCH_FIELD, "walnut 4/4");
+    bench.add("hardwood-4/4");
+    let added = bench.parts();
+    assert_eq!(added.len(), 1);
+    assert_eq!(part(&bench, added[0]).stock, board.id);
+}
