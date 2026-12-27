@@ -3,23 +3,28 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What the project as a whole has to tell the user: finished parts that
-//! run into each other.
+//! run into each other, parts drawn as their plain boxes, and faults in
+//! Kerf's own working out.
 //!
 //! The check needs the kernel and runs on the shapes worker
 //! ([`crate::shaper`]). Each clash is said in the engine's own sentence
 //! (`kerf_joints::Clash::says`), with the parts by their present names.
-//! Nothing is shown until there is something to say, and while the check
-//! for the present state is under way the last answer is not shown: it may
-//! be out of date.
+//! Nothing is shown until there is something to say. While the check for
+//! the present state is under way the last answer stays on show, so that a
+//! change that keeps a clash, such as a new name, does not make its notice
+//! flick away and back; a clash of a part that has since gone is not
+//! shown. A fault in Kerf's own working out is said here too.
 
 use eframe::egui;
+use kerf_core::PartId;
 
 use crate::fields::problem_text;
 use crate::session::Session;
-use crate::shaper::Shaper;
+use crate::shaper::{Shaper, WORKER_STOPPED};
 
-/// The heading over the notices.
-pub const HEADING: &str = "Parts that run into each other";
+/// The heading over the notices. They are not all clashes: a part drawn
+/// as its plain box, or a fault in Kerf itself, is said here too.
+pub const HEADING: &str = "Notices";
 /// What stands before each clash. The words say it; the colour only draws
 /// the eye.
 pub const CLASH: &str = "Clash:";
@@ -42,17 +47,34 @@ pub fn sentences(session: &Session, shaper: &Shaper) -> Vec<String> {
                 .part(*part)
                 .map_or_else(|| part.to_string(), |held| held.name.clone());
             Some(format!(
-                "{name} is drawn as its plain box, because its joints could not be drawn: {why}"
+                "{name} is drawn as its plain box, because its shape with its joints could not \
+                 be worked out: {why}"
             ))
         })
         .collect();
+    if shaper.gone() {
+        said.push(WORKER_STOPPED.to_owned());
+    }
+    if let Some(why) = shaper.clash_fault() {
+        said.push(format!(
+            "Parts could not be checked for running into each other: {why}."
+        ));
+    }
     let Some(found) = shaper.clashes() else {
         return said;
+    };
+    // While the check for the present state is under way, what the last
+    // one found is shown, but not for a part that has since gone.
+    let here = |parts: &[PartId; 2]| {
+        parts
+            .iter()
+            .all(|part| session.document().part(*part).is_some())
     };
     said.extend(
         found
             .found
             .iter()
+            .filter(|clash| here(&clash.parts))
             .map(|clash| format!("{CLASH} {}", session.show_says(&clash.says()))),
     );
     if found.left_out > 0 {
@@ -65,7 +87,7 @@ pub fn sentences(session: &Session, shaper: &Shaper) -> Vec<String> {
             if found.left_out == 1 { "was" } else { "were" }
         ));
     }
-    for (parts, why) in &found.unmeasured {
+    for (parts, why) in found.unmeasured.iter().filter(|(parts, _)| here(parts)) {
         said.push(format!(
             "Whether {} run into each other could not be measured: {why}",
             session.pair_names(*parts)

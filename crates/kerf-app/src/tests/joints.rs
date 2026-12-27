@@ -608,3 +608,139 @@ fn parts_that_run_into_each_other_are_said() {
     assert!(bench.says("Clash: Rail and Post run into each other."));
     let _ = post;
 }
+
+/// A bench whose rail is pushed an inch into its post, with the check's
+/// answer for that on show.
+fn clashing_bench(test: &str) -> (Bench, PartId) {
+    let (mut bench, [rail, _]) = bench_on(test, &unjoined_case(MORTISE), Registry::builtin());
+    let x = bench.session().position_of(rail).expect("a place").0.x;
+    let into = kerf_core::Length::from_nm(x.nm() - 25_400_000);
+    bench
+        .harness
+        .state_mut()
+        .session_mut()
+        .set_position(rail, kerf_core::Axis::X, into)
+        .expect("moved");
+    wait_for(&mut bench, "the clash", |bench| {
+        bench.app().shaper().clashes_are_current()
+            && bench
+                .app()
+                .shaper()
+                .clashes()
+                .is_some_and(|found| !found.found.is_empty())
+    });
+    (bench, rail)
+}
+
+/// A change that keeps a clash, a new name and then an undo and a redo,
+/// keeps its notice in every frame until the new state's answer comes.
+#[test]
+fn a_clash_notice_stays_through_a_change_that_keeps_it() {
+    let (mut bench, rail) = clashing_bench("joints-clash-stays");
+    let clash = crate::panels::notices::CLASH;
+    assert!(bench.mentions(clash));
+    let changes: [&dyn Fn(&mut crate::session::Session); 3] = [
+        &|session| session.rename_part(rail, "Top rail").expect("renamed"),
+        &|session| {
+            session.undo().expect("undone");
+        },
+        &|session| {
+            session.redo().expect("done again");
+        },
+    ];
+    for change in changes {
+        change(bench.harness.state_mut().session_mut());
+        let started = Instant::now();
+        loop {
+            bench.harness.step();
+            assert!(bench.mentions(clash), "the notice is there in every frame");
+            if bench.app().shaper().clashes_are_current() {
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    assert!(bench.says("Clash: Top rail and Post run into each other."));
+}
+
+/// The check that a late answer for a state that has passed is not shown:
+/// with the clash on show, an answer from the round before saying there
+/// is none is dropped, and the notice stays.
+fn a_late_answer_for_a_passed_state_is_not_shown(bench: &mut Bench) -> bool {
+    let round = bench.app().shaper().round();
+    bench
+        .harness
+        .state_mut()
+        .shaper_mut()
+        .take(crate::shaper::Answer::Clashes(
+            round - 1,
+            kerf_joints::Clashes::default(),
+        ));
+    bench.harness.run();
+    bench.mentions(crate::panels::notices::CLASH)
+}
+
+#[test]
+fn a_late_answer_for_a_passed_state_is_dropped() {
+    let (mut bench, _) = clashing_bench("joints-stale-dropped");
+    assert!(a_late_answer_for_a_passed_state_is_not_shown(&mut bench));
+}
+
+/// With answers for passed states kept, the check above fails: the planted
+/// fault it is shown to catch.
+#[test]
+fn a_late_answer_that_is_kept_is_caught() {
+    let (mut bench, _) = clashing_bench("joints-stale-kept");
+    bench.harness.state_mut().shaper_mut().fault = ShaperFault::KeepStale;
+    assert!(!a_late_answer_for_a_passed_state_is_not_shown(&mut bench));
+}
+
+/// A fault in Kerf while a joined part's shape is worked out: the part has
+/// the trouble mark and the notices say its shape could not be worked out.
+/// Then the worker's thread ends: the notices say so, once, in plain words.
+#[test]
+fn a_fault_in_the_worker_is_said() {
+    let (mut bench, [rail, _]) = bench_on(
+        "joints-worker-fault",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    bench
+        .app()
+        .shaper()
+        .plant(crate::shaper::WorkerFault::PanicInMeshes);
+    join_with(&mut bench, "Mortise and tenon");
+    bench.press(egui::Key::Escape);
+    wait_for(&mut bench, "the fault", |bench| {
+        bench.app().view().shapes_shown().troubled.contains(&rail)
+    });
+    assert!(bench.mentions("Rail is drawn as its plain box, because its shape"));
+    assert!(bench.mentions("a fault in Kerf itself"));
+    picture(&mut bench, "7-a-fault-in-working-out-a-shape");
+
+    bench.app().shaper().plant(crate::shaper::WorkerFault::Die);
+    wait_for(&mut bench, "the worker gone", |bench| {
+        bench.app().shaper().gone()
+    });
+    assert_eq!(
+        bench
+            .harness
+            .query_all_by_label(crate::shaper::WORKER_STOPPED)
+            .count(),
+        1,
+        "said once"
+    );
+    for _ in 0..5 {
+        bench.harness.step();
+    }
+    assert_eq!(
+        bench
+            .harness
+            .query_all_by_label(crate::shaper::WORKER_STOPPED)
+            .count(),
+        1,
+        "and only once, however many frames go by"
+    );
+    picture(&mut bench, "8-the-worker-has-stopped");
+}
