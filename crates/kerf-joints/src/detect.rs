@@ -82,8 +82,9 @@ const fn way(axis: Axis) -> &'static str {
 ///   its far side is exactly level with an end of the other part, named;
 ///   otherwise a butt.
 /// - Touching side to side with the grain the same way: edge to edge when
-///   both sides are edges; an edge on a broad face is a butt, the edge
-///   meeting.
+///   both sides are edges of one width, the parts as thick as each other;
+///   an edge on a wider edge, as a panel's in a stile's, or on a broad
+///   face, is a butt, the narrower edge meeting.
 /// - Touching side to side with the grain square: a butt, met by the part
 ///   whose side at the joint is the narrower; a tie goes to `first`.
 /// - Passing through each other with the grain square: a cross. Each is
@@ -124,12 +125,21 @@ pub fn detect(document: &Document, first: PartId, second: PartId) -> Result<Meet
             (true, false) => Ok(butt_or_corner(&one, one_face, &two, two_face)),
             (false, true) => Ok(butt_or_corner(&two, two_face, &one, one_face)),
             (false, false) if same_grain => {
+                let (mine, theirs) = (
+                    side_width(one_face, one.size),
+                    side_width(two_face, two.size),
+                );
                 match (is_edge(one_face, one.size), is_edge(two_face, two.size)) {
-                    (true, true) => Ok(Meeting::EdgeToEdge {
+                    (true, true) if mine == theirs => Ok(Meeting::EdgeToEdge {
                         one: member(&one, one_face),
                         other: member(&two, two_face),
                     }),
-                    (true, false) => Ok(butt_or_corner(&one, one_face, &two, two_face)),
+                    // Edges of two widths: the narrower stands on the
+                    // wider, as a panel's edge on a stile's.
+                    (true, true) if theirs < mine => {
+                        Ok(butt_or_corner(&two, two_face, &one, one_face))
+                    }
+                    (true, _) => Ok(butt_or_corner(&one, one_face, &two, two_face)),
                     (false, true) => Ok(butt_or_corner(&two, two_face, &one, one_face)),
                     (false, false) => Err(says![
                         first,

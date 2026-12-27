@@ -234,6 +234,58 @@ fn sides_together_with_the_grain_one_way() {
     );
 }
 
+/// Two edges are edge to edge only where they are as wide as each other,
+/// the parts as thick. A stile 3 1/2 in wide and 1 1/2 in thick stands at
+/// the world's origin, its box x from 0 to 3 1/2 in, y from 0 to 1 1/2 in
+/// and z from 0 to 24 in: its right face, at x = 3 1/2 in, is an edge
+/// 1 1/2 in wide. A panel 1/2 in thick, of made-up 12 in stock cut 11 in
+/// wide, stands beside it with its grain the same way, its box x from
+/// 3 1/2 to 14 1/2 in and y from 1/2 to 1 in, centred on the stile's
+/// edge: its left face, an edge 1/2 in wide, lies on the stile's right.
+/// That is a butt, the narrower edge meeting, whichever part is given
+/// first, and a groove fits it. (Before, it was called edge to edge, which
+/// no housing takes, and its other reading was edge to edge again.)
+#[test]
+fn a_narrow_edge_on_a_wider_edge_is_a_butt_met_by_the_narrower() {
+    let stile = rail();
+    let panel = stock("panel", inches_64(768), inches_64(32));
+    let mut board = part(
+        1,
+        "Panel",
+        &panel,
+        inches_64(1536),
+        made_up::STANDING,
+        Point3::default(),
+    );
+    board.width = kerf_core::Sizing::Own(inches_64(704));
+    let document = doc(
+        vec![panel.clone(), stile.clone()],
+        vec![
+            made_up::put_at(
+                board,
+                &panel,
+                Point3::new(inches_64(224), inches_64(32), Length::ZERO),
+            ),
+            made_up::part_at(
+                2,
+                "Stile",
+                &stile,
+                inches_64(1536),
+                made_up::STANDING,
+                Point3::default(),
+            ),
+        ],
+    );
+    let butt = Meeting::Butt {
+        meets: Member::new(PartId::new(1), Face::Left),
+        receives: Member::new(PartId::new(2), Face::Right),
+    };
+    assert_eq!(detect(&document, PartId::new(1), PartId::new(2)), Ok(butt));
+    assert_eq!(detect(&document, PartId::new(2), PartId::new(1)), Ok(butt));
+    let site = Site::of(&document, &butt).unwrap();
+    assert_eq!(kerf_joints::Groove.accepts(&site), Ok(()));
+}
+
 /// Two parts lying flat across each other, broad face on broad face, the
 /// grain square: the narrower side meets. A rail 1 1/2 in thick lying
 /// flat shows 3 1/2 in of side; across a board 4 61/64 in wide, the rail
