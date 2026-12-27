@@ -260,10 +260,11 @@ fn folder_of(file: &Path) -> &Path {
 /// so a move that has just put a file under one of them.
 #[cfg(unix)]
 fn sync_folder(folder: &Path) -> io::Result<()> {
-    fs::File::open(folder)?.sync_all()?;
+    // The tests see which folder was asked about, whatever the system then
+    // answers: not every system writes every folder through.
     #[cfg(test)]
     tests::FOLDERS_SYNCED.with(|synced| synced.borrow_mut().push(folder.to_owned()));
-    Ok(())
+    fs::File::open(folder)?.sync_all()
 }
 
 /// Elsewhere a folder is not opened as a file, and nothing is done.
@@ -351,8 +352,8 @@ mod tests {
 
     #[cfg(unix)]
     thread_local! {
-        /// The folders `sync_folder` has written through to the disk on
-        /// this thread, in order. Each test runs on a thread of its own.
+        /// The folders `sync_folder` was asked to write through to the disk
+        /// on this thread, in order. Each test runs on a thread of its own.
         pub(super) static FOLDERS_SYNCED: RefCell<Vec<PathBuf>> =
             const { RefCell::new(Vec::new()) };
     }
@@ -403,6 +404,21 @@ mod tests {
             folders_synced(),
             [folder.path().to_owned(), folder.path().to_owned(), inside]
         );
+    }
+
+    /// On Linux a folder that is there is written through without a fault,
+    /// and one that is not there is a fault that says so. Other systems of
+    /// the Unix kind are asked the same and may answer otherwise, which a
+    /// save does not hold against the file it wrote.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_is_written_through_and_a_missing_one_is_a_fault() {
+        let folder = TestFolder::new("files-folder-sync");
+        sync_folder(folder.path()).unwrap();
+        let missing = folder.path().join("not-there");
+        let fault = sync_folder(&missing).unwrap_err();
+        assert_eq!(fault.kind(), io::ErrorKind::NotFound);
+        assert_eq!(folders_synced(), [folder.path().to_owned(), missing]);
     }
 
     /// The folder is written through only after the move: when it is, the
