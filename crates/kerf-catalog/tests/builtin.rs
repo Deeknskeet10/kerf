@@ -30,8 +30,8 @@
 
 use kerf_catalog::{Catalog, Extent, Measure};
 use kerf_core::{
-    Category, Contents, Dimension, Document, Grain, Layer, LayerId, Length, SpeciesId, SpeciesKind,
-    Stock, StockId, Units,
+    Category, Contents, Dimension, Document, Grain, Layer, LayerId, Length, Part, PartId,
+    Placement, Side, SizeNote, Sizing, SpeciesId, SpeciesKind, Stock, StockId, Units, size_notes,
 };
 
 fn builtin() -> Catalog {
@@ -47,6 +47,18 @@ fn stock<'a>(catalog: &'a Catalog, id: &str) -> &'a Stock {
 fn nm(length: Length) -> i64 {
     length.nm()
 }
+
+/// A thickness as the table below holds it, in nanometres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Thick {
+    /// The stock comes at this thickness.
+    At(i64),
+    /// The stock comes anywhere from the first to the second, and the user
+    /// measures the piece.
+    From(i64, i64),
+}
+
+use Thick::{At, From};
 
 /// Every stock in the catalogue, in library order: its key, its thickness,
 /// and its width where the stock settles one.
@@ -76,42 +88,46 @@ fn nm(length: Length) -> i64 {
 ///   2 3/4 in  = 50,800,000 + 19,050,000 = 69,850,000
 ///   3 3/4 in  = 76,200,000 + 19,050,000 = 95,250,000
 ///
-/// Plywood, from the millimetre values of PS 1-22 Table 10, sanded minimum:
-/// each is the printed figure times 1,000,000, so 18.65 mm = 18,650,000.
-const EVERY_STOCK: [(&str, i64, Option<i64>); 33] = [
-    ("1x2", 19_050_000, Some(38_100_000)),
-    ("1x3", 19_050_000, Some(63_500_000)),
-    ("1x4", 19_050_000, Some(88_900_000)),
-    ("1x6", 19_050_000, Some(139_700_000)),
-    ("1x8", 19_050_000, Some(184_150_000)),
-    ("1x10", 19_050_000, Some(234_950_000)),
-    ("1x12", 19_050_000, Some(285_750_000)),
-    ("2x2", 38_100_000, Some(38_100_000)),
-    ("2x3", 38_100_000, Some(63_500_000)),
-    ("2x4", 38_100_000, Some(88_900_000)),
-    ("2x6", 38_100_000, Some(139_700_000)),
-    ("2x8", 38_100_000, Some(184_150_000)),
-    ("2x10", 38_100_000, Some(234_950_000)),
-    ("2x12", 38_100_000, Some(285_750_000)),
-    ("4x4", 88_900_000, Some(88_900_000)),
-    ("4x6", 88_900_000, Some(139_700_000)),
-    ("6x6", 139_700_000, Some(139_700_000)),
-    ("hardwood-4/4", 20_637_500, None),
-    ("hardwood-5/4", 26_987_500, None),
-    ("hardwood-6/4", 33_337_500, None),
-    ("hardwood-8/4", 44_450_000, None),
-    ("hardwood-10/4", 57_150_000, None),
-    ("hardwood-12/4", 69_850_000, None),
-    ("hardwood-16/4", 95_250_000, None),
-    ("plywood-1/4", 5_950_000, None),
-    ("plywood-11/32", 8_330_000, None),
-    ("plywood-3/8", 9_130_000, None),
-    ("plywood-15/32", 11_510_000, None),
-    ("plywood-1/2", 12_300_000, None),
-    ("plywood-19/32", 14_680_000, None),
-    ("plywood-5/8", 15_480_000, None),
-    ("plywood-23/32", 17_860_000, None),
-    ("plywood-3/4", 18_650_000, None),
+/// Plywood, from the millimetre values of PS 1-22 Table 10, the two columns
+/// for sanded grades, minimum and maximum: each is the printed figure times
+/// 1,000,000, so 18.65 mm = 18,650,000 and 19.45 mm = 19,450,000. A sheet
+/// comes anywhere from the one to the other, so the table holds both ends.
+/// (The most of one category is the least of the next where the table lists
+/// both: 9.13, 12.30, 15.48 and 18.65 each stand twice.)
+const EVERY_STOCK: [(&str, Thick, Option<i64>); 33] = [
+    ("1x2", At(19_050_000), Some(38_100_000)),
+    ("1x3", At(19_050_000), Some(63_500_000)),
+    ("1x4", At(19_050_000), Some(88_900_000)),
+    ("1x6", At(19_050_000), Some(139_700_000)),
+    ("1x8", At(19_050_000), Some(184_150_000)),
+    ("1x10", At(19_050_000), Some(234_950_000)),
+    ("1x12", At(19_050_000), Some(285_750_000)),
+    ("2x2", At(38_100_000), Some(38_100_000)),
+    ("2x3", At(38_100_000), Some(63_500_000)),
+    ("2x4", At(38_100_000), Some(88_900_000)),
+    ("2x6", At(38_100_000), Some(139_700_000)),
+    ("2x8", At(38_100_000), Some(184_150_000)),
+    ("2x10", At(38_100_000), Some(234_950_000)),
+    ("2x12", At(38_100_000), Some(285_750_000)),
+    ("4x4", At(88_900_000), Some(88_900_000)),
+    ("4x6", At(88_900_000), Some(139_700_000)),
+    ("6x6", At(139_700_000), Some(139_700_000)),
+    ("hardwood-4/4", At(20_637_500), None),
+    ("hardwood-5/4", At(26_987_500), None),
+    ("hardwood-6/4", At(33_337_500), None),
+    ("hardwood-8/4", At(44_450_000), None),
+    ("hardwood-10/4", At(57_150_000), None),
+    ("hardwood-12/4", At(69_850_000), None),
+    ("hardwood-16/4", At(95_250_000), None),
+    ("plywood-1/4", From(5_950_000, 6_750_000), None),
+    ("plywood-11/32", From(8_330_000, 9_130_000), None),
+    ("plywood-3/8", From(9_130_000, 9_920_000), None),
+    ("plywood-15/32", From(11_510_000, 12_300_000), None),
+    ("plywood-1/2", From(12_300_000, 13_100_000), None),
+    ("plywood-19/32", From(14_680_000, 15_480_000), None),
+    ("plywood-5/8", From(15_480_000, 16_270_000), None),
+    ("plywood-23/32", From(17_860_000, 18_650_000), None),
+    ("plywood-3/4", From(18_650_000, 19_450_000), None),
 ];
 
 // ---------------------------------------------------------------------------
@@ -126,28 +142,33 @@ fn the_built_in_catalogue_meets_every_rule() {
 }
 
 /// The whole list at once: which stock there is, in which order, and every
-/// size. A stock added, lost, moved or resized shows here.
+/// size. A stock added, lost, moved or resized shows here, and so does a
+/// thickness that comes within a range read as one size, or the other way
+/// round.
 ///
 /// The order is the library's: boards, dimension lumber, the timber,
 /// hardwood, sheets, and within each from thin to thick and then from
 /// narrow to wide. So the 4x4 comes after every 2x, and 11/32 plywood
-/// between 1/4 and 3/8.
+/// between 1/4 and 3/8. A sheet stands by the least it comes at.
 #[test]
 fn every_stock_has_the_size_worked_out_by_hand_and_stands_in_library_order() {
     let catalog = builtin();
-    let loaded: Vec<(&str, i64, Option<i64>)> = catalog
+    let loaded: Vec<(&str, Thick, Option<i64>)> = catalog
         .all_stock()
         .iter()
         .map(|stock| {
-            let thickness = stock
-                .thickness
-                .fixed()
-                .unwrap_or_else(|| panic!("{} settles no thickness", stock.id));
-            (
-                stock.id.as_str(),
-                nm(thickness),
-                stock.width.fixed().map(nm),
-            )
+            let thickness = match stock.thickness {
+                Dimension::Fixed(size) => At(nm(size)),
+                Dimension::Range { least, most } => From(nm(least), nm(most)),
+                Dimension::Free { .. } => panic!("{} settles no thickness", stock.id),
+            };
+            // No stock in the catalogue comes within a range of widths.
+            let width = match stock.width {
+                Dimension::Fixed(size) => Some(nm(size)),
+                Dimension::Free { .. } => None,
+                Dimension::Range { .. } => panic!("{} has a range of widths", stock.id),
+            };
+            (stock.id.as_str(), thickness, width)
         })
         .collect();
     assert_eq!(loaded, EVERY_STOCK);
@@ -245,7 +266,10 @@ fn softwood_sizes_are_the_inch_values_and_not_the_rounded_millimetres() {
 }
 
 /// Plywood is the other way round: PS 1-22 says its millimetres count, and
-/// gives inches to three places for information.
+/// gives inches to three places for information. Both ends of a sheet's
+/// thickness are the millimetre figures.
+///
+/// The least:
 ///
 ///   18.65 mm = 18,650,000   the table prints 0.734 in
 ///                           = 0.734 x 25,400,000 = 18,643,600
@@ -253,17 +277,46 @@ fn softwood_sizes_are_the_inch_values_and_not_the_rounded_millimetres() {
 ///                           = 0.484 x 25,400,000 = 12,293,600
 ///   5.95 mm  = 5,950,000    the table prints 0.234 in
 ///                           = 0.234 x 25,400,000 = 5,943,600
+///
+/// The most:
+///
+///   19.45 mm = 19,450,000   the table prints 0.766 in
+///                           = 0.766 x 25,400,000 = 19,456,400
+///   13.10 mm = 13,100,000   the table prints 0.516 in
+///                           = 0.516 x 25,400,000 = 13,106,400
+///   6.75 mm  = 6,750,000    the table prints 0.266 in
+///                           = 0.266 x 25,400,000 = 6,756,400
 #[test]
 fn plywood_thicknesses_are_the_millimetre_values_and_not_the_rounded_inches() {
     let catalog = builtin();
-    for (id, from_millimetres, from_inches) in [
-        ("plywood-3/4", 18_650_000, 18_643_600),
-        ("plywood-1/2", 12_300_000, 12_293_600),
-        ("plywood-1/4", 5_950_000, 5_943_600),
+    for (id, least, most) in [
+        (
+            "plywood-3/4",
+            (18_650_000, 18_643_600),
+            (19_450_000, 19_456_400),
+        ),
+        (
+            "plywood-1/2",
+            (12_300_000, 12_293_600),
+            (13_100_000, 13_106_400),
+        ),
+        (
+            "plywood-1/4",
+            (5_950_000, 5_943_600),
+            (6_750_000, 6_756_400),
+        ),
     ] {
-        let thickness = stock(&catalog, id).thickness.fixed().map(nm);
-        assert_eq!(thickness, Some(from_millimetres), "{id}");
-        assert_ne!(thickness, Some(from_inches), "{id}");
+        let Dimension::Range {
+            least: thinnest,
+            most: thickest,
+        } = stock(&catalog, id).thickness
+        else {
+            panic!("{id} does not come within a range of thickness");
+        };
+        for (loaded, (from_millimetres, from_inches)) in [(thinnest, least), (thickest, most)] {
+            assert_eq!(nm(loaded), from_millimetres, "{id}");
+            assert_ne!(nm(loaded), from_inches, "{id}");
+        }
     }
 }
 
@@ -338,11 +391,12 @@ fn the_6x6_is_its_nominal_size_less_what_the_cited_row_takes_off() {
 // Sheets
 // ---------------------------------------------------------------------------
 
-/// A plywood row prints a least and a most. Kerf uses the least and keeps
-/// the most beside it. Both are the millimetre figures of Table 10's
-/// columns for sanded grades, times 1,000,000.
+/// A plywood row prints a least and a most, and the sheet comes anywhere
+/// from the one to the other: its thickness is that range, both ends from
+/// the row, and never one fixed size. Both are the millimetre figures of
+/// Table 10's columns for sanded grades, times 1,000,000.
 #[test]
-fn each_plywood_row_keeps_the_most_the_table_allows() {
+fn each_plywood_sheet_comes_between_the_least_and_the_most_of_its_row() {
     let catalog = builtin();
     for (id, least, most) in [
         ("plywood-1/4", 5_950_000, 6_750_000),
@@ -363,11 +417,115 @@ fn each_plywood_row_keeps_the_most_the_table_allows() {
         assert_eq!(row.citation().source(), "PS 1-22", "{id}");
         assert_eq!(row.citation().table(), "Table 10", "{id}");
         assert_eq!(row.citation().page(), 44, "{id}");
+
+        let sheet = stock(&catalog, id);
+        assert_eq!(
+            sheet.thickness,
+            Dimension::Range {
+                least: Length::from_nm(least),
+                most: Length::from_nm(most),
+            },
+            "{id}"
+        );
+        // What the stock comes at until it is measured is the least, and
+        // the most it gives is the row's most.
+        assert_eq!(sheet.thickness.fixed().map(nm), Some(least), "{id}");
+        assert_eq!(sheet.thickness.starting().nm(), least, "{id}");
+        assert_eq!(sheet.thickness.most().map(nm), Some(most), "{id}");
+    }
+
+    // Only a sheet comes within a range. Lumber comes at one thickness.
+    for found in catalog.all_stock() {
+        let ranged = matches!(found.thickness, Dimension::Range { .. });
+        assert_eq!(ranged, found.category == Category::Sheet, "{}", found.id);
+        assert!(
+            !matches!(found.width, Dimension::Range { .. }),
+            "{}",
+            found.id
+        );
     }
 }
 
-/// A sheet settles its thickness and leaves the width to the part, up to
-/// the width of the sheet. Its one length is the sheet's.
+/// What the woodworking review of milestone 1 found, on the catalogue's own
+/// 3/4 plywood. PS 1-22 Table 10 lets a sanded 3/4 panel measure from
+/// 18.65 mm to 19.45 mm, which is 18,650,000 nm to 19,450,000 nm.
+///
+/// - A user measures a sheet at 3/4 in and types it. 3/4 in = 19,050,000 nm
+///   lies inside the row, so there is nothing to say: it is not "thicker
+///   than its stock".
+/// - The two ends themselves, and a nanometre inside each, say nothing.
+/// - A user types 23/32 in. 1/32 in = 793,750 nm, so 23/32 in = 23 x 793,750
+///   = 18,256,250 nm, which is 393,750 nm under the least. No 3/4 sheet is
+///   made that thin, and nobody planes plywood: the note says the stock is
+///   not made so, and not "planed". (23/32 is the next category down, which
+///   tops out at this one's least.)
+/// - 25/32 in = 25 x 793,750 = 19,843,750 nm is 393,750 nm over the most:
+///   thicker than the stock, said against the most.
+///
+/// In fractional inches the two ends are shown as the nearest 64th, marked
+/// as rounded. One 64th is 396,875 nm. 47 of them are 18,653,125, which is
+/// 3,125 over the least; 49 are 19,446,875, which is 3,125 under the most.
+#[test]
+fn a_measured_plywood_thickness_inside_the_row_is_the_sheet_as_it_comes() {
+    let catalog = builtin();
+    let sheet = stock(&catalog, "plywood-3/4");
+    let mut top = Part::of_stock(
+        PartId::new(1),
+        "Top",
+        sheet,
+        sheet.species[0].clone(),
+        LayerId::new(1),
+        Placement::default(),
+    );
+    // As the stock comes: drawn at the least, with nothing to say.
+    assert_eq!(top.thickness, Sizing::Stock);
+    assert_eq!(nm(top.size(sheet).thickness), 18_650_000);
+    assert_eq!(size_notes(&top, sheet), []);
+
+    for within in [19_050_000, 18_650_000, 18_650_001, 19_449_999, 19_450_000] {
+        top.thickness = Sizing::Own(Length::from_nm(within));
+        assert_eq!(size_notes(&top, sheet), [], "{within} nm");
+        assert_eq!(nm(top.size(sheet).thickness), within);
+    }
+
+    top.thickness = Sizing::Own(Length::from_nm(18_256_250));
+    let notes = size_notes(&top, sheet);
+    assert_eq!(
+        notes,
+        [SizeNote::SmallerThanStock {
+            side: Side::Thickness,
+            least: Length::from_nm(18_650_000),
+            part: Length::from_nm(18_256_250),
+        }]
+    );
+    assert_eq!(
+        notes[0].describe(Units::FractionalInches),
+        "thinner than the stock is made: 23/32\" against at least ~47/64\""
+    );
+    assert_eq!(
+        notes[0].describe(Units::Millimetres),
+        // 18,256,250 nm is 18.25625 mm, and three places write 18.256.
+        "thinner than the stock is made: ~18.256 mm against at least 18.65 mm"
+    );
+
+    top.thickness = Sizing::Own(Length::from_nm(19_843_750));
+    let notes = size_notes(&top, sheet);
+    assert_eq!(
+        notes,
+        [SizeNote::LargerThanStock {
+            side: Side::Thickness,
+            stock: Length::from_nm(19_450_000),
+            part: Length::from_nm(19_843_750),
+        }]
+    );
+    assert_eq!(
+        notes[0].describe(Units::FractionalInches),
+        "thicker than its stock: 25/32\" against ~49/64\""
+    );
+}
+
+/// A sheet comes within a range of thickness and leaves the width to the
+/// part, up to the width of the sheet. Its one length is the sheet's.
 ///
 ///   48 in = 48 x 25,400,000 = 1,219,200,000   (the standard's 1220 mm
 ///           would be 1,220,000,000, which is 0.8 mm more than the sheet)
@@ -577,15 +735,25 @@ fn every_size_leads_back_to_a_cited_row() {
             .unwrap_or_else(|| panic!("{} has no rows", found.id));
 
         assert_eq!(rows.thickness().extent(), Extent::Thickness, "{}", found.id);
-        assert_eq!(
-            found.thickness,
-            Dimension::Fixed(rows.thickness().length()),
-            "{}",
-            found.id
-        );
+        // A row that prints a least and a most gives a range, both ends
+        // from the row. A row that prints one size gives that size.
+        let thickness = rows.thickness();
+        let from_the_row = match thickness.most() {
+            Some(most) => Dimension::Range {
+                least: thickness.length(),
+                most,
+            },
+            None => Dimension::Fixed(thickness.length()),
+        };
+        assert_eq!(found.thickness, from_the_row, "{}", found.id);
         match found.width {
             Dimension::Fixed(width) => {
-                assert_eq!(rows.width().map(|row| row.length()), Some(width));
+                let row = rows.width().unwrap();
+                assert_eq!((row.length(), row.most()), (width, None));
+            }
+            Dimension::Range { least, most } => {
+                let row = rows.width().unwrap();
+                assert_eq!((row.length(), row.most()), (least, Some(most)));
             }
             Dimension::Free { most, .. } => {
                 assert_eq!(rows.width().map(|row| row.length()), most);
@@ -814,12 +982,31 @@ fn a_stock_says_where_its_sizes_were_read_and_what_they_measure() {
         said("6x6"),
         "PS 20-25, Table 3, page 15: minimum dressed size, dry (nominal 6 in less 1/2 in)."
     );
-    // A size that is the least of a range says how far the range goes.
+    // A sheet says that its thickness lies between two limits and is to be
+    // measured, in a woodworker's words and with no figure: the stock holds
+    // both ends, and the app shows them in the project's units. And it says
+    // what size the sheet is by the name it is sold under. A sheet is 48 in
+    // by 96 in, and 12 in make a foot: 48 / 12 = 4 ft and 96 / 12 = 8 ft.
     assert_eq!(
         said("plywood-3/4"),
-        "PS 1-22, Table 10, page 44: minimum thickness, sanded panel (the row allows up to \
-         19.45 mm). PS 1-22, Section 5.4, page 16: panel size the grades are written for."
+        "PS 1-22, Table 10, page 44: the thinnest and the thickest a sanded panel may be, so \
+         measure your sheet. PS 1-22, Section 5.4, page 16: a 4 ft by 8 ft sheet."
     );
+    // The line is a citation, the same in every project: no sheet's line
+    // holds a thickness, and none uses the data file's own words.
+    for found in catalog.all_stock() {
+        if found.category == Category::Sheet {
+            assert_eq!(found.source, said("plywood-3/4"), "{}", found.id);
+        }
+        for phrase in ["the row allows", "the grades are written for", " mm"] {
+            assert!(
+                !found.source.contains(phrase),
+                "{}: {}",
+                found.id,
+                found.source
+            );
+        }
+    }
     assert_eq!(
         said("hardwood-4/4"),
         "FPL-GTR-282 chapter 6, Table 6-4, page 6: standard thickness, surfaced two sides. \

@@ -31,3 +31,13 @@ Milestone 1 fixes the project file, so what a project holds has to be decided fi
 ## Numbers at the top of the range (2026-12-26)
 
 A part's or a layer's number may be anything 64 bits hold, and a file written by hand may use the largest. A new number is one more than the highest in use; when that does not exist, it is the lowest number from 1 that is free. A number above 9,223,372,036,854,775,807 is written into the project file as it is. Kerf reads it back, but a strict TOML tool may refuse the file. Kerf itself never makes such a number, so this is left as it is.
+
+## A side that comes within a range (2026-12-26)
+
+"Fixed or free" left out stock that is sold by one name and made anywhere between two sizes. A sheet of 3/4 plywood is the case: PS 1-22 lets a sanded panel measure from 18.65 mm to 19.45 mm, nobody chooses which, and nobody planes it. Held as fixed at the least, a sheet measured at 3/4 in was reported as thicker than its stock. So a side is now one of three kinds, and the third is a range with a least and a most (`Dimension::Range`).
+
+- A part that takes such a side as it comes (`Sizing::Stock`) is drawn at the least, until the user measures the piece and gives the part that size.
+- A size of the part's own from the least to the most, both included, is the stock as it comes and has no note. Above the most it is larger than the stock, said against the most. Below the least it is "thinner (or narrower) than the stock is made", and never "planed" or "ripped": the app cannot know that a thinner sheet was made thinner in the shop.
+- A stock is in order when 0 < least <= most. The two may be equal.
+
+The project file writes the kind as a small table (ADR 0010), and the catalogue gives it to every sheet from the two columns of its row (ADR 0006).

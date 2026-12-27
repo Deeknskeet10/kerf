@@ -43,12 +43,12 @@ key = "plywood-3/4"
 name = "3/4 plywood"
 category = "sheet"
 width = { suggested = "24 in", most = "48 in" }
-thickness = "18.65 mm"
+thickness = { least = "18.65 mm", most = "19.45 mm" }
 suggested_length = "24 in"
 lengths = ["96 in"]
 grain = "along-length"
 species = ["fir-plywood", "pine-plywood"]
-source = "PS 1-22, Table 10, page 44: minimum thickness, sanded panel (the row allows up to 19.45 mm). PS 1-22, Section 5.4, page 16: panel size the grades are written for."
+source = "PS 1-22, Table 10, page 44: the thinnest and the thickest a sanded panel may be, so measure your sheet. PS 1-22, Section 5.4, page 16: a 4 ft by 8 ft sheet."
 
 [[layer]]
 id = 1

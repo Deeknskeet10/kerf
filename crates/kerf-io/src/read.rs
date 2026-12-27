@@ -187,7 +187,7 @@ struct RawStock {
     key: Option<Leaf>,
     name: Option<Leaf>,
     category: Option<Leaf>,
-    /// A length, or a [`RawFree`] table.
+    /// A length, or a [`RawSide`] table.
     width: Option<Leaf>,
     thickness: Option<Leaf>,
     suggested_length: Option<Leaf>,
@@ -197,11 +197,16 @@ struct RawStock {
     source: Option<Leaf>,
 }
 
-/// A side of a stock's section that the stock leaves to the part.
+/// A side of a stock's section that is written as a small table. There are
+/// two kinds, told apart by the key only one of them has: `suggested` for a
+/// side the stock leaves to the part, with `most` where the stock limits
+/// it, and `least` for a side the stock comes at within a range, always
+/// with `most`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawFree {
+struct RawSide {
     suggested: Option<Value>,
+    least: Option<Value>,
     most: Option<Value>,
 }
 
@@ -287,22 +292,31 @@ const WORD: &str = "a word in double quotes";
 /// What a message says belongs where a length is.
 const LENGTH: &str = "a length in double quotes such as \"28 1/2 in\"";
 
+/// What a message says belongs where one side of a stock's section is. The
+/// sizes in it are round ones that show the spelling, and no stock's own.
+const SIDE: &str = "a length in double quotes, or a table such as \
+                    { suggested = \"24 in\", most = \"48 in\" } or \
+                    { least = \"17 mm\", most = \"19 mm\" }";
+
 /// The keys of one side of a stock's section.
 struct SideKeys {
     side: &'static str,
     suggested: &'static str,
+    least: &'static str,
     most: &'static str,
 }
 
 const WIDTH: SideKeys = SideKeys {
     side: "width",
     suggested: "width.suggested",
+    least: "width.least",
     most: "width.most",
 };
 
 const THICKNESS: SideKeys = SideKeys {
     side: "thickness",
     suggested: "thickness.suggested",
+    least: "thickness.least",
     most: "thickness.most",
 };
 
@@ -566,34 +580,55 @@ impl<'a> Entry<'a> {
     }
 
     /// One side of a stock's section: a length where the stock settles the
-    /// size, and a small table where it leaves it to the part.
+    /// size, a small table with `least` and `most` where the stock comes
+    /// within a range, and a small table with `suggested` where it leaves
+    /// the size to the part.
     fn side(&self, keys: &SideKeys, leaf: Option<Leaf>) -> Result<Dimension, Fault> {
         let span = leaf.as_ref().map_or(0..0, Spanned::span);
         match self.required(keys.side, leaf)? {
             (Value::String(text), place) => {
                 Ok(Dimension::Fixed(length(&text, Sign::Refused, place)?))
             }
-            (table @ Value::Table(_), _) => {
-                let free: RawFree = table
+            (table @ Value::Table(_), place) => {
+                let side: RawSide = table
                     .try_into()
                     .map_err(|error| self.source.toml(&error, span.start))?;
-                // The two lengths sit on the table's line or just after
-                // it, so the table's place serves for both.
+                // The lengths sit on the table's line or just after it, so
+                // the table's place serves for each of them.
                 let within =
                     |value: Option<Value>| value.map(|value| Spanned::new(span.clone(), value));
-                Ok(Dimension::Free {
-                    suggested: self.size(keys.suggested, within(free.suggested))?,
-                    most: match within(free.most) {
-                        None => None,
-                        most => Some(self.size(keys.most, most)?),
-                    },
-                })
+                // The key that only one kind of table has says which kind
+                // this is. A table with both, or with neither, is not a
+                // side: it is not read as the kind it is nearest to.
+                let not_a_side = |found: &str| Fault::WrongKind {
+                    place,
+                    found: found.to_owned(),
+                    wanted: SIDE,
+                };
+                match (side.suggested, side.least) {
+                    (Some(suggested), None) => Ok(Dimension::Free {
+                        suggested: self.size(keys.suggested, within(Some(suggested)))?,
+                        most: match within(side.most) {
+                            None => None,
+                            most => Some(self.size(keys.most, most)?),
+                        },
+                    }),
+                    // A range has both of its ends: with no `most` it is
+                    // refused for the key that is missing.
+                    (None, Some(least)) => Ok(Dimension::Range {
+                        least: self.size(keys.least, within(Some(least)))?,
+                        most: self.size(keys.most, within(side.most))?,
+                    }),
+                    (Some(_), Some(_)) => {
+                        Err(not_a_side("a table with both `suggested` and `least`"))
+                    }
+                    (None, None) => Err(not_a_side("a table with neither `suggested` nor `least`")),
+                }
             }
             (other, place) => Err(Fault::WrongKind {
                 place,
                 found: described(&other),
-                wanted: "a length in double quotes, or a table such as \
-                         { suggested = \"24 in\", most = \"48 in\" }",
+                wanted: SIDE,
             }),
         }
     }

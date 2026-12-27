@@ -86,7 +86,8 @@ pub enum ModelError {
         /// The size that was refused.
         size: Length,
     },
-    /// A stock's suggested size is beyond the most it gives, or its lengths
+    /// A stock's suggested size is beyond the most it gives, the least of a
+    /// side that comes within a range is beyond its most, or its lengths
     /// are not in order.
     #[error("the stock \"{stock}\" is not in order: {fault}")]
     BadStock {
@@ -470,7 +471,7 @@ pub(crate) fn check_sizing(part: &Part, side: Side, stock: &Stock) -> Result<(),
             },
             size,
         ),
-        (Sizing::Stock, Dimension::Fixed(_)) => Ok(()),
+        (Sizing::Stock, Dimension::Fixed(_) | Dimension::Range { .. }) => Ok(()),
         (Sizing::Stock, Dimension::Free { .. }) => Err(ModelError::NeedsOwnSize {
             part: part.id,
             side,
@@ -530,6 +531,13 @@ pub(crate) fn check_stock(stock: &Stock) -> Result<(), ModelError> {
     ] {
         match dimension {
             Dimension::Fixed(size) => check_size(what, size)?,
+            Dimension::Range { least, most } => {
+                check_size(what, least)?;
+                check_size(what, most)?;
+                if least > most {
+                    return Err(out_of_order("the least it comes at is more than the most"));
+                }
+            }
             Dimension::Free { suggested, most } => {
                 check_size(what, suggested)?;
                 if let Some(most) = most {

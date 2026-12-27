@@ -85,3 +85,11 @@ The handbook chapter was fetched from the Forest Service's research portal. The 
 - **Other softwood sizes in Table 3**: board thicknesses other than nominal 1, the nominal 5, 7, 9, 11, 14 and 16 widths, and nominal 3 thick dimension lumber. They are in the table and can be added row by row when wanted.
 - **Lengths for boards, the 2x3, the 4x4, the 4x6 and the 6x6.** No source that was read gives them.
 - **A radius for eased edges.** Still no source.
+
+## 2026-12-26: a sheet's thickness is a range
+
+This replaces the decision above that "a row that prints a least and a most holds both, and Kerf uses the least", and its last sentence about the wording.
+
+- **A stock that names a row with a least and a most comes anywhere from the one to the other** (`Dimension::Range`, ADR 0008). For plywood both ends are the columns for sanded grades of PS 1-22 Table 10, as before. No size was added or changed in a data file: the same two printed figures are read, and the most is now part of the stock and not only of its wording. A part is drawn at the least until the sheet is measured, for the reasons the first decision gave for that figure.
+- **What a stock says of itself is a citation in a woodworker's words, with no figure of the range in it.** The line is the same in every project, and the app shows the two ends in the project's units. A sheet's row reads "the thinnest and the thickest a sanded panel may be, so measure your sheet". "The row allows up to 19.45 mm" was a phrase about the data file.
+- **A sheet's width and length are said as one size**, "a 4 ft by 8 ft sheet", where both rows were read at one place. The feet are worked out from the two rows (48 in and 96 in), and a side that is not a whole number of feet is said as its length writes itself. The data files' words for the kind of size ("panel size the grades are written for") stay as they are in the files.

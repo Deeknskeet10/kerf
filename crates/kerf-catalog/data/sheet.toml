@@ -14,12 +14,14 @@
 #   name, not a size. Table 10 gives, for each category, the least and the
 #   most a panel may measure, once for sanded panels and once for unsanded,
 #   touch-sanded and overlaid ones.
-# - Kerf uses the least thickness of a sanded panel. That figure lies inside
-#   the unsanded range of the same category too, and it is the figure the
-#   standard's appendix D suggests a mill prints on a sanded panel. The most
-#   a sanded panel may measure is kept beside it.
-# - A sheet in the shop may measure anything between the two, so the user
-#   should measure it and give the project that thickness.
+# - Kerf takes both from the columns for sanded panels, and a stock that
+#   names such a row comes anywhere from the least to the most. No one
+#   figure is the thickness of the sheet in the shop: the user measures it
+#   and gives the project that thickness, and anything from the least to
+#   the most is the sheet as it comes, with nothing planed off.
+# - Until it is measured, a part is drawn at the least. That figure lies
+#   inside the unsanded range of the same category too, and it is the figure
+#   the standard's appendix D suggests a mill prints on a sanded panel.
 # - This standard says its millimetre values are the ones that count, and
 #   the inch values in brackets are for information. So `record` is "mm"
 #   for the thicknesses, the other way round from softwood lumber.

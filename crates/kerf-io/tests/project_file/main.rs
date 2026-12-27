@@ -138,6 +138,42 @@ fn block() -> Stock {
     }
 }
 
+/// A made-up panel that is sold by a name and comes anywhere from 17 mm to
+/// 19 mm thick, as a sheet of plywood comes between the two limits of its
+/// standard. Its width is the part's own, up to 1200 mm.
+fn panel() -> Stock {
+    Stock {
+        id: StockId::new("panel"),
+        name: "Panel".to_owned(),
+        thickness: Dimension::Range {
+            least: mm(17),
+            most: mm(19),
+        },
+        ..sheet()
+    }
+}
+
+/// A made-up strip that comes 30 mm thick and anywhere from 125 mm to 5 in
+/// wide, with every list empty. 5 in is 127 mm: the two ends of a range are
+/// two lengths, and each is written in its own exact form.
+fn strip() -> Stock {
+    Stock {
+        id: StockId::new("strip"),
+        name: "Strip".to_owned(),
+        category: Category::Other,
+        width: Dimension::Range {
+            least: mm(125),
+            most: Length::from_nm(5 * Length::NM_PER_INCH),
+        },
+        thickness: Dimension::Fixed(mm(30)),
+        suggested_length: mm(600),
+        lengths: Vec::new(),
+        grain: Grain::AlongLength,
+        species: Vec::new(),
+        source: String::new(),
+    }
+}
+
 fn degrees(millionths: i64) -> Angle {
     Angle::from_microdegrees(millionths)
 }
@@ -295,6 +331,195 @@ fn the_same_document_always_gives_the_same_bytes() {
     assert_eq!(to_text(&document), once);
     assert_eq!(to_text(&document.clone()), once);
     assert_eq!(to_text(&golden_document()), once);
+}
+
+/// A second small project, written out by hand as its file must be, for the
+/// third kind of side: stock that comes at some size between a least and a
+/// most (`docs/adr/0010-the-project-file.md`, 2026-12-26). Such a side is a
+/// small table with its two ends, the least first, in the style of the
+/// table a free side has.
+///
+/// - The panel comes from 17 mm to 19 mm thick, and its width is the
+///   part's own. The Top takes the panel as it comes, so it has no
+///   `thickness` key. The measured top was found to be 18.5 mm, which is
+///   inside the range, and has the key.
+/// - The strip comes from 125 mm to 5 in wide. 5 in is 127 mm, on the
+///   1/64 in grid, so that end is written in inches and the other, which is
+///   not on the grid, in millimetres. The Edging takes the strip as it
+///   comes and has neither key.
+/// - None of the other lengths is a multiple of 127 mm, so each is written
+///   in millimetres, and nothing is written `0 in`.
+/// - The colour 226, 201, 160 is e2, c9, a0: 14 x 16 + 2, 12 x 16 + 9,
+///   10 x 16.
+const GOLDEN_RANGE: &str = r##"kerf = 1
+units = "millimetres"
+default_species = "birch-ply"
+
+[[species]]
+key = "birch-ply"
+name = "Birch plywood"
+kind = "panel"
+colour = "#e2c9a0"
+
+[[stock]]
+key = "panel"
+name = "Panel"
+category = "sheet"
+width = { suggested = "600 mm", most = "1200 mm" }
+thickness = { least = "17 mm", most = "19 mm" }
+suggested_length = "600 mm"
+lengths = ["2400 mm"]
+grain = "along-length"
+species = ["birch-ply"]
+source = "made up for the tests"
+
+[[stock]]
+key = "strip"
+name = "Strip"
+category = "other"
+width = { least = "125 mm", most = "5 in" }
+thickness = "30 mm"
+suggested_length = "600 mm"
+lengths = []
+grain = "along-length"
+species = []
+source = ""
+
+[[layer]]
+id = 1
+name = "Top"
+visibility = "shown"
+locked = false
+
+[[part]]
+id = 1
+name = "Top"
+stock = "panel"
+species = "birch-ply"
+layer = 1
+length = "1500 mm"
+width = "600 mm"
+at = ["0 in", "0 in", "0 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 2
+name = "Measured top"
+stock = "panel"
+species = "birch-ply"
+layer = 1
+length = "1500 mm"
+width = "600 mm"
+thickness = "18.5 mm"
+at = ["700 mm", "0 in", "0 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 3
+name = "Edging"
+stock = "strip"
+species = "birch-ply"
+layer = 1
+length = "1500 mm"
+at = ["0 in", "700 mm", "0 in"]
+facing = ["+x", "+y"]
+"##;
+
+/// The document that [`GOLDEN_RANGE`] holds, built by commands.
+fn golden_range_document() -> Document {
+    let mut document = Document::empty(Units::Millimetres, birch_ply(), "Top").unwrap();
+    let (panel, strip) = (panel(), strip());
+    for (at, stock) in [&panel, &strip].into_iter().enumerate() {
+        document
+            .apply(Command::AddStock {
+                stock: stock.clone(),
+                at,
+            })
+            .unwrap();
+    }
+    for (number, name, stock, at) in [
+        (1, "Top", &panel, [0, 0, 0]),
+        (2, "Measured top", &panel, [700, 0, 0]),
+        (3, "Edging", &strip, [0, 700, 0]),
+    ] {
+        let part = Part::of_stock(
+            PartId::new(number),
+            name,
+            stock,
+            SpeciesId::new("birch-ply"),
+            LayerId::new(1),
+            Placement::at(Point3::new(mm(at[0]), mm(at[1]), mm(at[2]))),
+        );
+        let add = Command::add_part(&document, part);
+        document.apply(add).unwrap();
+        document
+            .apply(Command::SetLength {
+                part: PartId::new(number),
+                length: mm(1500),
+            })
+            .unwrap();
+    }
+    // 18.5 mm is 18,500,000 nm.
+    document
+        .apply(Command::SetSizing {
+            part: PartId::new(2),
+            side: Side::Thickness,
+            sizing: Sizing::Own(Length::from_nm(18_500_000)),
+        })
+        .unwrap();
+    document
+}
+
+#[test]
+fn a_side_that_comes_within_a_range_is_written_as_this_exact_text() {
+    assert_eq!(to_text(&golden_range_document()), GOLDEN_RANGE);
+}
+
+/// The text reads as the document it was written from, with each kind of
+/// side where it was: a range is not read as its least alone, and its two
+/// ends are not changed about.
+#[test]
+fn the_text_of_a_range_reads_as_the_document_it_was_written_from() {
+    let opened = from_text(GOLDEN_RANGE).unwrap();
+    assert_eq!(opened, golden_range_document());
+    assert_eq!(to_text(&opened), GOLDEN_RANGE);
+
+    let panel = opened.stock(&StockId::new("panel")).unwrap();
+    assert_eq!(
+        panel.thickness,
+        Dimension::Range {
+            least: mm(17),
+            most: mm(19),
+        }
+    );
+    assert_eq!(
+        panel.width,
+        Dimension::Free {
+            suggested: mm(600),
+            most: Some(mm(1200)),
+        }
+    );
+    let strip = opened.stock(&StockId::new("strip")).unwrap();
+    assert_eq!(
+        strip.width,
+        Dimension::Range {
+            least: mm(125),
+            // 5 in = 5 x 25,400,000 nm = 127 mm.
+            most: Length::from_nm(127_000_000),
+        }
+    );
+    assert_eq!(strip.thickness, Dimension::Fixed(mm(30)));
+
+    // A part that takes such stock as it comes is as large as the least,
+    // and one with a size of its own keeps it.
+    let thick = |number: u64| opened.size_of(PartId::new(number)).unwrap().thickness;
+    assert_eq!(thick(1), mm(17));
+    assert_eq!(thick(2), Length::from_nm(18_500_000));
+    assert_eq!(opened.size_of(PartId::new(3)).unwrap().width, mm(125));
+    assert_eq!(
+        opened.part(PartId::new(1)).unwrap().thickness,
+        Sizing::Stock
+    );
 }
 
 #[test]
@@ -826,12 +1051,21 @@ impl Dice {
     }
 
     fn dimension(&mut self) -> Dimension {
-        match self.below(3) {
+        match self.below(4) {
             0 => Dimension::Fixed(self.size()),
             1 => Dimension::Free {
                 suggested: self.size(),
                 most: None,
             },
+            // A range: two sizes with the smaller as the least. The two may
+            // be the same size, which a document allows.
+            2 => {
+                let (one, other) = (self.size(), self.size());
+                Dimension::Range {
+                    least: one.min(other),
+                    most: one.max(other),
+                }
+            }
             _ => {
                 let (one, other) = (self.size(), self.size());
                 Dimension::Free {
@@ -939,9 +1173,10 @@ impl Dice {
             .map(|id| {
                 let cut_from = self.pick(&stock);
                 // A side the stock leaves free must be the part's own. A
-                // side it settles may be either.
+                // side it settles, at one size or within a range, may be
+                // either.
                 let mut sizing = |dimension: Dimension| match dimension {
-                    Dimension::Fixed(_) if self.flip() => Sizing::Stock,
+                    Dimension::Fixed(_) | Dimension::Range { .. } if self.flip() => Sizing::Stock,
                     _ => Sizing::Own(self.size()),
                 };
                 let (width, thickness) = (sizing(cut_from.width), sizing(cut_from.thickness));
@@ -980,6 +1215,7 @@ impl Dice {
 #[test]
 fn documents_made_by_chance_are_saved_and_opened_as_themselves() {
     let (mut parts, mut turned, mut large_numbers) = (0, 0, 0);
+    let (mut ranges, mut taken_as_it_comes) = (0, 0);
     for seed in 0..500 {
         let document = Dice(seed).document();
         let text = to_text(&document);
@@ -990,6 +1226,22 @@ fn documents_made_by_chance_are_saved_and_opened_as_themselves() {
         assert_eq!(opened, document, "seed {seed}:\n{text}");
         assert_eq!(to_text(&opened), text, "seed {seed}");
 
+        let ranged = |side: Dimension| matches!(side, Dimension::Range { .. });
+        ranges += document
+            .all_stock()
+            .iter()
+            .flat_map(|stock| [stock.width, stock.thickness])
+            .filter(|side| ranged(*side))
+            .count();
+        taken_as_it_comes += document
+            .parts()
+            .iter()
+            .filter(|part| {
+                let stock = document.stock(&part.stock).unwrap();
+                (ranged(stock.width) && part.width == Sizing::Stock)
+                    || (ranged(stock.thickness) && part.thickness == Sizing::Stock)
+            })
+            .count();
         parts += document.parts().len();
         turned += document
             .parts()
@@ -1008,6 +1260,11 @@ fn documents_made_by_chance_are_saved_and_opened_as_themselves() {
     assert!(
         large_numbers > 50,
         "{large_numbers} parts with a number past 63 bits"
+    );
+    assert!(ranges > 100, "{ranges} sides that come within a range");
+    assert!(
+        taken_as_it_comes > 50,
+        "{taken_as_it_comes} parts that take a range as it comes"
     );
 }
 

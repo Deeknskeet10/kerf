@@ -15,8 +15,8 @@
 //! and its line, and one message of each kind is written out.
 
 use kerf_core::{
-    Axis, Direction, LayerId, ModelError, ParseLengthError, PartId, Side, SpeciesId, Square,
-    StockId,
+    Axis, Dimension, Direction, LayerId, Length, ModelError, ParseLengthError, PartId, Side,
+    SpeciesId, Square, StockId,
 };
 use kerf_io::{Fault, Place, ProjectError, from_text, to_text};
 
@@ -395,13 +395,25 @@ fn a_value_that_is_missing_is_named_with_its_table() {
         message(&golden_with("locked = false\n", "")),
         "cannot open the project: line 23: this [[layer]] has no `locked`"
     );
-    // A side the stock leaves free must say what a part starts with.
+    // A side that comes within a range has both of its ends: with the
+    // least alone it is refused for the most. (With the most alone it is
+    // not known which kind of side was meant, and that is refused as
+    // neither kind: `a_side_written_as_a_table_is_one_kind_or_the_other`.)
     assert_eq!(
         message(&golden_with(
-            "width = \"90 mm\"\n",
-            "width = { most = \"90 mm\" }\n"
+            "thickness = \"30 mm\"\n",
+            "thickness = { least = \"30 mm\" }\n"
         )),
-        "cannot open the project: line 11: this [[stock]] has no `width.suggested`"
+        "cannot open the project: line 11: this [[stock]] has no `thickness.most`"
+    );
+    assert_eq!(
+        fault(&golden_with(
+            "width = \"90 mm\"\n",
+            "width = { least = \"90 mm\" }\n"
+        )),
+        Fault::Missing {
+            place: in_a("stock", 11, "width.most"),
+        }
     );
     // A turn says about which axis and how far.
     assert_eq!(
@@ -520,7 +532,28 @@ fn a_value_of_the_wrong_kind_is_named_in_plain_words() {
     assert_eq!(
         message(&golden_with("width = \"90 mm\"\n", "width = true\n")),
         "cannot open the project: line 15: `width` of a [[stock]] is true, where a length in \
-         double quotes, or a table such as { suggested = \"24 in\", most = \"48 in\" } belongs"
+         double quotes, or a table such as { suggested = \"24 in\", most = \"48 in\" } or { \
+         least = \"17 mm\", most = \"19 mm\" } belongs"
+    );
+    // The two ends of a range are lengths in double quotes like any other.
+    assert_eq!(
+        message(&golden_with(
+            "thickness = \"30 mm\"\n",
+            "thickness = { least = 30, most = \"31 mm\" }\n"
+        )),
+        "cannot open the project: line 16: `thickness.least` of a [[stock]] is the number 30, \
+         where a length in double quotes such as \"28 1/2 in\" belongs"
+    );
+    assert_eq!(
+        fault(&golden_with(
+            "thickness = \"30 mm\"\n",
+            "thickness = { least = \"30 mm\", most = [\"31 mm\"] }\n"
+        )),
+        Fault::WrongKind {
+            place: in_a("stock", 16, "thickness.most"),
+            found: "a list".to_owned(),
+            wanted: "a length in double quotes such as \"28 1/2 in\"",
+        }
     );
     assert_eq!(
         message(&golden_with("degrees = \"22.5\" }", "degrees = 22.5 }")),
@@ -534,6 +567,57 @@ fn a_value_of_the_wrong_kind_is_named_in_plain_words() {
         )),
         "cannot open the project: line 9: `colour` of a [[species]] is the number 13150840, \
          where a colour in double quotes such as \"#d9b98a\" belongs"
+    );
+}
+
+/// A stock's side that is written as a small table is one of two kinds,
+/// told apart by the key only one of them has: `suggested` for a size each
+/// part chooses, `least` for stock that comes within a range. A table with
+/// both keys, or with neither, is refused and is not read as the kind it
+/// is nearest to: `{ most = "90 mm" }` might be a range with its least
+/// forgotten or a free side with its starting size forgotten, and guessing
+/// would open a different stock from the one that was meant.
+#[test]
+fn a_side_written_as_a_table_is_one_kind_or_the_other() {
+    let wanted = "a length in double quotes, or a table such as { suggested = \"24 in\", most \
+                  = \"48 in\" } or { least = \"17 mm\", most = \"19 mm\" }";
+    for (written, found) in [
+        (
+            "{ most = \"90 mm\" }",
+            "a table with neither `suggested` nor `least`",
+        ),
+        ("{}", "a table with neither `suggested` nor `least`"),
+        (
+            "{ suggested = \"60 mm\", least = \"50 mm\", most = \"90 mm\" }",
+            "a table with both `suggested` and `least`",
+        ),
+        (
+            "{ least = \"50 mm\", suggested = \"60 mm\" }",
+            "a table with both `suggested` and `least`",
+        ),
+    ] {
+        assert_eq!(
+            fault(&golden_with(
+                "width = \"90 mm\"\n",
+                &format!("width = {written}\n")
+            )),
+            Fault::WrongKind {
+                place: in_a("stock", 15, "width"),
+                found: found.to_owned(),
+                wanted,
+            },
+            "{written}"
+        );
+    }
+    assert_eq!(
+        message(&golden_with(
+            "thickness = \"30 mm\"\n",
+            "thickness = { most = \"30 mm\" }\n"
+        )),
+        "cannot open the project: line 16: `thickness` of a [[stock]] is a table with neither \
+         `suggested` nor `least`, where a length in double quotes, or a table such as { \
+         suggested = \"24 in\", most = \"48 in\" } or { least = \"17 mm\", most = \"19 mm\" } \
+         belongs"
     );
 }
 
@@ -855,6 +939,27 @@ fn text_that_is_not_a_length_is_refused_with_the_reason() {
             error: ParseLengthError::MissingUnit("left".to_owned()),
         }
     );
+    // The two ends of a range, each named by its own key.
+    assert_eq!(
+        fault(&golden_with(
+            "thickness = \"30 mm\"\n",
+            "thickness = { least = \"thin\", most = \"31 mm\" }\n"
+        )),
+        Fault::BadLength {
+            place: in_a("stock", 16, "thickness.least"),
+            error: ParseLengthError::MissingUnit("thin".to_owned()),
+        }
+    );
+    assert_eq!(
+        fault(&golden_with(
+            "thickness = \"30 mm\"\n",
+            "thickness = { least = \"30 mm\", most = \"31\" }\n"
+        )),
+        Fault::BadLength {
+            place: in_a("stock", 16, "thickness.most"),
+            error: ParseLengthError::MissingUnit("31".to_owned()),
+        }
+    );
 }
 
 /// A size is never below zero, so a `-` in front of one is refused where it
@@ -887,6 +992,16 @@ fn a_size_takes_no_sign_and_a_place_does() {
             "lengths = [\"2400 mm\", \"3000 mm\"]\n",
             "lengths = [\"2400 mm\", \"-3000 mm\"]\n",
             in_a("stock", 18, "lengths"),
+        ),
+        (
+            "thickness = \"30 mm\"\n",
+            "thickness = { least = \"-30 mm\", most = \"31 mm\" }\n",
+            in_a("stock", 16, "thickness.least"),
+        ),
+        (
+            "thickness = \"30 mm\"\n",
+            "thickness = { least = \"30 mm\", most = \"-31 mm\" }\n",
+            in_a("stock", 16, "thickness.most"),
         ),
     ] {
         let Fault::BadLength { place: found, .. } = fault(&golden_with(from, to)) else {
@@ -1122,6 +1237,35 @@ fn a_file_that_breaks_a_rule_of_the_document_is_refused_with_that_rule() {
             side: Side::Width,
         }
     );
+    // A plank that comes from 31 mm down to 30 mm thick: the two ends of
+    // its range are the wrong way round.
+    let ends_swapped = golden_with(
+        "thickness = \"30 mm\"\n",
+        "thickness = { least = \"31 mm\", most = \"30 mm\" }\n",
+    );
+    assert_eq!(
+        rule_broken(&ends_swapped),
+        ModelError::BadStock {
+            stock: StockId::new("plank"),
+            fault: "the least it comes at is more than the most",
+        }
+    );
+    assert_eq!(
+        message(&ends_swapped),
+        "cannot open the project: the stock \"plank\" is not in order: the least it comes at \
+         is more than the most"
+    );
+    // An end of nothing is no size.
+    assert!(matches!(
+        rule_broken(&golden_with(
+            "thickness = \"30 mm\"\n",
+            "thickness = { least = \"0 mm\", most = \"30 mm\" }\n"
+        )),
+        ModelError::BadSize {
+            what: "a stock's thickness",
+            ..
+        }
+    ));
     // A name with a space at its end, and one with a line break in it.
     for name in ["Leg ", "Le\\ng"] {
         let text = golden_with("name = \"Leg\"\n", &format!("name = \"{name}\"\n"));
@@ -1197,6 +1341,45 @@ fn a_file_written_by_hand_in_another_form_reads_and_is_written_in_kerfs() {
     let document = from_text(by_hand).unwrap();
     assert_eq!(document, golden_document());
     assert_eq!(to_text(&document), GOLDEN);
+}
+
+/// A side that comes within a range, written as Kerf writes it, reads as
+/// that range and is written back the same. Written by hand with the most
+/// first, with a length in its other spelling, or with dotted keys, it
+/// reads as the same stock and is written back in Kerf's one form.
+///
+/// The plank here comes from 30 mm to 31 mm thick. The Leg takes it as it
+/// comes, and until the plank is measured that is the least: 30 mm =
+/// 30,000,000 nm.
+#[test]
+fn a_range_written_by_hand_in_another_form_reads_and_is_written_in_kerfs() {
+    let kerfs = golden_with(
+        "thickness = \"30 mm\"\n",
+        "thickness = { least = \"30 mm\", most = \"31 mm\" }\n",
+    );
+    let document = from_text(&kerfs).unwrap();
+    assert_eq!(
+        document.stock(&StockId::new("plank")).unwrap().thickness,
+        Dimension::Range {
+            least: Length::from_nm(30_000_000),
+            most: Length::from_nm(31_000_000),
+        }
+    );
+    assert_eq!(
+        document.size_of(PartId::new(1)).unwrap().thickness.nm(),
+        30_000_000
+    );
+    assert_eq!(to_text(&document), kerfs);
+
+    for by_hand in [
+        "thickness = { most = \"31.0 mm\", least = \"30 mm\" }\n",
+        "thickness = {most=\"31 mm\",least=\"30.000 mm\"}\n",
+        "thickness.least = \"30 mm\"\nthickness.most = \"31 mm\"\n",
+    ] {
+        let read = from_text(&golden_with("thickness = \"30 mm\"\n", by_hand)).unwrap();
+        assert_eq!(read, document, "{by_hand}");
+        assert_eq!(to_text(&read), kerfs, "{by_hand}");
+    }
 }
 
 /// A turn that is a whole number of quarter turns is folded into the

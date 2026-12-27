@@ -412,14 +412,21 @@ fn the_made_up_file_is_sound_and_the_stick_is_as_printed() {
     assert!(catalog.source("TEST 2").is_none());
 }
 
-/// The panel: its millimetres count, its width is the part's own up to the
-/// panel's, and it has the one length.
+/// The panel: its millimetres count, it comes within a range of thickness,
+/// its width is the part's own up to the panel's, and it has the one
+/// length.
 ///
-///   thickness  12.5 mm = 12,500,000 nm, and the row allows up to
-///              14.0 mm = 14,000,000 nm
+///   thickness  the row prints a least and a most, so the panel comes
+///              anywhere from 12.5 mm = 12,500,000 nm to 14.0 mm =
+///              14,000,000 nm, and is not one fixed size
 ///   width      a new part starts 4 in wide = 101,600,000 nm; the panel is
 ///              40 in = 40 x 25,400,000 = 1,016,000,000 nm
 ///   length     80 in = 80 x 25,400,000 = 2,032,000,000 nm
+///
+/// What it says of itself is a citation in a woodworker's words: that the
+/// thickness lies between two limits and is to be measured, with no figure,
+/// and the size of the sheet. 40 in and 80 in are not whole feet (40 / 12
+/// and 80 / 12 leave 4 and 8 over), so they are said in inches.
 #[test]
 fn the_made_up_panel_leaves_its_width_to_the_part() {
     let catalog = loaded(SOUND);
@@ -430,7 +437,10 @@ fn the_made_up_panel_leaves_its_width_to_the_part() {
     assert_eq!(panel.grain, Grain::None);
     assert_eq!(
         panel.thickness,
-        Dimension::Fixed(Length::from_nm(12_500_000))
+        Dimension::Range {
+            least: Length::from_nm(12_500_000),
+            most: Length::from_nm(14_000_000),
+        }
     );
     assert_eq!(
         panel.width,
@@ -446,8 +456,8 @@ fn the_made_up_panel_leaves_its_width_to_the_part() {
     );
     assert_eq!(
         panel.source,
-        "TEST 1, Table C, page 4: minimum thickness, sanded panel (the row allows up to 14 mm). \
-         TEST 1, Section D, page 5: panel size the grades are written for."
+        "TEST 1, Table C, page 4: the thinnest and the thickest a sanded panel may be, so \
+         measure your sheet. TEST 1, Section D, page 5: a 40 in by 80 in sheet."
     );
 
     let rows = catalog.rows_of(&id).unwrap();
@@ -1205,6 +1215,144 @@ fn a_size_row_needs_every_one_of_its_fields() {
 // ---------------------------------------------------------------------------
 // Rows that print a least and a most
 // ---------------------------------------------------------------------------
+
+/// A stock side is a range exactly where its row prints a least and a most,
+/// and one size where the row prints one.
+///
+/// - The panel's thickness row prints 12.5 mm and 14.0 mm, so the panel
+///   comes from 12,500,000 nm to 14,000,000 nm. With the two `most` lines
+///   taken out, the same row prints one size and the panel comes at it.
+/// - The stick's width row prints 2 in. Given a most of 3 in = 76.2 mm =
+///   3 x 25,400,000 = 76,200,000 nm, the stick comes from 2 in to 3 in
+///   wide. No real lumber does: the file is made up.
+///
+/// A side that comes within a range says so to the user, with no figure.
+#[test]
+fn a_row_with_a_least_and_a_most_gives_a_range_and_a_row_with_one_size_that_size() {
+    let panel = StockId::new("panel");
+    let stick = StockId::new("stick");
+
+    let one_size = changed(PANEL_THICK, "most.mm = \"14.0 mm\"\n", "");
+    let one_size = changed_in(&one_size, PANEL_THICK, "most.inch = \"0.551 in\"\n", "");
+    let catalog = loaded(&one_size);
+    let found = catalog.stock(&panel).unwrap();
+    assert_eq!(
+        found.thickness,
+        Dimension::Fixed(Length::from_nm(12_500_000))
+    );
+    assert_eq!(
+        found.source,
+        "TEST 1, Table C, page 4: minimum thickness, sanded panel. TEST 1, Section D, page 5: \
+         a 40 in by 80 in sheet."
+    );
+
+    let wide_range = changed(
+        WIDE,
+        "mm = \"50.8 mm\"\n",
+        "mm = \"50.8 mm\"\nmost.inch = \"3 in\"\nmost.mm = \"76.2 mm\"\n",
+    );
+    let catalog = loaded(&wide_range);
+    let found = catalog.stock(&stick).unwrap();
+    assert_eq!(
+        found.width,
+        Dimension::Range {
+            least: Length::from_nm(50_800_000),
+            most: Length::from_nm(76_200_000),
+        }
+    );
+    // Its thickness row still prints one size.
+    assert_eq!(
+        found.thickness,
+        Dimension::Fixed(Length::from_nm(25_400_000))
+    );
+    assert_eq!(
+        found.source,
+        "TEST 1, Table A, page 3: minimum dressed size, dry. TEST 1, Table B, page 9: minimum \
+         dressed size, dry, which is the least it may be, so measure your stock. TEST 1, \
+         Section F, page 7: lengths often found in retail yards."
+    );
+    let rows = catalog.rows_of(&stick).unwrap();
+    assert_eq!(rows.width().unwrap().most().map(nm), Some(76_200_000));
+
+    // In the sound file the panel is the one stock with a range, and on
+    // its thickness alone.
+    let catalog = loaded(SOUND);
+    for found in catalog.all_stock() {
+        assert_eq!(
+            matches!(found.thickness, Dimension::Range { .. }),
+            found.id == panel,
+            "{}",
+            found.id
+        );
+        assert!(
+            !matches!(found.width, Dimension::Range { .. }),
+            "{}",
+            found.id
+        );
+    }
+}
+
+/// A sheet is told to the user by its size, as a yard names it: in whole
+/// feet where each side is a whole number of feet, and otherwise as the
+/// length writes itself.
+///
+/// - 36 in by 72 in: 36 / 12 = 3 ft and 72 / 12 = 6 ft. (Their millimetres,
+///   914.4 and 1828.8, are printed to the nearest 10 as 910 and 1830.)
+/// - 36 in by 80 in: 80 / 12 leaves 8 over, so that side stays in inches.
+///
+/// The width and the length are one sentence only where they were read at
+/// one place. Cited on different pages, each is said for itself.
+#[test]
+fn a_sheet_says_its_size_in_feet_where_its_sides_are_whole_feet() {
+    let said = |text: &str| {
+        loaded(text)
+            .stock(&StockId::new("panel"))
+            .unwrap()
+            .source
+            .clone()
+    };
+    let thickness = "TEST 1, Table C, page 4: the thinnest and the thickest a sanded panel may \
+                     be, so measure your sheet.";
+    const PANEL_LONG: &str = "key = \"panel-long\"";
+
+    let three_feet_wide = changed(PANEL_WIDE, "inch = \"40 in\"", "inch = \"36 in\"");
+    let three_feet_wide = changed_in(
+        &three_feet_wide,
+        PANEL_WIDE,
+        "mm = \"1020 mm\"",
+        "mm = \"910 mm\"",
+    );
+    assert_eq!(
+        said(&three_feet_wide),
+        format!("{thickness} TEST 1, Section D, page 5: a 3 ft by 80 in sheet.")
+    );
+
+    let by_six_feet = changed_in(
+        &three_feet_wide,
+        PANEL_LONG,
+        "inch = \"80 in\"",
+        "inch = \"72 in\"",
+    );
+    let by_six_feet = changed_in(
+        &by_six_feet,
+        PANEL_LONG,
+        "mm = \"2030 mm\"",
+        "mm = \"1830 mm\"",
+    );
+    assert_eq!(
+        said(&by_six_feet),
+        format!("{thickness} TEST 1, Section D, page 5: a 3 ft by 6 ft sheet.")
+    );
+
+    let on_two_pages = changed(PANEL_WIDE, "cite.page = 5", "cite.page = 6");
+    assert_eq!(
+        said(&on_two_pages),
+        format!(
+            "{thickness} TEST 1, Section D, page 6: panel size the grades are written for. \
+             TEST 1, Section D, page 5: panel size the grades are written for."
+        )
+    );
+}
 
 /// The most is printed twice as well, and checked the same way.
 ///

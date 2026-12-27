@@ -25,3 +25,13 @@ The SPEC asks for a project file that is versioned, human-readable text with mig
 - Every part's sizes are in the file as the user's intent (a length, a stock's key), never as a mesh.
 - The format's number is a promise. From the first released file, any change needs a migration and a kept sample of the old form.
 - Recovery depends on the state folder. Where the system gives none, the app runs without autosave and says so once.
+
+## A side that comes within a range (2026-12-26)
+
+A woodworking review of milestone 1 found that a sheet measured at 3/4 in was called "thicker than its stock", because the catalogue gave a plywood sheet the least thickness its standard allows as if it were its one thickness. The model gained a third kind of side (ADR 0008), and a stock in a project file writes it as a small table with both ends, the least first, in the style of the table a free side already has:
+
+    thickness = { least = "18.65 mm", most = "19.45 mm" }
+
+A table is one kind or the other, told apart by the key only one of them has (`suggested` or `least`). A table with both keys, or with neither, is refused and not read as the nearer kind. A range with no `most` is refused for that key. A range whose least is above its most reads and is then refused by the model's own rule, like any other stock that is not in order.
+
+**The format's number stays 1.** No file has been released, so the promise above has not started to run. The change only adds a form: every file of format 1 written before it still opens, and the kept sample of format 1 in `kerf-io`'s tests is unchanged and still read byte for byte. A Kerf built before this change refuses a file that holds a range, with a message that names the line. From the first release on, a change of this kind raises the number.

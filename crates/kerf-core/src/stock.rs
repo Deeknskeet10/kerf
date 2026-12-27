@@ -4,11 +4,15 @@
 
 //! Stock: what a part is cut from, and which of its sizes are given.
 //!
-//! A 2x4 comes with its width and thickness. A sheet of plywood comes with
-//! its thickness, and the part cut from it has whatever width the user
-//! chooses, up to the sheet's. So each side of a stock's section is either
-//! [`Dimension::Fixed`], and a part takes it, or [`Dimension::Free`], and a
-//! part carries its own (`docs/adr/0008-the-document-model.md`).
+//! A 2x4 comes with its width and thickness. A part cut from a sheet of
+//! plywood has whatever width the user chooses, up to the sheet's. And the
+//! sheet itself is sold by a name such as 3/4 and comes at some thickness
+//! between a least and a most that its standard allows, so the user
+//! measures it. So each side of a stock's section is one of three kinds:
+//! [`Dimension::Fixed`], and a part takes it; [`Dimension::Range`], and a
+//! part takes the least until the user gives what was measured; or
+//! [`Dimension::Free`], and a part carries its own
+//! (`docs/adr/0008-the-document-model.md`).
 //!
 //! The types are here so that a document can hold a copy of the stock it
 //! uses and open the same on another machine. `kerf-catalog` fills them in
@@ -32,6 +36,18 @@ pub enum Dimension {
     /// The stock comes at this size, and a part takes it unless the part
     /// says otherwise.
     Fixed(Length),
+    /// The stock comes at some size from `least` to `most`, and which one
+    /// is found by measuring the piece: a sheet of plywood is made to a
+    /// thickness between two limits. A part that takes the stock as it
+    /// comes is drawn at the least. A part given a size of its own anywhere
+    /// from the least to the most is the stock as it was measured, with
+    /// nothing planed or ripped.
+    Range {
+        /// The least the stock is made at.
+        least: Length,
+        /// The most the stock is made at.
+        most: Length,
+    },
     /// The stock does not settle this size: the user sets it on each part.
     Free {
         /// The size a new part starts with.
@@ -43,32 +59,35 @@ pub enum Dimension {
 }
 
 impl Dimension {
-    /// The size a new part starts with.
+    /// The size a new part starts with: the stock's own size, the least of
+    /// a range, or the suggested size of a free side.
     #[must_use]
     pub const fn starting(self) -> Length {
         match self {
             Self::Fixed(size)
+            | Self::Range { least: size, .. }
             | Self::Free {
                 suggested: size, ..
             } => size,
         }
     }
 
-    /// The size the stock comes at, if it settles one.
+    /// The size a part has when it takes the stock as it comes, if the
+    /// stock settles one: its fixed size, or the least of a range.
     #[must_use]
     pub const fn fixed(self) -> Option<Length> {
         match self {
-            Self::Fixed(size) => Some(size),
+            Self::Fixed(size) | Self::Range { least: size, .. } => Some(size),
             Self::Free { .. } => None,
         }
     }
 
-    /// The most the stock can give on this side: its fixed size, or the
-    /// limit of a free one.
+    /// The most the stock can give on this side: its fixed size, the most
+    /// of a range, or the limit of a free one.
     #[must_use]
     pub const fn most(self) -> Option<Length> {
         match self {
-            Self::Fixed(size) => Some(size),
+            Self::Fixed(size) | Self::Range { most: size, .. } => Some(size),
             Self::Free { most, .. } => most,
         }
     }

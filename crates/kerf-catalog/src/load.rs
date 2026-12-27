@@ -1198,7 +1198,7 @@ fn stock_entry(
                 Extent::Width,
                 tables,
             )?;
-            (Dimension::Fixed(row.length), Some(row))
+            (settled_by(&row), Some(row))
         }
     };
 
@@ -1253,7 +1253,7 @@ fn stock_entry(
         name,
         category,
         width,
-        thickness: Dimension::Fixed(rows.thickness.length),
+        thickness: settled_by(&rows.thickness),
         suggested_length,
         lengths,
         grain,
@@ -1261,6 +1261,20 @@ fn stock_entry(
         source: rows.in_words(),
     };
     Ok((stock, rows))
+}
+
+/// The side of a stock that a row settles. A row that prints one size gives
+/// a side that comes at that size. A row that prints a least and a most, as
+/// a plywood thickness is printed, gives a side that comes anywhere between
+/// the two: no one figure is the size, and the user measures the piece.
+const fn settled_by(row: &SizeRow) -> Dimension {
+    match row.most {
+        Some(most) => Dimension::Range {
+            least: row.length,
+            most,
+        },
+        None => Dimension::Fixed(row.length),
+    }
 }
 
 /// The key a stock entry writes where a size belongs.

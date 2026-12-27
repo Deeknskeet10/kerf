@@ -12,7 +12,10 @@
 //! part's own where the stock leaves it free or the user says otherwise
 //! ([`Sizing`]). A part made narrower or thinner than its stock has been
 //! ripped or planed, and [`size_notes`] says so: that is a real operation in
-//! the shop, and the cut list must show it.
+//! the shop, and the cut list must show it. Stock that comes at some size
+//! between a least and a most, as a sheet of plywood does, is not planed to
+//! a size between those two: that size is the sheet as the user measured
+//! it.
 
 use crate::units::{Units, show};
 use crate::{Axis, Dimension, LayerId, Length, PartId, Placement, Side, SpeciesId, Stock, StockId};
@@ -53,8 +56,9 @@ pub struct Part {
 
 impl Part {
     /// A new part of `stock`, at the sizes the stock starts a part with:
-    /// its own size where it has one, the suggested size where a side is
-    /// free, and the suggested length.
+    /// its own size where it has one, the least where it comes within a
+    /// range, the suggested size where a side is free, and the suggested
+    /// length.
     #[must_use]
     pub fn of_stock(
         id: PartId,
@@ -65,7 +69,7 @@ impl Part {
         placement: Placement,
     ) -> Self {
         let starting = |dimension: Dimension| match dimension {
-            Dimension::Fixed(_) => Sizing::Stock,
+            Dimension::Fixed(_) | Dimension::Range { .. } => Sizing::Stock,
             Dimension::Free { suggested, .. } => Sizing::Own(suggested),
         };
         Self {
@@ -158,6 +162,20 @@ pub enum SizeNote {
         /// The size of the part.
         part: Length,
     },
+    /// The part is smaller on one side than its stock is made. The stock
+    /// comes at some size between a least and a most, and the part is below
+    /// the least: no piece sold under that name is so small. This is not a
+    /// rip or a pass through the planer, which nobody gives a sheet of
+    /// plywood. Either the size was mistyped, or the part wants the next
+    /// stock down.
+    SmallerThanStock {
+        /// Which side.
+        side: Side,
+        /// The least the stock is made at.
+        least: Length,
+        /// The size of the part.
+        part: Length,
+    },
     /// The part is longer than the longest length its stock is sold in.
     LongerThanStock {
         /// The longest length sold.
@@ -192,6 +210,17 @@ impl SizeNote {
                     shown(stock)
                 )
             }
+            Self::SmallerThanStock { side, least, part } => {
+                let less = match side {
+                    Side::Width => "narrower",
+                    Side::Thickness => "thinner",
+                };
+                format!(
+                    "{less} than the stock is made: {} against at least {}",
+                    shown(part),
+                    shown(least)
+                )
+            }
             Self::LongerThanStock { longest, part } => format!(
                 "longer than the longest length listed: {} against {}",
                 shown(part),
@@ -202,7 +231,8 @@ impl SizeNote {
 }
 
 /// What should be said about the size of `part`, cut from `stock`. Empty
-/// for a part that takes its stock as it comes.
+/// for a part that takes its stock as it comes, and for one whose own size
+/// lies within the range its stock comes in, both ends included.
 #[must_use]
 pub fn size_notes(part: &Part, stock: &Stock) -> Vec<SizeNote> {
     let mut notes = Vec::new();
@@ -211,12 +241,22 @@ pub fn size_notes(part: &Part, stock: &Stock) -> Vec<SizeNote> {
             continue;
         };
         let dimension = stock.side(side);
-        match dimension.fixed() {
-            Some(from) if own < from => notes.push(match side {
+        match dimension {
+            Dimension::Fixed(from) if own < from => notes.push(match side {
                 Side::Width => SizeNote::Ripped { from, to: own },
                 Side::Thickness => SizeNote::Planed { from, to: own },
             }),
-            _ => {}
+            // From the least to the most is the stock as it was measured,
+            // and nothing is said. Below the least is not a cut: the stock
+            // is not made that small.
+            Dimension::Range { least, .. } if own < least => {
+                notes.push(SizeNote::SmallerThanStock {
+                    side,
+                    least,
+                    part: own,
+                });
+            }
+            Dimension::Fixed(_) | Dimension::Range { .. } | Dimension::Free { .. } => {}
         }
         match dimension.most() {
             Some(most) if own > most => notes.push(SizeNote::LargerThanStock {

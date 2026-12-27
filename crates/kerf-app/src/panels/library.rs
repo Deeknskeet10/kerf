@@ -60,12 +60,16 @@ pub const fn heading(category: Category) -> &'static str {
 }
 
 /// A stock's section in words: thickness by width, each as the units write
-/// it. A side the stock leaves to the user says so, with the most the
-/// stock can give if there is a most.
+/// it. A side the stock comes at within a range shows both ends, as a
+/// sheet's thickness does. A side the stock leaves to the user says so,
+/// with the most the stock can give if there is a most.
 #[must_use]
 pub fn section(stock: &Stock, units: Units) -> String {
     let side = |side: Side| match stock.side(side) {
         Dimension::Fixed(size) => show(size, units).to_string(),
+        Dimension::Range { least, most } => {
+            format!("{} to {}", show(least, units), show(most, units))
+        }
         Dimension::Free {
             most: Some(most), ..
         } => format!("up to {}", show(most, units)),
@@ -280,6 +284,58 @@ mod tests {
             assert_eq!(
                 section(&two_by_four, units),
                 format!("{} \u{d7} {}", show(thickness, units), show(width, units))
+            );
+        }
+    }
+
+    /// A sheet comes within a range of thickness, and its row shows both
+    /// ends in the project's units, each as `units::show` writes it, with
+    /// the mark of a rounded length where it is one.
+    ///
+    /// 3/4 plywood comes from 18.65 mm to 19.45 mm (PS 1-22 Table 10, read
+    /// by the catalogue), and a sheet is 48 in = 1219.2 mm wide.
+    ///
+    /// - Millimetres: both ends are exact.
+    /// - Fractional inches, to the nearest 64th of 396,875 nm: 47 of them
+    ///   are 18,653,125 nm, 3,125 over the least, and 49 are 19,446,875 nm,
+    ///   3,125 under the most. Both are rounded.
+    /// - Decimal inches, to four places of 2,540 nm: 7,343 of them are
+    ///   18,651,220 nm, 1,220 over the least (7,342 are 1,320 under), and
+    ///   7,657 are 19,448,780 nm, 1,220 under the most. Both are rounded.
+    #[test]
+    fn a_side_that_comes_within_a_range_shows_both_ends_in_the_projects_units() {
+        let sheet = stock("plywood-3/4");
+        assert_eq!(
+            section(&sheet, Units::Millimetres),
+            "18.65 mm to 19.45 mm \u{d7} up to 1219.2 mm"
+        );
+        assert_eq!(
+            section(&sheet, Units::FractionalInches),
+            "~47/64\" to ~49/64\" \u{d7} up to 48\""
+        );
+        assert_eq!(
+            section(&sheet, Units::DecimalInches),
+            "~0.7343\" to ~0.7657\" \u{d7} up to 48\""
+        );
+        assert_eq!(
+            row_text(&sheet, Units::FractionalInches),
+            format!("{}   ~47/64\" to ~49/64\" \u{d7} up to 48\"", sheet.name)
+        );
+
+        // Whatever the catalogue holds for a sheet, the row is its two ends
+        // as `show` writes them, and never the least alone.
+        let Dimension::Range { least, most } = sheet.thickness else {
+            panic!("a sheet comes within a range of thickness");
+        };
+        for units in Units::ALL {
+            let text = section(&sheet, units);
+            assert!(
+                text.starts_with(&format!(
+                    "{} to {} \u{d7} ",
+                    show(least, units),
+                    show(most, units)
+                )),
+                "{text}"
             );
         }
     }

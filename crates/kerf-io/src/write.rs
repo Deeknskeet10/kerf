@@ -103,10 +103,15 @@ fn stock(file: &mut Lines, stock: &Stock) {
 }
 
 /// One side of a stock's section: a length where the stock settles the
-/// size, and a small table where it leaves it to the part.
+/// size, a small table with its two ends where the stock comes within a
+/// range, and a small table with `suggested` where the stock leaves the
+/// size to the part.
 fn side(dimension: Dimension) -> String {
     match dimension {
         Dimension::Fixed(size) => length(size),
+        Dimension::Range { least, most } => {
+            format!("{{ least = {}, most = {} }}", length(least), length(most))
+        }
         Dimension::Free {
             suggested,
             most: None,

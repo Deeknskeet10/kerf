@@ -54,6 +54,21 @@ fn sheet() -> Stock {
     }
 }
 
+/// A made-up panel that is sold by a name and comes anywhere from 17 mm to
+/// 19 mm thick, as a sheet of plywood comes between the two limits of its
+/// standard. Its width is the part's own, up to 1200 mm.
+fn panel() -> Stock {
+    Stock {
+        id: StockId::new("panel"),
+        name: "Panel".to_owned(),
+        thickness: Dimension::Range {
+            least: mm(17),
+            most: mm(19),
+        },
+        ..sheet()
+    }
+}
+
 fn species(key: &str, name: &str) -> Species {
     Species {
         id: SpeciesId::new(key),
@@ -238,6 +253,88 @@ fn a_size_note_is_said_in_the_projects_units() {
         longer.describe(Units::FractionalInches),
         "longer than the longest length listed: 240\" against 216\""
     );
+
+    // A part 11/16 in thick, of a sheet that is made no thinner than
+    // 18.65 mm. 11/16 in is 44/64 in, which a tape has. 18.65 mm is
+    // 18,650,000 nm, and one 64th is 396,875 nm: 46 of them are 18,256,250
+    // and 47 are 18,653,125, so 47/64 is the nearer, by 3,125 nm, and is
+    // not the size itself.
+    let thinner = SizeNote::SmallerThanStock {
+        side: Side::Thickness,
+        least: Length::from_nm(18_650_000),
+        part: inches(44),
+    };
+    assert_eq!(
+        thinner.describe(Units::FractionalInches),
+        "thinner than the stock is made: 11/16\" against at least ~47/64\""
+    );
+    // 11/16 in is 11 x 1.5875 = 17.4625 mm, which three places write as
+    // 17.463 with the half going up.
+    assert_eq!(
+        thinner.describe(Units::Millimetres),
+        "thinner than the stock is made: ~17.463 mm against at least 18.65 mm"
+    );
+    let narrower = SizeNote::SmallerThanStock {
+        side: Side::Width,
+        least: mm(600),
+        part: mm(500),
+    };
+    assert_eq!(
+        narrower.describe(Units::Millimetres),
+        "narrower than the stock is made: 500 mm against at least 600 mm"
+    );
+    // No word of a cut is in either: a sheet is not planed and a size the
+    // stock is not made at is not ripped to.
+    for said in [
+        thinner.describe(Units::FractionalInches),
+        narrower.describe(Units::Millimetres),
+    ] {
+        assert!(
+            !said.contains("planed") && !said.contains("ripped"),
+            "{said}"
+        );
+    }
+}
+
+/// What each kind of side answers when it is asked what the stock comes
+/// at, where a new part starts, and the most it gives.
+///
+/// - Fixed at 30: it comes at 30, a part starts at 30, and 30 is the most.
+/// - From 17 to 19: a part that takes it as it comes is 17, the least, and
+///   starts there; the most is 19.
+/// - Free, starting at 600 with at most 1200: it settles nothing; a part
+///   starts at 600; the most is 1200. With no limit there is no most.
+#[test]
+fn each_kind_of_side_says_what_it_comes_at_and_the_most_it_gives() {
+    let fixed = Dimension::Fixed(mm(30));
+    assert_eq!(
+        (fixed.fixed(), fixed.starting(), fixed.most()),
+        (Some(mm(30)), mm(30), Some(mm(30)))
+    );
+    let range = Dimension::Range {
+        least: mm(17),
+        most: mm(19),
+    };
+    assert_eq!(
+        (range.fixed(), range.starting(), range.most()),
+        (Some(mm(17)), mm(17), Some(mm(19)))
+    );
+    let limited = Dimension::Free {
+        suggested: mm(600),
+        most: Some(mm(1200)),
+    };
+    assert_eq!(
+        (limited.fixed(), limited.starting(), limited.most()),
+        (None, mm(600), Some(mm(1200)))
+    );
+    let open = Dimension::Free {
+        suggested: mm(600),
+        most: None,
+    };
+    assert_eq!(
+        (open.fixed(), open.starting(), open.most()),
+        (None, mm(600), None)
+    );
 }
 
 #[test]
@@ -258,6 +355,28 @@ fn a_new_part_takes_what_its_stock_settles_and_starts_the_rest() {
             thickness: mm(18),
             length: mm(600),
         }
+    );
+    // The panel comes from 17 mm to 19 mm thick. A new part takes it as it
+    // comes, and until it is measured that is the least: 17 mm.
+    let of_panel = part(3, &panel());
+    assert_eq!(of_panel.width, Sizing::Own(mm(600)));
+    assert_eq!(of_panel.thickness, Sizing::Stock);
+    assert_eq!(
+        of_panel.size(&panel()),
+        PartSize {
+            width: mm(600),
+            thickness: mm(17),
+            length: mm(600),
+        }
+    );
+    // A project holds such a part: the panel settles its thickness.
+    let mut held = contents();
+    held.stock.push(panel());
+    held.parts.push(of_panel);
+    let document = Document::new(held).unwrap();
+    assert_eq!(
+        document.size_of(PartId::new(3)).map(|size| size.thickness),
+        Some(mm(17))
     );
 }
 
@@ -463,6 +582,54 @@ fn a_stock_must_be_in_order() {
             fault: "the size a part starts with is more than the stock gives"
         }
     );
+    // A side that comes within a range: the least is more than nothing and
+    // not more than the most. 19 down to 17 is the two the wrong way round.
+    assert_eq!(
+        refused(|c| {
+            c.stock[1].thickness = Dimension::Range {
+                least: mm(19),
+                most: mm(17),
+            };
+        }),
+        ModelError::BadStock {
+            stock: StockId::new("sheet"),
+            fault: "the least it comes at is more than the most"
+        }
+    );
+    assert_eq!(
+        ModelError::BadStock {
+            stock: StockId::new("sheet"),
+            fault: "the least it comes at is more than the most"
+        }
+        .to_string(),
+        "the stock \"sheet\" is not in order: the least it comes at is more than the most"
+    );
+    for (least, most, bad) in [
+        (Length::ZERO, mm(19), Length::ZERO),
+        (mm(-1), mm(19), mm(-1)),
+        (
+            mm(17),
+            Length::from_nm(MAX_SIZE.nm() + 1),
+            Length::from_nm(MAX_SIZE.nm() + 1),
+        ),
+    ] {
+        assert_eq!(
+            refused(|c| c.stock[1].thickness = Dimension::Range { least, most }),
+            ModelError::BadSize {
+                what: "a stock's thickness",
+                size: bad
+            }
+        );
+    }
+    // A range of one size is in order, and so is one 1 nm wide.
+    for most in [mm(17), Length::from_nm(mm(17).nm() + 1)] {
+        let mut narrow = contents();
+        narrow.stock[1].thickness = Dimension::Range {
+            least: mm(17),
+            most,
+        };
+        assert!(Document::new(narrow).is_ok());
+    }
     for lengths in [vec![mm(3000), mm(2400)], vec![mm(2400), mm(2400)]] {
         assert_eq!(
             refused(|c| c.stock[0].lengths = lengths),
@@ -1209,6 +1376,93 @@ fn a_part_that_departs_from_its_stock_is_noted() {
     unknown.lengths.clear();
     board.thickness = Sizing::Stock;
     assert_eq!(size_notes(&board, &unknown), []);
+}
+
+/// The panel comes anywhere from 17 mm to 19 mm thick, and the user is
+/// expected to measure the sheet and give the part that thickness.
+///
+/// - As the stock comes: nothing to say.
+/// - 17 mm, 18 mm and 19 mm, the two ends and between them: the sheet as it
+///   was measured. Nothing is planed, and nothing is said.
+/// - 1 nm under 17 mm, and 16 mm: the panel is not made that thin. That is
+///   not planing.
+/// - 1 nm over 19 mm, and 20 mm: thicker than the panel is made, said with
+///   the most, 19 mm.
+///
+/// The same holds for a width that comes within a range, and there the
+/// word is not "ripped".
+#[test]
+fn a_size_within_the_range_its_stock_comes_in_is_not_noted() {
+    let nm = Length::from_nm;
+    let mut top = part(2, &panel());
+    top.width = Sizing::Own(mm(600));
+    top.length = mm(2400);
+    assert_eq!(top.thickness, Sizing::Stock);
+    assert_eq!(size_notes(&top, &panel()), []);
+
+    for within in [mm(17), nm(17_000_001), mm(18), nm(18_999_999), mm(19)] {
+        top.thickness = Sizing::Own(within);
+        assert_eq!(size_notes(&top, &panel()), [], "{within}");
+    }
+
+    for under in [nm(16_999_999), mm(16), nm(1)] {
+        top.thickness = Sizing::Own(under);
+        assert_eq!(
+            size_notes(&top, &panel()),
+            [SizeNote::SmallerThanStock {
+                side: Side::Thickness,
+                least: mm(17),
+                part: under
+            }],
+            "{under}"
+        );
+    }
+
+    for over in [nm(19_000_001), mm(20)] {
+        top.thickness = Sizing::Own(over);
+        assert_eq!(
+            size_notes(&top, &panel()),
+            [SizeNote::LargerThanStock {
+                side: Side::Thickness,
+                stock: mm(19),
+                part: over
+            }],
+            "{over}"
+        );
+    }
+
+    // A made-up strip that comes from 88 mm to 90 mm wide.
+    let mut strip = plank();
+    strip.width = Dimension::Range {
+        least: mm(88),
+        most: mm(90),
+    };
+    let mut slat = part(1, &strip);
+    assert_eq!(slat.width, Sizing::Stock);
+    for (width, expected) in [
+        (mm(88), vec![]),
+        (mm(89), vec![]),
+        (mm(90), vec![]),
+        (
+            mm(87),
+            vec![SizeNote::SmallerThanStock {
+                side: Side::Width,
+                least: mm(88),
+                part: mm(87),
+            }],
+        ),
+        (
+            mm(91),
+            vec![SizeNote::LargerThanStock {
+                side: Side::Width,
+                stock: mm(90),
+                part: mm(91),
+            }],
+        ),
+    ] {
+        slat.width = Sizing::Own(width);
+        assert_eq!(size_notes(&slat, &strip), expected, "{width}");
+    }
 }
 
 fn set_length(millimetres: i64) -> Command {

@@ -19,7 +19,7 @@
 #
 #   side      "thickness", "width" or "length".
 #   measures  What kind of size the row gives, in words from a short list.
-#             The same words are shown to the user.
+#             The line shown to the user is made from them.
 #   inch      The size as the row prints it in inches, in Kerf's length
 #             syntax. Where the table joins a whole number and a fraction
 #             with a hyphen, write a space.
@@ -35,8 +35,10 @@
 #   A row may give its size in one of two other ways:
 #
 #   most      Where the row prints a least and a most, `inch` and `mm` hold
-#             the least, which Kerf uses, and `most.inch` and `most.mm` hold
-#             the most.
+#             the least, and `most.inch` and `most.mm` hold the most. A
+#             stock that names the row comes anywhere between the two: a
+#             part is drawn at the least until the user gives what the
+#             piece measures.
 #   nominal   Where the table prints no size, only how much comes off the
 #   off       nominal size, the row holds no `inch` and no `mm`. `nominal`
 #             is the nominal size, `off.inch` and `off.mm` are what comes

@@ -381,11 +381,42 @@ fn a_side_is_the_stocks_or_the_parts_own() {
 
     // A sheet's width is the user's to choose: it is never "the stock's".
     let sheet = add(&mut session, "plywood-3/4");
-    let held = session.document().part(sheet).expect("the sheet").clone();
+    let plywood = stock("plywood-3/4");
+    let held = |session: &Session| session.document().part(sheet).expect("the sheet").clone();
     assert_eq!(
-        side_source(&held, &stock("plywood-3/4"), Side::Width),
+        side_source(&held(&session), &plywood, Side::Width),
         SideSource::Free
     );
+
+    // Its thickness comes within a range (18.65 mm to 19.45 mm for 3/4
+    // plywood). A new part takes the sheet as it comes. A sheet measured at
+    // 3/4 in, which is 19,050,000 nm and inside the range, is the part's
+    // own size with nothing to say about it: it is the sheet as it comes,
+    // not "thicker than its stock".
+    let kerf_core::Dimension::Range { least, most } = plywood.thickness else {
+        panic!("a sheet comes within a range of thickness");
+    };
+    let measured = Length::from_nm(3 * INCH / 4);
+    assert!(least < measured && measured < most);
+    assert_eq!(
+        side_source(&held(&session), &plywood, Side::Thickness),
+        SideSource::FromStock
+    );
+    session
+        .set_side(sheet, Side::Thickness, measured)
+        .expect("the thickness the sheet measures");
+    assert_eq!(held(&session).thickness, Sizing::Own(measured));
+    assert_eq!(
+        side_source(&held(&session), &plywood, Side::Thickness),
+        SideSource::OwnInsteadOfStock
+    );
+    assert_eq!(size_notes(&held(&session), &plywood), []);
+    // The way back is to the sheet as it comes, drawn at the least.
+    session
+        .use_stock_size(sheet, Side::Thickness)
+        .expect("back to the sheet as it comes");
+    assert_eq!(held(&session).thickness, Sizing::Stock);
+    assert_eq!(held(&session).size(&plywood).thickness, least);
 }
 
 /// A part's position is that of its lowest corner, and typing one moves

@@ -213,6 +213,12 @@ impl StockRows {
     /// Where the sizes were read and what they measure, as one line for the
     /// user: a sentence for each place cited. This is what a stock's
     /// `source` holds.
+    ///
+    /// The line is a citation in words, and it is the same in every
+    /// project, whatever the project's units. So it does not give the two
+    /// ends of a range: the stock holds them, and the app shows them in the
+    /// project's units. A sheet's size is said by the name the sheet is
+    /// sold under, `a 4 ft by 8 ft sheet`.
     #[must_use]
     pub fn in_words(&self) -> String {
         let mut sentences: Vec<String> = Vec::new();
@@ -227,14 +233,53 @@ impl StockRows {
                 sentences.push(sentence);
             }
         };
-        let rows = [Some(&self.thickness), self.width(), self.length()];
-        for row in rows.into_iter().flatten() {
-            add(&row.citation, row.in_words());
+        add(&self.thickness.citation, self.thickness.in_words());
+        match (self.width(), self.length()) {
+            // The width and the length of a sheet are read at one place and
+            // are one thing to a woodworker: the sheet.
+            (Some(width), Some(length)) if is_one_sheet(width, length) => add(
+                &width.citation,
+                format!(
+                    "a {} by {} sheet",
+                    sheet_side(width.length),
+                    sheet_side(length.length)
+                ),
+            ),
+            (width, length) => {
+                for row in [width, length].into_iter().flatten() {
+                    add(&row.citation, row.in_words());
+                }
+            }
         }
         if let Some(run) = &self.lengths {
             add(&run.citation, run.measures.to_string());
         }
         sentences.join(" ")
+    }
+}
+
+/// Whether a width row and a length row are the two sides of one sheet:
+/// both give the size of a sheet, and both were read at one place.
+fn is_one_sheet(width: &SizeRow, length: &SizeRow) -> bool {
+    let (one, other) = (&width.citation, &length.citation);
+    width.measures == Measure::GradedPanelSize
+        && length.measures == Measure::GradedPanelSize
+        && one.source == other.source
+        && one.table == other.table
+        && one.page == other.page
+}
+
+/// One side of a sheet as a lumber yard names it: in whole feet where it is
+/// a whole number of feet, `4 ft`, and as the length writes itself where it
+/// is not, `40 in` or `1250 mm`. The size is the row's own, read from the
+/// data file, and only its spelling is chosen here.
+fn sheet_side(side: Length) -> String {
+    // A foot is 12 inches.
+    let foot = 12 * Length::NM_PER_INCH;
+    if side.nm() % foot == 0 {
+        format!("{} ft", side.nm() / foot)
+    } else {
+        side.to_string()
     }
 }
 
@@ -269,8 +314,9 @@ impl SizeRow {
         self.measures
     }
 
-    /// The size Kerf uses: the printed value the source says counts, or the
-    /// size worked out by the source's rule.
+    /// The size the row gives: the printed value the source says counts, or
+    /// the size worked out by the source's rule. Where the row prints a
+    /// least and a most, this is the least.
     #[must_use]
     pub const fn length(&self) -> Length {
         self.length
@@ -278,7 +324,8 @@ impl SizeRow {
 
     /// The most the same row allows, where it prints a least and a most, as
     /// a plywood thickness is printed. [`SizeRow::length`] is then the
-    /// least.
+    /// least, and a stock that names the row comes anywhere from the one to
+    /// the other ([`kerf_core::Dimension::Range`]).
     #[must_use]
     pub const fn most(&self) -> Option<Length> {
         self.most
@@ -299,14 +346,25 @@ impl SizeRow {
 
     /// What the size measures, with what a user needs to know about how it
     /// was arrived at.
+    ///
+    /// A row that prints a least and a most says that there are two, and
+    /// not what they are: the stock holds both, and the app shows them in
+    /// the project's units beside this line.
     fn in_words(&self) -> String {
-        match (self.rule, self.most) {
-            (Some(rule), _) => format!(
+        match (self.rule, self.most, self.measures) {
+            (Some(rule), _, _) => format!(
                 "{} (nominal {} less {})",
                 self.measures, rule.nominal, rule.off
             ),
-            (None, Some(most)) => format!("{} (the row allows up to {most})", self.measures),
-            (None, None) => self.measures.to_string(),
+            (None, Some(_), Measure::MinimumSandedPanel) => {
+                "the thinnest and the thickest a sanded panel may be, so measure your sheet"
+                    .to_owned()
+            }
+            (None, Some(_), _) => format!(
+                "{}, which is the least it may be, so measure your stock",
+                self.measures
+            ),
+            (None, None, _) => self.measures.to_string(),
         }
     }
 }
@@ -435,18 +493,21 @@ impl fmt::Display for Extent {
 /// What kind of size a row gives.
 ///
 /// A size from a standard is not a measurement of the board in the user's
-/// shop. Each row says what its number stands for, in words that are shown
-/// to the user as they are.
+/// shop. Each row says what its number stands for, in words from this short
+/// list. [`StockRows::in_words`] makes the line a user reads from them:
+/// mostly the words as they are, and plainer ones for a sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measure {
     /// The least a piece of softwood lumber may measure after surfacing,
     /// sold dry. The source defines "dry".
     MinimumDressedDry,
     /// The least thickness a sanded plywood panel of a performance category
-    /// may have. The row also gives the most.
+    /// may have. The row also gives the most, and a stock that names the
+    /// row comes anywhere between the two.
     MinimumSandedPanel,
     /// The width and length of the plywood panel that the standard's grade
-    /// rules are written for. The standard sets no size for a sheet.
+    /// rules are written for. The standard sets no size for a sheet. A user
+    /// is told the size by its name in the trade, `a 4 ft by 8 ft sheet`.
     GradedPanelSize,
     /// The standard thickness of hardwood lumber surfaced on two sides.
     StandardSurfaced,
@@ -467,8 +528,7 @@ impl Measure {
         Self::StandardLengths,
     ];
 
-    /// The words a data file uses for this kind of size, which are also the
-    /// words shown to the user.
+    /// The words a data file uses for this kind of size.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {

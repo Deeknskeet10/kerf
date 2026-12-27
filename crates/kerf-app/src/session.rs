@@ -684,7 +684,10 @@ impl Session {
     /// On a side the stock settles, the stock's own size means "as the
     /// stock comes" and is stored so, and any other size becomes the part's
     /// own: the part is then ripped or planed, and
-    /// [`kerf_core::size_notes`] says which.
+    /// [`kerf_core::size_notes`] says which. Where the stock comes within a
+    /// range, as a sheet's thickness does, its own size is the least: any
+    /// other size is the part's own, and one inside the range is what the
+    /// piece measures, with nothing ripped or planed.
     ///
     /// # Errors
     ///
@@ -1221,7 +1224,12 @@ pub enum SideSource {
 pub fn side_source(part: &Part, stock: &Stock, side: Side) -> SideSource {
     match (part.sizing(side), stock.side(side)) {
         (_, Dimension::Free { .. }) => SideSource::Free,
-        (Sizing::Stock, Dimension::Fixed(_)) => SideSource::FromStock,
-        (Sizing::Own(_), Dimension::Fixed(_)) => SideSource::OwnInsteadOfStock,
+        // Stock that comes within a range settles the side as a fixed size
+        // does: the part takes it as it comes, or has its own instead,
+        // which is how a measured sheet is given.
+        (Sizing::Stock, Dimension::Fixed(_) | Dimension::Range { .. }) => SideSource::FromStock,
+        (Sizing::Own(_), Dimension::Fixed(_) | Dimension::Range { .. }) => {
+            SideSource::OwnInsteadOfStock
+        }
     }
 }

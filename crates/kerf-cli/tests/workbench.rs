@@ -42,10 +42,12 @@
 //! - 4x4: 3 1/2 in wide and 3 1/2 in thick. 2x4: 3 1/2 in wide and 1 1/2 in
 //!   thick. (`softwood.toml`: PS 20-25, Table 3, page 15, minimum dressed
 //!   sizes, dry.)
-//! - 3/4 plywood: 18.65 mm thick, the least a sanded panel of that
-//!   performance category may measure, and so a little under 3/4 in, which
-//!   is 19.05 mm. A sheet is 48 in by 96 in. (`sheet.toml`: PS 1-22, Table
-//!   10, page 44, and section 5.4, page 16.)
+//! - 3/4 plywood: anywhere from 18.65 mm to 19.45 mm thick, the least and
+//!   the most a sanded panel of that performance category may measure. The
+//!   top takes its sheet as it comes, and until a sheet is measured that is
+//!   drawn at the least: 18.65 mm, a little under 3/4 in, which is
+//!   19.05 mm. A sheet is 48 in by 96 in. (`sheet.toml`: PS 1-22, Table 10,
+//!   page 44, and section 5.4, page 16.)
 //!
 //! One test, [`the_bench_measures_what_the_hand_figures_say`], holds a few
 //! of those figures as written, so that the comments cannot drift from what
@@ -136,8 +138,9 @@ fn catalog() -> &'static Catalog {
 fn wood() -> Wood {
     let stock = |key: &str| catalog().stock(&StockId::new(key)).unwrap().clone();
     let (post, board, sheet) = (stock("4x4"), stock("2x4"), stock("plywood-3/4"));
-    // Dimension lumber comes at a set width and thickness, and a sheet at a
-    // set thickness.
+    // Dimension lumber comes at a set width and thickness. A sheet comes
+    // within a range of thickness, and a part that takes it as it comes is
+    // as thick as the least of it. `fixed` answers that size for both.
     let fixed = |stock: &Stock, side: Side| stock.side(side).fixed().unwrap();
     Wood {
         leg_wide: fixed(&post, Side::Width),
@@ -681,8 +684,8 @@ fn every_part_fills_the_box_worked_out_from_the_catalogues_sizes() {
 ///   ground, and the top edge of the stretchers 6 + 3 1/2 = 9 1/2 in.
 /// - The bench is 35 1/4 in + 18.65 mm high. 35 1/4 x 25.4 = 895.35 mm, and
 ///   895.35 + 18.65 = 914 mm. That is 0.4 mm under 36 in (914.4 mm): the
-///   catalogue's 3/4 plywood is the least a sanded panel may measure, not
-///   3/4 in.
+///   top is drawn at the least a sanded 3/4 panel may measure, not at
+///   3/4 in, until its sheet is measured.
 ///
 /// If the catalogue corrects a size, these figures and the comments are
 /// worked again by hand, and the sample is written afresh.
