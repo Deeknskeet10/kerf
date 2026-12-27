@@ -199,6 +199,7 @@ pub fn joint_shot(
             look: Look::Solid,
             mark: Mark::None,
             pickable: false,
+            troubled: false,
         });
     }
     let scene = Scene {
