@@ -9,6 +9,7 @@
 //! with a message and never a panic (`AGENTS.md`). The messages are for the
 //! user: they name the file, the line, and what to write instead.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -113,8 +114,10 @@ pub struct Place {
     /// `[[part]]`. `None` for a value at the top of the file.
     pub list: Option<&'static str>,
     /// The key, as the file writes it. A key of a small table inside a
-    /// value is written with a dot, such as `width.most`.
-    pub key: &'static str,
+    /// value is written with a dot, such as `width.most`. So is a setting
+    /// of a joint, whose key is the file's own text and not one that Kerf
+    /// names: `set.length`.
+    pub key: Cow<'static, str>,
 }
 
 impl fmt::Display for Place {
@@ -335,13 +338,13 @@ mod tests {
         let top = Place {
             line: 2,
             list: None,
-            key: "units",
+            key: "units".into(),
         };
         assert_eq!(top.to_string(), "line 2: `units`");
         let inside = Place {
             line: 31,
             list: Some("part"),
-            key: "length",
+            key: "length".into(),
         };
         assert_eq!(inside.to_string(), "line 31: `length` of a [[part]]");
     }

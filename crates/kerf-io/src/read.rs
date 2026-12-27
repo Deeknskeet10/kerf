@@ -25,6 +25,7 @@
 //!    a stock it does not hold is refused with the same words as a command
 //!    that would do so.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use kerf_core::{
@@ -59,7 +60,7 @@ fn document(text: &str) -> Result<Document, Fault> {
     let source = Source(text);
     let file = DeTable::parse(text).map_err(|error| source.toml(&error, 0))?;
     let written_in = format_of(&file, &source)?;
-    let file = up_to_date(file, written_in, &STEPS)?;
+    let file = up_to_date(file, written_in, &STEPS, &source)?;
     let raw =
         RawFile::deserialize(Deserializer::from(file)).map_err(|error| source.toml(&error, 0))?;
     Ok(Document::new(contents(raw, &source)?)?)
@@ -99,8 +100,10 @@ fn format_of(file: &Spanned<DeTable<'_>>, source: &Source<'_>) -> Result<u32, Fa
 
 /// One step that brings an older file up to date. It takes the tables of a
 /// file in one format, as the TOML reader gives them, and returns the
-/// tables of the same project in the next format.
-type Step = for<'text> fn(DeTable<'text>) -> Result<DeTable<'text>, Fault>;
+/// tables of the same project in the next format. It is given the text as
+/// well, so that a step which finds the old file not in order can name the
+/// line.
+type Step = for<'text> fn(DeTable<'text>, &Source<'_>) -> Result<DeTable<'text>, Fault>;
 
 /// The steps, oldest first: the step at place 0 takes a file from format 1
 /// to format 2, the one at place 1 from 2 to 3, and so on. They run before
@@ -125,6 +128,7 @@ fn up_to_date<'text>(
     file: Spanned<DeTable<'text>>,
     written_in: u32,
     steps: &[Step],
+    source: &Source<'_>,
 ) -> Result<Spanned<DeTable<'text>>, Fault> {
     // Format n is brought to n + 1 by the step at place n - 1, and every
     // step after it follows. No step starts from a number below 1, and the
@@ -139,7 +143,7 @@ fn up_to_date<'text>(
     let span = file.span();
     let mut tables = file.into_inner();
     for step in still_to_run {
-        tables = step(tables)?;
+        tables = step(tables, source)?;
     }
     Ok(Spanned::new(span, tables))
 }
@@ -455,11 +459,11 @@ impl<'a> Entry<'a> {
         }
     }
 
-    fn place(&self, key: &'static str, offset: usize) -> Place {
+    fn place(&self, key: impl Into<Cow<'static, str>>, offset: usize) -> Place {
         Place {
             line: self.source.line(offset),
             list: self.list,
-            key,
+            key: key.into(),
         }
     }
 
@@ -807,8 +811,6 @@ fn kind_of(value: &DeValue<'_>) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-
     use super::*;
 
     // The tests of what a file must hold, and of every message, are in
@@ -824,27 +826,38 @@ mod tests {
 
     /// A made-up step, as a format 2 might bring: the key `old` becomes
     /// `mid`.
-    fn old_to_mid(mut tables: DeTable<'_>) -> Result<DeTable<'_>, Fault> {
+    fn old_to_mid<'text>(
+        mut tables: DeTable<'text>,
+        _: &Source<'_>,
+    ) -> Result<DeTable<'text>, Fault> {
         rename(&mut tables, "old", "mid");
         Ok(tables)
     }
 
     /// A second made-up step, as a format 3 might bring: `mid` becomes
     /// `new`.
-    fn mid_to_new(mut tables: DeTable<'_>) -> Result<DeTable<'_>, Fault> {
+    fn mid_to_new<'text>(
+        mut tables: DeTable<'text>,
+        _: &Source<'_>,
+    ) -> Result<DeTable<'text>, Fault> {
         rename(&mut tables, "mid", "new");
         Ok(tables)
     }
 
     /// A made-up step that finds the old file not in order.
-    fn refuses(_: DeTable<'_>) -> Result<DeTable<'_>, Fault> {
+    fn refuses<'text>(_: DeTable<'text>, _: &Source<'_>) -> Result<DeTable<'text>, Fault> {
         Err(Fault::NoFormat)
     }
 
     /// Which of the keys `old`, `mid` and `new` the text holds once `steps`
     /// have brought it up to date from the format `written_in`.
     fn keys_after(text: &str, written_in: u32, steps: &[Step]) -> Result<Vec<&'static str>, Fault> {
-        let file = up_to_date(DeTable::parse(text).unwrap(), written_in, steps)?;
+        let file = up_to_date(
+            DeTable::parse(text).unwrap(),
+            written_in,
+            steps,
+            &Source(text),
+        )?;
         Ok(["old", "mid", "new"]
             .into_iter()
             .filter(|key| file.get_ref().contains_key(*key))
@@ -885,7 +898,8 @@ mod tests {
     #[test]
     fn a_step_moves_a_value_and_keeps_it() {
         let steps: [Step; 2] = [old_to_mid, mid_to_new];
-        let file = up_to_date(DeTable::parse("kerf = 1\nold = 5\n").unwrap(), 1, &steps).unwrap();
+        let text = "kerf = 1\nold = 5\n";
+        let file = up_to_date(DeTable::parse(text).unwrap(), 1, &steps, &Source(text)).unwrap();
         let Some(DeValue::Integer(moved)) = file.get_ref().get("new").map(Spanned::get_ref) else {
             panic!("`new` is not a whole number");
         };

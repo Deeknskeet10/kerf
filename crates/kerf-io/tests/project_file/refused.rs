@@ -62,7 +62,7 @@ fn at_the_top(line: usize, key: &'static str) -> Place {
     Place {
         line,
         list: None,
-        key,
+        key: key.into(),
     }
 }
 
@@ -70,7 +70,7 @@ fn in_a(list: &'static str, line: usize, key: &'static str) -> Place {
     Place {
         line,
         list: Some(list),
-        key,
+        key: key.into(),
     }
 }
 
