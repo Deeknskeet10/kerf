@@ -21,7 +21,7 @@
 
 use std::path::Path;
 
-use kerf_core::{Document, Length, Point3, Visibility, demo};
+use kerf_core::{Document, LayerId, Length, Point3, Visibility, demo};
 use kerf_geom::{Meshes, RigidMm};
 use kerf_joints::{Registry, derive};
 use kerf_render::{
@@ -112,42 +112,35 @@ pub fn shot_project(project: &Path, out: &Path, leave: &Leave) -> Result<String,
         return Err(CliError::OverTheProject(out.to_owned()));
     }
 
+    // The names are checked before anything is worked out, so that a name
+    // misspelt is refused at once and not after every shape is.
+    let (hidden, showing) = left_out(&document, leave).map_err(|missing| match missing {
+        Missing::Layer(name) => CliError::NoSuchLayer {
+            file: project.to_owned(),
+            name,
+        },
+        Missing::Part(name) => CliError::NoSuchPart {
+            file: project.to_owned(),
+            name,
+        },
+    })?;
     // The joints are worked out before any layer is hidden: hiding is for
     // the picture and changes no part's shape.
     let shapes = shapes(&document);
-    for name in &leave.hide {
-        let Some(layer) = document.layers().iter().find(|layer| &layer.name == name) else {
-            return Err(CliError::NoSuchLayer {
-                file: project.to_owned(),
-                name: name.clone(),
-            });
-        };
+    for layer in hidden {
         let command = kerf_core::Command::SetVisibility {
-            layer: layer.id,
+            layer,
             visibility: Visibility::Hidden,
         };
-        // Setting a layer's visibility is refused by no rule of a document;
-        // the document is the picture's own copy and is not saved.
+        // Setting the visibility of a layer that is there is refused by no
+        // rule of a document; the document is the picture's own copy and is
+        // not saved. Were it refused, the layer is the one named.
         document.apply(command).map_err(|_| CliError::NoSuchLayer {
             file: project.to_owned(),
-            name: name.clone(),
+            name: document
+                .layer(layer)
+                .map_or_else(String::new, |layer| layer.name.clone()),
         })?;
-    }
-    let mut showing = Showing::default();
-    for name in &leave.ghost {
-        let named: Vec<_> = document
-            .parts()
-            .iter()
-            .filter(|part| &part.name == name)
-            .map(|part| part.id)
-            .collect();
-        if named.is_empty() {
-            return Err(CliError::NoSuchPart {
-                file: project.to_owned(),
-                name: name.clone(),
-            });
-        }
-        showing.ghosted.extend(named);
     }
 
     let scene = SceneBuilder::new()
@@ -175,6 +168,55 @@ pub fn shot_project(project: &Path, out: &Path, leave: &Leave) -> Result<String,
         SIZE.height,
         rendered.adapter
     ))
+}
+
+/// A name given to `--hide` or `--ghost` that the project does not have.
+#[derive(Debug, PartialEq, Eq)]
+enum Missing {
+    /// No layer has this name.
+    Layer(String),
+    /// No part has this name.
+    Part(String),
+}
+
+/// The layers to hide and the parts to ghost: every layer that has a name
+/// given to `--hide`, and every part that has a name given to `--ghost`. A
+/// project may give two layers one name, as it may two parts, and a name
+/// stands for all that have it.
+///
+/// # Errors
+///
+/// The first name, hidden ones before ghosted ones, that no layer or no
+/// part has.
+fn left_out(document: &Document, leave: &Leave) -> Result<(Vec<LayerId>, Showing), Missing> {
+    let mut hidden = Vec::new();
+    for name in &leave.hide {
+        let before = hidden.len();
+        hidden.extend(
+            document
+                .layers()
+                .iter()
+                .filter(|layer| &layer.name == name)
+                .map(|layer| layer.id),
+        );
+        if hidden.len() == before {
+            return Err(Missing::Layer(name.clone()));
+        }
+    }
+    let mut showing = Showing::default();
+    for name in &leave.ghost {
+        let named: Vec<_> = document
+            .parts()
+            .iter()
+            .filter(|part| &part.name == name)
+            .map(|part| part.id)
+            .collect();
+        if named.is_empty() {
+            return Err(Missing::Part(name.clone()));
+        }
+        showing.ghosted.extend(named);
+    }
+    Ok((hidden, showing))
 }
 
 /// The shape of every part of `document`, worked out as the app works it
@@ -371,6 +413,48 @@ mod tests {
                 assert_eq!(shapes.meshes.len(), all.len(), "{}", refusal.case.name);
             }
         }
+    }
+
+    /// Two layers named "Frame" and one named "Top": hiding "Frame" hides
+    /// both, and a name no layer or part has is refused, by name.
+    #[test]
+    fn a_name_stands_for_every_layer_and_every_part_that_has_it() {
+        use kerf_core::{Command, Layer, Units};
+        let pine = kerf_core::Species {
+            id: kerf_core::SpeciesId::new("pine"),
+            name: "Pine".to_owned(),
+            kind: kerf_core::SpeciesKind::Softwood,
+            colour: kerf_core::Colour::new(200, 170, 120),
+        };
+        let mut document = Document::empty(Units::Millimetres, pine, "Frame").unwrap();
+        document
+            .apply(Command::All(vec![
+                Command::AddLayer {
+                    layer: Layer::new(LayerId::new(2), "Top"),
+                    at: 1,
+                },
+                Command::AddLayer {
+                    layer: Layer::new(LayerId::new(3), "Frame"),
+                    at: 2,
+                },
+            ]))
+            .unwrap();
+        let leave = |hide: &[&str], ghost: &[&str]| Leave {
+            hide: hide.iter().map(|name| (*name).to_owned()).collect(),
+            ghost: ghost.iter().map(|name| (*name).to_owned()).collect(),
+        };
+        let (hidden, showing) = left_out(&document, &leave(&["Frame"], &[])).unwrap();
+        assert_eq!(hidden, [LayerId::new(1), LayerId::new(3)]);
+        assert!(showing.ghosted.is_empty());
+        assert_eq!(
+            left_out(&document, &leave(&["Top", "Frmae"], &[])).unwrap_err(),
+            Missing::Layer("Frmae".to_owned())
+        );
+        // The document has no parts, so any part's name is missing.
+        assert_eq!(
+            left_out(&document, &leave(&["Top"], &["Leg"])).unwrap_err(),
+            Missing::Part("Leg".to_owned())
+        );
     }
 
     #[test]

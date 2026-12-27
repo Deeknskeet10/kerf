@@ -75,8 +75,8 @@ enum Command {
         project: Option<PathBuf>,
         /// The PNG file to write.
         out: PathBuf,
-        /// Leave out the layer of this name, in this picture only: the file
-        /// is not changed. May be given more than once.
+        /// Leave out every layer of this name, in this picture only: the
+        /// file is not changed. May be given more than once.
         #[arg(long, value_name = "LAYER")]
         hide: Vec<String>,
         /// Draw every part of this name faintly, so that what is inside it

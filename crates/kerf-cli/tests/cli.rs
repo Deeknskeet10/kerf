@@ -772,8 +772,12 @@ fn shot_draws_a_project_and_an_empty_one_is_the_ground_alone() {
 
 /// A project with a joint is drawn with its parts cut. The first case of
 /// each kind in the registry is drawn with no part marked, and the first
-/// refusal with both its parts marked, which the line counts. The two
-/// pictures differ: the marked parts wear the mark.
+/// refusal with both its parts marked, which the line counts.
+///
+/// The pictures are held as well as the line. The refusal's picture
+/// differs from the same parts drawn with no joint between them: a joint
+/// that does not fit cuts nothing, so the only difference is the mark that
+/// its parts wear. And the case that fits is not drawn as the refusal is.
 #[test]
 fn shot_draws_joints_and_marks_the_parts_of_one_that_does_not_fit() {
     let scratch = Scratch::new("shot-joints");
@@ -784,10 +788,16 @@ fn shot_draws_joints_and_marks_the_parts_of_one_that_does_not_fit() {
             &format!("{}-fits.kerf", kind.key()),
             &kind.cases()[0].document,
         );
-        let refused = saved(
+        let refusal = &kind.refusals()[0].case.document;
+        let refused = saved(&scratch, &format!("{}-refused.kerf", kind.key()), refusal);
+        let unjoined = saved(
             &scratch,
-            &format!("{}-refused.kerf", kind.key()),
-            &kind.refusals()[0].case.document,
+            &format!("{}-unjoined.kerf", kind.key()),
+            &Document::new(kerf_core::Contents {
+                joints: Vec::new(),
+                ..refusal.contents().clone()
+            })
+            .unwrap(),
         );
         let shot = |project: &Path| {
             let out = project.with_extension("png");
@@ -797,12 +807,12 @@ fn shot_draws_joints_and_marks_the_parts_of_one_that_does_not_fit() {
             );
             (printed, picture(&out))
         };
-        let (fits_said, _) = shot(&fits);
+        let (fits_said, fits_drawn) = shot(&fits);
         assert!(
             fits_said.contains(&format!("2 parts of {}, 1280 x 720", fits.display())),
             "{fits_said}"
         );
-        let (refused_said, _) = shot(&refused);
+        let (refused_said, refused_drawn) = shot(&refused);
         assert!(
             refused_said.contains(&format!(
                 "2 parts of {}, 2 of them marked because a joint in each does not fit or its \
@@ -811,21 +821,59 @@ fn shot_draws_joints_and_marks_the_parts_of_one_that_does_not_fit() {
             )),
             "{refused_said}"
         );
+        let (unjoined_said, unjoined_drawn) = shot(&unjoined);
+        assert!(
+            unjoined_said.contains(&format!("2 parts of {}, 1280 x 720", unjoined.display())),
+            "{unjoined_said}"
+        );
+        assert!(
+            refused_drawn != unjoined_drawn,
+            "{}: the parts of a joint that does not fit wear no mark",
+            kind.key()
+        );
+        assert!(
+            refused_drawn != fits_drawn,
+            "{}: a joint that does not fit is drawn as one that fits",
+            kind.key()
+        );
     }
 }
 
-/// `--hide` leaves a layer out of the picture and `--ghost` draws the
-/// parts of a name faintly; the file is not changed. A name the project
+/// `--hide` leaves out every layer of a name and `--ghost` draws every
+/// part of a name faintly; the file is not changed. A name the project
 /// does not have is refused, and either with no project is refused.
+///
+/// The Leg and the Rail are in two layers that are both named "Frame", as
+/// a project may have them, so hiding "Frame" hides both.
 #[test]
 fn shot_hides_a_layer_and_ghosts_parts_only_in_the_picture() {
     let scratch = Scratch::new("shot-hide");
     let mut document = empty_project();
     stand(&mut document, "Leg", [0, 0, 0]);
-    stand(&mut document, "Rail", [200, 0, 0]);
+    let rail = stand(&mut document, "Rail", [200, 0, 0]);
+    let second = kerf_core::LayerId::new(2);
+    document
+        .apply(kerf_core::Command::All(vec![
+            kerf_core::Command::AddLayer {
+                layer: kerf_core::Layer::new(second, "Frame"),
+                at: 1,
+            },
+            kerf_core::Command::SetLayer {
+                part: rail,
+                layer: second,
+            },
+        ]))
+        .unwrap();
     let bench = saved(&scratch, "bench.kerf", &document);
     let before = fs::read(&bench).unwrap();
     let out = scratch.file("bench.png");
+
+    let plain = done(
+        "plain",
+        &kerf_cli(&[word("shot"), word(&bench), word(&out)]),
+    );
+    assert!(plain.contains("2 parts of"), "{plain}");
+    let drawn_plain = picture(&out);
 
     let printed = done(
         "hide",
@@ -855,6 +903,10 @@ fn shot_hides_a_layer_and_ghosts_parts_only_in_the_picture() {
         ]),
     );
     assert!(printed.contains("2 parts of"), "{printed}");
+    assert!(
+        picture(&out) != drawn_plain,
+        "the Leg ghosted is drawn as the Leg plain"
+    );
     assert_eq!(fs::read(&bench).unwrap(), before, "the project was changed");
 
     failed_with(
