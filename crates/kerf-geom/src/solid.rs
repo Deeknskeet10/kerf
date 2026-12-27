@@ -271,7 +271,13 @@ impl Prism {
 /// copy and dropping get two to four times as far. Code that builds a tree
 /// keeps it shallow: the cuts of a part go in one list, not each inside
 /// the one before.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// A solid can be hashed, so that a mesh worked out from one can be kept
+/// under it: equal solids have equal meshes
+/// (`docs/adr/0013-what-a-joint-does-to-a-part.md`). Equal here means
+/// built the same way, not filling the same space: the same cuts listed
+/// in another order are another solid.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Solid {
     /// An axis-aligned box.
     Cuboid(Cuboid),
@@ -543,6 +549,39 @@ mod tests {
         .unwrap();
         assert_eq!(blank.min(), Point3::from_nm(-198_437, -1, 0));
         assert_eq!(blank.max(), Point3::from_nm(198_438, 2, 1));
+    }
+
+    /// A mesh is kept under the solid it was worked out from. Two trees
+    /// built the same way are one key, and a tree with one corner a
+    /// nanometre away, or with its cuts in another order, is another.
+    #[test]
+    fn a_solid_is_a_key_that_a_mesh_can_be_kept_under() {
+        use std::collections::HashMap;
+
+        let cube = |from: i64, to: i64| {
+            Solid::from(
+                Cuboid::new(Point3::from_nm(from, 0, 0), Point3::from_nm(to, 10, 10)).unwrap(),
+            )
+        };
+        let part = |cuts: Vec<Solid>| {
+            Solid::Difference(
+                Box::new(Solid::Union(vec![
+                    cube(0, 10),
+                    prism(&[[0, 0], [4, 0], [0, 3]]).unwrap().into(),
+                ])),
+                cuts,
+            )
+        };
+        let mut kept: HashMap<Solid, &str> = HashMap::new();
+        kept.insert(part(vec![cube(2, 3), cube(5, 6)]), "first");
+        assert_eq!(
+            kept.get(&part(vec![cube(2, 3), cube(5, 6)])),
+            Some(&"first")
+        );
+        assert_eq!(kept.get(&part(vec![cube(2, 3), cube(5, 7)])), None);
+        assert_eq!(kept.get(&part(vec![cube(5, 6), cube(2, 3)])), None);
+        kept.insert(part(vec![cube(2, 3), cube(5, 6)]), "again");
+        assert_eq!(kept.len(), 1);
     }
 
     #[test]

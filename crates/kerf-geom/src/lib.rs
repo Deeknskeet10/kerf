@@ -36,9 +36,24 @@
 //!   dragged face snaps. These compare whole nanometres and have no
 //!   tolerance. There is one contact test, and it is this one: snapping and
 //!   the arrangement of joints must agree about what touches.
+//!
+//! And what milestone 2 added for joints
+//! (`docs/adr/0013-what-a-joint-does-to-a-part.md`,
+//! `docs/adr/0014-the-joint-contract.md`):
+//!
+//! - A [`Stance`] is how one frame stands square in another, and
+//!   [`Solid::moved`] carries a solid from one part's frame to another's in
+//!   whole nanometres: a tenon in one part is the mortise in the other.
+//! - [`solid_mesh`] is the mesh of any solid by the default kernel. A
+//!   [`Solid`] can be hashed, so a mesh can be kept under its solid.
+//! - [`measure`] gives a solid's [`Volume`] as the kernel sees it, with the
+//!   contract's two judgements, nothing and equal. [`box_volume`] gives the
+//!   volume of a tree of boxes exactly, in cubic nanometres, and
+//!   [`Solid::bounds`] a box the solid lies within.
 
 mod kernel;
 mod manifold;
+mod measure;
 mod mesh;
 mod mm;
 mod part;
@@ -46,11 +61,13 @@ mod place;
 mod prepare;
 mod snap;
 mod solid;
+mod stance;
 mod touch;
 mod world_box;
 
 pub use kernel::{Kernel, KernelError};
 pub use manifold::ManifoldKernel;
+pub use measure::{Measured, Volume, box_volume, measure, solid_mesh};
 pub use mesh::{Mesh, MeshReport, check_mesh};
 pub use mm::{RigidMm, SolidMm, outline_point, point_mm};
 pub use part::{PartMeshError, part_blank, part_mesh};
@@ -58,6 +75,7 @@ pub use place::{length_from_mm, point_from_mm, rigid_mm, turned_about};
 pub use prepare::{MAX_COORDINATE_MM, MAX_DEPTH, check_tree, cuboid_mesh, prism_mesh};
 pub use snap::{AxisSnap, SnapKind, SnapTarget, Snapped, snap_face, snap_move};
 pub use solid::{Cuboid, MAX_COORDINATE, Prism, Solid, SolidError, stock_blank};
+pub use stance::Stance;
 pub use touch::{Contact, Which, contact, overlaps};
 pub use world_box::{Extent, bounds_mm, extent, middle};
 
