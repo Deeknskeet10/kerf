@@ -11,6 +11,7 @@
 //! window got to the state, so that the picture is of what its name says.
 
 use eframe::egui;
+use egui_kittest::kittest::Queryable as _;
 use kerf_core::{Units, units};
 
 use super::{Bench, keep};
@@ -18,7 +19,7 @@ use crate::app::Dialog;
 use crate::dialogs::{DISCARD, UNSAVED_HEADING};
 use crate::fields::NOT_CHANGED;
 use crate::files::in_app::{OPEN_HEADING, SAVE_HEADING};
-use crate::panels::{layers, menu, properties};
+use crate::panels::{layers, library, menu, properties};
 
 const CTRL: egui::Modifiers = egui::Modifiers::COMMAND;
 
@@ -215,17 +216,167 @@ fn the_window_with_the_offer_of_a_copy() {
     picture(&mut bench, "7-the-offer-of-a-copy");
 }
 
-/// The window at the smallest size it may be given.
+/// The window at the smallest size it may be given, 960 by 600 points: the
+/// two panels and the view all have room. What a hand needs in each panel
+/// is whole, inside the window and clear of the view, and the view is left
+/// a useful share.
+///
+/// By hand: the library opens 300 points wide and the properties and
+/// layers 340, so the view is left 960 - 300 - 340 = 320 points across.
+/// The menu bar and the status line are a line each, of no more than 30
+/// points, so the view is at least 600 - 60 = 540 points tall. The layers
+/// open 220 points tall at the foot of their panel, which leaves the
+/// properties at least 600 - 60 - 220 = 320 points: room for a part's name,
+/// stock, wood, layer and three sizes at a line each.
 #[test]
 fn the_window_at_its_smallest() {
     let mut bench = Bench::with_parts("gallery-small", &["2x4", "plywood-3/4"]);
     bench.press(egui::Key::PageDown);
-    bench
-        .harness
-        .set_size(egui::Vec2::from(crate::SMALLEST_SIZE));
+    let smallest = egui::Vec2::from(crate::SMALLEST_SIZE);
+    assert_eq!(smallest, egui::vec2(960.0, 600.0));
+    bench.harness.set_size(smallest);
     bench.harness.run();
-    let window = bench.window();
-    if let Some(path) = keep("window-8-at-its-smallest", &window) {
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, smallest);
+    let picture = bench.window();
+    assert_eq!((picture.width, picture.height), (960, 600));
+    if let Some(path) = keep("window-8-at-its-smallest", &picture) {
         println!("kerf-app picture: {}", path.display());
     }
+
+    let view = bench.view_rect();
+    assert!(window.contains_rect(view), "{view:?}");
+    assert!((view.width() - 320.0).abs() <= 1.0, "{view:?}");
+    assert!(view.height() >= 540.0, "{view:?}");
+
+    let layer = bench.session().document().layers()[0].clone();
+    let stud = bench
+        .session()
+        .catalog()
+        .all_stock()
+        .first()
+        .expect("the library has stock")
+        .clone();
+    let named = |name: &str| bench.harness.get_by_label(name).rect();
+    let field = |name: &str| bench.field(name).rect();
+
+    // The menus, and the library to the left of the view.
+    for menu in ["File", "Edit", "View", menu::PROJECT] {
+        assert!(window.contains_rect(named(menu)), "{menu}");
+    }
+    for (what, rect) in [
+        ("the search field", field(library::SEARCH_FIELD)),
+        (
+            "a row's Add button",
+            named(&library::add_button_name(&stud)),
+        ),
+    ] {
+        assert!(window.contains_rect(rect), "{what}: {rect:?}");
+        assert!(rect.right() <= view.left(), "{what} is clear of the view");
+    }
+
+    // The layers at the foot of the right panel, each of the first layer's
+    // controls whole and none over another.
+    let layers_top = named(layers::ADD).top();
+    let block = [
+        field(&layers::name_field(&layer)),
+        named(&layers::button(&layer, "Up")),
+        named(&layers::button(&layer, "Down")),
+        named(&layers::way_choice(&layer, "Shown")),
+        named(&layers::way_choice(&layer, "Ghost")),
+        named(&layers::way_choice(&layer, "Hidden")),
+        named(&layers::lock(&layer)),
+        named(&layers::current_mark(&layer)),
+        named(&layers::button(&layer, layers::SELECT_PARTS)),
+        named(&layers::button(&layer, "Remove")),
+    ];
+    for (place, rect) in block.iter().enumerate() {
+        assert!(window.contains_rect(*rect), "{rect:?}");
+        assert!(rect.left() >= view.right(), "{rect:?} is clear of the view");
+        assert!(rect.top() >= layers_top, "{rect:?} is in the layers");
+        for other in &block[place + 1..] {
+            assert!(
+                !rect.shrink(0.5).intersects(other.shrink(0.5)),
+                "{rect:?} is drawn over {other:?}"
+            );
+        }
+    }
+
+    // The properties above them: the part's name and its three sizes are in
+    // sight, over the layers, and wide enough to read a size in.
+    for name in [
+        properties::NAME,
+        properties::LENGTH,
+        properties::WIDTH,
+        properties::THICKNESS,
+    ] {
+        let rect = field(name);
+        assert!(window.contains_rect(rect), "{name}: {rect:?}");
+        assert!(rect.left() >= view.right(), "{name} is clear of the view");
+        assert!(rect.bottom() <= layers_top, "{name} is over the layers");
+        assert!(rect.width() >= 90.0, "{name}: {rect:?}");
+    }
+}
+
+/// The right panel dragged to the narrowest it goes. The last line of a
+/// layer's block has no room there for its mark and its two buttons, and
+/// the buttons go on a line of their own: none is drawn over another, and
+/// all stay inside the panel.
+#[test]
+fn the_layers_in_a_panel_at_its_narrowest() {
+    let mut bench = Bench::with_parts("gallery-narrow", &["2x4"]);
+    let layer = bench.session().document().layers()[0].clone();
+    let last_line = |bench: &Bench| {
+        let named = |name: &str| bench.harness.get_by_label(name).rect();
+        [
+            named(&layers::current_mark(&layer)),
+            named(&layers::button(&layer, layers::SELECT_PARTS)),
+            named(&layers::button(&layer, "Remove")),
+        ]
+    };
+    // As the app opens: one line.
+    let [mark, select, remove] = last_line(&bench);
+    assert!(mark.right() <= select.left() && select.right() <= remove.left());
+    assert!(mark.center().y > select.top() && mark.center().y < select.bottom());
+
+    // The edge between the view and the panel, dragged well past where the
+    // panel stops.
+    let edge = bench.view_rect().right_center();
+    let wide = 1280.0 - edge.x;
+    // A frame for each, as a hand gives them: over the edge, down, along,
+    // up.
+    let grab = edge + egui::vec2(1.0, 0.0);
+    let to = edge + egui::vec2(120.0, 0.0);
+    bench.harness.hover_at(grab);
+    bench.harness.step();
+    bench.harness.drag_at(grab);
+    bench.harness.step();
+    bench.harness.hover_at(to);
+    bench.harness.step();
+    bench.harness.drop_at(to);
+    bench.harness.step();
+    bench.harness.remove_cursor();
+    bench.harness.run();
+    let narrow = 1280.0 - bench.view_rect().right();
+    assert!(
+        narrow < wide - 20.0,
+        "the panel is {narrow} wide, from {wide}"
+    );
+    picture(&mut bench, "8b-the-layers-in-a-panel-at-its-narrowest");
+
+    let view = bench.view_rect();
+    let [mark, select, remove] = last_line(&bench);
+    for rect in [mark, select, remove] {
+        assert!(
+            rect.left() >= view.right() && rect.right() <= 1280.0,
+            "{rect:?}"
+        );
+    }
+    assert!(
+        select.right() <= remove.left(),
+        "the two buttons side by side"
+    );
+    assert!(
+        select.top() >= mark.bottom() && remove.top() >= mark.bottom(),
+        "and under the mark: {mark:?}, {select:?}, {remove:?}"
+    );
 }
