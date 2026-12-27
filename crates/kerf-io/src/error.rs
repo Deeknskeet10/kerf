@@ -44,8 +44,10 @@ pub enum ProjectError {
     Unreadable {
         /// The file, or `None` for text that came from somewhere else.
         file: Option<PathBuf>,
-        /// What is wrong with the text.
-        fault: Fault,
+        /// What is wrong with the text. It is boxed so that the error stays
+        /// small enough to hand back from every function: a fault names
+        /// its place and holds its texts, and is the largest thing here.
+        fault: Box<Fault>,
     },
 
     /// The file could not be written. The file that was there before is as
@@ -404,6 +406,22 @@ fn one_of(words: &[&str]) -> String {
 mod tests {
     use super::*;
 
+    /// Clippy refuses a function whose error is 128 bytes or more
+    /// (`result_large_err`), and Windows is where that bites: a path is 8
+    /// bytes larger there than on Linux, and an error holds at most two.
+    /// Milestone 2 found this on the Windows build only, when a fault's
+    /// place grew by one word. So the size is held here, on every system,
+    /// with the two paths' difference added.
+    #[test]
+    fn an_error_is_small_enough_to_hand_back_on_every_system() {
+        let paths_are_larger_by = 2 * 8;
+        assert!(
+            size_of::<ProjectError>() + paths_are_larger_by < 128,
+            "{} bytes",
+            size_of::<ProjectError>()
+        );
+    }
+
     #[test]
     fn a_short_list_is_written_as_people_write_one() {
         assert_eq!(one_of(&["shown"]), "\"shown\"");
@@ -434,7 +452,7 @@ mod tests {
     fn a_fault_in_a_text_names_the_file_once_it_has_one() {
         let from_text = ProjectError::Unreadable {
             file: None,
-            fault: Fault::Empty,
+            fault: Box::new(Fault::Empty),
         };
         assert_eq!(
             from_text.to_string(),

@@ -56,7 +56,10 @@ use crate::{FORMAT, Fault, Place, ProjectError};
 /// [`ProjectError::Unreadable`], with the first fault in the text. No part
 /// of a text with a fault in it is opened.
 pub fn from_text(text: &str) -> Result<Document, ProjectError> {
-    document(text).map_err(|fault| ProjectError::Unreadable { file: None, fault })
+    document(text).map_err(|fault| ProjectError::Unreadable {
+        file: None,
+        fault: Box::new(fault),
+    })
 }
 
 fn document(text: &str) -> Result<Document, Fault> {

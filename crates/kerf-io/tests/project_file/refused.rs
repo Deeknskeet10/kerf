@@ -25,7 +25,7 @@ use super::{GOLDEN, golden_document};
 /// The fault in a text that must not open.
 pub(super) fn fault(text: &str) -> Fault {
     match from_text(text) {
-        Err(ProjectError::Unreadable { file: None, fault }) => fault,
+        Err(ProjectError::Unreadable { file: None, fault }) => *fault,
         other => panic!("expected a fault in the text, and got {other:?}"),
     }
 }
