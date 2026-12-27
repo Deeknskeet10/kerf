@@ -1,0 +1,198 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Where a project lives on the disk.
+//!
+//! No test here writes outside its own folder. A test that names a file
+//! from the folder the tests run in either only reads it, or names its own
+//! folder that way.
+
+use std::path::{Path, PathBuf};
+
+use super::*;
+
+/// The copies of unsaved work under a test's folder.
+fn copy_files(folder: &TestFolder) -> Vec<PathBuf> {
+    fs::read_dir(folder.path().join("copies")).map_or_else(
+        |_| Vec::new(),
+        |entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "kerf"))
+                .collect()
+        },
+    )
+}
+
+/// `kerf bench.kerf` in a terminal names the file from the folder the
+/// terminal is in. The session keeps it from the root, and so does the note
+/// in the copy of unsaved work: a later run, started in some other folder,
+/// then saves the recovered work where the project lives and nowhere else.
+///
+/// Cargo runs a crate's tests in the crate's folder, and the samples are
+/// two folders up from there. The sample is only read.
+#[test]
+fn a_project_named_from_the_folder_kerf_runs_in_is_kept_from_the_root() {
+    let named = Path::new("../../samples/workbench.kerf");
+    assert!(named.is_relative());
+    let here = std::env::current_dir().expect("the tests run in a folder");
+    let by_hand = here.join(named);
+    assert!(
+        by_hand.is_file(),
+        "the sample is two folders up from where the tests run: {}",
+        by_hand.display()
+    );
+
+    let folder = TestFolder::new("session-named-from-here");
+    let mut session = session_in(&folder);
+    session
+        .open(named)
+        .expect("the sample opens by a name from this folder");
+    let held = session.path().expect("the project has a file").to_owned();
+    assert!(
+        held.is_absolute(),
+        "the session holds {}, which is good only in the folder this run started in",
+        held.display()
+    );
+    // Both ways of naming it lead to one file on the disk.
+    assert_eq!(
+        fs::canonicalize(&held).expect("the file the session holds"),
+        fs::canonicalize(&by_hand).expect("the sample")
+    );
+    assert_eq!(session.name(), "workbench.kerf");
+    // Open and Save As start in the project's folder, which must be one
+    // that can be listed. The folder of `bench.kerf` alone is no folder.
+    let its_folder = held.parent().expect("a file is in a folder");
+    assert!(
+        fs::read_dir(its_folder).is_ok(),
+        "{} cannot be listed",
+        its_folder.display()
+    );
+
+    // The copy notes where the project lives, as the session holds it.
+    add(&mut session, "2x4");
+    assert!(
+        session
+            .autosave_if_due(Duration::from_secs(1))
+            .expect("the copy is written")
+    );
+    drop(session);
+    let later = session_in(&folder);
+    let copies = later.left_behind().expect("the folder is listed");
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].project.as_deref(), Some(held.as_path()));
+
+    // Nothing is looked up: a name that leads nowhere is still from the
+    // root, and one that already is stays as it was.
+    let nowhere = from_the_root(Path::new("no such folder/bench.kerf")).expect("a path");
+    assert_eq!(nowhere, here.join("no such folder").join("bench.kerf"));
+    assert_eq!(
+        from_the_root(&by_hand).expect("a path"),
+        std::path::absolute(&by_hand).expect("a path")
+    );
+    assert!(from_the_root(Path::new("")).is_err(), "no name is no file");
+}
+
+/// A name for `target` that starts from the folder the tests run in and
+/// not from the root: as many steps up as that folder is deep, and then
+/// down to the target.
+#[cfg(unix)]
+fn named_from_here(target: &Path) -> PathBuf {
+    use std::path::Component;
+
+    let is_a_name = |part: &Component<'_>| matches!(part, Component::Normal(_));
+    let here = std::env::current_dir().expect("the tests run in a folder");
+    let mut named = PathBuf::new();
+    for _ in here.components().filter(is_a_name) {
+        named.push("..");
+    }
+    named.extend(target.components().filter(is_a_name));
+    named
+}
+
+/// Save As with a name from the folder the app runs in: the file is
+/// written there, and the session keeps its path from the root.
+///
+/// The name leads to the test's own folder. On Windows that folder may be
+/// on another drive than the one the tests run on, which no such name
+/// reaches, so the test is for Linux and macOS.
+#[cfg(unix)]
+#[test]
+fn a_project_saved_under_a_name_from_the_folder_kerf_runs_in_is_kept_from_the_root() {
+    let folder = TestFolder::new("session-saved-from-here");
+    let file = folder.path().join("shelf.kerf");
+    let named = named_from_here(&file);
+    assert!(named.is_relative(), "{}", named.display());
+
+    let mut session = session_in(&folder);
+    add(&mut session, "2x4");
+    session
+        .save_as(&named)
+        .expect("saved under a name from this folder");
+    assert!(file.is_file(), "the file is where the name leads");
+    let held = session.path().expect("the project has a file").to_owned();
+    assert!(held.is_absolute(), "the session holds {}", held.display());
+    assert_eq!(
+        fs::canonicalize(&held).expect("the file the session holds"),
+        file
+    );
+    assert_eq!(session.name(), "shelf.kerf");
+
+    // Save goes to the same file.
+    add(&mut session, "1x6");
+    session.save().expect("saved again");
+    assert_eq!(&kerf_io::load(&file).expect("the file"), session.document());
+}
+
+/// A copy written by a Kerf from before paths were kept from the root may
+/// name its project from a folder it does not say. Opened, such a project
+/// has no file: Save asks where it goes, and does not write to a file of
+/// that name in whatever folder this run started in.
+#[test]
+fn a_copy_that_names_its_project_from_an_unknown_folder_opens_with_no_file() {
+    let folder = TestFolder::new("session-copy-named-from-nowhere");
+    let lost = {
+        let mut session = session_in(&folder);
+        add(&mut session, "2x4");
+        session
+            .save_as(&folder.path().join("bench.kerf"))
+            .expect("saved once");
+        add(&mut session, "1x6");
+        assert!(
+            session
+                .autosave_if_due(Duration::from_secs(1))
+                .expect("the copy is written")
+        );
+        session.document().clone()
+    };
+
+    // The note, rewritten as the earlier Kerf wrote it for `kerf bench.kerf`.
+    let copy = copy_files(&folder).pop().expect("one copy");
+    let text = fs::read_to_string(&copy).expect("the copy");
+    let noted = text
+        .lines()
+        .find(|line| line.starts_with("# project = "))
+        .expect("the copy notes where the project lives")
+        .to_owned();
+    fs::write(
+        &copy,
+        text.replacen(&noted, "# project = \"bench.kerf\"", 1),
+    )
+    .expect("the test's folder");
+
+    let mut session = session_in(&folder);
+    let copies = session.left_behind().expect("the folder is listed");
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].project.as_deref(), Some(Path::new("bench.kerf")));
+    session.open_recovered(&copies[0]).expect("the copy opens");
+    assert_eq!(session.document(), &lost);
+    assert!(session.is_changed());
+    assert_eq!(
+        session.path(),
+        None,
+        "a name from an unknown folder is no place to save to"
+    );
+    assert_eq!(session.name(), "Untitled");
+}

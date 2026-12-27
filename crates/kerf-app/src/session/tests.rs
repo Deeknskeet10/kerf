@@ -21,6 +21,7 @@ use kerf_geom::{Extent, extent, overlaps};
 use kerf_io::Autosave;
 
 mod arranging;
+mod keeping;
 
 use super::place::{gap, lying_flat};
 use super::*;

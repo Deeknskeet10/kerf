@@ -155,7 +155,8 @@ pub struct Session {
     editor: Editor,
     /// How many projects this session has held before this one.
     project: u64,
-    /// The file the project lives in. `None` until it is first saved.
+    /// The file the project lives in, from the root ([`from_the_root`]).
+    /// `None` until it is first saved.
     path: Option<PathBuf>,
     selection: BTreeSet<PartId>,
     current_layer: LayerId,
@@ -967,16 +968,24 @@ impl Session {
     /// Opens a project file in place of this project. What was not saved
     /// is gone: the app asks first.
     ///
+    /// The session keeps the file's path from the root ([`from_the_root`]),
+    /// however it was named: `kerf bench.kerf` in a terminal names it from
+    /// the folder the terminal is in.
+    ///
     /// # Errors
     ///
     /// [`SessionError::Project`] with the reader's message if the file
     /// cannot be opened. This project is then still open, as it was.
     pub fn open(&mut self, path: &Path) -> Result<(), SessionError> {
-        let document = kerf_io::load(path)?;
+        let path = from_the_root(path).map_err(|source| ProjectError::Read {
+            file: path.to_owned(),
+            source,
+        })?;
+        let document = kerf_io::load(&path)?;
         self.forget_copies()?;
         let mut editor = Editor::new(document);
         editor.mark_saved();
-        self.replace(editor, Some(path.to_owned()));
+        self.replace(editor, Some(path));
         Ok(())
     }
 
@@ -992,7 +1001,8 @@ impl Session {
         self.save_as(&path)
     }
 
-    /// Saves the project to `path`, which becomes its file.
+    /// Saves the project to `path`, which becomes its file. The session
+    /// keeps the path from the root ([`from_the_root`]).
     ///
     /// # Errors
     ///
@@ -1001,9 +1011,13 @@ impl Session {
     /// was written and only the copy of unsaved work could not be removed,
     /// the project is saved and the error says what is left behind.
     pub fn save_as(&mut self, path: &Path) -> Result<(), SessionError> {
-        kerf_io::save(path, self.editor.document())?;
+        let path = from_the_root(path).map_err(|source| ProjectError::Write {
+            file: path.to_owned(),
+            source,
+        })?;
+        kerf_io::save(&path, self.editor.document())?;
         self.editor.mark_saved();
-        self.path = Some(path.to_owned());
+        self.path = Some(path);
         self.forget_copies()
     }
 
@@ -1088,6 +1102,13 @@ impl Session {
     /// lived in. The copy itself stays until the project is on the disk
     /// again: saved, or copied afresh.
     ///
+    /// A copy that names its project's file from some folder, and not from
+    /// the root, does not say which folder: it was written by a Kerf from
+    /// before paths were kept from the root. Such a project opens with no
+    /// file, so that Save asks where it goes. Taking the name from the
+    /// folder this run happened to start in could write over another file
+    /// of that name there, unasked.
+    ///
     /// # Errors
     ///
     /// [`SessionError::Project`] with the reader's message if the copy
@@ -1095,7 +1116,11 @@ impl Session {
     pub fn open_recovered(&mut self, recovered: &Recovered) -> Result<(), SessionError> {
         let document = kerf_io::load(&recovered.copy)?;
         self.forget_copies()?;
-        self.replace(Editor::new(document), recovered.project.clone());
+        let lived_in = recovered
+            .project
+            .clone()
+            .filter(|project| project.is_absolute());
+        self.replace(Editor::new(document), lived_in);
         self.recovered_from = Some(recovered.clone());
         Ok(())
     }
@@ -1188,6 +1213,26 @@ fn empty_project(catalog: &Catalog) -> Result<Editor, ModelError> {
     let mut editor = Editor::new(document);
     editor.mark_saved();
     Ok(editor)
+}
+
+/// A file's path from the root of the disk, whatever folder it was named
+/// from. Every path a session keeps has been through here.
+///
+/// A path named from the folder the app was started in is good only for
+/// that run. The copy of unsaved work notes where the project lives, and a
+/// later run, started in another folder, would save the recovered work to
+/// a file of that name there. Nor has such a path a folder for the file
+/// dialog to start in.
+///
+/// Nothing is looked up on the disk: no link is followed, and the file
+/// need not be there.
+///
+/// # Errors
+///
+/// What the system says if the path is empty, or if the folder the app
+/// runs in cannot be told.
+pub fn from_the_root(path: &Path) -> std::io::Result<PathBuf> {
+    std::path::absolute(path)
 }
 
 /// A world axis as the app writes it.

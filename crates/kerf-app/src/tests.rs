@@ -26,6 +26,7 @@
 //! look at, as PNG files.
 
 mod gallery;
+mod keeping;
 mod measure;
 mod shell;
 mod start;
