@@ -16,3 +16,8 @@ kerf-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+
+[dev-dependencies]
+# The joint contract's save-and-load check runs over the registry
+# (tests/joint_contract.rs).
+kerf-joints.workspace = true
