@@ -59,8 +59,10 @@ pub const CHANGED_MARK: &str = " (not saved)";
 
 /// How wide the library is when the app opens, in points.
 const LIBRARY_WIDTH: f32 = 300.0;
-/// How wide the properties and the layers are when the app opens.
-const SIDE_WIDTH: f32 = 330.0;
+/// How wide the properties and the layers are when the app opens: room for
+/// the last line of a layer's block, with its mark and its two buttons, on
+/// one line. Narrower than that, the buttons go on a line of their own.
+const SIDE_WIDTH: f32 = 340.0;
 /// How tall the layers are when the app opens: room for two layers, so
 /// that the properties of a part, with its turns, fit above them in a
 /// window 800 points tall. More layers scroll, and the edge can be dragged.
@@ -320,6 +322,10 @@ impl KerfApp {
                 session.select_neighbour(forward, adding);
                 selection_note(session)
             }
+            Action::SelectLayer(layer) => {
+                session.select_layer(layer);
+                layers::selected_said(session, layer)
+            }
             Action::ClearSelection => {
                 session.clear_selection();
                 selection_note(session)
@@ -416,6 +422,10 @@ impl KerfApp {
             Action::SetSpecies(wood) => {
                 session.set_species(&wood)?;
                 "Changed the wood.".to_owned()
+            }
+            Action::SetDefaultWood(wood) => {
+                session.set_default_wood(&wood)?;
+                menu::default_wood_said(session)
             }
             Action::MoveToLayer(layer) => {
                 session.move_selected_to_layer(layer)?;

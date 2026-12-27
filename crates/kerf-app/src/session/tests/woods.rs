@@ -103,3 +103,106 @@ fn parts_with_no_usual_wood_in_common_are_offered_every_wood() {
         ids(&session.all_woods())
     );
 }
+
+/// The project's wood for new parts is set in one step. A new part of a
+/// stock that is sold in it then gets it, a new part of any other stock
+/// still gets the first wood its stock lists, and the parts that were
+/// there keep theirs.
+///
+/// By hand, from the catalogue's lists: the wood chosen is the second one a
+/// 2x4 lists, which is not the one the project starts with. A sheet of
+/// plywood does not list it.
+#[test]
+fn the_wood_for_new_parts_is_set_for_the_project_in_one_step() {
+    let folder = TestFolder::new("session-default-wood");
+    let mut session = session_in(&folder);
+    let (stud, sheet) = (stock("2x4"), stock("plywood-3/4"));
+    let began = session.document().default_species().clone();
+    let chosen = stud.species[1].clone();
+    assert_ne!(chosen, began);
+    assert!(!sheet.species.contains(&chosen));
+
+    let old = add(&mut session, "2x4");
+    assert_eq!(wood_of(&session, old), began);
+    let before = session.document().clone();
+
+    session
+        .set_default_wood(&chosen)
+        .expect("a wood of the library's");
+    assert_eq!(session.document().default_species(), &chosen);
+    assert_eq!(
+        wood_of(&session, old),
+        began,
+        "a part that was there keeps its wood"
+    );
+    assert_eq!(session.undo_label(), Some("Set the wood for new parts"));
+
+    let new = add(&mut session, "2x4");
+    assert_eq!(wood_of(&session, new), chosen);
+    let other = add(&mut session, "plywood-3/4");
+    assert_eq!(wood_of(&session, other), sheet.species[0]);
+
+    // Back past the two parts to the choice itself: one step.
+    session.undo().expect("undo");
+    session.undo().expect("undo");
+    assert_eq!(
+        session.undo().expect("undo"),
+        Some("Set the wood for new parts".to_owned())
+    );
+    assert_eq!(session.document(), &before);
+
+    // The wood the project has already is no step at all, and a wood nobody
+    // has is refused.
+    let steps = session.revision();
+    session.set_default_wood(&began).expect("the same wood");
+    assert_eq!(session.revision(), steps);
+    let refused = session
+        .set_default_wood(&SpeciesId::new("no-such-wood"))
+        .expect_err("no such wood");
+    assert!(
+        matches!(refused, SessionError::NoSuchWood(_)),
+        "{refused:?}"
+    );
+    assert_eq!(session.document(), &before);
+}
+
+/// A layer's parts are selected together, and nothing else is. The wood
+/// chosen then is the wood of every part in the layer, in one step. A layer
+/// that is not shown has no parts that can be picked.
+#[test]
+fn the_parts_of_a_layer_are_selected_together_and_take_a_wood_in_one_step() {
+    let folder = TestFolder::new("session-select-layer");
+    let mut session = session_in(&folder);
+    let base = session.current_layer();
+    let legs = [add(&mut session, "2x4"), add(&mut session, "2x4")];
+    let top = session.add_layer().expect("a second layer");
+    let sheet = add(&mut session, "2x4");
+    assert_eq!(selected(&session), [sheet.get()]);
+
+    session.select_layer(base);
+    assert_eq!(selected(&session), [legs[0].get(), legs[1].get()]);
+    let stud = stock("2x4");
+    let chosen = stud.species[1].clone();
+    let began = wood_of(&session, sheet);
+    assert_ne!(chosen, began);
+    let before = session.document().clone();
+    session
+        .set_species(&chosen)
+        .expect("a wood a 2x4 is sold in");
+    for leg in legs {
+        assert_eq!(wood_of(&session, leg), chosen);
+    }
+    assert_eq!(wood_of(&session, sheet), began, "the other layer's part");
+    session.undo().expect("undo");
+    assert_eq!(session.document(), &before, "one step for the layer");
+
+    session.select_layer(top);
+    assert_eq!(selected(&session), [sheet.get()]);
+
+    // Hidden, the layer's parts cannot be picked: nothing is selected.
+    session
+        .set_visibility(base, Visibility::Hidden)
+        .expect("the layer hides");
+    session.select_layer(base);
+    assert_eq!(selected(&session), Vec::<u64>::new());
+}

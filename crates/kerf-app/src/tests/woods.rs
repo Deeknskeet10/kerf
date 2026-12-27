@@ -10,13 +10,14 @@
 //! those lists first.
 
 use eframe::egui;
-use egui_kittest::kittest::Queryable as _;
+use eframe::egui::accesskit::Toggled;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use kerf_core::{Species, SpeciesId, Stock};
 
 use super::Bench;
 use super::sheet::picture;
 use super::turning::{CTRL, part, stock, with_one_selected};
-use crate::panels::{library, properties};
+use crate::panels::{layers, library, menu, properties};
 
 /// A wood the library holds, by its key.
 fn wood(bench: &Bench, key: &str) -> Species {
@@ -158,4 +159,161 @@ fn a_part_is_made_of_a_wood_its_stock_is_not_sold_in_from_the_other_woods() {
     bench.press_with(CTRL, egui::Key::Z);
     assert_eq!(part(&bench, id).species, began);
     assert_eq!(*bench.session().document(), before, "one step");
+}
+
+/// Whether a wood is the one marked in the Project menu, which must be
+/// open.
+fn is_marked(bench: &Bench, wood: &Species) -> bool {
+    bench
+        .harness
+        .get_by_label(&menu::default_wood_entry(&wood.name))
+        .accesskit_node()
+        .toggled()
+        == Some(Toggled::True)
+}
+
+/// The wood a new part gets is chosen in the Project menu, where the one
+/// in use is marked. The choice is one step, a new part of a stock that is
+/// sold in the wood gets it, and the parts that were there keep theirs.
+///
+/// By hand, from the catalogue's lists: the wood chosen is the second a
+/// 2x4 lists, which is not the wood the project starts with.
+#[test]
+fn the_wood_for_new_parts_is_chosen_in_the_project_menu() {
+    let mut bench = Bench::with_parts("woods-default", &["2x4"]);
+    let old = bench.parts()[0];
+    let stud = stock(&bench, "2x4");
+    let began = bench.session().document().default_species().clone();
+    let began = wood(&bench, began.as_str());
+    let chosen = wood(&bench, stud.species[1].as_str());
+    assert_ne!(chosen.id, began.id);
+    assert_eq!(part(&bench, old).species, began.id);
+    let before = bench.session().document().clone();
+
+    bench.click(menu::PROJECT);
+    assert!(bench.says(menu::DEFAULT_WOOD));
+    assert!(bench.says(menu::DEFAULT_WOOD_RULE));
+    assert!(is_marked(&bench, &began), "the wood in use is marked");
+    assert!(bench.says(&format!("Now: {}", began.name)), "and named");
+    assert!(!is_marked(&bench, &chosen));
+    picture(&mut bench, "7-the-wood-for-new-parts-in-the-project-menu");
+
+    bench
+        .harness
+        .get_by_label(&menu::default_wood_entry(&chosen.name))
+        .click();
+    bench.harness.remove_cursor();
+    bench.harness.run();
+    assert_eq!(bench.session().document().default_species(), &chosen.id);
+    assert_eq!(
+        bench.status(),
+        format!(
+            "New parts are {}, where their stock is sold in it.",
+            chosen.name
+        )
+    );
+    assert_eq!(
+        bench.session().undo_label(),
+        Some("Set the wood for new parts")
+    );
+    assert!(!bench.says(menu::DEFAULT_WOOD), "the menu shut");
+    assert_eq!(
+        part(&bench, old).species,
+        began.id,
+        "a part that was there keeps its wood"
+    );
+
+    bench.add("2x4");
+    let new = *bench.parts().last().expect("the new part");
+    assert_eq!(part(&bench, new).species, chosen.id);
+
+    bench.click(menu::PROJECT);
+    assert!(is_marked(&bench, &chosen), "the mark moved");
+    assert!(bench.says(&format!("Now: {}", chosen.name)));
+    assert!(!is_marked(&bench, &began));
+    picture(&mut bench, "7b-the-project-menu-after-the-choice");
+    bench.close_menu();
+
+    // The new part, and then the choice: one step each.
+    bench.press_with(CTRL, egui::Key::Z);
+    bench.press_with(CTRL, egui::Key::Z);
+    assert_eq!(*bench.session().document(), before);
+    assert_eq!(bench.status(), "Undid: Set the wood for new parts.");
+}
+
+/// A layer's block has a button that selects its parts and no others. The
+/// wood chosen then is the wood of every part of the layer, in one step.
+///
+/// By hand: the sample workbench holds 15 parts. Its base is 4 legs, 2
+/// long and 2 short aprons, 2 long and 2 short stretchers and 2 cross
+/// rails: 4 + 2 + 2 + 2 + 2 + 2 = 14 parts in the layer Base. The top is
+/// the one part in the layer Top.
+#[test]
+fn a_layers_parts_are_selected_from_its_block_and_given_a_wood_together() {
+    let mut bench = Bench::with_workbench("woods-layer");
+    let before = bench.session().document().clone();
+    let all = before.layers().to_vec();
+    let [base, top] = &all[..] else {
+        panic!("the workbench has two layers");
+    };
+    assert_eq!((base.name.as_str(), top.name.as_str()), ("Base", "Top"));
+    let in_base: Vec<u64> = before.parts_in(base.id).map(|part| part.id.get()).collect();
+    assert_eq!(in_base.len(), 14);
+
+    bench.click_in_list(&layers::button(base, layers::SELECT_PARTS));
+    assert_eq!(bench.selected(), in_base);
+    assert_eq!(bench.status(), "The 14 parts of Base are selected.");
+    assert!(bench.says(&properties::count_heading(14)));
+
+    // A wood every one of them is sold in, which none of them has yet.
+    let had: Vec<SpeciesId> = before
+        .parts_in(base.id)
+        .map(|part| part.species.clone())
+        .collect();
+    let chosen = (*bench
+        .session()
+        .woods_for_selection()
+        .iter()
+        .find(|wood| !had.contains(&wood.id))
+        .expect("the base's two stocks share another wood"))
+    .clone();
+    bench.harness.get_by_label(properties::WOOD).click();
+    bench.harness.run();
+    bench.click_in_list(&chosen.name);
+    for held in bench.session().document().parts() {
+        if held.layer == base.id {
+            assert_eq!(held.species, chosen.id, "{}", held.name);
+        } else {
+            assert_eq!(
+                Some(held),
+                before.part(held.id),
+                "the top is left as it was"
+            );
+        }
+    }
+    picture(&mut bench, "8-a-layers-parts-selected-and-given-a-wood");
+    bench.press_with(CTRL, egui::Key::Z);
+    assert_eq!(
+        *bench.session().document(),
+        before,
+        "one step for the layer"
+    );
+
+    bench.click_in_list(&layers::button(top, layers::SELECT_PARTS));
+    assert_eq!(bench.selected().len(), 1);
+    assert_eq!(bench.status(), "The 1 part of Top is selected.");
+
+    // The parts of a hidden layer cannot be picked: the button is not
+    // offered, and the selection is left alone.
+    bench.click_in_list(&layers::way_choice(base, "Hidden"));
+    let button = layers::button(base, layers::SELECT_PARTS);
+    assert!(
+        bench
+            .harness
+            .get_by_label(&button)
+            .accesskit_node()
+            .is_disabled(),
+        "nothing of a hidden layer can be picked"
+    );
+    assert_eq!(bench.selected().len(), 1);
 }

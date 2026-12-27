@@ -47,6 +47,8 @@ pub enum Action {
         /// Add it to what is selected, and do not go round the end.
         adding: bool,
     },
+    /// Select the parts of this layer, and nothing else.
+    SelectLayer(LayerId),
     /// Select nothing.
     ClearSelection,
     /// Select this part only.
@@ -88,6 +90,8 @@ pub enum Action {
     UseStockSize(PartId, Side),
     /// Move a part along one axis.
     SetPosition(PartId, Axis, Length),
+    /// Project: make this the wood a new part gets.
+    SetDefaultWood(SpeciesId),
     /// Make the selected parts of this wood.
     SetSpecies(SpeciesId),
     /// Move the selected parts to this layer.

@@ -2,10 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The menu bar: File, Edit and View.
+//! The menu bar: File, Edit, View and Project.
 //!
 //! Every entry is one [`Action`], the same one its shortcut asks for. Undo
-//! and Redo say what they would undo and do again.
+//! and Redo say what they would undo and do again. The Project menu holds
+//! what is set once for the whole project: the wood a new part gets.
 
 use eframe::egui;
 use kerf_core::units::show;
@@ -47,6 +48,92 @@ pub fn units_entry(units: Units) -> String {
     // 57 half inches. A length for show, not the size of anything.
     let example = Length::from_nm(57 * (Length::NM_PER_INCH / 2));
     format!("{name}, as in {}", show(example, units))
+}
+
+/// The menu that holds what is set for the whole project.
+pub const PROJECT: &str = "Project";
+/// The heading over the choice of the wood a new part gets.
+pub const DEFAULT_WOOD: &str = "Wood for new parts";
+/// What stands under that heading: what the choice does, by the model's
+/// rule for the wood of a new part.
+pub const DEFAULT_WOOD_RULE: &str = "A new part is made of this wood if its stock is sold in it, \
+                                     and otherwise of the first wood its stock is sold in. Parts \
+                                     already in the project keep their wood.";
+
+/// How wide the Project menu is, in points: room for its rule on four
+/// lines.
+const PROJECT_WIDTH: f32 = 260.0;
+/// How much of the window's height is left clear round the list of woods,
+/// in points: the menu bar, the heading, the wood in use and the rule above
+/// it, and the status line below.
+const ROUND_THE_WOODS: f32 = 200.0;
+
+/// The name of a wood in that choice, for a screen reader and for a test.
+#[must_use]
+pub fn default_wood_entry(wood: &str) -> String {
+    format!("{DEFAULT_WOOD}: {wood}")
+}
+
+/// The line under the heading that names the wood in use. The list below
+/// it may be longer than the window is tall, and the wood in use may then
+/// be out of sight in it.
+#[must_use]
+pub fn default_wood_now(session: &Session) -> String {
+    format!("Now: {}", default_wood_name(session))
+}
+
+/// What the status line says once the wood for new parts is set.
+#[must_use]
+pub fn default_wood_said(session: &Session) -> String {
+    format!(
+        "New parts are {}, where their stock is sold in it.",
+        default_wood_name(session)
+    )
+}
+
+/// The name of the wood a new part gets.
+fn default_wood_name(session: &Session) -> String {
+    let id = session.document().default_species();
+    session
+        .wood(id)
+        .map_or_else(|| id.to_string(), |species| species.name.clone())
+}
+
+/// The Project menu: the wood a new part gets. The wood in use is named
+/// under the heading. Every wood is a round button, and the one in use
+/// holds a dot: which it is, is told by its name and by a shape, and not by
+/// a colour.
+fn project_menu(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
+    ui.set_width(PROJECT_WIDTH);
+    let room = (ui.ctx().content_rect().height() - ROUND_THE_WOODS).max(80.0);
+    // A menu is given a height to start from, which is less than the list
+    // of woods needs. It may have what the window has.
+    ui.set_max_height(room + ROUND_THE_WOODS);
+    // A menu spreads its entries to its full width. Words set that way
+    // stand apart: these are set as a paragraph is.
+    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+        ui.strong(DEFAULT_WOOD);
+        ui.label(default_wood_now(session));
+        ui.add(egui::Label::new(egui::RichText::new(DEFAULT_WOOD_RULE).weak()).wrap());
+    });
+    ui.add_space(2.0);
+    let now = session.document().default_species();
+    egui::ScrollArea::vertical()
+        .id_salt("kerf wood for new parts")
+        .max_height(room)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for species in session.all_woods() {
+                let chosen = species.id == *now;
+                let choice = ui
+                    .radio(chosen, &species.name)
+                    .accessible_name(default_wood_entry(&species.name));
+                if choice.clicked() {
+                    actions.push(Action::SetDefaultWood(species.id.clone()));
+                    ui.close();
+                }
+            }
+        });
 }
 
 /// Draws the menu bar.
@@ -195,6 +282,8 @@ pub fn show_bar(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
                 actions,
             );
         });
+
+        ui.menu_button(PROJECT, |ui| project_menu(ui, session, actions));
     });
 }
 

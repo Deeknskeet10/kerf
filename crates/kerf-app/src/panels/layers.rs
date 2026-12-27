@@ -6,12 +6,12 @@
 //!
 //! A layer has a name that is typed, a mark for the one new parts go to, a
 //! three-way choice between shown, ghost and hidden, a lock, and how many
-//! parts it holds. Each of those is a word or a filled dot as well as a
-//! colour. A layer is for showing and hiding only: nothing here changes a
-//! part.
+//! parts it holds, with a button that selects them. Each of those is a word
+//! or a filled dot as well as a colour. A layer is for showing and hiding
+//! only: nothing here changes a part.
 
 use eframe::egui;
-use kerf_core::{Layer, Visibility};
+use kerf_core::{Layer, LayerId, Visibility};
 
 use crate::action::{Action, Actions};
 use crate::fields::{FieldKey, Fields, Named, show_problem};
@@ -71,6 +71,36 @@ pub fn count(parts: usize) -> String {
         0 => "no parts".to_owned(),
         1 => "1 part".to_owned(),
         many => format!("{many} parts"),
+    }
+}
+
+/// The words beside the mark of the layer new parts go to.
+const CURRENT_MARK: &str = "New parts go here";
+/// The word on the button that removes a layer.
+const REMOVE: &str = "Remove";
+/// The word on the button that selects a layer's parts.
+pub const SELECT_PARTS: &str = "Select parts";
+/// What that button says when the pointer rests on it.
+const SELECT_PARTS_HINT: &str = "Selects the parts in this layer and no others. What you then \
+                                 change in Properties, such as the wood, is changed for all of \
+                                 them in one step.";
+/// Why the button takes no click on a layer with no parts.
+const NO_PARTS_TO_SELECT: &str = "This layer holds no parts.";
+/// Why it takes no click on a layer that is not shown.
+const NOT_SHOWN_TO_SELECT: &str = "The parts of a layer that is hidden or a ghost cannot be \
+                                   picked. Choose Shown first.";
+
+/// What the status line says once a layer's parts are selected.
+#[must_use]
+pub fn selected_said(session: &Session, layer: LayerId) -> String {
+    let name = session
+        .document()
+        .layer(layer)
+        .map_or_else(|| layer.to_string(), |layer| layer.name.clone());
+    match session.selection().len() {
+        0 => format!("No part of {name} can be picked."),
+        1 => format!("The 1 part of {name} is selected."),
+        many => format!("The {many} parts of {name} are selected."),
     }
 }
 
@@ -195,20 +225,60 @@ fn one_layer(
         });
     });
 
-    // Whether new parts go to it, and the button that removes it.
-    let mut made_current = false;
-    ui.horizontal(|ui| {
-        made_current = ui
-            .radio(facts.is_current, "New parts go here")
+    // Whether new parts go to it, the button that selects its parts, and
+    // the button that removes it: on one line where the panel is wide
+    // enough for the three, and otherwise the two buttons on a line of
+    // their own, so that none is drawn over another.
+    let one_line = {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let wide = |words: &str| {
+            ui.painter()
+                .layout_no_wrap(words.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
+                .size()
+                .x
+        };
+        let spacing = ui.spacing();
+        let needed = spacing.icon_width
+            + spacing.icon_spacing
+            + wide(CURRENT_MARK)
+            + wide(SELECT_PARTS)
+            + wide(REMOVE)
+            + 4.0 * spacing.button_padding.x
+            + 2.0 * spacing.item_spacing.x;
+        ui.available_width() >= needed
+    };
+    let current = |ui: &mut egui::Ui| {
+        ui.radio(facts.is_current, CURRENT_MARK)
             .accessible_name(current_mark(layer))
-            .clicked();
+            .clicked()
+    };
+    let mut buttons = |ui: &mut egui::Ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // Whether a layer may be removed is the model's to say: one
             // that holds parts, or the last one, is refused in the model's
             // words.
-            press(ui, "Remove", true, Action::RemoveLayer(layer.id));
-        });
-    });
+            press(ui, REMOVE, true, Action::RemoveLayer(layer.id));
+            let can_pick = facts.holds > 0 && layer.visibility == Visibility::Shown;
+            ui.add_enabled(can_pick, egui::Button::new(SELECT_PARTS).small())
+                .accessible_name(button(layer, SELECT_PARTS))
+                .on_hover_text(SELECT_PARTS_HINT)
+                .on_disabled_hover_text(if facts.holds == 0 {
+                    NO_PARTS_TO_SELECT
+                } else {
+                    NOT_SHOWN_TO_SELECT
+                })
+                .clicked()
+        })
+        .inner
+    };
+    let (made_current, select) = if one_line {
+        ui.horizontal(|ui| (current(ui), buttons(ui))).inner
+    } else {
+        (
+            ui.horizontal(current).inner,
+            ui.horizontal(&mut buttons).inner,
+        )
+    };
 
     if let Some(name) = renamed {
         actions.push_from(key, Action::RenameLayer(layer.id, name));
@@ -221,6 +291,9 @@ fn one_layer(
     }
     if made_current {
         actions.push(Action::MakeCurrent(layer.id));
+    }
+    if select {
+        actions.push(Action::SelectLayer(layer.id));
     }
     show_problem(ui, fields, key);
 }

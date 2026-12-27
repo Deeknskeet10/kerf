@@ -407,6 +407,19 @@ impl Session {
             .collect();
     }
 
+    /// Selects the parts of one layer, and nothing else. What is then done
+    /// to the selection is done to the layer's parts: their wood, for one.
+    /// The parts of a layer that is hidden or a ghost cannot be picked, so
+    /// such a layer leaves nothing selected.
+    pub fn select_layer(&mut self, layer: LayerId) {
+        self.selection = self
+            .document()
+            .parts_in(layer)
+            .map(|part| part.id)
+            .filter(|id| self.can_select(*id))
+            .collect();
+    }
+
     /// Selects the part after the selected one, in the order the project
     /// holds them, or the one before it; round the end to the other end.
     /// With nothing selected it is the first part, or the last. This is the
@@ -866,6 +879,36 @@ impl Session {
             species: wood.clone(),
         }));
         self.run("Change wood", Command::All(commands))?;
+        Ok(())
+    }
+
+    /// Sets the wood a new part gets, as one step. A wood the project does
+    /// not hold yet is brought in from the library first. Parts that are
+    /// already in the project keep their wood.
+    ///
+    /// Which new parts get it is the model's rule
+    /// ([`Document::species_for`]): those whose stock is sold in it. Other
+    /// stock still gives the first wood it lists.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NoSuchWood`] for a wood neither the project nor the
+    /// library holds.
+    pub fn set_default_wood(&mut self, wood: &SpeciesId) -> Result<(), SessionError> {
+        let document = self.document();
+        let mut commands = Vec::with_capacity(2);
+        if document.species(wood).is_none() {
+            let species = self
+                .catalog
+                .species(wood)
+                .ok_or_else(|| SessionError::NoSuchWood(wood.clone()))?;
+            commands.push(Command::AddSpecies {
+                species: species.clone(),
+                at: document.all_species().len(),
+            });
+        }
+        commands.push(Command::SetDefaultSpecies(wood.clone()));
+        self.run("Set the wood for new parts", Command::All(commands))?;
         Ok(())
     }
 
