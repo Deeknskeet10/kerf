@@ -690,20 +690,23 @@ impl Session {
         Ok(parts.len())
     }
 
-    /// Removes every selected part, as one step. Returns how many.
+    /// Removes every selected part, as one step, and with them every joint
+    /// that joins one of them: a joint cannot outlast a part it cuts.
+    /// Returns how many parts.
     ///
     /// # Errors
     ///
     /// [`SessionError::NothingSelected`], or the document's refusal if one
-    /// of them is in a locked layer: none is removed then.
+    /// of them is in a locked layer, or is joined to a part in one: none is
+    /// removed then.
     pub fn delete_selected(&mut self) -> Result<usize, SessionError> {
         let parts = self.selected()?;
         let label = match parts.as_slice() {
             [one] => format!("Delete {}", self.part_name(*one)),
             many => format!("Delete {} parts", many.len()),
         };
-        let commands = parts.iter().copied().map(Command::RemovePart).collect();
-        self.run(label, Command::All(commands))?;
+        let command = Command::remove_parts(self.document(), &parts);
+        self.run(label, command)?;
         Ok(parts.len())
     }
 

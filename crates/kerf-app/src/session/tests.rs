@@ -1262,3 +1262,51 @@ fn catalog_ids(catalog: &Catalog) -> BTreeSet<&SpeciesId> {
         .map(|species| &species.id)
         .collect()
 }
+
+/// A joint goes with the parts it joins. Deleting one of two joined parts
+/// takes the joint between them in the same step, and one undo brings the
+/// part and the joint back. The other part stays, and is then free to be
+/// deleted on its own.
+#[test]
+fn deleting_a_joined_part_takes_its_joints_in_the_same_step() {
+    use kerf_core::{Face, Joint, Meeting, Member};
+
+    let folder = TestFolder::new("session-delete-joined");
+    let mut session = session_in(&folder);
+    let rail = add(&mut session, "2x4");
+    let leg = add(&mut session, "2x4");
+    // The document does not ask whether the parts stand this way: that is
+    // for the joint's kind to say, and no kind is asked here.
+    let joint = Joint {
+        id: session.document().next_joint_id(),
+        kind: "butt".to_owned(),
+        rules: 1,
+        meeting: Meeting::Butt {
+            meets: Member::new(rail, Face::Top),
+            receives: Member::new(leg, Face::Right),
+        },
+        settings: Vec::new(),
+    };
+    let join = Command::add_joint(session.document(), joint.clone());
+    session.run("Join", join).expect("the parts are joined");
+    let joined = session.revision();
+
+    session.select_only(leg);
+    assert_eq!(session.delete_selected().expect("the leg is deleted"), 1);
+    assert!(session.document().part(leg).is_none());
+    assert!(session.document().part(rail).is_some());
+    assert!(session.document().joints().is_empty());
+
+    let label = session.undo().expect("undo").expect("a step to undo");
+    assert!(label.starts_with("Delete "), "{label}");
+    assert_eq!(session.document().joints(), [joint]);
+    assert_eq!(session.revision(), joined);
+
+    // Both at once: the joint is taken once, and the step is still one.
+    session.select_all();
+    assert_eq!(session.delete_selected().expect("both are deleted"), 2);
+    assert!(session.document().parts().is_empty());
+    assert!(session.document().joints().is_empty());
+    session.undo().expect("undo");
+    assert_eq!(session.revision(), joined);
+}
