@@ -1,0 +1,42 @@
+# 0014. The joint contract
+
+Status: accepted on 2026-12-27, at the start of milestone 2. It settles items C6 and C7 of `docs/spec-risks.md`.
+
+## Context
+
+The SPEC asks that every joint pass one shared suite of seven checks. As written, four of them cannot be computed: "unintended gaps" needs each joint to say which gaps it intends, "do not overlap" and "matches a formula" need a tolerance and a definition of what was removed, "separate without colliding" needs a distance, and the save-and-load check cannot run inside `kerf-joints`, which may not depend on `kerf-io`.
+
+## Decision
+
+The suite lives in `kerf-joints` and runs over every kind in the registry. Each kind supplies its own cases: for each way of meeting it accepts, a range of made-up stock sizes from thin boards to heavy timbers, with its defaults and with settings at the ends of their ranges. A kind added to the registry is in the suite without another line.
+
+### Words
+
+- **Stock box**: a part as stored. **Blank**: the stock box grown at each face (ADR 0013). **Finished part**: what `derive` gives.
+- **Envelope** of a joint: the union of its parts' stock boxes and everything the joint keeps.
+- **Intended void**: a space the joint leaves empty on purpose, such as the bottom of a mortise cut deeper than its tenon. A joint declares each one as a solid.
+- Volumes are measured on meshes from the default kernel, in cubic millimetres, with the parts standing where the case puts them.
+- **Nothing** means at most 1e-6 mm3, a cube a hundredth of a millimetre on a side. **Equal** means within one part in 1e9 of the larger volume, or within nothing.
+
+### The seven checks
+
+1. **No overlap.** The volume shared by the two finished parts is nothing.
+2. **No gap that was not meant.** The envelope's volume, less the volume of the finished parts together, is equal to the volume of the intended voids, and no intended void shares volume with a finished part.
+3. **Removed volume.** For each part, the blank's volume less the finished part's is equal to a figure worked by hand. Each kind has at least one case with the arithmetic written out in the test. Where every solid is a box, the figure is also checked exactly, in whole cubic nanometres.
+4. **Sound solids.** Each finished part's mesh is closed, consistently oriented and of positive volume by `kerf-geom`'s `check_mesh`, and is in one piece as that function counts.
+5. **Comes apart.** A joint gives an ordered list of steps; each says which part moves, in which direction, and how far before it is free. With the earlier steps done, the moving part shares nothing with the other at eight evenly spaced places along its travel and at 10 mm past it. A joint with nothing holding it, such as a butt, has one step of no travel.
+6. **Moved and turned.** With both parts moved together by several whole-nanometre steps, and turned together through all 24 square ways of facing, every solid in every part's own frame is the same solid, exactly.
+7. **Saved and loaded.** A document holding the case, written by `kerf-io`, read back and worked out again, gives results equal to the first. This check lives in `kerf-io`'s tests and runs over the same registry and the same cases.
+
+A joint that does not fit is tested too: each kind has cases it must refuse, and for each the reason is compared with the words expected.
+
+### The suite must be able to fail
+
+Each check is shown failing once on a fault planted on purpose before a kind is accepted: a tenon one nanometre too long for check 1, a mortise deeper than it declares for check 2, and so on. The planted faults are not kept in the tree; the report of the work says which were tried.
+
+## Consequences
+
+- A tolerance in this file is changed only by a later record. A check that fails is a fault to find, not a number to widen.
+- Check 6 is exact because a joint never sees world coordinates (ADR 0013). A kind that rounds a half differently after a turn fails it.
+- Check 4 leans on a count of pieces that ADR 0003 says cannot be trusted where pieces touch along an edge only. No milestone 2 joint leaves such an edge. A kind that could must be judged another way, and say so in its tests.
+- Fit clearance is not in the contract: the model stays at zero (ADR 0013).

@@ -1,6 +1,6 @@
 # 0001. Frames, face names and the nanometre grid
 
-Status: accepted on 2026-12-23. Provisional until the first joint is written in milestone 2, because joints are the first real user of these names.
+Status: accepted on 2026-12-23. It was provisional until the first joint; ADR 0013 made it final on 2026-12-27, with the names and frames as written here.
 
 ## Context
 

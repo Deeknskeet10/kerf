@@ -4,8 +4,8 @@ One short file per decision that is hard to reverse: context, decision, conseque
 
 | # | Decision | Status |
 | --- | --- | --- |
-| [0001](0001-frames-and-the-grid.md) | Frames, face names and the nanometre grid | Accepted, provisional until the first joint |
-| [0002](0002-length-model.md) | Shoulder-to-shoulder and overall length | Accepted, with open questions for milestone 2 |
+| [0001](0001-frames-and-the-grid.md) | Frames, face names and the nanometre grid | Accepted; made final by 0013 |
+| [0002](0002-length-model.md) | Shoulder-to-shoulder and overall length | Accepted; its open questions are closed by 0013 |
 | [0003](0003-boolean-kernel.md) | The boolean kernel | Accepted: Manifold, after the rerun and an attack on it |
 | [0004](0004-step-route.md) | How STEP files are written | Route kept with two changes; milestone 0's test failed one condition and the work is deferred by the user |
 | [0005](0005-toolchain-and-pins.md) | The toolchain and what is pinned | Accepted |
@@ -15,3 +15,6 @@ One short file per decision that is hard to reverse: context, decision, conseque
 | [0009](0009-placement.md) | Where a part stands | Accepted |
 | [0010](0010-the-project-file.md) | The project file, saving and recovery | Accepted |
 | [0011](0011-typing-and-showing-lengths.md) | How lengths are typed and shown | Accepted |
+| [0012](0012-joints-in-the-document.md) | Joints in the document | Accepted |
+| [0013](0013-what-a-joint-does-to-a-part.md) | What a joint does to a part | Accepted |
+| [0014](0014-the-joint-contract.md) | The joint contract | Accepted |

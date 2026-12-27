@@ -1,6 +1,6 @@
 # 0002. Shoulder-to-shoulder and overall length
 
-Status: accepted on 2026-12-23. The rule is the SPEC's own decision (section 2, "Length needs care"). The open questions below are for the milestone 2 plan.
+Status: accepted on 2026-12-23. The rule is the SPEC's own decision (section 2, "Length needs care"). The open questions below were closed by ADR 0013 on 2026-12-27.
 
 ## Context
 
