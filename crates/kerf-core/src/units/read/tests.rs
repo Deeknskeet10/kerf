@@ -107,16 +107,158 @@ fn numbers_are_whole_decimal_a_fraction_or_a_whole_number_and_a_fraction() {
     assert_eq!(millimetres(".5"), 500_000);
 }
 
-/// A fraction may be one or more: lumber is named 5/4. 11/2 is 5 1/2,
-/// 127,000,000 + 12,700,000 = 139,700,000 nm, which may not be what was
-/// meant, so a field shows the value back (ADR 0011). After a whole number
-/// it adds the same way: 1 and 11/2 is 6 1/2 = 152,400,000 + 12,700,000 =
-/// 165,100,000 nm.
+/// A fraction that stands alone may be one or more: lumber is named 5/4.
+/// 11/2 is 5 1/2, 127,000,000 + 12,700,000 = 139,700,000 nm, which may not
+/// be what was meant, so a field shows the value back (ADR 0011).
+///
+/// With the sign written, such a fraction adds like any number: 1 + 3/2 is
+/// 2 1/2 in = 50,800,000 + 12,700,000 = 63,500,000 nm. And 3 divided by 3/2
+/// is 2 in = 50,800,000 nm.
 #[test]
-fn a_fraction_of_one_or_more_is_read_as_it_stands() {
+fn a_fraction_of_one_or_more_alone_is_read_as_it_stands() {
     assert_eq!(inches("11/2"), 139_700_000);
-    assert_eq!(inches("1 11/2"), 165_100_000);
     assert_eq!(inches("4/4"), 25_400_000);
+    assert_eq!(inches("5/4"), 31_750_000);
+    assert_eq!(inches("1 + 3/2"), 63_500_000);
+    assert_eq!(inches("1 + 11/2"), 165_100_000);
+    assert_eq!(inches("3 / 3/2"), 50_800_000);
+    assert_eq!(inches("3/2 + 1"), 63_500_000);
+}
+
+/// Straight after a whole number, a fraction of one or more is refused.
+/// Until the code review of milestone 1, `1 3/2` was read as 1 and 3/2,
+/// which is 2 1/2 in, and `1 11/2` as 6 1/2 in. Nobody writes a size that
+/// way on purpose: it is almost always a slip for `1 1/2`, `1 3/4` or the
+/// like, and a part cut 2 1/2 in for 1 1/2 in is wood lost. A whole number
+/// and a fraction are one number only where the fraction is less than one.
+///
+/// The message says what to type for the amount the old reading gave, in
+/// the two ways there are: as it is usually written, and as a sum.
+///
+/// - 1 and 3/2: 3/2 is 1 and 1/2, so 2 1/2.
+/// - 1 and 11/2: 11/2 is 5 and 1/2, so 6 1/2.
+/// - 10 and 3/3: 3/3 is 1, so 11. 2 and 8/4: 8/4 is 2, so 4.
+/// - 1 and 6/4: 6/4 is 1 and 2/4, and 2/4 is 1/2 in lowest terms: 2 1/2.
+/// - 0 and 3/2: 1 1/2. 007 and 9/8: 9/8 is 1 and 1/8, so 8 1/8.
+#[test]
+fn a_fraction_of_one_or_more_after_a_whole_number_is_refused_with_what_to_type() {
+    let slip = |text: &str, whole: &str, fraction: &str, usual: &str, sum: &str| {
+        EntryError::FractionOfOneOrMore {
+            text: text.to_owned(),
+            whole: whole.to_owned(),
+            fraction: fraction.to_owned(),
+            usual: usual.to_owned(),
+            sum: sum.to_owned(),
+        }
+    };
+    assert_eq!(
+        error("1 3/2"),
+        slip("1 3/2", "1", "3/2", "2 1/2", "1 + 3/2")
+    );
+    assert_eq!(
+        error("1 11/2"),
+        slip("1 11/2", "1", "11/2", "6 1/2", "1 + 11/2")
+    );
+    assert_eq!(
+        error("10 3/3"),
+        slip("10 3/3", "10", "3/3", "11", "10 + 3/3")
+    );
+    assert_eq!(error("2 8/4"), slip("2 8/4", "2", "8/4", "4", "2 + 8/4"));
+    assert_eq!(
+        error("1 6/4"),
+        slip("1 6/4", "1", "6/4", "2 1/2", "1 + 6/4")
+    );
+    assert_eq!(
+        error("0 3/2"),
+        slip("0 3/2", "0", "3/2", "1 1/2", "0 + 3/2")
+    );
+    assert_eq!(
+        error("007 9/8"),
+        slip("007 9/8", "007", "9/8", "8 1/8", "007 + 9/8")
+    );
+    // However many spaces stand between the two.
+    assert_eq!(
+        error("1   3/2"),
+        slip("1   3/2", "1", "3/2", "2 1/2", "1 + 3/2")
+    );
+
+    // Inside a longer sum, in brackets and after a minus sign, it is the
+    // same slip, and the message is about the two numbers themselves.
+    for text in ["5 + 1 3/2", "(1 3/2) * 2", "-1 3/2", "2 * 1 3/2 - 1"] {
+        assert_eq!(
+            error(text),
+            slip(text, "1", "3/2", "2 1/2", "1 + 3/2"),
+            "{text}"
+        );
+    }
+
+    // A unit that follows belongs to the whole of it, so what to type
+    // carries the unit, as it was typed, on every number. A bare `1 + 3/2
+    // in` would be 1 of the project's units and 3/2 in.
+    assert_eq!(
+        error("1 3/2\""),
+        slip("1 3/2\"", "1", "3/2", "2 1/2\"", "1\" + 3/2\"")
+    );
+    assert_eq!(
+        error("1 3/2 in"),
+        slip("1 3/2 in", "1", "3/2", "2 1/2 in", "1 in + 3/2 in")
+    );
+    assert_eq!(
+        error("1 3/2mm + 4"),
+        slip("1 3/2mm + 4", "1", "3/2", "2 1/2mm", "1mm + 3/2mm")
+    );
+    // The inches after feet are inches, with the mark or without it.
+    assert_eq!(
+        error("2' 1 3/2\""),
+        slip("2' 1 3/2\"", "1", "3/2", "2 1/2\"", "1\" + 3/2\"")
+    );
+    assert_eq!(
+        error("2' 1 3/2"),
+        slip("2' 1 3/2", "1", "3/2", "2 1/2\"", "1\" + 3/2\"")
+    );
+
+    // Whatever the project's units.
+    for units in Units::ALL {
+        assert_eq!(
+            read("1 3/2", units),
+            Err(slip("1 3/2", "1", "3/2", "2 1/2", "1 + 3/2"))
+        );
+    }
+
+    assert_eq!(
+        error("1 3/2").to_string(),
+        "\u{201c}1 3/2\u{201d} has a fraction of one or more after a whole number, which is \
+         usually a slip: for 1 and 3/2 write \u{201c}2 1/2\u{201d}, or \u{201c}1 + 3/2\u{201d}"
+    );
+    assert_eq!(
+        error("2' 1 3/2").to_string(),
+        "\u{201c}2' 1 3/2\u{201d} has a fraction of one or more after a whole number, which is \
+         usually a slip: for 1 and 3/2 write \u{201c}2 1/2\"\u{201d}, or \u{201c}1\" + \
+         3/2\"\u{201d}"
+    );
+
+    // What the message says to type reads, each way as the same amount:
+    // 2 1/2 in = 63,500,000 nm, in an inch project and in a millimetre one.
+    assert_eq!(inches("2 1/2"), 63_500_000);
+    assert_eq!(inches("1 + 3/2"), 63_500_000);
+    for typed in ["2 1/2\"", "1\" + 3/2\"", "2 1/2 in", "1 in + 3/2 in"] {
+        assert_eq!(millimetres(typed), 63_500_000, "{typed}");
+    }
+    // 2 ft is 609,600,000 nm, and with 2 1/2 in, 673,100,000.
+    for typed in ["2' 2 1/2\"", "2' 1\" + 3/2\""] {
+        assert_eq!(millimetres(typed), 673_100_000, "{typed}");
+    }
+
+    // A fraction less than one after a whole number is the usual way to
+    // write a size and reads as before. 1 15/16 in = 31 sixteenths =
+    // 31 x 1,587,500 = 49,212,500 nm.
+    assert_eq!(inches("1 15/16"), 49_212_500);
+    assert_eq!(inches("1 0/2"), 25_400_000);
+    // A fraction over nothing is still refused for that.
+    assert_eq!(
+        error("1 3/0"),
+        EntryError::DivisionByZero("1 3/0".to_owned())
+    );
 }
 
 /// 2 ft 4 1/2 in = 24 + 4 1/2 = 28 1/2 in = 723,900,000 nm.

@@ -149,6 +149,26 @@ pub enum EntryError {
         fraction: String,
     },
 
+    /// A fraction of one or more straight after a whole number: `1 3/2`.
+    /// Read as it stands that is 2 1/2, which nobody writes that way on
+    /// purpose, so it is taken for a slip at the keyboard and the message
+    /// says how to write that amount if it was meant. A fraction of one or
+    /// more that stands alone, as `11/2` or `5/4`, is read.
+    #[error("{}", slip_after_whole(.text, .whole, .fraction, .usual, .sum))]
+    FractionOfOneOrMore {
+        /// What was typed.
+        text: String,
+        /// The whole number, as typed.
+        whole: String,
+        /// The fraction after it, as typed.
+        fraction: String,
+        /// The two together as such an amount is usually written, with the
+        /// unit that was typed after them if there was one: `2 1/2`.
+        usual: String,
+        /// The two together as a sum, with the unit on each: `1 + 3/2`.
+        sum: String,
+    },
+
     /// A hyphen after a number without a space on both sides, where it is
     /// not plainly a minus: `5-3`.
     #[error(
@@ -227,6 +247,21 @@ fn two_readings(text: &str, whole: &str, fraction: &str) -> String {
     )
 }
 
+/// The message for a fraction of one or more after a whole number: that it
+/// looks like a slip, and the two ways to write the amount it would have
+/// been read as.
+fn slip_after_whole(text: &str, whole: &str, fraction: &str, usual: &str, sum: &str) -> String {
+    format!(
+        "{} has a fraction of one or more after a whole number, which is usually a slip: for {} \
+         and {} write {}, or {}",
+        Quoted(text),
+        Escaped(whole),
+        Escaped(fraction),
+        Quoted(usual),
+        Quoted(sum),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +334,13 @@ mod tests {
                 text: text(),
                 whole: text(),
                 fraction: text(),
+            },
+            EntryError::FractionOfOneOrMore {
+                text: text(),
+                whole: text(),
+                fraction: text(),
+                usual: text(),
+                sum: text(),
             },
             EntryError::MinusNeedsSpaces(text()),
             EntryError::LengthTimesLength(text()),

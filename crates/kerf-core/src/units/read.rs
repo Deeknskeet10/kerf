@@ -9,7 +9,9 @@
 //! - **A number**: `28`, `28.5`, `.5`, a fraction `1/2` or `5/4`, or a
 //!   whole number, a space and a fraction, `28 1/2`. A fraction written
 //!   with no spaces is one number: `3 / 1/2` is three divided by a half,
-//!   and `1/2"` is half an inch.
+//!   and `1/2"` is half an inch. The fraction after a whole number is less
+//!   than one: `1 3/2` is refused as a slip, with how to write 2 1/2 if
+//!   that was meant.
 //! - **A unit after a number**, with or without a space: `in`, `inch`,
 //!   `inches` or `"`; `ft`, `foot`, `feet` or `'`; `mm`, `cm` or `m`, in
 //!   capitals or small letters. A number with no unit is in the project's
@@ -104,6 +106,15 @@ enum Value {
     Number(Ratio),
     /// A length, in nanometres.
     Length(Ratio),
+}
+
+/// The largest number that divides both. Neither is nothing where this is
+/// used: `one` is what is left of a division by `other`.
+const fn greatest_common_divisor(mut one: u128, mut other: u128) -> u128 {
+    while other != 0 {
+        (one, other) = (other, one % other);
+    }
+    one
 }
 
 /// Whether a token starts a number.
@@ -270,7 +281,7 @@ impl<'a> Reader<'a> {
     /// A number, with its unit if one follows, and with the inches that
     /// follow feet.
     fn quantity(&mut self) -> Result<Value, EntryError> {
-        let number = self.number()?;
+        let number = self.number("")?;
         let Some(Lexeme {
             token: Token::Unit(unit),
             source,
@@ -309,7 +320,9 @@ impl<'a> Reader<'a> {
             // number follows it.
             return Ok(None);
         }
-        let inches = self.number()?;
+        // With no unit after them these are inches all the same, whatever
+        // the project's units.
+        let inches = self.number("\"")?;
         match self.token() {
             Some(Token::Unit(Unit::Inch)) => self.next += 1,
             Some(Token::Unit(_)) => {
@@ -325,8 +338,12 @@ impl<'a> Reader<'a> {
     }
 
     /// A number: digits, a decimal, a fraction, or a whole number and a
-    /// fraction.
-    fn number(&mut self) -> Result<Ratio, EntryError> {
+    /// fraction of less than one.
+    ///
+    /// `bare` is the unit this number is in if none is typed after it,
+    /// where that is not the project's: the inch mark for the inches after
+    /// feet, and nothing otherwise. It is only used to say what to type.
+    fn number(&mut self, bare: &str) -> Result<Ratio, EntryError> {
         match self.token() {
             Some(Token::Decimal { whole, places }) => {
                 self.next += 1;
@@ -339,16 +356,71 @@ impl<'a> Reader<'a> {
                 self.next += 1;
                 let whole = Ratio::from_decimal(digits, "").ok_or_else(|| self.overflow())?;
                 // `28 1/2`: the space is what makes it one number.
-                if self.peek().is_some_and(|lexeme| lexeme.spaced)
-                    && let Some(fraction) = self.fraction()?
-                {
-                    return whole.plus(fraction).ok_or_else(|| self.overflow());
+                if self.peek().is_some_and(|lexeme| lexeme.spaced) {
+                    if let Some(slip) = self.fraction_of_one_or_more(digits, bare) {
+                        return Err(slip);
+                    }
+                    if let Some(fraction) = self.fraction()? {
+                        return whole.plus(fraction).ok_or_else(|| self.overflow());
+                    }
                 }
                 self.lone_whole = Some(self.next);
                 Ok(whole)
             }
             _ => Err(self.no_number()),
         }
+    }
+
+    /// The refusal for a fraction of one or more that starts at the next
+    /// piece, straight after the whole number `whole`: `1 3/2`. `None` if
+    /// no fraction starts there, if it is less than one, or if it is over
+    /// nothing, which is refused for that.
+    ///
+    /// Read as it stands, `1 3/2` is 2 1/2. Nobody writes that on purpose,
+    /// and a size that is an inch out is wood lost, so it is taken for a
+    /// slip. The message gives the amount in the two ways it can be typed:
+    /// as it is usually written, a whole number and a fraction of less than
+    /// one in lowest terms, and as a sum. A unit typed after the two goes
+    /// with each number in what is offered, since a number with no unit in
+    /// a sum is in the project's units.
+    fn fraction_of_one_or_more(&self, whole: &str, bare: &str) -> Option<EntryError> {
+        let (above, below) = self.fraction_ahead(0)?;
+        // No number has more digits than fit here (`MAX_DIGITS`).
+        let (wholes, over, under) = (
+            whole.parse::<u128>().ok()?,
+            above.parse::<u128>().ok()?,
+            below.parse::<u128>().ok()?,
+        );
+        if under == 0 || over < under {
+            return None;
+        }
+        // 3/2 is 1 and 1/2: the ones join the whole number, and what is
+        // left is brought to lowest terms.
+        let wholes = wholes.checked_add(over / under)?;
+        let left = over % under;
+        let amount = if left == 0 {
+            wholes.to_string()
+        } else {
+            let shared = greatest_common_divisor(left, under);
+            format!("{wholes} {}/{}", left / shared, under / shared)
+        };
+        let unit = match self.ahead(3) {
+            Some(Lexeme {
+                token: Token::Unit(_),
+                source,
+                spaced,
+                ..
+            }) => format!("{}{source}", if spaced { " " } else { "" }),
+            _ => bare.to_owned(),
+        };
+        let fraction = format!("{above}/{below}");
+        Some(EntryError::FractionOfOneOrMore {
+            text: self.text(),
+            usual: format!("{amount}{unit}"),
+            sum: format!("{whole}{unit} + {fraction}{unit}"),
+            whole: whole.to_owned(),
+            fraction,
+        })
     }
 
     /// The fraction that starts at the next piece, if one does, read and
