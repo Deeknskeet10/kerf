@@ -469,8 +469,6 @@ fn a_number_or_a_list_of_the_wrong_kind_in_a_joint_is_refused_with_its_line() {
     let cases = [
         (joined_with("id = 7\n", "id = \"seven\"\n"), 86),
         (joined_with("id = 7\n", "id = 7.5\n"), 86),
-        (joined_with("rules = 3\n", "rules = \"three\"\n"), 80),
-        (joined_with("rules = 3\n", "rules = true\n"), 80),
         (joined_with("parts = [2, 1]\n", "parts = 2\n"), 82),
         (
             joined_with("parts = [2, 1]\n", "parts = [\"2\", \"1\"]\n"),
@@ -483,7 +481,8 @@ fn a_number_or_a_list_of_the_wrong_kind_in_a_joint_is_refused_with_its_line() {
             joined_with("rules = 3\n", "rules = 3\nset = [\"length\"]\n"),
             81,
         ),
-        // The joints are a list of tables.
+        // A second table of joints, after the list of them: TOML itself
+        // refuses a name used for both.
         (joined_with("[[joint]]\nid = 2\n", "[joint]\nid = 2\n"), 77),
     ];
     for (text, expected_line) in cases {
@@ -500,46 +499,142 @@ fn a_number_or_a_list_of_the_wrong_kind_in_a_joint_is_refused_with_its_line() {
         "cannot open the project: line 81, column 7: invalid type: integer `5`, expected a \
          table of settings"
     );
-    // A number below zero.
-    assert_eq!(
-        message(&joined_with("rules = 3\n", "rules = -3\n")),
-        "cannot open the project: line 80, column 9: -3 is below zero, and a number here is 0 \
-         or more"
-    );
     assert_eq!(
         toml_fault(&joined_with("parts = [2, 1]\n", "parts = [2, -1]\n")).0,
         82
     );
 }
 
-/// The number of a kind's rules is a count, and a count is at most
-/// 4,294,967,295: 2^32 - 1. One more does not fit.
+/// What a message says belongs where the number of a joint's rules is.
+const RULES: &str = "a whole number from 1 to 4294967295";
+
+/// The number of a kind's rules starts at 1, and is at most 4,294,967,295:
+/// 2^32 - 1. One more does not fit, and no Kerf wrote rules 0: a kind's
+/// first rules are numbered 1 (ADR 0012). So 0 is refused, and is not read
+/// as whatever rules the kind has now.
 #[test]
-fn rules_past_what_a_count_holds_are_refused() {
+fn rules_outside_1_to_what_a_count_holds_are_refused() {
     let past = joined_with("rules = 4294967295\n", "rules = 4294967296\n");
     assert_eq!(
         fault(&past),
-        Fault::BadCount {
+        Fault::BadRules {
             place: in_a("joint", 88, "rules"),
             found: "4294967296".to_owned(),
         }
     );
     assert_eq!(
         message(&past),
-        "cannot open the project: line 88: `rules` of a [[joint]] is 4294967296, and a count \
-         here is a whole number from 0 to 4294967295"
+        "cannot open the project: line 88: `rules` of a [[joint]] is 4294967296, and a joint's \
+         rules are numbered with a whole number from 1 to 4294967295"
     );
-    // The largest number 64 bits hold, which a part's number may be.
+    let none = joined_with("rules = 3\n", "rules = 0\n");
     assert_eq!(
-        fault(&joined_with(
-            "rules = 4294967295\n",
-            "rules = 18446744073709551615\n"
-        )),
-        Fault::BadCount {
-            place: in_a("joint", 88, "rules"),
-            found: "18446744073709551615".to_owned(),
+        fault(&none),
+        Fault::BadRules {
+            place: in_a("joint", 80, "rules"),
+            found: "0".to_owned(),
         }
     );
+    assert_eq!(
+        message(&none),
+        "cannot open the project: line 80: `rules` of a [[joint]] is 0, and a joint's rules are \
+         numbered with a whole number from 1 to 4294967295"
+    );
+    // Below zero, the largest number 64 bits hold, which a part's number
+    // may be, and numbers past what any number type holds.
+    let fifty_nines = "9".repeat(50);
+    for number in [
+        "-3",
+        "-9223372036854775809",
+        "18446744073709551615",
+        "18446744073709551616",
+        fifty_nines.as_str(),
+    ] {
+        assert_eq!(
+            fault(&joined_with(
+                "rules = 4294967295\n",
+                &format!("rules = {number}\n")
+            )),
+            Fault::BadRules {
+                place: in_a("joint", 88, "rules"),
+                found: number.to_owned(),
+            },
+            "{number}"
+        );
+    }
+    // The first rules and the last read.
+    for (number, rules) in [("1", 1), ("4294967295", u32::MAX)] {
+        let read = from_text(&joined_with("rules = 3\n", &format!("rules = {number}\n"))).unwrap();
+        assert_eq!(read.joint(JointId::new(2)).unwrap().rules, rules);
+    }
+    // A number of the wrong kind is named in plain words.
+    for (written, found) in [
+        ("\"three\"", "the text \"three\""),
+        ("true", "true"),
+        ("3.0", "the number 3.0"),
+    ] {
+        assert_eq!(
+            fault(&joined_with("rules = 3\n", &format!("rules = {written}\n"))),
+            Fault::WrongKind {
+                place: in_a("joint", 80, "rules"),
+                found: found.to_owned(),
+                wanted: RULES,
+            },
+            "{written}"
+        );
+    }
+    assert_eq!(
+        message(&joined_with("rules = 3\n", "rules = \"three\"\n")),
+        "cannot open the project: line 80: `rules` of a [[joint]] is the text \"three\", where a \
+         whole number from 1 to 4294967295 belongs"
+    );
+}
+
+/// The joints are a list of tables, one `[[joint]]` each. A single
+/// `[joint]`, or a `[joint.set]` with no `[[joint]]` before it, makes them
+/// one table instead. That is refused in Kerf's words, with the line and
+/// with what to write.
+#[test]
+fn joints_written_as_one_table_are_refused_with_what_to_write() {
+    let joint = "\n[[joint]]\nid = 1\nkind = \"half-lap\"\nrules = 1\nmeeting = \"cross\"\nparts = \
+                 [2, 1]\nfaces = [\"front\", \"back\"]\n";
+    // The golden text is 49 lines, so the table after a blank line is on
+    // line 51.
+    let single = format!("{}{}", super::GOLDEN, joint.replace("[[joint]]", "[joint]"));
+    assert_eq!(
+        fault(&single),
+        Fault::NotAList {
+            line: 51,
+            list: "joint",
+            found: "a single table",
+        }
+    );
+    assert_eq!(
+        message(&single),
+        "cannot open the project: line 51: `joint` is a single table, and a project's joints are \
+         a list of tables: write [[joint]] for each joint, and its [joint.set] after it"
+    );
+    let set_alone = format!("{}\n[joint.set]\nlength = \"2 in\"\n", super::GOLDEN);
+    assert_eq!(
+        fault(&set_alone),
+        Fault::NotAList {
+            line: 51,
+            list: "joint",
+            found: "a single table",
+        }
+    );
+    // A value of another kind, where the list belongs.
+    let five = super::GOLDEN.replace(
+        "default_species = \"pine\"\n",
+        "default_species = \"pine\"\njoint = 5\n",
+    );
+    assert_eq!(
+        message(&five),
+        "cannot open the project: line 4: `joint` is a whole number, and a project's joints are a \
+         list of tables: write [[joint]] for each joint, and its [joint.set] after it"
+    );
+    // The same text as a list opens.
+    assert!(from_text(&format!("{}{joint}", super::GOLDEN)).is_ok());
 }
 
 /// A misspelt key is refused, not skipped, in a joint as in every other
@@ -786,31 +881,46 @@ fn a_count_that_does_not_fit_is_refused() {
     );
 }
 
-/// Numbers with more digits than any number type holds: each is an error
-/// with a line, and none is a panic.
+/// Numbers with more digits than a number type holds: each is refused in
+/// Kerf's words, with the line and the range a number there takes, and none
+/// is a panic. The TOML reader's own words for these ("u64 value was too
+/// large", "integer number overflowed") say nothing of what to write.
 #[test]
-fn very_long_numbers_in_a_joint_are_refused_and_do_not_panic() {
+fn very_long_numbers_in_a_joint_are_refused_with_their_range() {
     let fifty_nines = "9".repeat(50);
     // One past what 64 bits hold with a sign, one past what they hold
-    // without, and far past both.
+    // without, far past both, and one below what they hold with a sign.
     for number in [
         "9223372036854775808",
         "18446744073709551616",
         fifty_nines.as_str(),
+        "-9223372036854775809",
     ] {
-        for (from, line) in [("fingers = 5\n", 73), ("rules = 3\n", 80)] {
-            let key = from.split(' ').next().unwrap();
-            let text = joined_with(from, &format!("{key} = {number}\n"));
-            let refused = fault(&text);
-            let found_line = match &refused {
-                Fault::Toml { line, .. } => *line,
-                Fault::BadCount { place, .. } => place.line,
-                other => panic!("{key} = {number}: {other:?}"),
-            };
-            assert_eq!(found_line, line, "{key} = {number}: {refused}");
-        }
+        // A count a joint sets, and a rise of a slope.
+        assert_eq!(
+            fault(&joined_with(
+                "fingers = 5\n",
+                &format!("fingers = {number}\n")
+            )),
+            Fault::BadCount {
+                place: in_a("joint", 73, "set.fingers"),
+                found: number.to_owned(),
+            },
+            "{number}"
+        );
+        assert_eq!(
+            fault(&joined_with(
+                "slope = { rise = 1, run = 6 }\n",
+                &format!("slope = {{ rise = {number}, run = 6 }}\n"),
+            )),
+            Fault::BadCount {
+                place: in_a("joint", 75, "set.slope.rise"),
+                found: number.to_owned(),
+            },
+            "{number}"
+        );
         // The number of a joint or of a part may be anything 64 bits hold,
-        // so the first of the three reads: as a joint's number it is one
+        // so the first of the four reads: as a joint's number it is one
         // nobody else has, and as a part's it is one no part has.
         let as_id = joined_with("id = 7\n", &format!("id = {number}\n"));
         let as_part = joined_with("parts = [2, 1]\n", &format!("parts = [2, {number}]\n"));
@@ -824,15 +934,40 @@ fn very_long_numbers_in_a_joint_are_refused_and_do_not_panic() {
                 ModelError::NoSuchPart(PartId::new(9_223_372_036_854_775_808))
             );
         } else {
-            assert_eq!(toml_fault(&as_id).0, 86, "{number}");
-            assert_eq!(toml_fault(&as_part).0, 82, "{number}");
+            assert_eq!(
+                fault(&as_id),
+                Fault::BadNumber {
+                    place: in_a("joint", 86, "id"),
+                    found: number.to_owned(),
+                },
+                "{number}"
+            );
+            assert_eq!(
+                fault(&as_part),
+                Fault::BadNumber {
+                    place: in_a("joint", 82, "parts"),
+                    found: number.to_owned(),
+                },
+                "{number}"
+            );
         }
-        let text = joined_with(
-            "slope = { rise = 1, run = 6 }\n",
-            &format!("slope = {{ rise = {number}, run = 6 }}\n"),
-        );
-        assert_eq!(toml_fault(&text).0, 75, "{number}");
     }
+    assert_eq!(
+        message(&joined_with(
+            "fingers = 5\n",
+            "fingers = 18446744073709551616\n"
+        )),
+        "cannot open the project: line 73: `set.fingers` of a [[joint]] is 18446744073709551616, \
+         and a count here is a whole number from 0 to 4294967295"
+    );
+    assert_eq!(
+        message(&joined_with(
+            "parts = [2, 1]\n",
+            "parts = [2, 18446744073709551616]\n"
+        )),
+        "cannot open the project: line 82: `parts` of a [[joint]] is 18446744073709551616, and a \
+         number here is a whole number from 0 to 18446744073709551615"
+    );
 }
 
 /// Text in a setting is a length, in the exact form lengths have anywhere
@@ -1262,14 +1397,16 @@ fn a_joint_that_cannot_fit_still_opens() {
         opened.joint(JointId::new(7)).unwrap().meeting.arrangement(),
         Arrangement::Splice
     );
-    // A kind of nothing but signs, with rules numbered 0.
+    // A kind of nothing but signs, with rules numbered past any a kind has.
+    // (Rules numbered 0 are no joint at all, and are refused:
+    // `rules_outside_1_to_what_a_count_holds_are_refused`.)
     let text = joined_with(
         "kind = \"half-lap\"\nrules = 3\n",
-        "kind = \"?!\"\nrules = 0\n",
+        "kind = \"?!\"\nrules = 9000\n",
     );
     let opened = from_text(&text).unwrap();
     let joint = opened.joint(JointId::new(2)).unwrap();
-    assert_eq!((joint.kind.as_str(), joint.rules), ("?!", 0));
+    assert_eq!((joint.kind.as_str(), joint.rules), ("?!", 9000));
 }
 
 // ---------------------------------------------------------------------------

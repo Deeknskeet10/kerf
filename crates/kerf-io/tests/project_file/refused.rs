@@ -643,7 +643,6 @@ fn a_table_or_a_number_of_the_wrong_kind_is_refused_with_its_line() {
             ),
             49,
         ),
-        (golden_with("[[layer]]", "[layer]"), 23),
     ];
     for (text, expected_line) in cases {
         let (line, message) = toml_fault(&text);
@@ -662,17 +661,105 @@ fn a_table_or_a_number_of_the_wrong_kind_is_refused_with_its_line() {
     );
 }
 
+/// The species, the stock, the layers and the parts are lists of tables,
+/// one `[[part]]` each. A single `[part]` makes the parts one table, which
+/// the TOML reader would refuse in its own words ("invalid type: map,
+/// expected a sequence"). It is refused in Kerf's, with what to write.
+#[test]
+fn a_list_written_as_one_table_is_refused_with_what_to_write() {
+    let layer = golden_with("[[layer]]", "[layer]");
+    assert_eq!(
+        fault(&layer),
+        Fault::NotAList {
+            line: 23,
+            list: "layer",
+            found: "a single table",
+        }
+    );
+    assert_eq!(
+        message(&layer),
+        "cannot open the project: line 23: `layer` is a single table, and a project's layers are \
+         a list of tables: write [[layer]] for each layer"
+    );
+    assert_eq!(
+        message(&golden_with("[[species]]", "[species]")),
+        "cannot open the project: line 5: `species` is a single table, and a project's species \
+         are a list of tables: write [[species]] for each species"
+    );
+    assert_eq!(
+        message(&golden_with("[[stock]]", "[stock]")),
+        "cannot open the project: line 11: `stock` is a single table, and a project's kinds of \
+         stock are a list of tables: write [[stock]] for each kind of stock"
+    );
+    // A file with one part, the Leg, written as a single table.
+    let rail = GOLDEN.find("\n[[part]]\nid = 2").unwrap();
+    let leg = GOLDEN[..=rail].replace("[[part]]", "[part]");
+    assert_eq!(
+        message(&leg),
+        "cannot open the project: line 29: `part` is a single table, and a project's parts are a \
+         list of tables: write [[part]] for each part"
+    );
+    // A value of another kind where the list belongs, in the file with no
+    // parts.
+    let parts = GOLDEN.find("\n[[part]]").unwrap();
+    assert_eq!(
+        fault(&GOLDEN[..=parts].replace(
+            "default_species = \"pine\"\n",
+            "default_species = \"pine\"\npart = \"Leg\"\n"
+        )),
+        Fault::NotAList {
+            line: 4,
+            list: "part",
+            found: "text",
+        }
+    );
+}
+
 /// Numbers with more digits than any number type holds: each is an error
 /// with a line, and none is a panic.
 #[test]
 fn very_long_numbers_are_refused_and_do_not_panic() {
     let fifty_nines = "9".repeat(50);
     // A part's number one past what 64 bits hold (2^64 is
-    // 18,446,744,073,709,551,616), and far past.
+    // 18,446,744,073,709,551,616), and far past, refused with the range a
+    // number there takes. So are a part's layer and a layer's number.
     for number in ["18446744073709551616", fifty_nines.as_str()] {
         let text = golden_with("id = 2\n", &format!("id = {number}\n"));
-        assert_eq!(toml_fault(&text).0, 40, "{number}");
+        assert_eq!(
+            fault(&text),
+            Fault::BadNumber {
+                place: in_a("part", 40, "id"),
+                found: number.to_owned(),
+            }
+        );
+        let text = golden_with(
+            "layer = 1\nlength = \"724 mm\"",
+            &format!("layer = {number}\nlength = \"724 mm\""),
+        );
+        assert_eq!(
+            fault(&text),
+            Fault::BadNumber {
+                place: in_a("part", 44, "layer"),
+                found: number.to_owned(),
+            }
+        );
+        let text = golden_with(
+            "id = 1\nname = \"Frame\"",
+            &format!("id = {number}\nname = \"Frame\""),
+        );
+        assert_eq!(
+            fault(&text),
+            Fault::BadNumber {
+                place: in_a("layer", 24, "id"),
+                found: number.to_owned(),
+            }
+        );
     }
+    assert_eq!(
+        message(&golden_with("id = 2\n", "id = 18446744073709551616\n")),
+        "cannot open the project: line 40: `id` of a [[part]] is 18446744073709551616, and a \
+         number here is a whole number from 0 to 18446744073709551615"
+    );
     // Such a number where a name belongs.
     let text = golden_with("name = \"Leg\"\n", &format!("name = {fifty_nines}\n"));
     assert_eq!(toml_fault(&text).0, 31);

@@ -1206,7 +1206,8 @@ impl Dice {
             joints.push(Joint {
                 id: JointId::new(self.number(&mut numbers)),
                 kind: self.name(),
-                rules: self.count(),
+                // A kind's rules are numbered from 1.
+                rules: self.count().max(1),
                 meeting: self.meeting(one, other),
                 settings,
             });

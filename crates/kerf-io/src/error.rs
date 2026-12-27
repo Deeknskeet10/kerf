@@ -352,6 +352,46 @@ pub enum Fault {
         found: String,
     },
 
+    /// The number of a joint's rules is 0, or past what a count holds. A
+    /// kind's first rules are numbered 1, and no Kerf wrote rules 0.
+    #[error(
+        "{place} is {found}, and a joint's rules are numbered with a whole number from 1 to {}",
+        u32::MAX
+    )]
+    BadRules {
+        /// The value.
+        place: Place,
+        /// The number the file holds there.
+        found: String,
+    },
+
+    /// The number of a part, a layer or a joint, or of a part a joint
+    /// names, is below zero or past what 64 bits hold. The TOML reader's own
+    /// words for this say nothing of what to write.
+    #[error(
+        "{place} is {found}, and a number here is a whole number from 0 to {}",
+        u64::MAX
+    )]
+    BadNumber {
+        /// The value.
+        place: Place,
+        /// The number the file holds there.
+        found: String,
+    },
+
+    /// One of the file's lists of tables, such as the parts, is written as
+    /// something else: `[part]` where `[[part]]` is meant, a `[joint.set]`
+    /// with no `[[joint]]` before it, or a plain value.
+    #[error("line {line}: `{list}` is {found}, and {}", list_of_tables(.list))]
+    NotAList {
+        /// The line the list's key is on, counted from 1.
+        line: usize,
+        /// The list's key: `part`.
+        list: &'static str,
+        /// What the file holds there, in words: `a single table`.
+        found: &'static str,
+    },
+
     /// Text in a joint's setting is not a length. Text there is always a
     /// length: a value says what it is by its form, so that a joint of a
     /// kind this Kerf does not know still reads, and a choice is a small
@@ -426,6 +466,19 @@ fn missing(place: &Place) -> String {
         ),
         None => format!("there is no `{}` line", place.key),
     }
+}
+
+/// What one of the file's lists of tables is, and how to write it.
+fn list_of_tables(list: &str) -> String {
+    let (things, each, after) = match list {
+        "species" => ("species", "species", ""),
+        "stock" => ("kinds of stock", "kind of stock", ""),
+        "layer" => ("layers", "layer", ""),
+        "part" => ("parts", "part", ""),
+        "joint" => ("joints", "joint", ", and its [joint.set] after it"),
+        _ => ("tables", "one", ""),
+    };
+    format!("a project's {things} are a list of tables: write [[{list}]] for each {each}{after}")
 }
 
 /// A short list of words for a message: `"a", "b" or "c"`.

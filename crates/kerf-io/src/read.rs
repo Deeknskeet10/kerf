@@ -72,6 +72,7 @@ fn document(text: &str) -> Result<Document, Fault> {
     let file = DeTable::parse(text).map_err(|error| source.toml(&error, 0))?;
     let written_in = format_of(&file, &source)?;
     let file = up_to_date(file, written_in, &STEPS, &source)?;
+    lists_and_numbers(file.get_ref(), &source)?;
     let raw =
         RawFile::deserialize(Deserializer::from(file)).map_err(|error| source.toml(&error, 0))?;
     let (contents, joints) = contents(raw, &source)?;
@@ -272,6 +273,149 @@ fn up_to_date<'text>(
 }
 
 // ---------------------------------------------------------------------------
+// What the layout below would refuse in the TOML reader's words
+// ---------------------------------------------------------------------------
+
+/// The keys of the file's lists of tables, one `[[part]]` each.
+const LISTS: [&str; 5] = ["species", "stock", "layer", "part", "joint"];
+
+/// The keys whose values are the numbers of parts, layers and joints, in
+/// each list: whole numbers from 0 to what 64 bits hold.
+const NUMBERS: [(&str, &[&str]); 3] = [
+    ("layer", &["id"]),
+    ("part", &["id", "layer"]),
+    ("joint", &["id", "parts"]),
+];
+
+/// Refuses, in Kerf's words, two faults that the layout below would refuse
+/// in the TOML reader's: a list of tables written as something else ("invalid
+/// type: map, expected a sequence"), and a whole number too long for the
+/// kind of number that belongs where it is ("u64 value was too large",
+/// "integer number overflowed", "… as i128, expected any valid TOML value").
+///
+/// The TOML reader keeps a whole number as its text until it is asked for
+/// it, so a number of any length can be looked at here. A number that 64
+/// bits hold with a sign is left for the layout to read, and so is any
+/// value that is not a whole number at all: what is wrong with those is
+/// said where they are read, as before. Only the places that take a whole
+/// number are looked at: the numbers of parts, layers and joints, a joint's
+/// `rules`, and what a joint sets.
+fn lists_and_numbers(file: &DeTable<'_>, source: &Source<'_>) -> Result<(), Fault> {
+    for (key, value) in file {
+        let Some(&list) = LISTS.iter().find(|list| **list == key.get_ref().as_ref()) else {
+            continue;
+        };
+        let DeValue::Array(tables) = value.get_ref() else {
+            return Err(Fault::NotAList {
+                line: source.line(key.span().start),
+                list,
+                found: match value.get_ref() {
+                    DeValue::Table(_) => "a single table",
+                    other => kind_of(other),
+                },
+            });
+        };
+        let numbers = NUMBERS
+            .iter()
+            .find(|(of, _)| *of == list)
+            .map_or(&[][..], |(_, keys)| *keys);
+        for table in tables.iter() {
+            let DeValue::Table(table) = table.get_ref() else {
+                continue;
+            };
+            numbers_in(table, list, numbers, source)?;
+        }
+    }
+    Ok(())
+}
+
+/// The whole numbers of one table of a list, as [`lists_and_numbers`]
+/// says.
+fn numbers_in(
+    table: &DeTable<'_>,
+    list: &'static str,
+    numbers: &[&'static str],
+    source: &Source<'_>,
+) -> Result<(), Fault> {
+    let place = |key: Cow<'static, str>, offset: usize| Place {
+        line: source.line(offset),
+        list: Some(list),
+        key,
+    };
+    for (key, value) in table {
+        let name = key.get_ref().as_ref();
+        let offset = value.span().start;
+        if let Some(&number) = numbers.iter().find(|number| **number == name) {
+            // A number, or a list of them such as a joint's `parts`.
+            let mut each = vec![value];
+            if let DeValue::Array(values) = value.get_ref() {
+                each = values.iter().collect();
+            }
+            for value in each {
+                if let Some(found) = past(value.get_ref(), u64::try_from) {
+                    return Err(Fault::BadNumber {
+                        place: place(number.into(), offset),
+                        found,
+                    });
+                }
+            }
+        } else if list == "joint" && name == "rules" {
+            if let Some(found) = past(value.get_ref(), i64::try_from) {
+                return Err(Fault::BadRules {
+                    place: place("rules".into(), offset),
+                    found,
+                });
+            }
+        } else if list == "joint" && name == "set" {
+            let DeValue::Table(settings) = value.get_ref() else {
+                continue;
+            };
+            for (key, value) in settings {
+                let setting = format!("set.{}", written_key(&short(key.get_ref())));
+                let offset = value.span().start;
+                if let Some(found) = past(value.get_ref(), i64::try_from) {
+                    return Err(Fault::BadCount {
+                        place: place(setting.into(), offset),
+                        found,
+                    });
+                }
+                // The rise and the run of a slope.
+                if let DeValue::Table(slope) = value.get_ref() {
+                    for (inner, value) in slope {
+                        let inner = inner.get_ref().as_ref();
+                        if !matches!(inner, "rise" | "run") {
+                            continue;
+                        }
+                        if let Some(found) = past(value.get_ref(), i64::try_from) {
+                            return Err(Fault::BadCount {
+                                place: place(format!("{setting}.{inner}").into(), offset),
+                                found,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The text of `value` if it is a whole number that neither 64 bits with a
+/// sign nor `fits` hold, and `None` for any other value. A number that 64
+/// bits hold with a sign is the layout's to read, below zero or not.
+fn past<T>(
+    value: &DeValue<'_>,
+    fits: fn(i128) -> Result<T, std::num::TryFromIntError>,
+) -> Option<String> {
+    let DeValue::Integer(number) = value else {
+        return None;
+    };
+    let read = i128::from_str_radix(number.as_str(), number.radix()).ok();
+    let held = read.is_some_and(|read| i64::try_from(read).is_ok() || fits(read).is_ok());
+    (!held).then(|| short(&number.to_string()))
+}
+
+// ---------------------------------------------------------------------------
 // The layout of the file
 // ---------------------------------------------------------------------------
 
@@ -376,7 +520,9 @@ struct RawTurn {
 struct RawJoint {
     id: Option<Spanned<Number>>,
     kind: Option<Leaf>,
-    rules: Option<Spanned<Number>>,
+    /// A whole number from 1, read by [`Entry::rules`] so that 0 and a
+    /// number below it are refused with the range.
+    rules: Option<Leaf>,
     meeting: Option<Leaf>,
     /// The numbers of the two parts. How many there are is counted by
     /// [`joint`], so that a list of one or of three is refused in Kerf's
@@ -425,8 +571,7 @@ impl<'de> Deserialize<'de> for RawSettings {
     }
 }
 
-/// The number of a part, a layer or a joint, or of a kind's rules: a whole
-/// number, 0 or more.
+/// The number of a part, a layer or a joint: a whole number, 0 or more.
 ///
 /// It has a reader of its own because a part's number may be anything 64
 /// bits hold, and the TOML reader's own value type stops at half of that.
@@ -472,6 +617,9 @@ const TEXT: &str = "text in double quotes";
 
 /// What a message says belongs where a word from a short list is.
 const WORD: &str = "a word in double quotes";
+
+/// What a message says belongs where the number of a joint's rules is.
+const RULES: &str = "a whole number from 1 to 4294967295";
 
 /// What a message says belongs where a length is.
 const LENGTH: &str = "a length in double quotes such as \"28 1/2 in\"";
@@ -649,7 +797,7 @@ fn joint(raw: Spanned<RawJoint>, source: &Source<'_>) -> Result<(Joint, JointAt)
     let raw = raw.into_inner();
     let id = JointId::new(entry.number("id", raw.id)?);
     let kind = entry.text("kind", raw.kind, TEXT)?.0;
-    let rules = entry.count("rules", raw.rules)?;
+    let rules = entry.rules(raw.rules)?;
     let arrangement = entry.word("meeting", raw.meeting, Arrangement::from_word, MEETINGS)?;
 
     let (parts, place) = entry.required("parts", raw.parts)?;
@@ -982,14 +1130,26 @@ impl<'a> Entry<'a> {
             .collect()
     }
 
-    /// A count: a whole number that 32 bits hold, as the number of a
-    /// kind's rules is.
-    fn count(&self, key: &'static str, number: Option<Spanned<Number>>) -> Result<u32, Fault> {
-        let (Number(number), place) = self.required(key, number)?;
-        u32::try_from(number).map_err(|_| Fault::BadCount {
-            place,
-            found: number.to_string(),
-        })
+    /// The number of a kind's rules that a joint was made under: a whole
+    /// number from 1 that 32 bits hold. A kind's first rules are numbered
+    /// 1, and no Kerf wrote 0, so 0 is refused and not read as the kind's
+    /// rules of today. A number too long for 64 bits is refused before this
+    /// ([`lists_and_numbers`]).
+    fn rules(&self, leaf: Option<Leaf>) -> Result<u32, Fault> {
+        match self.required("rules", leaf)? {
+            (Value::Integer(number), place) => u32::try_from(number)
+                .ok()
+                .filter(|rules| *rules >= 1)
+                .ok_or_else(|| Fault::BadRules {
+                    place,
+                    found: number.to_string(),
+                }),
+            (other, place) => Err(Fault::WrongKind {
+                place,
+                found: described(&other),
+                wanted: RULES,
+            }),
+        }
     }
 
     /// The faces of a joint's two members, by their names.
