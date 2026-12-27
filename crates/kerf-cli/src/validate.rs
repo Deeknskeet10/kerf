@@ -1000,12 +1000,53 @@ mod tests {
             report(&document).warnings,
             [
                 "joint 1 (mortise-and-tenon) between part 1 \"Rail\" and part 2 \"Post\": The \
-                 tenon goes 1\" into Post, less than five times its thickness (2 1/2\"). A \
-                 longer tenon holds better."
+                 tenon goes 1\" into Post, less than five times its thickness: a tenon up to 2 \
+                 1/2\" fits here and holds better."
             ]
         );
         // With its defaults the same joint has nothing to say.
         assert!(report(&rail_into_post(Vec::new())).warnings.is_empty());
+    }
+
+    /// What a kind says of a joint that fits is a warning where the kind
+    /// calls it a warning and a note where it calls it a note, over every
+    /// case of every kind. A note is not held against the project: a
+    /// miter's advice to plan a spline must not fail `--strict`.
+    #[test]
+    fn a_note_of_a_joint_is_a_note_and_not_a_warning() {
+        let registry = Registry::builtin();
+        let mut notes = 0;
+        for kind in registry.kinds() {
+            for case in kind.cases() {
+                let document = &case.document;
+                let derived = derive(document, &registry);
+                let worked = &derived.joints[&document.joints()[0].id];
+                let said = |level: Level| -> Vec<String> {
+                    worked
+                        .findings
+                        .iter()
+                        .filter(|finding| finding.level == level)
+                        .map(|finding| finding.says.show(document))
+                        .collect()
+                };
+                let found = report(document);
+                let among = |lines: &[String], words: &str| {
+                    lines
+                        .iter()
+                        .any(|line| line.starts_with("joint ") && line.ends_with(words))
+                };
+                for words in said(Level::Note) {
+                    notes += 1;
+                    assert!(among(&found.notes, &words), "{}: {words}", case.name);
+                    assert!(!among(&found.warnings, &words), "{}: {words}", case.name);
+                }
+                for words in said(Level::Warning) {
+                    assert!(among(&found.warnings, &words), "{}: {words}", case.name);
+                    assert!(!among(&found.notes, &words), "{}: {words}", case.name);
+                }
+            }
+        }
+        assert!(notes > 0, "no case of any kind has a note to try this on");
     }
 
     /// Two rails into one post from two of its sides, at the same height and
