@@ -25,6 +25,7 @@ impl Registry {
         Self::of(vec![
             Box::new(crate::Butt),
             Box::new(crate::Rabbet),
+            Box::new(crate::Dado),
             Box::new(crate::MortiseAndTenon),
         ])
     }

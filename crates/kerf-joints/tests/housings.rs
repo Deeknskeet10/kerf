@@ -39,10 +39,12 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kerf_core::{Document, Length, PartId, Point3, Setting, Sizing, Stock};
+use kerf_core::{Document, Face, Length, PartId, Point3, Setting, Sizing, Stock, Value};
 use kerf_geom::{Cuboid, Solid, Volume, box_volume, measure, part_blank};
 use kerf_joints::made_up::{self, STANDING, inches_64, lying, part, part_at, plus, put_at, stock};
-use kerf_joints::{Derived, JointKind, JointState, Rabbet, Registry, derive};
+use kerf_joints::{
+    Dado, Deed, Derived, JointKind, JointState, Level, Rabbet, Registry, Step, derive,
+};
 
 const MEETS: PartId = PartId::new(1);
 const RECEIVES: PartId = PartId::new(2);
@@ -205,5 +207,86 @@ fn a_rabbet_along_a_side_grows_the_panel_only_as_far_as_its_stock() {
         why.show(&document),
         "Panel would have to be 1/4\" wider than its stock gives to take this joint. Make \
          Panel smaller by that much, or the joint shallower."
+    );
+}
+
+/// A third of the side's 3/4 in is 1/4 in, on the 1/16 in grid. The shelf
+/// grows 1/4 in at its bottom end and keeps it all: the housed end, x
+/// and y across the shelf, z from -1/4 in to 0. In the side's frame the
+/// shelf's upper face at 24 in and its lower at 23 1/4 in (590,550,000 nm)
+/// bound the dado along z; across the side's width it runs out through
+/// both edges and reaches 1/64 in past each; along y it runs from 3/8 -
+/// 1/4 = 1/8 in (3,175,000) to the front face, and 1/64 in past it.
+///
+/// The side loses 11 1/4 x 1/4 x 3/4 = 2.109375 in3, the shelf nothing:
+/// its blank is its box grown 1/4 in, and it keeps all of that.
+#[test]
+fn a_shelf_takes_a_dado_a_third_of_the_side_deep() {
+    let document = shelf(&Dado, 1536, Vec::new());
+    let derived = worked(&document);
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits);
+    assert!(joint.findings.is_empty(), "{:?}", joint.findings);
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.length("depth"), Some(inches_64(16)));
+
+    let shelf = &derived.parts[&MEETS];
+    assert_eq!(shelf.growth, [(Face::Bottom, inches_64(16))]);
+    assert_eq!(shelf.blank.length, inches_64(1296));
+    assert_eq!(shelf.features[0].deed, Deed::Kept);
+    assert_eq!(shelf.features[0].piece.label, "housed end");
+    assert_eq!(
+        shelf.features[0].piece.solid,
+        cuboid(
+            [-142_875_000, -9_525_000, -6_350_000],
+            [142_875_000, 9_525_000, 0]
+        )
+    );
+    let side = &derived.parts[&RECEIVES];
+    assert_eq!(side.features[0].deed, Deed::Removed);
+    assert_eq!(side.features[0].piece.label, "dado");
+    assert_eq!(
+        side.features[0].piece.solid,
+        cuboid(
+            [-142_875_000 - 396_875, 3_175_000, 590_550_000],
+            [142_875_000 + 396_875, 9_525_000 + 396_875, 609_600_000]
+        )
+    );
+    assert_eq!(
+        removed(&derived, RECEIVES) * 1_000_000,
+        2_109_375 * CUBIC_INCH
+    );
+    assert_eq!(removed(&derived, MEETS), 0);
+    assert!(
+        removed_on_the_mesh(&derived, RECEIVES).equals(Volume::from_mm3(2.109_375 * 16_387.064))
+    );
+    let result = joint.result.as_ref().unwrap();
+    assert_eq!(
+        result.steps,
+        [Step {
+            moves: 0,
+            along: Face::Top.outward(),
+            travel: inches_64(16),
+        }]
+    );
+}
+
+/// A dado set past half the side warns, with the sizes: 1/2 in of 3/4 in.
+#[test]
+fn a_deep_dado_is_warned_about() {
+    let document = shelf(
+        &Dado,
+        1536,
+        vec![Setting::new("depth", Value::Length(inches_64(32)))],
+    );
+    let derived = worked(&document);
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits);
+    assert_eq!(joint.findings.len(), 1);
+    assert_eq!(joint.findings[0].level, Level::Warning);
+    assert_eq!(
+        joint.findings[0].says.show(&document),
+        "The dado is 1/2\" deep in Side, which is 3/4\" thick there. A dado deeper than half \
+         the part it is cut in weakens that part."
     );
 }

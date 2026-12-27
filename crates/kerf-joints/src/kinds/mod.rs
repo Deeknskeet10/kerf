@@ -10,6 +10,7 @@
 //! whole, so it needs no line for a new kind.
 
 mod butt;
+mod dado;
 mod housing;
 mod mortise_and_tenon;
 mod rabbet;
@@ -18,6 +19,7 @@ mod rabbet;
 /// module whole.
 pub mod named {
     pub use super::butt::Butt;
+    pub use super::dado::Dado;
     pub use super::mortise_and_tenon::MortiseAndTenon;
     pub use super::rabbet::Rabbet;
 }
