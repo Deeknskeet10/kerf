@@ -74,7 +74,16 @@ pub fn joint_shot(
             why: "it holds no joint".to_owned(),
         });
     };
-    let worked = &derived.joints[&joint.id];
+    // `derive` works out every joint of the document it is given, so the
+    // case's first joint is there; were it not, the case is refused as one
+    // that did not work out, and nothing panics.
+    let Some(worked) = derived.joints.get(&joint.id) else {
+        return Err(CliError::CaseDoesNotFit {
+            key: key.to_owned(),
+            number: case,
+            why: "its joint was not worked out".to_owned(),
+        });
+    };
     let result = match (&worked.state, &worked.result) {
         (JointState::Fits, Some(result)) => result,
         (JointState::DoesNotFit(why), _) => {
@@ -103,14 +112,22 @@ pub fn joint_shot(
                 continue;
             };
             let way = stance.direction(step.along);
-            let by = step.travel.nm().saturating_add(apart.nm());
-            let offset = Point3::default().with(
-                way.axis,
-                Length::from_nm(if way.positive { by } else { -by }),
-            );
+            let by = step
+                .travel
+                .nm()
+                .checked_add(apart.nm())
+                .and_then(|by| {
+                    if way.positive {
+                        Some(by)
+                    } else {
+                        by.checked_neg()
+                    }
+                })
+                .ok_or(CliError::TooFarApart)?;
+            let offset = Point3::default().with(way.axis, Length::from_nm(by));
             moved[step.moves & 1] = moved[step.moves & 1]
                 .checked_add(offset)
-                .ok_or(CliError::TooLong)?;
+                .ok_or(CliError::TooFarApart)?;
         }
     }
 
@@ -124,11 +141,18 @@ pub fn joint_shot(
             reach = reach.max(size.width.nm()).max(size.thickness.nm());
         }
     }
-    let pulled = moved
-        .iter()
-        .map(|by| by.x.nm().abs() + by.y.nm().abs() + by.z.nm().abs())
-        .max()
-        .unwrap_or(0);
+    let mut pulled = 0_i64;
+    for by in &moved {
+        let mut far = 0_i64;
+        for along in [by.x, by.y, by.z] {
+            far = along
+                .nm()
+                .checked_abs()
+                .and_then(|along| far.checked_add(along))
+                .ok_or(CliError::TooFarApart)?;
+        }
+        pulled = pulled.max(far);
+    }
     let reach = reach.saturating_mul(2).saturating_add(pulled);
     let mut framed: Option<Extent> = None;
 
@@ -142,7 +166,7 @@ pub fn joint_shot(
         placement.origin = placement
             .origin
             .checked_add(moved[place])
-            .ok_or(CliError::TooLong)?;
+            .ok_or(CliError::TooFarApart)?;
         if let (Some(own), Some(stance)) = (shaped.solid.bounds(), Stance::of(&placement))
             && let Some(world) = stance.extent(own)
         {

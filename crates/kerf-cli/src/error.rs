@@ -103,6 +103,10 @@ pub enum CliError {
     /// `joint-shot --apart` is less than nothing.
     #[error("--apart cannot be less than nothing")]
     BackwardsApart,
+    /// `joint-shot --apart` is so far that where the parts would stand, or
+    /// how far they would be from each other, does not fit in a length.
+    #[error("--apart is too far: the parts would be pulled further than Kerf can hold")]
+    TooFarApart,
     /// The made-up project `timings` builds could not be built: a fault in
     /// this program, said in the words of whatever refused it.
     #[error("the made-up project for the timings cannot be built: {0}")]
@@ -222,6 +226,10 @@ mod tests {
         assert_eq!(
             CliError::BackwardsApart.to_string(),
             "--apart cannot be less than nothing"
+        );
+        assert_eq!(
+            CliError::TooFarApart.to_string(),
+            "--apart is too far: the parts would be pulled further than Kerf can hold"
         );
     }
 

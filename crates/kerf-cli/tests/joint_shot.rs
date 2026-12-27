@@ -122,6 +122,14 @@ fn what_is_not_there_is_refused_in_one_line() {
         (vec!["butt", "--case", "99"], 1, "has cases 1 to "),
         (vec!["butt", "--case", "0"], 1, "there is no case 0"),
         (vec!["butt", "--apart", "-1 in"], 2, "is not a number"),
+        // 9,223,372,036,854 mm is 9,223,372,036,854,000,000 nm, 775,807 nm
+        // short of the most Kerf holds, 2^63 - 1 nm. A tenon's travel is far
+        // more than 0.78 mm, so the rail cannot be pulled that far.
+        (
+            vec!["mortise-and-tenon", "--apart", "9223372036854 mm"],
+            1,
+            "--apart is too far: the parts would be pulled further than Kerf can hold",
+        ),
     ] {
         let output = kerf_cli(&arguments, &out);
         let complained = String::from_utf8(output.stderr).unwrap();
