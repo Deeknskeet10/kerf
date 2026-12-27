@@ -1,0 +1,427 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! From a document to its finished parts (`docs/adr/0013-what-a-joint-does-to-a-part.md`).
+//!
+//! Each joint is worked out from the stored boxes of its two parts and
+//! from nothing another joint did. Then each part grows at each face by
+//! the most any of its joints asks there, where its stock can give it, and
+//! its finished solid is its stored box with everything its joints keep,
+//! less everything they remove. All of it is exact: no kernel and no
+//! float.
+
+use std::collections::BTreeMap;
+
+use kerf_core::{
+    Document, Face, Joint, JointId, Length, Part, PartId, PartSize, Side, Sizing, Value, size_notes,
+};
+use kerf_geom::{Solid, Stance, middle, part_blank};
+
+use crate::boxes::{halfway, middle as box_middle};
+use crate::{
+    Deed, Derived, Feature, Finding, JointKind, JointResult, JointState, Level, ParamKind,
+    Registry, Says, Shaped, Site, Worked, says,
+};
+
+/// Works out every joint and every part of `document` with the kinds of
+/// `registry`.
+///
+/// A joint whose kind is not known, whose rules are newer than its kind's,
+/// whose parts do not stand the way it says, that has a value `Wrong`, or
+/// that its kind cannot cut, does not fit: it cuts nothing, grows nothing,
+/// and both its parts are `unsure`. So does every joint that would grow a
+/// part wider or thicker than its stock gives.
+#[must_use]
+pub fn derive(document: &Document, registry: &Registry) -> Derived {
+    let mut joints: BTreeMap<JointId, Worked> = document
+        .joints()
+        .iter()
+        .map(|joint| (joint.id, work_one(document, registry, joint)))
+        .collect();
+    refuse_growth_past_stock(document, &mut joints);
+
+    let mut parts = BTreeMap::new();
+    for part in document.parts() {
+        if let Some(shaped) = shape(document, part, &joints) {
+            parts.insert(part.id, shaped);
+        }
+    }
+    Derived { parts, joints }
+}
+
+/// One joint, worked out alone.
+fn work_one(document: &Document, registry: &Registry, joint: &Joint) -> Worked {
+    let site = Site::of(document, &joint.meeting);
+    let at = site.as_ref().map_or_else(
+        |_| between(document, joint),
+        |site| where_they_meet(document, site),
+    );
+    let refused = |says: Says, values: Option<_>, findings: Vec<Finding>| Worked {
+        state: JointState::DoesNotFit(says),
+        values,
+        findings,
+        result: None,
+        at,
+    };
+    let Some(kind) = registry.kind(&joint.kind) else {
+        return refused(
+            says![
+                "This Kerf does not know the joint \"",
+                joint.kind.clone(),
+                "\". It may have been made by a newer Kerf. It is kept as it is and cuts nothing."
+            ],
+            None,
+            Vec::new(),
+        );
+    };
+    if joint.rules > kind.rules() {
+        return refused(
+            says![
+                "This ",
+                kind.name().to_lowercase(),
+                " was made by a newer Kerf, whose rules this one does not have. It is kept as \
+                 it is and cuts nothing."
+            ],
+            None,
+            Vec::new(),
+        );
+    }
+    let site = match site {
+        Ok(site) => site,
+        Err(why) => return refused(why, None, Vec::new()),
+    };
+    if let Err(why) = kind.accepts(&site) {
+        return refused(why, None, Vec::new());
+    }
+    let mut findings = setting_findings(kind, joint);
+    let values = kind.resolve(&site, joint);
+    findings.extend(kind.check(&site, &values));
+    if let Some(wrong) = findings
+        .iter()
+        .find(|finding| finding.level == Level::Wrong)
+    {
+        let says = wrong.says.clone();
+        return refused(says, Some(values), findings);
+    }
+    match kind.cut(&site, &values).and_then(sound) {
+        Ok(result) => Worked {
+            state: JointState::Fits,
+            values: Some(values),
+            findings,
+            result: Some(result),
+            at,
+        },
+        Err(why) => refused(why, Some(values), findings),
+    }
+}
+
+/// What is wrong with the settings a joint holds, whatever its kind works
+/// out: a key the kind does not have, and a value of the wrong sort.
+fn setting_findings(kind: &dyn JointKind, joint: &Joint) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for setting in &joint.settings {
+        let Some(param) = kind.params().iter().find(|param| param.key == setting.key) else {
+            findings.push(Finding {
+                level: Level::Warning,
+                says: says![
+                    "This joint holds a setting \"",
+                    setting.key.clone(),
+                    "\" that a ",
+                    kind.name().to_lowercase(),
+                    " does not have. It does nothing."
+                ],
+                about: "",
+            });
+            continue;
+        };
+        let (fits, sort) = match (param.kind, &setting.value) {
+            (ParamKind::Length, Value::Length(_))
+            | (ParamKind::Count, Value::Count(_))
+            | (ParamKind::Toggle, Value::Toggle(_))
+            | (ParamKind::Slope, Value::Slope { .. }) => (true, ""),
+            (ParamKind::Choice(choices), Value::Choice(choice)) => (
+                choices.iter().any(|offered| offered.key == choice),
+                "one of the choices listed",
+            ),
+            (ParamKind::Length, _) => (false, "a length"),
+            (ParamKind::Count, _) => (false, "a whole number"),
+            (ParamKind::Toggle, _) => (false, "yes or no"),
+            (ParamKind::Choice(_), _) => (false, "one of the choices listed"),
+            (ParamKind::Slope, _) => (false, "a slope"),
+        };
+        if !fits {
+            findings.push(Finding {
+                level: Level::Wrong,
+                says: says![
+                    "The setting \"",
+                    param.label,
+                    "\" holds the wrong sort of value: it takes ",
+                    sort,
+                    "."
+                ],
+                about: param.key,
+            });
+        }
+    }
+    findings
+}
+
+/// The result of a kind, if it keeps the rules of
+/// `docs/adr/0013-what-a-joint-does-to-a-part.md`: growth of more than
+/// nothing, at most once at a face, and at least one step apart.
+fn sound(result: JointResult) -> Result<JointResult, Says> {
+    let fault = |what: &str| {
+        Err(says![
+            "Kerf could not work this joint out (",
+            what.to_owned(),
+            "). Please report it."
+        ])
+    };
+    if result.steps.is_empty() {
+        return fault("it gives no way to take it apart");
+    }
+    if result.steps.iter().any(|step| step.moves > 1) {
+        return fault("a step moves a third part");
+    }
+    for cut in &result.cuts {
+        for (place, growth) in cut.grows.iter().enumerate() {
+            if !growth.by.is_positive() {
+                return fault("it grows a part by nothing");
+            }
+            if cut.grows[..place]
+                .iter()
+                .any(|earlier| earlier.face == growth.face)
+            {
+                return fault("it grows one face twice");
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// Where the parts of a joint meet, in the world: the middle of the
+/// shared rectangle or box.
+fn where_they_meet(document: &Document, site: &Site) -> kerf_core::Point3 {
+    let middle_there = box_middle(site.shared(0));
+    document
+        .part(site.parts[0].part)
+        .and_then(|part| Stance::of(&part.placement))
+        .and_then(|stance| stance.point(middle_there))
+        .unwrap_or(middle_there)
+}
+
+/// The point halfway between the middles of a joint's two parts, in the
+/// world, for a joint whose parts do not meet the way it says.
+fn between(document: &Document, joint: &Joint) -> kerf_core::Point3 {
+    let middle_of = |id: PartId| {
+        let part = document.part(id)?;
+        Some(middle(document.size_of(id)?, &part.placement))
+    };
+    let [one, other] = joint.meeting.parts();
+    match (middle_of(one), middle_of(other)) {
+        (Some(one), Some(other)) => halfway(one, other),
+        (Some(only), None) | (None, Some(only)) => only,
+        (None, None) => kerf_core::Point3::default(),
+    }
+}
+
+/// How far a part grows at each face: the most any joint that fits asks
+/// there.
+fn growth_of(
+    part: PartId,
+    document: &Document,
+    joints: &BTreeMap<JointId, Worked>,
+) -> BTreeMap<Face, Length> {
+    let mut found: BTreeMap<Face, Length> = BTreeMap::new();
+    for joint in document.joints_of(part) {
+        let Some(result) = joints
+            .get(&joint.id)
+            .and_then(|worked| worked.result.as_ref())
+        else {
+            continue;
+        };
+        for (place, id) in joint.meeting.parts().into_iter().enumerate() {
+            if id != part {
+                continue;
+            }
+            for growth in &result.cuts[place].grows {
+                let most = found.entry(growth.face).or_insert(Length::ZERO);
+                *most = (*most).max(growth.by);
+            }
+        }
+    }
+    found
+}
+
+/// Refuses every joint that would grow a part past what its stock gives
+/// across the width or the thickness, and says by how much.
+fn refuse_growth_past_stock(document: &Document, joints: &mut BTreeMap<JointId, Worked>) {
+    let mut refusals: Vec<(JointId, Says)> = Vec::new();
+    for part in document.parts() {
+        let (Some(stock), Some(size)) = (document.stock(&part.stock), document.size_of(part.id))
+        else {
+            continue;
+        };
+        let growth = growth_of(part.id, document, joints);
+        let at = |face: Face| growth.get(&face).copied().unwrap_or(Length::ZERO);
+        for (side, faces, stored, wider) in [
+            (Side::Width, [Face::Right, Face::Left], size.width, "wider"),
+            (
+                Side::Thickness,
+                [Face::Front, Face::Back],
+                size.thickness,
+                "thicker",
+            ),
+        ] {
+            let grown = at(faces[0]).nm() + at(faces[1]).nm();
+            if grown == 0 {
+                continue;
+            }
+            let Some(most) = stock.side(side).most() else {
+                continue;
+            };
+            let excess = stored.nm() + grown - most.nm();
+            if excess <= 0 {
+                continue;
+            }
+            for joint in document.joints_of(part.id) {
+                let Some(result) = joints
+                    .get(&joint.id)
+                    .and_then(|worked| worked.result.as_ref())
+                else {
+                    continue;
+                };
+                let grows_here = joint
+                    .meeting
+                    .parts()
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, id)| *id == part.id)
+                    .any(|(place, _)| {
+                        result.cuts[place]
+                            .grows
+                            .iter()
+                            .any(|growth| faces.contains(&growth.face))
+                    });
+                if grows_here {
+                    refusals.push((
+                        joint.id,
+                        says![
+                            part.id,
+                            " would have to be ",
+                            Length::from_nm(excess),
+                            " ",
+                            wider,
+                            " than its stock gives to take this joint. Make ",
+                            part.id,
+                            " smaller by that much, or the joint shallower."
+                        ],
+                    ));
+                }
+            }
+        }
+    }
+    for (id, says) in refusals {
+        if let Some(worked) = joints.get_mut(&id)
+            && worked.result.is_some()
+        {
+            worked.result = None;
+            worked.state = JointState::DoesNotFit(says);
+        }
+    }
+}
+
+/// One part, worked out. `None` only for a part whose stock is missing,
+/// which a document does not hold.
+fn shape(document: &Document, part: &Part, joints: &BTreeMap<JointId, Worked>) -> Option<Shaped> {
+    let stock = document.stock(&part.stock)?;
+    let size = part.size(stock);
+    let stored = part_blank(size).ok()?;
+    let growth = growth_of(part.id, document, joints);
+    let at = |face: Face| growth.get(&face).copied().unwrap_or(Length::ZERO);
+    let add = |length: Length, one: Face, other: Face| {
+        Length::from_nm(length.nm() + at(one).nm() + at(other).nm())
+    };
+    let blank = PartSize {
+        width: add(size.width, Face::Right, Face::Left),
+        thickness: add(size.thickness, Face::Front, Face::Back),
+        length: add(size.length, Face::Top, Face::Bottom),
+    };
+
+    let mut features = Vec::new();
+    let mut unsure = false;
+    for joint in document.joints_of(part.id) {
+        let Some(worked) = joints.get(&joint.id) else {
+            continue;
+        };
+        let Some(result) = &worked.result else {
+            unsure = true;
+            continue;
+        };
+        for (place, id) in joint.meeting.parts().into_iter().enumerate() {
+            if id != part.id {
+                continue;
+            }
+            let cut = &result.cuts[place];
+            for growth in &cut.grows {
+                features.extend(growth.keeps.iter().map(|piece| Feature {
+                    joint: joint.id,
+                    deed: Deed::Kept,
+                    piece: piece.clone(),
+                }));
+            }
+            features.extend(cut.removes.iter().map(|piece| Feature {
+                joint: joint.id,
+                deed: Deed::Removed,
+                piece: piece.clone(),
+            }));
+        }
+    }
+
+    let solid = finished(Solid::Cuboid(stored), &features);
+    let mut grown_part = part.clone();
+    grown_part.length = blank.length;
+    if blank.width != size.width {
+        grown_part.width = Sizing::Own(blank.width);
+    }
+    if blank.thickness != size.thickness {
+        grown_part.thickness = Sizing::Own(blank.thickness);
+    }
+    Some(Shaped {
+        blank,
+        growth: growth.into_iter().collect(),
+        solid,
+        features,
+        notes: size_notes(&grown_part, stock),
+        unsure,
+    })
+}
+
+/// The finished solid: `Difference(Union[stored box, everything kept],
+/// [everything removed])`, with no union or difference where there is
+/// nothing to add or take away, so the tree stays shallow.
+pub(crate) fn finished(stored: Solid, features: &[Feature]) -> Solid {
+    let kept: Vec<Solid> = features
+        .iter()
+        .filter(|feature| feature.deed == Deed::Kept)
+        .map(|feature| feature.piece.solid.clone())
+        .collect();
+    let removed: Vec<Solid> = features
+        .iter()
+        .filter(|feature| feature.deed == Deed::Removed)
+        .map(|feature| feature.piece.solid.clone())
+        .collect();
+    let with_kept = if kept.is_empty() {
+        stored
+    } else {
+        let mut all = vec![stored];
+        all.extend(kept);
+        Solid::Union(all)
+    };
+    if removed.is_empty() {
+        with_kept
+    } else {
+        Solid::Difference(Box::new(with_kept), removed)
+    }
+}

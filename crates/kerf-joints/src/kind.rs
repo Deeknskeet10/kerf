@@ -116,4 +116,19 @@ pub trait JointKind: Send + Sync {
     /// values worked out and with values set at the ends of their ranges.
     /// The first is the kind's picture.
     fn cases(&self) -> Vec<Case>;
+
+    /// Made-up joints of this kind that must not fit, each with the words
+    /// it must give. The contract suite runs every one
+    /// (`docs/adr/0014-the-joint-contract.md`).
+    fn refusals(&self) -> Vec<Refusal>;
+}
+
+/// A made-up joint that must not fit, and what it must say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// The joint, as for a [`Case`].
+    pub case: Case,
+    /// The reason it does not fit, as `Says::show` writes it for the
+    /// case's document.
+    pub says: String,
 }

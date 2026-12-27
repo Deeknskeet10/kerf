@@ -1,0 +1,1089 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The mortise and tenon, blind or through.
+//!
+//! The part that meets the other with its end (the rail) grows a tenon
+//! past that end; the part it meets (the post) has the mortise cut into
+//! the side the rail stands against. The tenon is glued in the mortise
+//! and its cheeks bear on the mortise's walls, so the joint resists the
+//! rail being racked as well as pulled.
+//!
+//! # How it is laid out
+//!
+//! Everything is worked out in the rail's own frame
+//! (`docs/adr/0001-frames-and-the-grid.md`). Its end at the joint looks
+//! along `n`, which is +Z for its top end and -Z for its bottom; the
+//! stored end is the shoulder, and the tenon reaches past it, into the
+//! post, by its length. The post's grain runs along one of the rail's
+//! other two axes, the *width axis*: the mortise's long side runs along
+//! the post's grain, so that the walls beside it are long grain and do not
+//! split. The third axis is the *thickness axis*.
+//!
+//! - Across the thickness axis the tenon is centred on the rail.
+//! - Along the width axis it stands back by the *set-back* from the
+//!   rail's side nearer the end of the post (at a corner, the end that is
+//!   level with the rail): that is the wood left between the mortise and
+//!   that end. By default it is centred.
+//! - The mortise is the tenon's own box carried into the post's frame
+//!   (`kerf_geom::Stance`), so tenon and mortise are complementary to the
+//!   nanometre. Where it runs out through a face of the post, through the
+//!   side the rail enters, through the far side of a through tenon, or out
+//!   of an open end, it reaches [`crate::REACH`] past that face.
+//!
+//! # Furniture practice and timber framing
+//!
+//! Kumiki's cutter (`kumiki/joints/workshop/mixed/mortise_and_tenon_joints.py`,
+//! MPL-2.0) is the reference for the frame: tenon and mortise built from
+//! one marking frame where the rail's centreline meets the shoulder. Its
+//! basic sizes are timber-framing ratios (width three quarters of the
+//! rail, length three quarters of the post). Kerf's defaults are the
+//! furniture maker's, from Christopher Schwarz, "Tenons Rule! So Here Are
+//! the Rules on Tenons", Popular Woodworking, shop blog, 31 March 2006
+//! (read on 27 December 2026 at
+//! <https://www.popularwoodworking.com/techniques/tenons-rule-so-here-are-the-rules-on-tenons>):
+//!
+//! - "Traditional texts say the tenon's thickness should be one-third the
+//!   thickness of the stock being mortised." The tenon must also fit the
+//!   rail, so the thickness is a third of the smaller of the two sizes
+//!   across the thickness axis: the rail's, and the post's.
+//! - "The general rule is that the minimum tenon length is five times its
+//!   thickness."
+//! - "Make the tenon one-half the width of the rail you're cutting it
+//!   on", and "if that tenon's width would be greater than six times its
+//!   thickness, then you should split it into two (or more tenons)". Kerf
+//!   does not split it; it warns.
+//!
+//! A blind tenon of five times its thickness can be longer than the post
+//! is deep. Kerf then keeps a quarter of the post's depth behind it, the
+//! share Kumiki's basic tenon holds back ("Reserve a quarter of the
+//! available insertion depth beyond the tenon's tip",
+//! `kumiki/joints/workshop/basic_joints.py`). The tenon is also never
+//! thicker than it is wide, so the mortise's long side always runs along
+//! the post's grain. Every default is rounded down to a whole 1/16 in, so
+//! that it stays inside the limit it was worked out for, and none depends
+//! on the project's units.
+//!
+//! Two rules are Kerf's own and have no source: the wood left at the end
+//! of the post beside the mortise is short grain, and a warning is given
+//! when it is less than the tenon's thickness; and the wood left behind a
+//! blind mortise is warned about when it is less than a quarter of the
+//! post's depth, the share the default keeps.
+
+use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Value};
+use kerf_geom::Extent;
+
+use crate::boxes::{face, reach_out, solid, step, with_face};
+use crate::made_up::{self, inches_64, rail_and_post, stock};
+use crate::{
+    Case, Finding, Growth, JointKind, JointResult, Level, Limits, Param, ParamKind, PartCut, Piece,
+    Refusal, Resolved, Says, Site, Step, Values, Void, says,
+};
+
+use super::{SIXTEENTH, case, down_to_sixteenth, refusal, set_length, set_toggle};
+
+/// The mortise and tenon.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MortiseAndTenon;
+
+/// Keys of the parameters. They never change once a released Kerf has
+/// written them.
+const THROUGH: &str = "through";
+const THICKNESS: &str = "thickness";
+const WIDTH: &str = "width";
+const LENGTH: &str = "length";
+const SET_BACK: &str = "set-back";
+const PROUD: &str = "proud";
+const DEEPER: &str = "mortise-deeper";
+
+const PARAMS: &[Param] = &[
+    Param {
+        key: THROUGH,
+        label: "Through",
+        help: "The tenon goes right through the part it enters and shows on the far side.",
+        group: "",
+        kind: ParamKind::Toggle,
+    },
+    Param {
+        key: THICKNESS,
+        label: "Tenon thickness",
+        help: "Across the mortise. A third of the stock is the usual rule.",
+        group: "Tenon",
+        kind: ParamKind::Length,
+    },
+    Param {
+        key: WIDTH,
+        label: "Tenon width",
+        help: "Along the grain of the part the mortise is cut in. Half the rail is the usual rule.",
+        group: "Tenon",
+        kind: ParamKind::Length,
+    },
+    Param {
+        key: LENGTH,
+        label: "Tenon length",
+        help: "From the shoulder to the end of a blind tenon. At least five times its thickness \
+               holds well.",
+        group: "Tenon",
+        kind: ParamKind::Length,
+    },
+    Param {
+        key: SET_BACK,
+        label: "Set back from the end",
+        help: "How far the tenon stands back from the edge of the rail nearer the end of the \
+               other part. This is the wood left beyond the mortise there.",
+        group: "Tenon",
+        kind: ParamKind::Length,
+    },
+    Param {
+        key: PROUD,
+        label: "Stands proud",
+        help: "How far a through tenon stands out of the far side, to be trimmed or shaped.",
+        group: "Through",
+        kind: ParamKind::Length,
+    },
+    Param {
+        key: DEEPER,
+        label: "Mortise deeper by",
+        help: "Room left past the end of a blind tenon, for glue and for a tenon cut a little \
+               long.",
+        group: "Mortise",
+        kind: ParamKind::Length,
+    },
+];
+
+/// The joint laid out in the rail's frame, as a kind of joint sees it.
+#[derive(Debug, Clone, Copy)]
+struct Layout {
+    /// The way the rail's end at the joint looks.
+    n: Direction,
+    /// Where the shoulder is along `n`'s axis.
+    shoulder: Length,
+    /// The rail's box.
+    rail: Extent,
+    /// The post's box.
+    post: Extent,
+    /// The axis the post's grain runs along.
+    width_axis: Axis,
+    /// The third axis.
+    thickness_axis: Axis,
+    /// The way to the end of the post the set-back is measured towards,
+    /// along `width_axis`.
+    towards_end: Direction,
+    /// How deep the post is along `n`.
+    depth: Length,
+    /// Whether the post ends level with the rail there, at a corner.
+    corner: bool,
+}
+
+impl Layout {
+    /// The rail's size along `axis`.
+    fn rail_size(&self, axis: Axis) -> Length {
+        crate::boxes::size(self.rail, axis)
+    }
+
+    /// The post's size along `axis`.
+    fn post_size(&self, axis: Axis) -> Length {
+        crate::boxes::size(self.post, axis)
+    }
+}
+
+/// How the rail meets the post, or why a mortise and tenon cannot join
+/// them.
+fn layout(site: &Site) -> Result<Layout, Says> {
+    let (rail, post) = (site.parts[0], site.parts[1]);
+    let (meets, end) = match site.meeting {
+        Meeting::Butt { meets, .. } => (meets, None),
+        Meeting::Corner { meets, end, .. } => (meets, Some(end)),
+        Meeting::Splice { .. } => {
+            return Err(says![
+                rail.part,
+                " and ",
+                post.part,
+                " meet end to end. A mortise and tenon joins the end of one part to the side \
+                 of another."
+            ]);
+        }
+        Meeting::EdgeToEdge { .. } => {
+            return Err(says![
+                rail.part,
+                " and ",
+                post.part,
+                " lie side by side. A mortise and tenon joins the end of one part to the side \
+                 of another."
+            ]);
+        }
+        Meeting::Cross { .. } => {
+            return Err(says![
+                rail.part,
+                " and ",
+                post.part,
+                " pass through each other. A mortise and tenon needs the end of one part \
+                 against the side of the other: move them apart so that they touch."
+            ]);
+        }
+    };
+    if !meets.face.is_end() {
+        return Err(says![
+            rail.part,
+            " meets ",
+            post.part,
+            " with its side, not its end. A tenon is cut on the end of a part."
+        ]);
+    }
+    if rail.category == kerf_core::Category::Sheet {
+        return Err(says![
+            rail.part,
+            " is cut from a sheet, which has no end grain to cut a tenon on."
+        ]);
+    }
+    let n = meets.face.outward();
+    let rail_box = site.own_box(0);
+    let post_box = site.box_in(1, 0);
+    let width_axis = site.grain_in(1, 0);
+    let thickness_axis = Axis::ALL
+        .into_iter()
+        .find(|axis| *axis != n.axis && *axis != width_axis)
+        .unwrap_or(Axis::Y);
+    let towards = |end: Face| site.face_in(1, end, 0);
+    let towards_end = match end {
+        Some(end) => towards(end),
+        None => {
+            // The end of the post nearer the rail; the top on a tie.
+            let [from_bottom, from_top] = site.from_ends(1);
+            towards(if from_bottom < from_top {
+                Face::Bottom
+            } else {
+                Face::Top
+            })
+        }
+    };
+    Ok(Layout {
+        n,
+        shoulder: face(rail_box, n),
+        rail: rail_box,
+        post: post_box,
+        width_axis,
+        thickness_axis,
+        towards_end,
+        depth: crate::boxes::size(post_box, n.axis),
+        corner: end.is_some(),
+    })
+}
+
+/// The values of one joint, read back from its [`Values`].
+#[derive(Debug, Clone, Copy)]
+struct Sizes {
+    through: bool,
+    thickness: Length,
+    width: Length,
+    /// How far the tenon reaches past the shoulder: its set length when
+    /// blind, the post's depth and the proud length when through.
+    reach: Length,
+    set_back: Length,
+    proud: Length,
+    deeper: Length,
+    /// How deep the mortise is from the side the rail enters.
+    mortise: Length,
+}
+
+/// Reads the sizes back from `values`.
+fn sizes(layout: &Layout, values: &Values) -> Sizes {
+    let length = |key| values.length(key).unwrap_or(Length::ZERO);
+    let through = values.toggle(THROUGH).unwrap_or(false);
+    let (proud, deeper) = (length(PROUD), length(DEEPER));
+    let (reach, mortise) = if through {
+        (
+            Length::from_nm(layout.depth.nm() + proud.nm()),
+            layout.depth,
+        )
+    } else {
+        (
+            length(LENGTH),
+            Length::from_nm(length(LENGTH).nm() + deeper.nm()),
+        )
+    };
+    Sizes {
+        through,
+        thickness: length(THICKNESS),
+        width: length(WIDTH),
+        reach,
+        set_back: length(SET_BACK),
+        proud,
+        deeper,
+        mortise,
+    }
+}
+
+/// The tenon's footprint across the rail: its box with no length, at the
+/// shoulder.
+fn footprint(layout: &Layout, sizes: &Sizes) -> Extent {
+    let mut found = Extent {
+        min: layout.rail.min.with(layout.n.axis, layout.shoulder),
+        max: layout.rail.max.with(layout.n.axis, layout.shoulder),
+    };
+    // Across the thickness axis, centred on the rail: the half nanometre of
+    // an odd difference goes to the high side.
+    let axis = layout.thickness_axis;
+    let low = layout.rail.min.along(axis).nm()
+        + (layout.rail_size(axis).nm() - sizes.thickness.nm()).div_euclid(2);
+    found.min = found.min.with(axis, Length::from_nm(low));
+    found.max = found
+        .max
+        .with(axis, Length::from_nm(low + sizes.thickness.nm()));
+    // Along the width axis, stood back from the rail's side towards the end.
+    let towards = layout.towards_end;
+    let near = step(
+        face(layout.rail, towards),
+        sizes.set_back,
+        towards.reversed(),
+    );
+    let far = step(near, sizes.width, towards.reversed());
+    found = with_face(found, towards, near);
+    with_face(found, towards.reversed(), far)
+}
+
+/// The box from the shoulder `from` to `to` past it, over `footprint`.
+fn along(layout: &Layout, footprint: Extent, from: Length, to: Length) -> Extent {
+    let n = layout.n;
+    let one = step(layout.shoulder, from, n);
+    let other = step(layout.shoulder, to, n);
+    let mut found = footprint;
+    found.min = found.min.with(n.axis, one.min(other));
+    found.max = found.max.with(n.axis, one.max(other));
+    found
+}
+
+impl JointKind for MortiseAndTenon {
+    fn key(&self) -> &'static str {
+        "mortise-and-tenon"
+    }
+
+    fn rules(&self) -> u32 {
+        1
+    }
+
+    fn name(&self) -> &'static str {
+        "Mortise and tenon"
+    }
+
+    fn about(&self) -> &'static str {
+        "A tenon on the end of one part, glued into a mortise cut in the other. The strong \
+         joint for rails into legs and for frames; blind, or through and showing."
+    }
+
+    fn params(&self) -> &'static [Param] {
+        PARAMS
+    }
+
+    fn accepts(&self, site: &Site) -> Result<(), Says> {
+        layout(site).map(|_| ())
+    }
+
+    fn resolve(&self, site: &Site, joint: &Joint) -> Values {
+        let Ok(layout) = layout(site) else {
+            return Values::default();
+        };
+        let rail_width = layout.rail_size(layout.width_axis);
+        let rail_thickness = layout.rail_size(layout.thickness_axis);
+        let post_thickness = layout.post_size(layout.thickness_axis);
+        let depth = layout.depth;
+
+        let through_set = set_toggle(joint, THROUGH);
+        let through = through_set.unwrap_or(false);
+        // Schwarz: half the width of the rail.
+        let width_default = down_to_sixteenth(Length::from_nm(rail_width.nm() / 2)).max(SIXTEENTH);
+        let width = set_length(joint, WIDTH).unwrap_or(width_default);
+        // Schwarz: a third of the stock being mortised, and no thicker than
+        // the rail can give, nor than the tenon is wide.
+        let third = Length::from_nm(rail_thickness.nm().min(post_thickness.nm()) / 3);
+        let thickness_default = down_to_sixteenth(third)
+            .max(SIXTEENTH)
+            .min(width.max(SIXTEENTH));
+        let thickness = set_length(joint, THICKNESS).unwrap_or(thickness_default);
+        // Schwarz: at least five times the thickness; Kumiki's quarter held
+        // back behind a blind tenon.
+        let five = Length::from_nm(thickness.nm().saturating_mul(5));
+        // A depth is at most 2^41 nm, so three times it fits in 64 bits.
+        let three_quarters = down_to_sixteenth(Length::from_nm(depth.nm() * 3 / 4));
+        let length_default = five.min(three_quarters).max(SIXTEENTH);
+        let length = set_length(joint, LENGTH).unwrap_or(length_default);
+        // Centred: the half nanometre of an odd difference goes to the
+        // side away from the end.
+        // A tenon set wider than the rail is wrong of itself; its set-back
+        // is then nothing, so that only the width is said to be wrong.
+        let set_back_default = Length::from_nm((rail_width.nm() - width.nm()).div_euclid(2).max(0));
+        let set_back = set_length(joint, SET_BACK).unwrap_or(set_back_default);
+        let proud = set_length(joint, PROUD).unwrap_or(Length::ZERO);
+        let deeper = set_length(joint, DEEPER).unwrap_or(Length::ZERO);
+
+        let limits = |least: Length, most: Length| Limits::Length {
+            least,
+            most: most.max(least),
+        };
+        let length_param = |key, value: Length, limits_of: Limits, applies: bool| Resolved {
+            key,
+            value: Value::Length(value),
+            set: set_length(joint, key).is_some(),
+            limits: limits_of,
+            applies,
+        };
+        let shown_length = if through { depth } else { length };
+        Values(vec![
+            Resolved {
+                key: THROUGH,
+                value: Value::Toggle(through),
+                set: through_set.is_some(),
+                limits: Limits::None,
+                applies: true,
+            },
+            length_param(
+                THICKNESS,
+                thickness,
+                limits(SIXTEENTH, rail_thickness),
+                true,
+            ),
+            length_param(WIDTH, width, limits(SIXTEENTH, rail_width), true),
+            length_param(
+                LENGTH,
+                shown_length,
+                limits(
+                    SIXTEENTH,
+                    Length::from_nm(depth.nm() - Length::SIXTY_FOURTH_INCH.nm()),
+                ),
+                !through,
+            ),
+            length_param(
+                SET_BACK,
+                set_back,
+                limits(Length::ZERO, Length::from_nm(rail_width.nm() - width.nm())),
+                true,
+            ),
+            length_param(PROUD, proud, limits(Length::ZERO, depth), through),
+            length_param(
+                DEEPER,
+                deeper,
+                limits(
+                    Length::ZERO,
+                    Length::from_nm(depth.nm() - length.nm() - Length::SIXTY_FOURTH_INCH.nm()),
+                ),
+                !through,
+            ),
+        ])
+    }
+
+    fn check(&self, site: &Site, values: &Values) -> Vec<Finding> {
+        let Ok(layout) = layout(site) else {
+            return Vec::new();
+        };
+        let sizes = sizes(&layout, values);
+        check(site, &layout, &sizes)
+    }
+
+    fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
+        let layout = layout(site)?;
+        let sizes = sizes(&layout, values);
+        let fault = |_| says!["Kerf could not build the tenon's shape. Please report it."];
+        let foot = footprint(&layout, &sizes);
+        let tenon = along(&layout, foot, Length::ZERO, sizes.reach);
+        // The mortise opens through the side the rail enters, so it starts
+        // `REACH` back from the shoulder; any other face it runs out
+        // through it reaches past as well.
+        let back = Length::from_nm(-crate::REACH.nm());
+        let mortise = reach_out(along(&layout, foot, back, sizes.mortise), layout.post);
+        let mut voids = Vec::new();
+        if !sizes.through && sizes.deeper.is_positive() {
+            let room = along(&layout, foot, sizes.reach, sizes.mortise);
+            voids.push(Void {
+                within: 1,
+                solid: solid(site.carry(room, 0, 1)).map_err(fault)?,
+            });
+        }
+        Ok(JointResult {
+            cuts: [
+                PartCut {
+                    grows: vec![Growth {
+                        face: Face::looking(layout.n),
+                        by: sizes.reach,
+                        keeps: vec![Piece {
+                            label: "tenon",
+                            solid: solid(tenon).map_err(fault)?,
+                        }],
+                    }],
+                    removes: Vec::new(),
+                },
+                PartCut {
+                    grows: Vec::new(),
+                    removes: vec![Piece {
+                        label: "mortise",
+                        solid: solid(site.carry(mortise, 0, 1)).map_err(fault)?,
+                    }],
+                },
+            ],
+            voids,
+            steps: vec![Step {
+                moves: 0,
+                along: layout.n.reversed(),
+                travel: sizes.reach,
+            }],
+        })
+    }
+
+    fn cases(&self) -> Vec<Case> {
+        cases(self)
+    }
+
+    fn refusals(&self) -> Vec<Refusal> {
+        refusals(self)
+    }
+}
+
+/// What is wrong with the sizes, and what is worth a warning, from the
+/// joint's own arithmetic.
+fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
+    let (rail, post) = (site.parts[0].part, site.parts[1].part);
+    let mut findings = Vec::new();
+    let mut wrong = |about: &'static str, says: Says| {
+        findings.push(Finding {
+            level: Level::Wrong,
+            says,
+            about,
+        });
+    };
+    let nothing = |label: &str| says!["The ", label.to_owned(), " must be more than nothing."];
+    let mut sound = true;
+    for (key, label, value) in [
+        (THICKNESS, "tenon's thickness", sizes.thickness),
+        (WIDTH, "tenon's width", sizes.width),
+        (LENGTH, "tenon's length", sizes.reach),
+    ] {
+        if !value.is_positive() {
+            wrong(key, nothing(label));
+            sound = false;
+        }
+    }
+    for (key, label, value) in [
+        (PROUD, "length the tenon stands proud", sizes.proud),
+        (DEEPER, "extra depth of the mortise", sizes.deeper),
+        (SET_BACK, "set-back", sizes.set_back),
+    ] {
+        if value < Length::ZERO {
+            wrong(
+                key,
+                says!["The ", label.to_owned(), " cannot be less than nothing."],
+            );
+            sound = false;
+        }
+    }
+    if !sound {
+        return findings;
+    }
+
+    let rail_width = layout.rail_size(layout.width_axis);
+    let rail_thickness = layout.rail_size(layout.thickness_axis);
+    let over = |value: Length, limit: Length| Length::from_nm(value.nm() - limit.nm());
+    if sizes.width > rail_width {
+        wrong(
+            WIDTH,
+            says![
+                "The tenon is ",
+                over(sizes.width, rail_width),
+                " wider than ",
+                rail,
+                "."
+            ],
+        );
+        return findings;
+    }
+    if sizes.thickness > rail_thickness {
+        wrong(
+            THICKNESS,
+            says![
+                "The tenon is ",
+                over(sizes.thickness, rail_thickness),
+                " thicker than ",
+                rail,
+                "."
+            ],
+        );
+        return findings;
+    }
+    let past_edge = Length::from_nm(sizes.set_back.nm() + sizes.width.nm() - rail_width.nm());
+    if past_edge.is_positive() {
+        wrong(
+            SET_BACK,
+            says![
+                "The tenon runs ",
+                past_edge,
+                " past the edge of ",
+                rail,
+                ": set it back less."
+            ],
+        );
+        return findings;
+    }
+
+    let foot = footprint(layout, sizes);
+    // The walls of the mortise across the thickness axis.
+    let thickness_axis = layout.thickness_axis;
+    let wall = |outward: Direction| {
+        crate::boxes::beyond(face(layout.post, outward), face(foot, outward), outward)
+    };
+    let walls = [
+        wall(Direction::plus(thickness_axis)),
+        wall(Direction::minus(thickness_axis)),
+    ];
+    if walls.iter().all(|wall| !wall.is_positive()) {
+        wrong(
+            THICKNESS,
+            if sizes.through {
+                says![
+                    "The mortise would cut ",
+                    post,
+                    " in two: the tenon is as thick as ",
+                    post,
+                    " or thicker."
+                ]
+            } else {
+                says![
+                    "The mortise would leave no wood at either side of it in ",
+                    post,
+                    "."
+                ]
+            },
+        );
+        return findings;
+    }
+    if let Some(open) = walls.iter().find(|wall| !wall.is_positive()) {
+        let past = Length::from_nm(-open.nm());
+        wrong(
+            THICKNESS,
+            if past.is_positive() {
+                says![
+                    "The tenon comes ",
+                    past,
+                    " out past the side of ",
+                    post,
+                    "."
+                ]
+            } else {
+                says![
+                    "The mortise would break out through the side of ",
+                    post,
+                    "."
+                ]
+            },
+        );
+        return findings;
+    }
+
+    // Along the post's grain: the wood left at each end of the mortise.
+    let towards = layout.towards_end;
+    let end_wood = crate::boxes::beyond(face(layout.post, towards), face(foot, towards), towards);
+    let other_way = towards.reversed();
+    let other_wood = crate::boxes::beyond(
+        face(layout.post, other_way),
+        face(foot, other_way),
+        other_way,
+    );
+    if !end_wood.is_positive() && !other_wood.is_positive() {
+        wrong(
+            WIDTH,
+            if sizes.through {
+                says![
+                    "The mortise would cut ",
+                    post,
+                    " in two: the tenon is as wide as ",
+                    post,
+                    " is long."
+                ]
+            } else {
+                says!["The mortise would run the whole length of ", post, "."]
+            },
+        );
+        return findings;
+    }
+    for wood in [end_wood, other_wood] {
+        if wood < Length::ZERO {
+            wrong(
+                SET_BACK,
+                says![
+                    "The tenon comes ",
+                    Length::from_nm(-wood.nm()),
+                    " out past the end of ",
+                    post,
+                    "."
+                ],
+            );
+            return findings;
+        }
+    }
+
+    // Along the rail: how deep the tenon and the mortise go.
+    if !sizes.through {
+        let depth = layout.depth;
+        if sizes.reach > depth {
+            wrong(
+                LENGTH,
+                says![
+                    "The tenon is ",
+                    over(sizes.reach, depth),
+                    " longer than ",
+                    post,
+                    " is deep. Make it shorter, or make it a through tenon."
+                ],
+            );
+            return findings;
+        }
+        if sizes.reach == depth {
+            wrong(
+                LENGTH,
+                says![
+                    "The tenon is as long as ",
+                    post,
+                    " is deep. Make it shorter, or make it a through tenon."
+                ],
+            );
+            return findings;
+        }
+        if sizes.mortise >= depth {
+            wrong(
+                DEEPER,
+                says!["The mortise leaves no wood on the far side of ", post, "."],
+            );
+            return findings;
+        }
+    }
+
+    let mut warn = |about: &'static str, says: Says| {
+        findings.push(Finding {
+            level: Level::Warning,
+            says,
+            about,
+        });
+    };
+    if !sizes.through {
+        let behind = Length::from_nm(layout.depth.nm() - sizes.mortise.nm());
+        if behind.nm().saturating_mul(4) < layout.depth.nm() {
+            warn(
+                DEEPER,
+                says![
+                    "The mortise leaves ",
+                    behind,
+                    " of wood on the far side of ",
+                    post,
+                    "."
+                ],
+            );
+        }
+    }
+    let glued = if sizes.through {
+        layout.depth
+    } else {
+        sizes.reach
+    };
+    let five = Length::from_nm(sizes.thickness.nm().saturating_mul(5));
+    if glued < five {
+        warn(
+            LENGTH,
+            says![
+                "The tenon goes ",
+                glued,
+                " into ",
+                post,
+                ", less than five times its thickness (",
+                five,
+                "). A longer tenon holds better."
+            ],
+        );
+    }
+    if sizes.width.nm() > sizes.thickness.nm().saturating_mul(6) {
+        warn(
+            WIDTH,
+            says![
+                "The tenon is more than six times as wide as it is thick. A tenon that wide is \
+                 better split in two."
+            ],
+        );
+    }
+    for wood in [end_wood, other_wood] {
+        if wood == Length::ZERO {
+            warn(
+                SET_BACK,
+                says![
+                    "The mortise is open at the end of ",
+                    post,
+                    ". Short grain there splits easily: set the tenon back from the end."
+                ],
+            );
+        } else if wood < sizes.thickness && (layout.corner || wood == end_wood) {
+            warn(
+                SET_BACK,
+                says![
+                    "The mortise leaves only ",
+                    wood,
+                    " of wood at the end of ",
+                    post,
+                    ". That short grain can split out: set the tenon further back."
+                ],
+            );
+        }
+    }
+    findings
+}
+
+/// The made-up joints of this kind.
+fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
+    // Made-up stock, on the 1/64 in grid. The first rail and post are the
+    // sizes of the woodworking reviewer's worked example, 1 1/2 by 3 1/2 in
+    // into 3 1/2 in square; the rest are odd sixty-fourths, so that a part
+    // is off centre by half a nanometre in its frame.
+    let rail = stock("rail", inches_64(224), inches_64(96));
+    let post = stock("post", inches_64(224), inches_64(224));
+    let odd_rail = stock("odd-rail", inches_64(223), inches_64(97));
+    let odd_post = stock("odd-post", inches_64(225), inches_64(225));
+    let frame = stock("frame", inches_64(157), inches_64(47));
+    let stile = stock("stile", inches_64(189), inches_64(47));
+    let beam = stock("beam", inches_64(605), inches_64(459));
+    let timber = stock("timber", inches_64(617), inches_64(617));
+    let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
+    let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
+    let schwarz = |settings: Vec<kerf_core::Setting>, top: i64| {
+        made_up::joined(
+            kind,
+            vec![rail.clone(), post.clone()],
+            rail_and_post(
+                &rail,
+                &post,
+                inches_64(1280),
+                inches_64(1920),
+                inches_64(top),
+                false,
+            ),
+            settings,
+        )
+    };
+    vec![
+        case("rail into a post, defaults", schwarz(Vec::new(), 1664)),
+        case(
+            "rail level with the top of a post, defaults",
+            schwarz(Vec::new(), 1920),
+        ),
+        case(
+            "through tenon, flush with the far side",
+            schwarz(vec![set(THROUGH, Value::Toggle(true))], 1664),
+        ),
+        case(
+            "through tenon standing 1/8 in proud",
+            schwarz(
+                vec![set(THROUGH, Value::Toggle(true)), set(PROUD, length(8))],
+                1664,
+            ),
+        ),
+        case(
+            "blind tenon in a mortise 1/8 in deeper",
+            schwarz(vec![set(DEEPER, length(8))], 1664),
+        ),
+        case(
+            "tenon as thick and wide as the rail",
+            schwarz(
+                vec![set(THICKNESS, length(96)), set(WIDTH, length(224))],
+                1664,
+            ),
+        ),
+        case(
+            "corner, tenon flush with the end of the post",
+            schwarz(vec![set(SET_BACK, Value::Length(Length::ZERO))], 1920),
+        ),
+        case(
+            "the longest blind tenon",
+            schwarz(
+                vec![set(
+                    LENGTH,
+                    Value::Length(Length::from_nm(
+                        inches_64(224).nm() - Length::SIXTY_FOURTH_INCH.nm(),
+                    )),
+                )],
+                1664,
+            ),
+        ),
+        case(
+            "odd sizes, rail into a post",
+            made_up::joined(
+                kind,
+                vec![odd_rail.clone(), odd_post.clone()],
+                rail_and_post(
+                    &odd_rail,
+                    &odd_post,
+                    inches_64(1279),
+                    inches_64(1921),
+                    inches_64(1601),
+                    false,
+                ),
+                Vec::new(),
+            ),
+        ),
+        case(
+            "odd sizes, rail laid flat at the top of a post",
+            made_up::joined(
+                kind,
+                vec![odd_rail.clone(), odd_post.clone()],
+                rail_and_post(
+                    &odd_rail,
+                    &odd_post,
+                    inches_64(1279),
+                    inches_64(1921),
+                    inches_64(1921),
+                    true,
+                ),
+                Vec::new(),
+            ),
+        ),
+        case(
+            "thin frame rail into a stile",
+            made_up::joined(
+                kind,
+                vec![frame.clone(), stile.clone()],
+                rail_and_post(
+                    &frame,
+                    &stile,
+                    inches_64(800),
+                    inches_64(1500),
+                    inches_64(1300),
+                    false,
+                ),
+                Vec::new(),
+            ),
+        ),
+        case(
+            "heavy beam into a timber post",
+            made_up::joined(
+                kind,
+                vec![beam.clone(), timber.clone()],
+                rail_and_post(
+                    &beam,
+                    &timber,
+                    inches_64(5000),
+                    inches_64(6000),
+                    inches_64(5500),
+                    false,
+                ),
+                Vec::new(),
+            ),
+        ),
+        case(
+            "heavy beam through a timber post, proud",
+            made_up::joined(
+                kind,
+                vec![beam.clone(), timber.clone()],
+                rail_and_post(
+                    &beam,
+                    &timber,
+                    inches_64(5000),
+                    inches_64(6000),
+                    inches_64(6000),
+                    false,
+                ),
+                vec![set(THROUGH, Value::Toggle(true)), set(PROUD, length(64))],
+            ),
+        ),
+    ]
+}
+
+/// The made-up joints of this kind that must not fit.
+fn refusals(kind: &MortiseAndTenon) -> Vec<Refusal> {
+    let rail = stock("rail", inches_64(224), inches_64(96));
+    let post = stock("post", inches_64(224), inches_64(224));
+    let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
+    let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
+    let schwarz = |settings: Vec<kerf_core::Setting>| {
+        made_up::joined(
+            kind,
+            vec![rail.clone(), post.clone()],
+            rail_and_post(
+                &rail,
+                &post,
+                inches_64(1280),
+                inches_64(1920),
+                inches_64(1664),
+                false,
+            ),
+            settings,
+        )
+    };
+    let splice = {
+        let facing =
+            made_up::lying(made_up::plus(Axis::Z), made_up::plus(Axis::X)).unwrap_or_default();
+        let parts = vec![
+            made_up::part(
+                1,
+                "Rail",
+                &rail,
+                inches_64(640),
+                facing,
+                kerf_core::Point3::default(),
+            ),
+            made_up::part(
+                2,
+                "Post",
+                &rail,
+                inches_64(640),
+                facing,
+                kerf_core::Point3::new(inches_64(640), Length::ZERO, Length::ZERO),
+            ),
+        ];
+        made_up::joined(kind, vec![rail.clone()], parts, Vec::new())
+    };
+    vec![
+        refusal(
+            "a tenon wider than the rail",
+            schwarz(vec![set(WIDTH, length(232))]),
+            "The tenon is 1/8\" wider than Rail.",
+        ),
+        refusal(
+            "a tenon thicker than the rail",
+            schwarz(vec![set(THICKNESS, length(224))]),
+            "The tenon is 2\" thicker than Rail.",
+        ),
+        refusal(
+            "a through tenon as thick as the post it goes through",
+            made_up::joined(
+                kind,
+                vec![post.clone()],
+                rail_and_post(
+                    &post,
+                    &post,
+                    inches_64(1280),
+                    inches_64(1920),
+                    inches_64(1664),
+                    false,
+                ),
+                vec![
+                    set(THROUGH, Value::Toggle(true)),
+                    set(THICKNESS, length(224)),
+                ],
+            ),
+            "The mortise would cut Post in two: the tenon is as thick as Post or thicker.",
+        ),
+        refusal(
+            "a blind tenon longer than the post is deep",
+            schwarz(vec![set(LENGTH, length(240))]),
+            "The tenon is 1/4\" longer than Post is deep. Make it shorter, or make it a through tenon.",
+        ),
+        refusal(
+            "a blind mortise to the far side",
+            schwarz(vec![set(DEEPER, length(64))]),
+            "The mortise leaves no wood on the far side of Post.",
+        ),
+        refusal(
+            "rails end to end",
+            splice,
+            "Rail and Post meet end to end. A mortise and tenon joins the end of one part to the side of another.",
+        ),
+        refusal(
+            "a length given as a number",
+            schwarz(vec![set(LENGTH, Value::Count(3))]),
+            "The setting \"Tenon length\" holds the wrong sort of value: it takes a length.",
+        ),
+    ]
+}

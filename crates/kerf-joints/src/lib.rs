@@ -24,18 +24,29 @@
 //! - [`Says`] is a reason or a warning, with its lengths and parts kept as
 //!   values until it is shown.
 
+mod boxes;
+mod clash;
 mod derived;
+mod detect;
 mod kind;
+mod kinds;
+pub mod made_up;
 mod param;
 mod registry;
 mod result;
 mod says;
 mod site;
+mod work;
 
+pub use boxes::REACH;
+pub use clash::{Clash, Clashes, clashes};
 pub use derived::{Deed, Derived, Feature, JointState, Shaped, Worked};
-pub use kind::{Case, Finding, JointKind, Level};
+pub use detect::{Offer, Offers, detect, new_joint, offers, swapped};
+pub use kind::{Case, Finding, JointKind, Level, Refusal};
+pub use kinds::{Butt, MortiseAndTenon};
 pub use param::{Choice, Limits, Param, ParamKind, Resolved, Values};
 pub use registry::Registry;
 pub use result::{Growth, JointResult, PartCut, Piece, Step, Void};
 pub use says::{Bit, Says};
 pub use site::{Seen, Site};
+pub use work::derive;

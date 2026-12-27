@@ -1,0 +1,77 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The kinds of joint Kerf has, one module each. [`crate::Registry::builtin`]
+//! names them.
+
+mod butt;
+mod mortise_and_tenon;
+
+pub use butt::Butt;
+pub use mortise_and_tenon::MortiseAndTenon;
+
+use kerf_core::{Joint, Length, Value};
+
+use crate::Case;
+
+/// One sixteenth of an inch, the grid defaults are rounded on
+/// (`docs/adr/0012-joints-in-the-document.md`): 1,587,500 nm.
+pub(crate) const SIXTEENTH: Length = Length::from_nm(4 * Length::SIXTY_FOURTH_INCH.nm());
+
+/// `length` rounded down to a whole sixteenth of an inch. Down, so that a
+/// default worked out to stay within a limit stays within it.
+pub(crate) const fn down_to_sixteenth(length: Length) -> Length {
+    Length::from_nm(length.nm() - length.nm().rem_euclid(SIXTEENTH.nm()))
+}
+
+/// The length the user set for `key`, if a length is set there. A value of
+/// the wrong sort is a finding of its own, and is passed over here.
+pub(crate) fn set_length(joint: &Joint, key: &str) -> Option<Length> {
+    match joint.setting(key)? {
+        Value::Length(length) => Some(*length),
+        _ => None,
+    }
+}
+
+/// Whether the user switched `key` on or off, if a yes or no is set there.
+pub(crate) fn set_toggle(joint: &Joint, key: &str) -> Option<bool> {
+    match joint.setting(key)? {
+        Value::Toggle(on) => Some(*on),
+        _ => None,
+    }
+}
+
+/// A case of a kind, from a made-up project the kind's own module builds.
+///
+/// The projects are fixed data in the source, and each is built by the
+/// contract suite on every run, so a failure here is a mistake in that
+/// data that the suite shows at once.
+pub(crate) fn case(name: &str, document: Result<kerf_core::Document, String>) -> Case {
+    #[expect(
+        clippy::expect_used,
+        reason = "a case is fixed data written in the kind's module, and the contract suite \
+                  builds every one on each run: a case that does not build is a mistake in the \
+                  source, not a condition a user can reach"
+    )]
+    let document = document.expect("a made-up case builds");
+    Case {
+        name: name.to_owned(),
+        document,
+    }
+}
+
+/// A refusal of a kind, as [`case`] builds a case.
+pub(crate) fn refusal(
+    name: &str,
+    document: Result<kerf_core::Document, String>,
+    says: &str,
+) -> crate::Refusal {
+    crate::Refusal {
+        case: case(name, document),
+        says: says.to_owned(),
+    }
+}
+
+/// The `about` of a finding about the joint as a whole.
+pub(crate) const WHOLE: &str = "";

@@ -22,7 +22,10 @@ impl Registry {
     /// Every kind Kerf has, in the order the chooser offers them.
     #[must_use]
     pub fn builtin() -> Self {
-        Self::of(Vec::new())
+        Self::of(vec![
+            Box::new(crate::Butt),
+            Box::new(crate::MortiseAndTenon),
+        ])
     }
 
     /// A registry of these kinds, in this order. Tests use it to try a
