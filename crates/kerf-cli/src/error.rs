@@ -71,6 +71,38 @@ pub enum CliError {
         /// The name asked for.
         name: String,
     },
+    /// `joint-shot` names a kind of joint the registry does not have.
+    #[error("there is no joint \"{key}\"; the joints are: {known}")]
+    NoKind {
+        /// The key asked for.
+        key: String,
+        /// The keys there are, in the registry's order.
+        known: String,
+    },
+    /// `joint-shot` asks for a case the kind does not have.
+    #[error("the joint \"{key}\" has cases 1 to {count}, and there is no case {asked}")]
+    NoCase {
+        /// The kind.
+        key: String,
+        /// How many cases it has.
+        count: usize,
+        /// The case asked for.
+        asked: usize,
+    },
+    /// The case `joint-shot` was to draw does not fit: a mistake in the
+    /// kind's cases.
+    #[error("case {number} of \"{key}\" does not fit: {why}")]
+    CaseDoesNotFit {
+        /// The kind.
+        key: String,
+        /// The case.
+        number: usize,
+        /// Its reason, as text.
+        why: String,
+    },
+    /// `joint-shot --apart` is less than nothing.
+    #[error("--apart cannot be less than nothing")]
+    BackwardsApart,
     /// The made-up project `timings` builds could not be built: a fault in
     /// this program, said in the words of whatever refused it.
     #[error("the made-up project for the timings cannot be built: {0}")]
@@ -156,6 +188,42 @@ mod tests {
     use std::path::PathBuf;
 
     use super::CliError;
+
+    /// The errors of `joint-shot`, which had a type of their own until they
+    /// were folded in here, say what they said then, word for word.
+    #[test]
+    fn the_errors_of_a_joint_picture_say_what_they_always_said() {
+        assert_eq!(
+            CliError::NoKind {
+                key: "dovetail".to_owned(),
+                known: "butt, mortise-and-tenon".to_owned(),
+            }
+            .to_string(),
+            "there is no joint \"dovetail\"; the joints are: butt, mortise-and-tenon"
+        );
+        assert_eq!(
+            CliError::NoCase {
+                key: "butt".to_owned(),
+                count: 3,
+                asked: 4,
+            }
+            .to_string(),
+            "the joint \"butt\" has cases 1 to 3, and there is no case 4"
+        );
+        assert_eq!(
+            CliError::CaseDoesNotFit {
+                key: "butt".to_owned(),
+                number: 2,
+                why: "it holds no joint".to_owned(),
+            }
+            .to_string(),
+            "case 2 of \"butt\" does not fit: it holds no joint"
+        );
+        assert_eq!(
+            CliError::BackwardsApart.to_string(),
+            "--apart cannot be less than nothing"
+        );
+    }
 
     #[test]
     fn a_strict_failure_counts_its_warnings_as_a_person_does() {

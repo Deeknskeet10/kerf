@@ -25,46 +25,6 @@ use crate::error::CliError;
 use crate::files;
 use crate::shot::SIZE;
 
-/// Why a command failed: why a picture of a joint could not be made, or
-/// why any other command failed, as [`CliError`] says it.
-#[derive(Debug, thiserror::Error)]
-pub enum Failure {
-    /// No kind has this key.
-    #[error("there is no joint \"{key}\"; the joints are: {known}")]
-    NoKind {
-        /// The key asked for.
-        key: String,
-        /// The keys there are, in the registry's order.
-        known: String,
-    },
-    /// The kind has no case of this number.
-    #[error("the joint \"{key}\" has cases 1 to {count}, and there is no case {asked}")]
-    NoCase {
-        /// The kind.
-        key: String,
-        /// How many cases it has.
-        count: usize,
-        /// The case asked for.
-        asked: usize,
-    },
-    /// The case's joint does not fit: a mistake in the kind's cases.
-    #[error("case {number} of \"{key}\" does not fit: {why}")]
-    DoesNotFit {
-        /// The kind.
-        key: String,
-        /// The case.
-        number: usize,
-        /// Its reason, as text.
-        why: String,
-    },
-    /// How far apart is less than nothing.
-    #[error("--apart cannot be less than nothing")]
-    BackwardsApart,
-    /// Anything else, as the other commands say it.
-    #[error(transparent)]
-    Cli(#[from] CliError),
-}
-
 /// The two shades the parts are drawn in, in the order the joint's
 /// meeting names them: a pale wood and a darker one.
 const SHADES: [[u8; 3]; 2] = [[222, 186, 132], [150, 104, 66]];
@@ -82,10 +42,10 @@ pub fn joint_shot(
     out: &Path,
     case: usize,
     apart: Option<Length>,
-) -> Result<String, Failure> {
+) -> Result<String, CliError> {
     files::check_picture_target(out)?;
     let registry = Registry::builtin();
-    let kind = registry.kind(key).ok_or_else(|| Failure::NoKind {
+    let kind = registry.kind(key).ok_or_else(|| CliError::NoKind {
         key: key.to_owned(),
         known: registry
             .kinds()
@@ -97,18 +57,18 @@ pub fn joint_shot(
     let chosen = case
         .checked_sub(1)
         .and_then(|place| cases.get(place))
-        .ok_or_else(|| Failure::NoCase {
+        .ok_or_else(|| CliError::NoCase {
             key: key.to_owned(),
             count: cases.len(),
             asked: case,
         })?;
     if apart.is_some_and(|apart| apart < Length::ZERO) {
-        return Err(Failure::BackwardsApart);
+        return Err(CliError::BackwardsApart);
     }
     let document = &chosen.document;
     let derived = derive(document, &registry);
     let Some(joint) = document.joints().first() else {
-        return Err(Failure::DoesNotFit {
+        return Err(CliError::CaseDoesNotFit {
             key: key.to_owned(),
             number: case,
             why: "it holds no joint".to_owned(),
@@ -118,14 +78,14 @@ pub fn joint_shot(
     let result = match (&worked.state, &worked.result) {
         (JointState::Fits, Some(result)) => result,
         (JointState::DoesNotFit(why), _) => {
-            return Err(Failure::DoesNotFit {
+            return Err(CliError::CaseDoesNotFit {
                 key: key.to_owned(),
                 number: case,
                 why: why.show(document),
             });
         }
         (JointState::Fits, None) => {
-            return Err(Failure::DoesNotFit {
+            return Err(CliError::CaseDoesNotFit {
                 key: key.to_owned(),
                 number: case,
                 why: "it has no result".to_owned(),
@@ -177,7 +137,7 @@ pub fn joint_shot(
         let (Some(shaped), Some(stored)) = (derived.parts.get(&part), document.part(part)) else {
             continue;
         };
-        let mesh = solid_mesh(&shaped.solid).map_err(CliError::from)?;
+        let mesh = solid_mesh(&shaped.solid)?;
         let mut placement = stored.placement.clone();
         placement.origin = placement
             .origin
@@ -217,9 +177,8 @@ pub fn joint_shot(
         highest = highest.with(axis, Length::from_nm(high.max(low)));
     }
     let (lowest, highest) = (point_mm(lowest), point_mm(highest));
-    let rendered = render_scene_offscreen(&scene, &Camera::home(lowest, highest), SIZE)
-        .map_err(CliError::from)?;
-    kerf_io::write_in_one_step(out, &png(&rendered.image)?).map_err(CliError::from)?;
+    let rendered = render_scene_offscreen(&scene, &Camera::home(lowest, highest), SIZE)?;
+    kerf_io::write_in_one_step(out, &png(&rendered.image)?)?;
     let how = match apart {
         None => "together".to_owned(),
         Some(apart) => format!(

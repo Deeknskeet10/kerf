@@ -42,7 +42,6 @@ use kerf_geom::RigidMm;
 
 use crate::demo::{Jointed, blank, second_leg_placement};
 use crate::error::CliError;
-use crate::joint_shot::Failure;
 use crate::step::Piece;
 
 /// Kerf without a window: pictures, checks and exports from the command
@@ -197,7 +196,7 @@ impl Done {
     }
 }
 
-fn run(command: Command) -> Result<Done, Failure> {
+fn run(command: Command) -> Result<Done, CliError> {
     Ok(match command {
         Command::Shot {
             project: None,
@@ -206,7 +205,7 @@ fn run(command: Command) -> Result<Done, Failure> {
             ghost,
         } => {
             if !hide.is_empty() || !ghost.is_empty() {
-                return Err(CliError::NothingToHide.into());
+                return Err(CliError::NothingToHide);
             }
             shot::shot(&out).map(Done::line)?
         }
