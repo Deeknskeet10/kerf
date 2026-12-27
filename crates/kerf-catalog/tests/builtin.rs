@@ -371,11 +371,11 @@ fn the_6x6_is_its_nominal_size_less_what_the_cited_row_takes_off() {
     }
     assert_eq!(
         rows.thickness().citation().row(),
-        "Timbers, 5 and 6 thick, minimum dressed, dry"
+        "Timbers, 5 and 6 thick, minimum dressed, dry and green"
     );
     assert_eq!(
         rows.width().unwrap().citation().row(),
-        "Timbers, 5 and 6 wide, minimum dressed, dry"
+        "Timbers, 5 and 6 wide, minimum dressed, dry and green"
     );
     assert_eq!(six_by_six.category, Category::Timber);
 
@@ -385,6 +385,55 @@ fn the_6x6_is_its_nominal_size_less_what_the_cited_row_takes_off() {
         let worked_out = rows.thickness().rule().is_some();
         assert_eq!(worked_out, found.id == id, "{}", found.id);
     }
+}
+
+/// A timber is not called dry. PS 20-25 defines dry lumber only for less
+/// than nominal 5 in thick (section 2.7), and its note there says that
+/// timbers are often manufactured and sold without drying. For nominal 5
+/// and 6, Table 3 takes the same 1/2 in off in its dry and its green
+/// columns, so the size is the same either way and the catalogue says that.
+///
+/// So every timber's rows measure "the same green or dry", no other stock's
+/// do, and the line a timber carries has no "dry" that stands alone and
+/// ends by saying how timbers are sold. "Often" is the standard's word.
+#[test]
+fn a_timber_is_the_same_size_green_or_dry_and_is_not_called_dry() {
+    let catalog = builtin();
+    let mut timbers = 0;
+    for found in catalog.all_stock() {
+        let rows = catalog.rows_of(&found.id).unwrap();
+        let is_timber = found.category == Category::Timber;
+        for row in [Some(rows.thickness()), rows.width()].into_iter().flatten() {
+            assert_eq!(
+                row.measures() == Measure::MinimumDressedGreenOrDry,
+                is_timber,
+                "{}",
+                found.id
+            );
+        }
+        let says_often_green = found.source.ends_with(" Timbers are often sold green.");
+        assert_eq!(
+            says_often_green, is_timber,
+            "{}: {}",
+            found.id, found.source
+        );
+        if is_timber {
+            timbers += 1;
+            assert!(
+                found.source.contains("the same green or dry"),
+                "{}",
+                found.source
+            );
+            assert!(!found.source.contains("size, dry"), "{}", found.source);
+            assert!(!found.source.contains("usually"), "{}", found.source);
+        }
+    }
+    // The 6x6 is the one timber listed.
+    assert_eq!(timbers, 1);
+    assert_eq!(
+        Measure::MinimumDressedGreenOrDry.as_str(),
+        "minimum dressed size, the same green or dry"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -977,10 +1026,13 @@ fn a_stock_says_where_its_sizes_were_read_and_what_they_measure() {
         "PS 20-25, Table 3, page 15: minimum dressed size, dry. FPL-GTR-282 chapter 6, Retail \
          Yard Inventory, page 16: lengths often found in retail yards."
     );
-    // A size that was worked out says so, with the sum.
+    // A size that was worked out says so, with the sum. A timber is not
+    // called dry: its size is the same green or dry, and the line ends with
+    // what the standard says of how timbers are sold.
     assert_eq!(
         said("6x6"),
-        "PS 20-25, Table 3, page 15: minimum dressed size, dry (nominal 6 in less 1/2 in)."
+        "PS 20-25, Table 3, page 15: minimum dressed size, the same green or dry (nominal 6 in \
+         less 1/2 in). Timbers are often sold green."
     );
     // A sheet says that its thickness lies between two limits and is to be
     // measured, in a woodworker's words and with no figure: the stock holds

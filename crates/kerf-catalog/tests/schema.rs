@@ -134,7 +134,7 @@ cite.row = "fifth row"
 [[size]]
 key = "post-thick"
 side = "thickness"
-measures = "minimum dressed size, dry"
+measures = "minimum dressed size, the same green or dry"
 nominal = "6 in"
 off.inch = "1/2 in"
 off.mm = "12.7 mm"
@@ -149,7 +149,7 @@ cite.row = "sixth row"
 [[size]]
 key = "post-wide"
 side = "width"
-measures = "minimum dressed size, dry"
+measures = "minimum dressed size, the same green or dry"
 nominal = "7 in"
 off.inch = "1/2 in"
 off.mm = "12.7 mm"
@@ -487,6 +487,10 @@ fn the_made_up_panel_leaves_its_width_to_the_part() {
 ///
 ///   thickness  6 in - 1/2 in = 152,400,000 - 12,700,000 = 139,700,000 nm
 ///   width      7 in - 1/2 in = 177,800,000 - 12,700,000 = 165,100,000 nm
+///
+/// Its rows measure a timber, whose size is the same green or dry. The line
+/// says so for each row, never calls the post "dry", and ends with what a
+/// buyer of timbers should know, said once though two rows give rise to it.
 #[test]
 fn the_made_up_post_is_worked_out_by_its_rows_rule() {
     let catalog = loaded(SOUND);
@@ -499,8 +503,9 @@ fn the_made_up_post_is_worked_out_by_its_rows_rule() {
     assert_eq!(post.width, Dimension::Fixed(Length::from_nm(165_100_000)));
     assert_eq!(
         post.source,
-        "TEST 1, Table E, page 6: minimum dressed size, dry (nominal 6 in less 1/2 in). TEST 1, \
-         Table E, page 6: minimum dressed size, dry (nominal 7 in less 1/2 in)."
+        "TEST 1, Table E, page 6: minimum dressed size, the same green or dry (nominal 6 in less \
+         1/2 in). TEST 1, Table E, page 6: minimum dressed size, the same green or dry (nominal \
+         7 in less 1/2 in). Timbers are often sold green."
     );
 
     let rows = catalog.rows_of(&id).unwrap();
@@ -1156,9 +1161,10 @@ fn a_row_says_what_it_measures_in_known_words() {
             entry: size("stick-thick"),
             field: "measures",
             found: "actual".to_owned(),
-            allowed: "\"minimum dressed size, dry\", \"minimum thickness, sanded panel\", \
-                      \"panel size the grades are written for\", \"standard thickness, surfaced \
-                      two sides\", \"lengths often found in retail yards\" or \"standard lengths\""
+            allowed: "\"minimum dressed size, dry\", \"minimum dressed size, the same green or \
+                      dry\", \"minimum thickness, sanded panel\", \"panel size the grades are \
+                      written for\", \"standard thickness, surfaced two sides\", \"lengths often \
+                      found in retail yards\" or \"standard lengths\""
                 .to_owned(),
         }
     );

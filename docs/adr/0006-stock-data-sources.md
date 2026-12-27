@@ -93,3 +93,11 @@ This replaces the decision above that "a row that prints a least and a most hold
 - **A stock that names a row with a least and a most comes anywhere from the one to the other** (`Dimension::Range`, ADR 0008). For plywood both ends are the columns for sanded grades of PS 1-22 Table 10, as before. No size was added or changed in a data file: the same two printed figures are read, and the most is now part of the stock and not only of its wording. A part is drawn at the least until the sheet is measured, for the reasons the first decision gave for that figure.
 - **What a stock says of itself is a citation in a woodworker's words, with no figure of the range in it.** The line is the same in every project, and the app shows the two ends in the project's units. A sheet's row reads "the thinnest and the thickest a sanded panel may be, so measure your sheet". "The row allows up to 19.45 mm" was a phrase about the data file.
 - **A sheet's width and length are said as one size**, "a 4 ft by 8 ft sheet", where both rows were read at one place. The feet are worked out from the two rows (48 in and 96 in), and a side that is not a whole number of feet is said as its length writes itself. The data files' words for the kind of size ("panel size the grades are written for") stay as they are in the files.
+
+## 2026-12-26: a timber is not called dry
+
+The 6x6 was labelled "minimum dressed size, dry". The number was right and the word was wrong. PS 20-25 defines dry lumber only for less than nominal 5 in thick (section 2.7), and its note there says that lumber of nominal 5 in or greater thickness, timbers, "is often manufactured and sold without drying". Table 3 takes the same 1/2 in off nominal 5 and 6 in its dry and its green columns, which is why the 6x6 could be listed at all.
+
+- **The two timber rows have a kind of size of their own**: "minimum dressed size, the same green or dry". Their citation now names both columns of the row.
+- **A timber's line ends with "Timbers are often sold green."** "Often" is the standard's word. The review that found this asked for "usually", which the standard does not say.
+- No size changed: the 6x6 is still nominal 6 in less 1/2 in each way.

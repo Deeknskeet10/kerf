@@ -211,8 +211,9 @@ impl StockRows {
     }
 
     /// Where the sizes were read and what they measure, as one line for the
-    /// user: a sentence for each place cited. This is what a stock's
-    /// `source` holds.
+    /// user: a sentence for each place cited, and then anything else the
+    /// user should know about stock measured that way. This is what a
+    /// stock's `source` holds.
     ///
     /// The line is a citation in words, and it is the same in every
     /// project, whatever the project's units. So it does not give the two
@@ -253,6 +254,19 @@ impl StockRows {
         }
         if let Some(run) = &self.lengths {
             add(&run.citation, run.measures.to_string());
+        }
+
+        // What a kind of size leaves to be said, once each, after the
+        // places cited.
+        let rows = [Some(&self.thickness), self.width(), self.length()];
+        for remark in rows
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row.measures.remark())
+        {
+            if !sentences.iter().any(|sentence| sentence == remark) {
+                sentences.push(remark.to_owned());
+            }
         }
         sentences.join(" ")
     }
@@ -499,8 +513,14 @@ impl fmt::Display for Extent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measure {
     /// The least a piece of softwood lumber may measure after surfacing,
-    /// sold dry. The source defines "dry".
+    /// sold dry. The source defines "dry", and PS 20-25 defines it only for
+    /// lumber of less than nominal 5 in thickness.
     MinimumDressedDry,
+    /// The least a timber may measure after surfacing, where the source
+    /// takes the same amount off the nominal size whether the timber is
+    /// green or dry. PS 20-25 does so for nominal 5 and 6, and says timbers
+    /// are often sold without drying.
+    MinimumDressedGreenOrDry,
     /// The least thickness a sanded plywood panel of a performance category
     /// may have. The row also gives the most, and a stock that names the
     /// row comes anywhere between the two.
@@ -519,8 +539,9 @@ pub enum Measure {
 
 impl Measure {
     /// Every choice.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::MinimumDressedDry,
+        Self::MinimumDressedGreenOrDry,
         Self::MinimumSandedPanel,
         Self::GradedPanelSize,
         Self::StandardSurfaced,
@@ -533,11 +554,29 @@ impl Measure {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::MinimumDressedDry => "minimum dressed size, dry",
+            Self::MinimumDressedGreenOrDry => "minimum dressed size, the same green or dry",
             Self::MinimumSandedPanel => "minimum thickness, sanded panel",
             Self::GradedPanelSize => "panel size the grades are written for",
             Self::StandardSurfaced => "standard thickness, surfaced two sides",
             Self::RetailYardLengths => "lengths often found in retail yards",
             Self::StandardLengths => "standard lengths",
+        }
+    }
+
+    /// What else a user should know about stock measured this way, as a
+    /// sentence of its own after the places cited.
+    const fn remark(self) -> Option<&'static str> {
+        match self {
+            // PS 20-25, section 2.7, note: lumber of nominal 5 in or
+            // greater thickness (timbers) is often manufactured and sold
+            // without drying. The standard's word is "often".
+            Self::MinimumDressedGreenOrDry => Some("Timbers are often sold green."),
+            Self::MinimumDressedDry
+            | Self::MinimumSandedPanel
+            | Self::GradedPanelSize
+            | Self::StandardSurfaced
+            | Self::RetailYardLengths
+            | Self::StandardLengths => None,
         }
     }
 }

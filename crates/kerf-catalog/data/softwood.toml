@@ -309,9 +309,11 @@ cite.row = "Dimension, widths, nominal 12, minimum dressed, dry"
 # ---------------------------------------------------------------------------
 # Timbers: Table 3 prints no size for them, only how much comes off the
 # nominal size. For nominal 5 and 6 the dry and the green columns take off
-# the same amount, so a 6x6 has one size either way. From nominal 7 up the
-# two differ, and timbers are often sold green: none is listed until it is
-# decided which to show.
+# the same amount, so a 6x6 has one size either way. The rows below say so
+# and do not call the size "dry": section 2.7 defines dry lumber only for
+# less than nominal 5 thick, and its note says that timbers are often
+# manufactured and sold without drying. From nominal 7 up the two columns
+# differ: none is listed until it is decided which to show.
 #
 # One exception, which is why the 6x6 below is not listed in cedar or
 # redwood: section 6.2.5 (Table 5, page 18) gives redwood, western red cedar
@@ -320,9 +322,9 @@ cite.row = "Dimension, widths, nominal 12, minimum dressed, dry"
 # ---------------------------------------------------------------------------
 
 [[size]]
-key = "timber-thickness-6-dry"
+key = "timber-thickness-6"
 side = "thickness"
-measures = "minimum dressed size, dry"
+measures = "minimum dressed size, the same green or dry"
 nominal = "6 in"
 off.inch = "1/2 in"
 off.mm = "12.7 mm"
@@ -332,12 +334,12 @@ record = "inch"
 cite.source = "PS 20-25"
 cite.table = "Table 3"
 cite.page = 15
-cite.row = "Timbers, 5 and 6 thick, minimum dressed, dry"
+cite.row = "Timbers, 5 and 6 thick, minimum dressed, dry and green"
 
 [[size]]
-key = "timber-width-6-dry"
+key = "timber-width-6"
 side = "width"
-measures = "minimum dressed size, dry"
+measures = "minimum dressed size, the same green or dry"
 nominal = "6 in"
 off.inch = "1/2 in"
 off.mm = "12.7 mm"
@@ -347,7 +349,7 @@ record = "inch"
 cite.source = "PS 20-25"
 cite.table = "Table 3"
 cite.page = 15
-cite.row = "Timbers, 5 and 6 wide, minimum dressed, dry"
+cite.row = "Timbers, 5 and 6 wide, minimum dressed, dry and green"
 
 # ---------------------------------------------------------------------------
 # Lengths. PS 20-25 lists none. The handbook says which lengths of dimension
@@ -535,6 +537,6 @@ id = "6x6"
 name = "6x6"
 category = "timber"
 grain = "along length"
-thickness = "timber-thickness-6-dry"
-width = "timber-width-6-dry"
+thickness = "timber-thickness-6"
+width = "timber-width-6"
 species = ["douglas-fir", "southern-pine", "hem-fir"]
