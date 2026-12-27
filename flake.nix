@@ -778,7 +778,7 @@
               echo "error: the picture was not drawn through Vulkan by a CPU device" >&2
               exit 1
             fi
-            # "13 parts of <file>", or "12 of the 13 parts of <file>" when a
+            # "15 parts of <file>", or "14 of the 15 parts of <file>" when a
             # layer is hidden. Not the ground alone.
             if ! grep -q -E ': ([0-9]+ of the )?[0-9]+ parts? of ' "$out/said.txt"; then
               echo "error: kerf-cli shot does not say that it drew parts of the sample" >&2
