@@ -21,6 +21,10 @@ use kerf_joints::{Case, Deed, Derived, JointKind, JointResult, JointState, Regis
 /// 10 mm, how far past its travel a part that comes away is checked.
 const PAST: Length = Length::from_nm(10 * Length::NM_PER_MM);
 
+/// 1 mm, how far a part that has travelled its distance is moved across
+/// each other axis to show that nothing holds it.
+const ACROSS: Length = Length::from_nm(Length::NM_PER_MM);
+
 fn stance(document: &Document, part: PartId) -> Stance {
     Stance::of(&document.part(part).unwrap().placement).expect("a case's parts stand square")
 }
@@ -209,6 +213,29 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
                 fail(
                     "5 comes apart",
                     format!("step {number}: {shared} shared {by} nm along the way"),
+                );
+            }
+        }
+        // Having travelled that far it is held by nothing: across each of
+        // the two other axes it can move 1 mm one way or the other and
+        // still share nothing. A travel too short leaves it held.
+        let there = shifted(travel);
+        for axis in kerf_core::Axis::ALL
+            .into_iter()
+            .filter(|axis| *axis != world.axis)
+        {
+            let free = [ACROSS.nm(), -ACROSS.nm()].into_iter().any(|by| {
+                let offset = Point3::default().with(axis, Length::from_nm(by));
+                let moved = there.moved(Square::IDENTITY, offset).unwrap();
+                volume(&Solid::Intersection(vec![moved, placed[1 - mover].clone()])).is_nothing()
+            });
+            if !free {
+                fail(
+                    "5 comes apart",
+                    format!(
+                        "step {number}: after {travel} nm it is still held across {axis:?}: \
+                         1 mm either way shares wood"
+                    ),
                 );
             }
         }

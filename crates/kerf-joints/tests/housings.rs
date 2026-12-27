@@ -191,6 +191,17 @@ fn a_top_level_with_the_side_takes_a_rabbet_half_the_side_deep() {
         removed_on_the_mesh(&derived, RECEIVES).equals(Volume::from_mm3(3.164_062_5 * 16_387.064))
     );
     assert_eq!(removed(&derived, MEETS), 0);
+    // Open at the side's top, the rabbet holds nothing across that way,
+    // so the contract cannot tell a travel too short: it is pinned here.
+    // The top lifts back off along its own +Z by the depth, 3/8 in.
+    assert_eq!(
+        joint.result.as_ref().unwrap().steps,
+        [Step {
+            moves: 0,
+            along: Face::Top.outward(),
+            travel: inches_64(24),
+        }]
+    );
 }
 
 /// A back panel along the side of the rail takes a rabbet, at half the
