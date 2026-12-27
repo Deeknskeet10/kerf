@@ -2077,8 +2077,9 @@ fn a_row_of_legs(colour: [u8; 3]) -> Scene {
 ///
 /// - `trouble-mark`: [`a_row_of_legs`] on a pale wood, and under it the
 ///   same on a dark one.
-/// - `trouble-mark-close`: the first four legs of each row, twice the size:
-///   untroubled, troubled, and each of them selected.
+/// - `trouble-mark-close`: the same two rows from nearer, with the view
+///   fitted to the four legs on the left: untroubled, troubled, and each of
+///   them selected. The other three are behind them, smaller.
 /// - `trouble-mark-pale-stripes` and `trouble-mark-dark-stripes`: where the
 ///   troubled leg's stripes cross its upright edge, six times larger.
 /// - `trouble-mark-table`: the table, with its top and one leg troubled.
