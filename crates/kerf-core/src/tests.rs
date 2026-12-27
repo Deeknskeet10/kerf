@@ -887,6 +887,10 @@ fn refusals() -> Vec<(Command, ModelError)> {
     };
     let mut unknown_stock = plank();
     unknown_stock.id = StockId::new("beam");
+    // Part 1 takes the plank's thickness as it comes, so a plank that comes
+    // 32 mm thick would make the part 32 mm thick where it is 30.
+    let mut thicker_plank = plank();
+    thicker_plank.thickness = Dimension::Fixed(mm(32));
     vec![
         (
             Command::add_part(&document, part(1, &plank())),
@@ -1046,6 +1050,19 @@ fn refusals() -> Vec<(Command, ModelError)> {
             Command::ReplaceStock(unknown_stock),
             ModelError::NoSuchStock(StockId::new("beam")),
         ),
+        // Part 1 is in the layer "Frame". Once that is locked, the stock it
+        // is cut from cannot change the size it takes from it. The lock is
+        // set in the same step here, and is taken back with it.
+        (
+            Command::All(vec![
+                Command::SetLocked {
+                    layer: FRAME,
+                    locked: true,
+                },
+                Command::ReplaceStock(thicker_plank),
+            ]),
+            locked_layer(FRAME, "Frame"),
+        ),
         (
             Command::AddSpecies {
                 species: oak(),
@@ -1129,6 +1146,16 @@ fn a_species_is_in_use_while_it_is_the_usual_one_or_a_part_is_made_of_it() {
 /// Every command that touches a part is refused while the part's layer is
 /// locked, and so is moving a part into a locked layer. Commands on the
 /// layer itself still work, or it could never be unlocked.
+///
+/// A part's size is partly its stock's, so replacing the stock is such a
+/// command when it would change the size of a part in the locked layer.
+/// Part 1 is cut from the plank, 90 mm by 30 mm, and takes both sides as
+/// the plank comes:
+///
+/// - A plank that comes 32 mm thick would make it 32 mm thick: refused.
+/// - A plank that comes 95 mm wide would make it 95 mm wide: refused.
+/// - A plank that comes within a range from 28 mm would draw it at the
+///   least, 28 mm: refused.
 #[test]
 fn a_locked_layer_keeps_its_parts_as_they_are() {
     let mut locked = document();
@@ -1167,6 +1194,21 @@ fn a_locked_layer_keeps_its_parts_as_they_are() {
             layer: TOP,
         },
         Command::add_part(&before, part(2, &plank())),
+        Command::ReplaceStock(Stock {
+            thickness: Dimension::Fixed(mm(32)),
+            ..plank()
+        }),
+        Command::ReplaceStock(Stock {
+            width: Dimension::Fixed(mm(95)),
+            ..plank()
+        }),
+        Command::ReplaceStock(Stock {
+            thickness: Dimension::Range {
+                least: mm(28),
+                most: mm(32),
+            },
+            ..plank()
+        }),
     ];
     for command in on_the_part {
         assert_eq!(
@@ -1185,6 +1227,47 @@ fn a_locked_layer_keeps_its_parts_as_they_are() {
         "the layer \"Frame\" still holds parts"
     );
 
+    // A stock may still be replaced where no part in the locked layer
+    // changes size by it. The plank renamed, sold in other lengths, or
+    // coming within a range that starts at the 30 mm it came at before,
+    // leaves part 1 at 90 mm by 30 mm by 600 mm. Each is put back by its
+    // undo.
+    let size = locked.size_of(ONE).unwrap();
+    for same_size in [
+        Stock {
+            name: "Plank, planed".to_owned(),
+            ..plank()
+        },
+        Stock {
+            lengths: vec![mm(1800)],
+            ..plank()
+        },
+        Stock {
+            thickness: Dimension::Range {
+                least: mm(30),
+                most: mm(32),
+            },
+            ..plank()
+        },
+    ] {
+        let undo = locked
+            .apply(Command::ReplaceStock(same_size.clone()))
+            .unwrap_or_else(|error| panic!("{same_size:?} was refused: {error}"));
+        assert_eq!(locked.size_of(ONE).unwrap(), size);
+        locked.apply(undo).unwrap();
+        assert_eq!(locked, before);
+    }
+    // And the sheet, which no part in the locked layer is cut from, may
+    // come at another thickness.
+    let undo = locked
+        .apply(Command::ReplaceStock(Stock {
+            thickness: Dimension::Fixed(mm(19)),
+            ..sheet()
+        }))
+        .unwrap();
+    locked.apply(undo).unwrap();
+    assert_eq!(locked, before);
+
     // A part in an unlocked layer cannot be moved into the locked one.
     let mut top_part = part(2, &plank());
     top_part.layer = TOP;
@@ -1196,6 +1279,41 @@ fn a_locked_layer_keeps_its_parts_as_they_are() {
         }),
         Err(locked_layer(FRAME, "Frame"))
     );
+
+    // Part 2 is cut from the plank too, in a layer that is not locked. The
+    // plank still cannot come thicker, because part 1 would change with it.
+    // With a thickness of its own, part 1 keeps its 30 mm whatever the
+    // plank comes at, and then the plank can be replaced: part 2, which is
+    // free to change, becomes 32 mm thick.
+    let thicker = Command::ReplaceStock(Stock {
+        thickness: Dimension::Fixed(mm(32)),
+        ..plank()
+    });
+    assert_eq!(
+        locked.apply(thicker.clone()),
+        Err(locked_layer(FRAME, "Frame"))
+    );
+    let mut own = locked.clone();
+    for command in [
+        Command::SetLocked {
+            layer: FRAME,
+            locked: false,
+        },
+        Command::SetSizing {
+            part: ONE,
+            side: Side::Thickness,
+            sizing: Sizing::Own(mm(30)),
+        },
+        Command::SetLocked {
+            layer: FRAME,
+            locked: true,
+        },
+        thicker,
+    ] {
+        own.apply(command).unwrap();
+    }
+    assert_eq!(own.size_of(ONE).unwrap().thickness, mm(30));
+    assert_eq!(own.size_of(PartId::new(2)).unwrap().thickness, mm(32));
 
     // The layer itself can still be renamed, hidden, moved and unlocked.
     for command in [

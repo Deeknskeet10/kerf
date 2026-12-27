@@ -18,6 +18,8 @@
 //! A part in a locked layer cannot be changed, added, removed or moved to
 //! another layer, and no part can be moved into a locked layer. Unlock the
 //! layer first. Commands on the layer itself are not held back by its lock.
+//! A part's size is partly its stock's, so [`Command::ReplaceStock`] is
+//! refused too where it would change the size of a part in a locked layer.
 
 use crate::document::{
     check_layer, check_size, check_sizing, check_species, check_stock, check_text,
@@ -136,7 +138,8 @@ pub enum Command {
     RemoveStock(StockId),
     /// Replace the stock that has this stock's key, for instance to hold a
     /// thickness the user measured. Every part cut from it must still be in
-    /// order afterwards.
+    /// order afterwards, and no part in a locked layer may change size by
+    /// it: a part that takes a side as the stock comes follows the stock.
     ReplaceStock(Stock),
     /// Add a species. Its key must be free.
     AddSpecies {
@@ -364,9 +367,17 @@ impl Document {
             Command::ReplaceStock(stock) => {
                 let at = self.stock_place(&stock.id)?;
                 check_stock(&stock)?;
+                let held = &self.held.stock[at];
                 for part in self.held.parts.iter().filter(|part| part.stock == stock.id) {
                     check_sizing(part, Side::Width, &stock)?;
                     check_sizing(part, Side::Thickness, &stock)?;
+                    // A part that takes a side as its stock comes changes
+                    // size with the stock, and a part in a locked layer is
+                    // not changed. A part whose size stays as it is does
+                    // not hold the stock back.
+                    if part.size(held) != part.size(&stock) {
+                        self.unlocked(part.layer)?;
+                    }
                 }
                 let stock = std::mem::replace(&mut self.held.stock[at], stock);
                 Ok(Command::ReplaceStock(stock))
