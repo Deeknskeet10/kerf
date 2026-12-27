@@ -10,16 +10,18 @@
 //! as a woodworker's reading off a caliper would be.
 
 use eframe::egui;
-use kerf_core::{Axis, Dimension, PartId, Side, Sizing};
+use egui_kittest::kittest::Queryable as _;
+use kerf_core::units::show;
+use kerf_core::{Axis, Dimension, Length, PartId, Side, Sizing, Units};
 use kerf_geom::{contact, overlaps};
 
-use super::turning::{CTRL, NONE, box_of, part};
+use super::turning::{CTRL, NONE, box_of, part, stock};
 use super::{Bench, keep};
-use crate::panels::properties;
+use crate::panels::{library, menu, properties};
 
-/// Keeps a picture of the whole window as it now is.
-fn picture(bench: &mut Bench, name: &str) {
-    bench.harness.run();
+/// Keeps a picture of the whole window as it now is, for the eye: the
+/// pictures the reviews of the first milestone asked for.
+pub(super) fn picture(bench: &mut Bench, name: &str) {
     let window = bench.window();
     if let Some(path) = keep(&format!("review-{name}"), &window) {
         println!("kerf-app picture: {}", path.display());
@@ -88,7 +90,7 @@ fn the_workbench_top_given_the_thickness_it_measures_stays_on_its_legs() {
     assert_eq!(bench.status(), "Changed the thickness.");
     assert_eq!(
         part(&bench, top).thickness,
-        Sizing::Own(kerf_core::Length::from_nm(MEASURED))
+        Sizing::Own(Length::from_nm(MEASURED))
     );
 
     let now = box_of(&bench, top);
@@ -130,4 +132,148 @@ fn the_workbench_top_given_the_thickness_it_measures_stays_on_its_legs() {
     bench.click(&properties::stock_size_button(Side::Thickness));
     assert_eq!(box_of(&bench, top), was);
     assert_eq!(*bench.session().document(), before);
+}
+
+/// What the panel says under the thickness of a part cut from this sheet,
+/// by the rule: whether the thickness was typed, and then the library's
+/// advice, with the two ends the catalogue gives written in `units`.
+fn note(bench: &Bench, typed: bool, units: Units) -> String {
+    let sheet = stock(bench, "plywood-3/4");
+    let Dimension::Range { least, most } = sheet.thickness else {
+        panic!("a sheet comes within a range of thickness");
+    };
+    let which = if typed {
+        "This thickness is the one you typed."
+    } else {
+        "This thickness is the thinnest made, not one you typed."
+    };
+    format!(
+        "{which} Sheets sold as 3/4 plywood measure from {} to {} thick. Kerf draws the thinnest \
+         until a thickness is typed. Before you cut a groove for a sheet, read its stamp, \
+         measure the sheet, and type its thickness for the part.",
+        show(least, units),
+        show(most, units)
+    )
+}
+
+/// The properties of a part cut from a sheet say what such sheets measure,
+/// in the project's units, that the thickness shown is the thinnest made
+/// until one is typed, and to measure the sheet before a groove is cut for
+/// it. Once a thickness is typed the panel says that it was.
+///
+/// By hand: 3/4 in is 0.75 x 25,400,000 = 19,050,000 nm, which is 19.05 mm.
+/// The session's own test checks that it is inside what the catalogue gives
+/// for the sheet, so nothing is said about planing.
+#[test]
+fn a_plywood_part_says_what_its_sheet_measures_and_whether_its_thickness_was_typed() {
+    let mut bench = Bench::new("sheet-properties");
+    bench.add("plywood-3/4");
+    let [id] = bench.parts()[..] else {
+        panic!("one part");
+    };
+    assert_eq!(bench.selected(), [id.get()]);
+    assert_eq!(part(&bench, id).thickness, Sizing::Stock);
+    let way_back = properties::stock_size_button(Side::Thickness);
+
+    let inches = Units::FractionalInches;
+    assert!(bench.says(&note(&bench, false, inches)), "as it comes");
+    assert!(bench.says("the thinnest made"));
+    assert!(!bench.says("as the stock comes"), "that is a 2x4's word");
+    assert!(
+        bench.harness.query_by_label(&way_back).is_none(),
+        "there is no way back from the sheet as it comes"
+    );
+    picture(&mut bench, "2-a-plywood-part-as-its-sheet-comes-in-inches");
+
+    bench.enter(properties::THICKNESS, "3/4");
+    assert_eq!(
+        part(&bench, id).thickness,
+        Sizing::Own(Length::from_nm(19_050_000))
+    );
+    assert!(bench.says(&note(&bench, true, inches)), "typed");
+    assert!(!bench.says(&note(&bench, false, inches)));
+    assert!(!bench.says("the thinnest made"));
+    assert!(
+        bench.harness.query_by_label(&way_back).is_some(),
+        "the way back to the thinnest"
+    );
+    assert!(
+        !bench.mentions("than its stock") && !bench.mentions("planed"),
+        "a sheet at the size it measures is not planed"
+    );
+    picture(
+        &mut bench,
+        "2b-a-plywood-part-with-a-typed-thickness-in-inches",
+    );
+
+    // The same in millimetres: the two ends are written the project's way.
+    let millimetres = Units::Millimetres;
+    bench.choose("View", &menu::units_entry(millimetres));
+    assert_ne!(note(&bench, true, millimetres), note(&bench, true, inches));
+    assert!(bench.says(&note(&bench, true, millimetres)));
+    assert_eq!(bench.shown_in(properties::THICKNESS), "19.05 mm");
+    picture(
+        &mut bench,
+        "3b-a-plywood-part-with-a-typed-thickness-in-millimetres",
+    );
+    bench.click(&way_back);
+    assert_eq!(part(&bench, id).thickness, Sizing::Stock);
+    assert_eq!(bench.status(), "The thickness is the thinnest made again.");
+    assert!(bench.says(&note(&bench, false, millimetres)));
+    assert!(bench.says("the thinnest made"));
+    picture(
+        &mut bench,
+        "3-a-plywood-part-as-its-sheet-comes-in-millimetres",
+    );
+
+    // A 2x4 comes at one size each way: none of this is said of it, and
+    // its way back is to the stock's size.
+    bench.add("2x4");
+    let stud = *bench.parts().last().expect("the 2x4");
+    assert_eq!(bench.selected(), [stud.get()]);
+    assert!(!bench.mentions("Sheets sold as"));
+    assert!(bench.says("as the stock comes"));
+    bench.enter(properties::THICKNESS, "25 mm");
+    assert_eq!(
+        part(&bench, stud).thickness,
+        Sizing::Own(Length::from_nm(25_000_000))
+    );
+    bench.click(&way_back);
+    assert_eq!(part(&bench, stud).thickness, Sizing::Stock);
+    assert_eq!(bench.status(), "The thickness is the stock\u{2019}s again.");
+}
+
+/// The row of a sheet in the library says the same when the pointer rests
+/// on it, and then where the catalogue's sizes come from. The row of a
+/// stock that comes at one size says only where its sizes come from.
+#[test]
+fn the_row_of_a_sheet_says_on_hover_what_such_sheets_measure() {
+    let mut bench = Bench::new("sheet-hover");
+    let sheet = stock(&bench, "plywood-3/4");
+    let units = bench.session().document().units();
+    let advice = library::measure_first(&sheet, Side::Thickness, units).expect("advice");
+    assert!(!bench.mentions("Sheets sold as"), "not before the pointer");
+
+    let row = bench.row_place("plywood-3/4");
+    bench.harness.hover_at(row);
+    // A hint waits for the pointer to rest.
+    for _ in 0..8 {
+        bench.harness.step();
+    }
+    assert!(
+        bench.says(&library::hover_text(&sheet, units)),
+        "the hint says what to measure, and then the source"
+    );
+    assert!(bench.mentions(&advice));
+    assert!(bench.mentions(&sheet.source));
+    picture(&mut bench, "1-the-plywood-rows-hover");
+
+    let stud = stock(&bench, "2x4");
+    let row = bench.row_place("2x4");
+    bench.harness.hover_at(row);
+    for _ in 0..8 {
+        bench.harness.step();
+    }
+    assert!(bench.says(&stud.source));
+    assert!(!bench.mentions("Sheets sold as"));
 }

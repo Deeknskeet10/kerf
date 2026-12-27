@@ -407,7 +407,7 @@ impl KerfApp {
             }
             Action::UseStockSize(part, side) => {
                 session.use_stock_size(part, side)?;
-                format!("The {side} is the stock\u{2019}s again.")
+                properties::back_to_stock_said(session.document(), part, side)
             }
             Action::SetPosition(part, axis, to) => {
                 session.set_position(part, axis, to)?;

@@ -20,10 +20,18 @@
 //! The panel reads what the model says and repeats it. Which woods a stock
 //! is sold in, whether a side is the stock's or the part's own, and what a
 //! size that differs from the stock means are all asked of the model.
+//!
+//! Under a side that its stock comes at within a range, as a sheet of
+//! plywood does in thickness, the panel says whether the size shown is the
+//! least the catalogue gives or one that was typed, what such stock
+//! measures, and to measure the piece before a cut depends on it.
 
 use eframe::egui;
 use kerf_core::units::read_angle;
-use kerf_core::{Axis, Document, LayerId, Part, PartId, Side, SpeciesId, Stock, size_notes};
+use kerf_core::{
+    Axis, Dimension, Document, LayerId, Part, PartId, Side, Sizing, SpeciesId, Stock, Units,
+    size_notes,
+};
 
 use crate::action::{Action, Actions};
 use crate::fields::{FieldKey, Fields, NOT_CHANGED, Named, problem_text, select_all, show_problem};
@@ -310,7 +318,7 @@ fn one_part(
             ))
             .truncate(),
         )
-        .on_hover_text(&stock.source);
+        .on_hover_text(library::hover_text(stock, units));
     });
     row(ui, WOOD, |ui, label| {
         wood_choice(ui, session, Some(&part.species), label, actions);
@@ -339,6 +347,9 @@ fn one_part(
             side_note(ui, part, stock, side, actions);
         });
         show_problem(ui, fields, key);
+        if let Some(note) = range_note(part, stock, side, units) {
+            ui.add(egui::Label::new(note).wrap());
+        }
     }
     for note in size_notes(part, stock) {
         ui.add(egui::Label::new(note.describe(units)).wrap());
@@ -365,23 +376,91 @@ fn one_part(
 
 /// What stands after a width or a thickness: where the size comes from,
 /// and the way back to the stock's size if the part has its own.
+///
+/// A side its stock comes at within a range, as a sheet does in thickness,
+/// is drawn at the least until a size is typed, and says so: that least is
+/// not a size anyone measured.
 fn side_note(ui: &mut egui::Ui, part: &Part, stock: &Stock, side: Side, actions: &mut Actions) {
+    let within_a_range = matches!(stock.side(side), Dimension::Range { .. });
     match side_source(part, stock, side) {
         SideSource::FromStock => {
-            ui.weak("as the stock comes");
+            ui.weak(stock_size_words(side, within_a_range));
         }
         SideSource::Free => {
             ui.weak("yours to choose");
         }
         SideSource::OwnInsteadOfStock => {
             let back = ui
-                .button("Use stock size")
-                .accessible_name(stock_size_button(side));
+                .button(way_back_words(side, within_a_range))
+                .accessible_name(stock_size_button(side))
+                .on_hover_text(if within_a_range {
+                    format!(
+                        "Draws the part at the {} its stock is made again, in place of the \
+                         {side} that was typed.",
+                        library::slightest(side)
+                    )
+                } else {
+                    format!(
+                        "Gives the part the {side} its stock comes at again, in place of the \
+                         one that was typed."
+                    )
+                });
             if back.clicked() {
                 actions.push(Action::UseStockSize(part.id, side));
             }
         }
     }
+}
+
+/// What stands after a size the part takes from its stock.
+#[must_use]
+pub fn stock_size_words(side: Side, within_a_range: bool) -> String {
+    if within_a_range {
+        format!("the {} made", library::slightest(side))
+    } else {
+        "as the stock comes".to_owned()
+    }
+}
+
+/// What the button that puts a side back to its stock's size says.
+#[must_use]
+pub fn way_back_words(side: Side, within_a_range: bool) -> String {
+    if within_a_range {
+        format!("Use the {}", library::slightest(side))
+    } else {
+        "Use stock size".to_owned()
+    }
+}
+
+/// What the status line says once a side of a part is its stock's again.
+#[must_use]
+pub fn back_to_stock_said(document: &Document, part: PartId, side: Side) -> String {
+    let within_a_range = document
+        .part(part)
+        .and_then(|held| document.stock(&held.stock))
+        .is_some_and(|stock| matches!(stock.side(side), Dimension::Range { .. }));
+    if within_a_range {
+        format!("The {side} is the {} made again.", library::slightest(side))
+    } else {
+        format!("The {side} is the stock\u{2019}s again.")
+    }
+}
+
+/// What the panel says under a side its stock comes at within a range:
+/// whether the size shown is the least the catalogue gives or one that was
+/// typed, and then what the library says of such stock
+/// ([`library::measure_first`]). `None` for any other side.
+#[must_use]
+pub fn range_note(part: &Part, stock: &Stock, side: Side, units: Units) -> Option<String> {
+    let advice = library::measure_first(stock, side, units)?;
+    let which = match part.sizing(side) {
+        Sizing::Stock => format!(
+            "This {side} is the {} made, not one you typed.",
+            library::slightest(side)
+        ),
+        Sizing::Own(_) => format!("This {side} is the one you typed."),
+    };
+    Some(format!("{which} {advice}"))
 }
 
 /// What several selected parts have in common, and what can be done to
@@ -495,6 +574,22 @@ mod tests {
         assert_eq!(shared([3, 4, 3].into_iter()), None);
         assert_eq!(shared([7].into_iter()), Some(7));
         assert_eq!(shared(std::iter::empty::<u8>()), None);
+    }
+
+    /// What stands after a size, and what the way back is called: for a
+    /// side its stock comes at within a range, both name the least such
+    /// stock is made at, which is no measured size.
+    #[test]
+    fn a_size_within_a_range_is_called_the_thinnest_and_not_the_stocks() {
+        assert_eq!(
+            stock_size_words(Side::Thickness, false),
+            "as the stock comes"
+        );
+        assert_eq!(stock_size_words(Side::Thickness, true), "the thinnest made");
+        assert_eq!(stock_size_words(Side::Width, true), "the narrowest made");
+        assert_eq!(way_back_words(Side::Thickness, false), "Use stock size");
+        assert_eq!(way_back_words(Side::Thickness, true), "Use the thinnest");
+        assert_eq!(way_back_words(Side::Width, true), "Use the narrowest");
     }
 
     #[test]
