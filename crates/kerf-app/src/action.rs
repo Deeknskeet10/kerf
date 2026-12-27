@@ -16,7 +16,7 @@ use kerf_core::{
 };
 
 use crate::fields::FieldKey;
-use crate::session::Shift;
+use crate::session::{Change, Shift};
 
 /// One thing the user asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +65,9 @@ pub enum Action {
 
     /// Add one part of this stock from the library.
     AddStock(StockId),
+    /// Make the change a tool in the view showed before the button came
+    /// up: a part put down, parts moved, an end pulled.
+    Commit(Box<Change>),
     /// Edit, Duplicate: copy the selected parts.
     Duplicate,
     /// Turn the selected parts about a world axis by this many quarter

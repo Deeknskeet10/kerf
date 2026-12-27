@@ -80,6 +80,40 @@ pub enum SessionError {
     /// The part would land further away than a length can say.
     #[error("that is too far away for Kerf to place a part")]
     TooFar,
+    /// A change was worked out for the project as it was, and the project
+    /// has changed since.
+    #[error("the project changed while that was under way, so it was left as it is")]
+    Stale,
+}
+
+/// One change to the project that has been worked out and can be shown
+/// before it is made: a tool in the view holds one while a drag is under
+/// way, and hands it over when the button comes up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// What Undo calls the step.
+    pub label: String,
+    /// The one command that makes the change.
+    pub command: Command,
+    /// The parts that are selected once it is made.
+    pub select: BTreeSet<PartId>,
+    /// The state of the project the command was worked out for. The change
+    /// is not made to any other.
+    pub revision: Revision,
+    /// What the status line says once it is made.
+    pub said: String,
+}
+
+/// A part that is about to be added from the library, with the stock and
+/// the wood the project may have to take in with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewPart {
+    /// The part, with a number that is free. It stands nowhere yet.
+    pub part: Part,
+    /// The stock it is cut from.
+    pub stock: Stock,
+    /// The wood it is made of.
+    pub species: Species,
 }
 
 /// The number of one state of one project in a [`Session`].
@@ -393,6 +427,20 @@ impl Session {
     /// [`SessionError::NotInLibrary`] for a key the library does not list,
     /// and the document's own refusal, as when the current layer is locked.
     pub fn add_from_library(&mut self, id: &StockId) -> Result<PartId, SessionError> {
+        let new = self.new_part(id)?;
+        let placement = place::free_place(self.document(), new.part.size(&new.stock))?;
+        let part = new.part.id;
+        self.commit(self.placing(&new, placement))?;
+        Ok(part)
+    }
+
+    /// A part of a stock from the library, ready to be put down: in the
+    /// current layer, with the next free number, standing nowhere yet.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NotInLibrary`] for a key the library does not list.
+    pub fn new_part(&self, id: &StockId) -> Result<NewPart, SessionError> {
         let document = self.editor.document();
         let offered = self
             .catalog
@@ -404,22 +452,73 @@ impl Session {
             .wood(&wood)
             .ok_or_else(|| SessionError::NoSuchWood(wood.clone()))?
             .clone();
-
-        let part_id = document.next_part_id();
-        let mut part = Part::of_stock(
-            part_id,
+        let part = Part::of_stock(
+            document.next_part_id(),
             stock.name.clone(),
             &stock,
             wood,
             self.current_layer,
-            kerf_core::Placement::default(),
+            Placement::default(),
         );
-        part.placement = place::free_place(document, part.size(&stock))?;
-        let command = Command::place(document, part, &stock, &species);
-        self.editor.run(format!("Add {}", stock.name), command)?;
-        self.selection = BTreeSet::from([part_id]);
+        Ok(NewPart {
+            part,
+            stock,
+            species,
+        })
+    }
+
+    /// The change that puts `new` down at `placement` and selects it.
+    #[must_use]
+    pub fn placing(&self, new: &NewPart, placement: Placement) -> Change {
+        let document = self.document();
+        let mut part = new.part.clone();
+        part.placement = placement;
+        let said = match document.layer(part.layer) {
+            // The part is there and cannot be seen: say so.
+            Some(layer) if layer.visibility == Visibility::Hidden => format!(
+                "Added {} to {}, which is hidden. Show the layer to see the part.",
+                part.name, layer.name
+            ),
+            Some(layer) => format!("Added {} to {}.", part.name, layer.name),
+            None => format!("Added {}.", part.name),
+        };
+        Change {
+            label: format!("Add {}", new.stock.name),
+            select: BTreeSet::from([part.id]),
+            command: Command::place(document, part, &new.stock, &new.species),
+            revision: self.revision(),
+            said,
+        }
+    }
+
+    /// The project as it would be after `command`. The project itself is
+    /// not touched: this is what a tool shows before its change is made.
+    ///
+    /// # Errors
+    ///
+    /// The document's refusal of the command.
+    pub fn preview(&self, command: &Command) -> Result<Document, SessionError> {
+        let mut copy = self.document().clone();
+        copy.apply(command.clone())?;
+        Ok(copy)
+    }
+
+    /// Makes a change that was worked out beforehand, as one step, and
+    /// selects what it says. Returns whether the project changed: a change
+    /// that leaves it as it was is no step.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Stale`] if the project is no longer the one the
+    /// change was worked out for, and the document's refusal.
+    pub fn commit(&mut self, change: Change) -> Result<bool, SessionError> {
+        if change.revision != self.revision() {
+            return Err(SessionError::Stale);
+        }
+        let changed = self.editor.run(change.label, change.command)?;
+        self.selection = change.select;
         self.settle();
-        Ok(part_id)
+        Ok(changed)
     }
 
     /// Whether a part is in a locked layer, so that it cannot be changed.
@@ -428,6 +527,18 @@ impl Session {
         self.document()
             .layer_of(part)
             .is_some_and(|layer| layer.locked)
+    }
+
+    /// Why a part cannot be changed, in the document's own words, or `None`
+    /// if it can: a tool asks before it starts.
+    #[must_use]
+    pub fn why_not_changed(&self, part: PartId) -> Option<String> {
+        let placement = self.document().part(part)?.placement.clone();
+        // Putting a part where it already stands changes nothing, and is
+        // refused for the same reasons as any other change to it.
+        self.preview(&Command::SetPlacement { part, placement })
+            .err()
+            .map(|error| error.to_string())
     }
 
     /// Turns the selected parts together by `angle` about a world axis,

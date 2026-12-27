@@ -329,7 +329,7 @@ fn the_view_shows_the_part_and_a_drag_turns_it_and_dragging_back_restores_it() {
     println!("kerf-app measured, drag flow: {measured}");
     assert_eq!(measured.turned_to, (30.0, 40.0));
     assert_eq!(bench.camera(), home);
-    assert_eq!(bench.app().view().tool(), Tool::Idle);
+    assert_eq!(*bench.app().view().tool(), Tool::Idle);
     assert_eq!(bench.outcome.result(), Ok(()));
     assert!(bench.selected().is_empty(), "a drag selects nothing");
 }
@@ -584,11 +584,11 @@ fn a_drag_with_the_other_button_slides_the_view() {
     button(&bench, from, true);
     bench.harness.hover_at(to);
     bench.harness.step();
-    assert_eq!(bench.app().view().tool(), Tool::Sliding { from: home });
+    assert_eq!(*bench.app().view().tool(), Tool::Sliding { from: home });
     assert_eq!(bench.camera(), home.panned([50.0, 30.0], view));
     button(&bench, to, false);
     bench.harness.run();
-    assert_eq!(bench.app().view().tool(), Tool::Idle);
+    assert_eq!(*bench.app().view().tool(), Tool::Idle);
     assert_eq!(bench.camera(), home.panned([50.0, 30.0], view));
     assert_eq!(bench.angles(), (60.0, 30.0));
 
@@ -621,24 +621,24 @@ fn escape_gives_up_a_drag_and_puts_the_view_back() {
     bench.harness.hover_at(from + egui::vec2(80.0, 30.0));
     bench.harness.step();
     assert_eq!(bench.angles(), (20.0, 45.0), "yaw 60 - 40, pitch 30 + 15");
-    assert_eq!(bench.app().view().tool(), Tool::Turning { from: home });
+    assert_eq!(*bench.app().view().tool(), Tool::Turning { from: home });
 
     // egui ends the drag itself on Escape, in the same frame, so the tool
     // goes through "given up" and is idle again by the end of the frame.
     bench.harness.key_press(egui::Key::Escape);
     bench.harness.step();
     assert_eq!(bench.camera(), home, "Escape puts the view back");
-    assert_eq!(bench.app().view().tool(), Tool::Idle);
+    assert_eq!(*bench.app().view().tool(), Tool::Idle);
 
     // The button is still down. Moving on turns nothing.
     bench.harness.hover_at(from + egui::vec2(120.0, 60.0));
     bench.harness.step();
     assert_eq!(bench.camera(), home, "the rest of the drag is ignored");
-    assert_eq!(bench.app().view().tool(), Tool::Idle);
+    assert_eq!(*bench.app().view().tool(), Tool::Idle);
 
     bench.harness.drop_at(from + egui::vec2(120.0, 60.0));
     bench.harness.run();
-    assert_eq!(bench.app().view().tool(), Tool::Idle);
+    assert_eq!(*bench.app().view().tool(), Tool::Idle);
     let after = bench.view_in_window();
     let apart = mean_difference(&before, &after).expect("two pictures of one size");
     assert!(

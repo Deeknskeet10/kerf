@@ -22,6 +22,35 @@ use eframe::egui;
 /// points.
 const NAME_COLUMN: f32 = 76.0;
 
+/// Writes a few words on a dark plate over whatever is there, starting at
+/// `at` and moved as far as it takes to stay inside `within`: the length
+/// beside an end that is being pulled, the name of a stock that is being
+/// carried.
+pub fn plate(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    at: egui::Pos2,
+    text: &str,
+    within: egui::Rect,
+) {
+    const MARGIN: egui::Vec2 = egui::vec2(7.0, 4.0);
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let galley = painter.layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE);
+    let size = galley.size() + 2.0 * MARGIN;
+    let corner = egui::pos2(
+        at.x.min(within.max.x - size.x).max(within.min.x),
+        at.y.min(within.max.y - size.y).max(within.min.y),
+    );
+    painter.rect(
+        egui::Rect::from_min_size(corner, size),
+        4.0,
+        egui::Color32::from_black_alpha(225),
+        egui::Stroke::new(1.0, egui::Color32::WHITE),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(corner + MARGIN, galley, egui::Color32::WHITE);
+}
+
 /// One line of a panel: a name in a column of fixed width, then whatever
 /// `contents` draws. `contents` is given the name's widget, to say which
 /// field the name belongs to.

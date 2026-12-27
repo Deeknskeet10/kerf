@@ -48,7 +48,7 @@ use crate::panels::{layers, library, menu, properties, status};
 use crate::pictures::{PicturePlan, Pictures};
 use crate::session::{Session, SessionError, UNTITLED, axis_name};
 use crate::shortcuts;
-use crate::viewport::{KEY_ZOOM, Viewport};
+use crate::viewport::{KEY_ZOOM, Told, Viewport};
 
 /// The app's name, which ends the window's title.
 pub const APP_NAME: &str = "Kerf";
@@ -345,6 +345,15 @@ impl KerfApp {
                 let part = session.add_from_library(&stock)?;
                 self.view.reveal(part);
                 added_note(session, part)
+            }
+            Action::Commit(change) => {
+                let said = change.said.clone();
+                if session.commit(*change)? {
+                    said
+                } else {
+                    // The drag ended where it began.
+                    "Nothing was changed.".to_owned()
+                }
             }
             Action::Duplicate => {
                 let count = session.duplicate_selected()?;
@@ -771,6 +780,20 @@ impl KerfApp {
         if let Some(problem) = view.take_problem() {
             *status = Status::refused(problem);
         }
+        // What a tool in the view has to say: a refusal or an ending once,
+        // and otherwise what it is doing, for as long as it is doing it.
+        let said = view
+            .take_told()
+            .or_else(|| view.note())
+            .map(|told| match told {
+                Told::Did(what) => Status::did(what),
+                Told::Refused(why) => Status::refused(why),
+            });
+        if let Some(said) = said.filter(|said| said != &*status) {
+            *status = said;
+            // The status line was drawn before the view was.
+            ui.ctx().request_repaint();
+        }
         drawn
     }
 
@@ -889,12 +912,15 @@ impl eframe::App for KerfApp {
         // in which Escape or Tab is pressed, before the app sees the key,
         // so a field that had the keyboard when the last frame ended counts
         // as being typed in.
+        //
+        // While a drag is under way in the view the keys are the drag's:
+        // Escape gives it up, and what is typed is a size for it.
         let typing = ctx.text_edit_focused() || self.was_typing;
         let nothing_open = self.dialog == Dialog::None && !egui::Popup::is_any_open(&ctx);
-        if nothing_open && !typing {
+        if nothing_open && !typing && !self.view.is_dragging() {
             shortcuts::take(&ctx, &mut actions);
             let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
-            if escape && !self.view.is_dragging() && !self.session.selection().is_empty() {
+            if escape && !self.session.selection().is_empty() {
                 actions.push(Action::ClearSelection);
             }
         }
@@ -949,7 +975,7 @@ impl eframe::App for KerfApp {
 
 /// What the status line says when the app opens on a project with no parts.
 pub const HOW_TO_START: &str =
-    "To start, find a stock in the library on the left and press its Add button.";
+    "To start, drag a stock from the library on the left into the view, or press its Add button.";
 
 /// Gives the window its look.
 fn set_the_look(ctx: &egui::Context) {

@@ -6,15 +6,26 @@
 //! catalogue lists it, under a heading for each kind.
 //!
 //! A row shows a stock's name and its section in the project's units, and
-//! says where its sizes come from when the pointer rests on it. Enter on a
-//! row, a double click, or its Add button adds one part of that stock.
-//! That keyboard route stays when dragging from the library arrives.
+//! says where its sizes come from when the pointer rests on it. Where the
+//! panel is too narrow for both on one line, the section goes on a line of
+//! its own: a size is never cut short.
+//!
+//! There are two ways to get a part out of a row:
+//!
+//! - **Drag the row into the view.** The row sets the stock down as the
+//!   payload of egui's drag-and-drop, the view shows a ghost of the part
+//!   under the pointer, and letting go there puts it down
+//!   (`tool::placing`). While the stock is carried its name follows the
+//!   pointer.
+//! - **Enter on the row, a double click, or its Add button** adds one part
+//!   in the next free place. This is the keyboard's route.
 
 use eframe::egui;
 use kerf_core::units::show;
 use kerf_core::{Category, Dimension, Side, Stock, StockId, Units};
 
 use crate::action::{Action, Actions};
+use crate::panels::plate;
 use crate::session::Session;
 
 /// The name of the search field.
@@ -130,8 +141,8 @@ pub fn show_panel(
                     Asked::Pick => {
                         library.picked = Some(stock.id.clone());
                         hint = Some(format!(
-                            "{}: double-click it, press Enter, or use its Add button to add one \
-                             to the project.",
+                            "{}: drag it into the view to put one down where you want it, or \
+                             double-click it, press Enter or use its Add button to add one.",
                             stock.name
                         ));
                     }
@@ -148,7 +159,37 @@ pub fn show_panel(
                 ));
             }
         });
+    show_carried(ui, session);
     hint
+}
+
+/// While a stock is being dragged out of the library, writes its name
+/// beside the pointer, over whatever the pointer is on. In the view the
+/// ghost of the part says the same; everywhere else this is what shows
+/// that the hand is carrying something.
+fn show_carried(ui: &egui::Ui, session: &Session) {
+    let ctx = ui.ctx();
+    let Some(carried) = egui::DragAndDrop::payload::<StockId>(ctx) else {
+        return;
+    };
+    let Some(at) = ctx.input(|input| input.pointer.latest_pos()) else {
+        return;
+    };
+    let name = session
+        .catalog()
+        .stock(&carried)
+        .map_or_else(|| carried.to_string(), |stock| stock.name.clone());
+    let over_everything = egui::LayerId::new(
+        egui::Order::Tooltip,
+        egui::Id::unique("kerf stock in the hand"),
+    );
+    plate(
+        ui,
+        &ctx.layer_painter(over_everything),
+        at + egui::vec2(14.0, 16.0),
+        &name,
+        ctx.content_rect(),
+    );
 }
 
 /// What the user did to a row.
@@ -173,9 +214,31 @@ fn stock_row(ui: &mut egui::Ui, stock: &Stock, units: Units, picked: bool, enter
                 asked = Asked::Add;
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                // On one line if there is room for it, and otherwise the
+                // section on a line of its own.
+                let one_line = row_text(stock, units);
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let room = ui.available_width() - 2.0 * ui.spacing().button_padding.x;
+                let wide = ui
+                    .painter()
+                    .layout_no_wrap(one_line.clone(), font, egui::Color32::PLACEHOLDER)
+                    .size()
+                    .x;
+                let shown = if wide <= room {
+                    one_line.clone()
+                } else {
+                    format!("{}\n{}", stock.name, section(stock, units))
+                };
                 let row = ui
-                    .add(egui::Button::selectable(picked, row_text(stock, units)).truncate())
+                    .add(
+                        egui::Button::selectable(picked, shown)
+                            .wrap()
+                            .sense(egui::Sense::click_and_drag()),
+                    )
+                    .accessible_name(one_line)
                     .on_hover_text(&stock.source);
+                // A drag carries the stock to the view, which puts it down.
+                row.dnd_set_drag_payload(stock.id.clone());
                 if row.double_clicked() || (row.has_focus() && enter) {
                     asked = Asked::Add;
                 } else if row.clicked() {

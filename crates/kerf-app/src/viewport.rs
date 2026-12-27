@@ -18,15 +18,46 @@
 //!   the panel's size or the weight of the lines has changed.
 //!
 //! What the pointer does goes through [`Tool`], a state machine. The view
-//! changes nothing in the project: a click asks for a selection as an
-//! [`Action`], which the app carries out.
+//! changes nothing in the project: a click asks for a selection, and a
+//! drag that is let go asks for its change, each as an [`Action`], which
+//! the app carries out.
 //!
-//! A tool that shows a change before it is made builds its scene here from
-//! a copy of the document with the change applied (`Showing::ghosted` marks
-//! the parts still being placed), in place of the session's document in
-//! [`Viewport::sync_scene`]. Handles and snap marks are drawn over the
-//! picture with egui's painter, at `Camera::project` of their place, after
-//! the picture is painted in [`Viewport::show`].
+//! # What a press takes hold of
+//!
+//! When a drag with the main button begins, the place where the button
+//! went down decides what it does, in this order:
+//!
+//! 1. **A handle**: the end of the selected part is pulled.
+//! 2. **A part** that can be picked: it is moved, with the rest of the
+//!    selection if it is selected.
+//! 3. **Nothing**: the view turns.
+//!
+//! A drag with the middle or the other button always slides the view, and
+//! a stock dragged out of the library is carried in by egui's own
+//! drag-and-drop ([`egui::DragAndDrop`]) and placed.
+//!
+//! # The change is shown before it is made
+//!
+//! A tool that changes the project holds a preview: the project as it would
+//! be with the change made. While there is one,
+//! [`Viewport::sync_scene`] builds the scene from it in place of the
+//! session's document (`Showing::ghosted` marks a part that is still being
+//! placed). When the button comes up, the change that is handed over is the
+//! one whose preview was on show in the frame before: the pointer's place
+//! in the frame of the release itself is not looked at, so nothing is made
+//! that was not seen first.
+//!
+//! Handles, snap marks, the length beside a pulled end, the plumb line under
+//! a lifted part and the compass that names the axes are drawn over
+//! the picture with egui's painter, at `Camera::project` of their place,
+//! after the picture is painted in [`Viewport::show`].
+//!
+//! # Typing a size in the middle of a drag
+//!
+//! While a part is being moved or an end pulled, what is typed is kept as a
+//! size, shown in the status line, and on Enter read with
+//! `kerf_core::units::read` and given to the tool, which finishes the drag
+//! at exactly that size.
 
 use std::collections::BTreeSet;
 
@@ -34,18 +65,63 @@ use eframe::egui;
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
-use kerf_core::PartId;
+use kerf_core::{Axis, Command, PartId, StockId};
 use kerf_render::{Camera, Ground, RenderError, Scene, SceneBuilder, SceneRenderer, Showing};
 
 use crate::action::{Action, Actions};
 use crate::error::AppError;
 use crate::orbit::Drag;
-use crate::session::{Revision, Session};
-use crate::tool::{Gesture, Hold, Tool};
+use crate::panels::plate;
+use crate::session::{Revision, Session, axis_name};
+use crate::tool::resizing::{self, End};
+use crate::tool::sight::{Pointer, Sight};
+use crate::tool::snaps::place_of;
+use crate::tool::{Gesture, Grab, Hold, Said, Tool};
 
 /// What a screen reader calls the view, and how a test finds it.
-pub const VIEW_LABEL: &str = "3D view of the project. Drag to turn it, or press the arrow keys. \
-                              Click a part to select it. Home shows everything.";
+pub const VIEW_LABEL: &str = "3D view of the project. Drag a part to move it, with Shift to lift \
+                              it. Drag the round handle on an end of the selected part to change \
+                              its length. Drag empty space to turn the view, or press the arrow \
+                              keys. Click a part to select it. Home shows everything.";
+
+/// How far from the middle of a handle a press still takes hold of it, in
+/// points: a target 24 points across.
+pub const HANDLE_REACH: f32 = 12.0;
+
+/// The radius a handle is painted with, in points, and with the pointer on
+/// it or while it is pulled.
+const HANDLE_RADIUS: f32 = 7.0;
+const HANDLE_RADIUS_HOT: f32 = 10.0;
+
+/// What is written beside a handle the pointer is on.
+pub const HANDLE_HINT: &str = "Drag to change the length";
+
+/// Half the width of the mark painted where a snap holds, in points.
+const SNAP_MARK: f32 = 7.0;
+
+/// The compass: how long its longest line is, how far its middle is from
+/// the left and the bottom of the view, and how far beyond the end of a
+/// line its letter stands, in points.
+pub const COMPASS_ARM: f32 = 26.0;
+const COMPASS_INSET: f32 = 48.0;
+const COMPASS_LETTER: f32 = 10.0;
+
+/// The colour of a handle and of a snap mark, the outline round them, and
+/// the colour a handle takes with the pointer on it. A handle is told from
+/// the part behind it by its shape and its outline, and a hot one by its
+/// size and the words beside it: the colour only helps.
+const MARK_FILL: egui::Color32 = egui::Color32::WHITE;
+const MARK_LINE: egui::Color32 = egui::Color32::from_rgb(20, 24, 28);
+const MARK_HOT: egui::Color32 = egui::Color32::from_rgb(255, 200, 40);
+
+/// What the view has to say for the status line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Told {
+    /// Something that happened, or is happening.
+    Did(String),
+    /// Something that was refused, in the refusal's own words.
+    Refused(String),
+}
 
 /// An arrow key turns the view as a drag of this many pixels that way
 /// would: 15 degrees, at half a degree a pixel. With Shift it slides the
@@ -119,6 +195,9 @@ pub enum Fault {
 #[derive(Debug, Clone, PartialEq)]
 struct Shows {
     revision: Revision,
+    /// The change a tool is showing before it is made, if one is: the scene
+    /// is then built from the project with this command run.
+    change: Option<Command>,
     showing: Showing,
     ground: Ground,
 }
@@ -175,6 +254,26 @@ pub struct Viewport {
     reveal: Option<PartId>,
     /// Why the project could not be shown as it is, for the status line.
     problem: Option<String>,
+    /// What a tool said since the app last asked.
+    told: Option<Told>,
+    /// What a tool asked for since the view was last shown: the change of
+    /// a drag that was let go.
+    asked: Vec<Action>,
+    /// Whether a tool handed its change over in this frame. The scene then
+    /// stays the tool's preview until the app has made the change, so that
+    /// the part does not flick back to where it was for one frame.
+    handed_over: bool,
+    /// The state of the project the active tool started on. A tool that
+    /// changes the project is given up if the project changes under it.
+    tool_began_at: Option<Revision>,
+    /// Whether a stock from the library is being carried by the pointer.
+    carrying: bool,
+    /// What has been typed as a size in the middle of a drag.
+    typed: String,
+    /// Why what was typed could not be used, until it is typed over.
+    typing_problem: Option<String>,
+    /// The handle the pointer is on.
+    hot_handle: Option<End>,
     shown: Option<Shown>,
     /// How many frames in a row the view has been shown at the size it has
     /// now, not counting the first at that size.
@@ -184,6 +283,23 @@ pub struct Viewport {
     draws: u64,
     #[cfg(test)]
     fault: Fault,
+    /// The project a tool last showed in place of the real one.
+    #[cfg(test)]
+    previewed: Option<kerf_core::Document>,
+    /// Where the handles were last painted, in points in the window.
+    #[cfg(test)]
+    handles_shown: Vec<(End, [f32; 2])>,
+    /// Where the marks of the snaps were last painted, in points in the
+    /// window.
+    #[cfg(test)]
+    snap_marks_shown: Vec<[f32; 2]>,
+    /// The plumb line as it was last painted: its top and its foot.
+    #[cfg(test)]
+    plumb_shown: Option<[[f32; 2]; 2]>,
+    /// The lines of the compass as they were last painted, each from the
+    /// compass's middle.
+    #[cfg(test)]
+    compass_shown: Vec<(Axis, [f32; 2])>,
 }
 
 impl Viewport {
@@ -209,12 +325,30 @@ impl Viewport {
             frame_wanted: true,
             reveal: None,
             problem: None,
+            told: None,
+            asked: Vec::new(),
+            handed_over: false,
+            tool_began_at: None,
+            carrying: false,
+            typed: String::new(),
+            typing_problem: None,
+            hot_handle: None,
             shown: None,
             steady_frames: 0,
             #[cfg(test)]
             draws: 0,
             #[cfg(test)]
             fault: Fault::None,
+            #[cfg(test)]
+            previewed: None,
+            #[cfg(test)]
+            handles_shown: Vec::new(),
+            #[cfg(test)]
+            snap_marks_shown: Vec::new(),
+            #[cfg(test)]
+            plumb_shown: None,
+            #[cfg(test)]
+            compass_shown: Vec::new(),
         })
     }
 
@@ -229,14 +363,49 @@ impl Viewport {
     /// The one way a drag changes the view. The pointer's presses, moves
     /// and releases come through here, and so does anything that stands in
     /// for the pointer. `view_points` is the size of the view.
-    pub fn gesture(&mut self, gesture: Gesture, view_points: [f64; 2]) {
+    ///
+    /// `session` is the project the tools that change parts work on. With
+    /// none, as for the command line's `--drag`, only the view moves.
+    pub fn gesture(&mut self, gesture: Gesture, session: Option<&Session>, view_points: [f64; 2]) {
         #[cfg(test)]
         {
             if self.fault == Fault::DeadDrag && matches!(gesture, Gesture::Moved(_)) {
                 return;
             }
         }
-        (self.tool, self.camera) = self.tool.step(self.camera, gesture, view_points);
+        let sight = Sight {
+            session,
+            scene: self.scene.as_ref().map(|(_, scene)| scene),
+            view_points,
+        };
+        let was_changing = self.tool.is_changing();
+        let tool = std::mem::replace(&mut self.tool, Tool::Idle);
+        let stepped = tool.step(self.camera, gesture, &sight);
+        self.tool = stepped.tool;
+        self.camera = stepped.camera;
+        if !was_changing {
+            self.tool_began_at = session
+                .filter(|_| self.tool.is_changing())
+                .map(Session::revision);
+        }
+        if !self.tool.takes_a_size() {
+            self.typed.clear();
+            self.typing_problem = None;
+        }
+        match stepped.said {
+            Some(Said::Run(preview)) => {
+                self.asked.push(Action::Commit(Box::new(preview.change)));
+                self.handed_over = true;
+            }
+            // The drag goes on: the refusal is about the size that was
+            // typed, and stays in the status line until it is typed over.
+            Some(Said::Refused(why)) if self.tool.takes_a_size() => {
+                self.typing_problem = Some(why);
+            }
+            Some(Said::Refused(why)) => self.told = Some(Told::Refused(why)),
+            Some(Said::Told(what)) => self.told = Some(Told::Did(what)),
+            None => {}
+        }
     }
 
     /// A whole drag with the main button at once: the button goes down,
@@ -255,7 +424,7 @@ impl Viewport {
             Gesture::Moved(drag),
             Gesture::Released,
         ] {
-            self.gesture(gesture, view_points);
+            self.gesture(gesture, None, view_points);
         }
     }
 
@@ -291,6 +460,36 @@ impl Viewport {
         self.problem.take()
     }
 
+    /// What a tool said since this was last asked: a refusal, or that
+    /// nothing was changed.
+    pub const fn take_told(&mut self) -> Option<Told> {
+        self.told.take()
+    }
+
+    /// What is going on in the view just now, for the status line, while a
+    /// part, an end or a stock is in hand: what the tool is doing, then
+    /// either what the hand can do next or the size typed so far.
+    ///
+    /// A size that was typed and could not be used is a refusal, with the
+    /// reader's or the document's own words, until it is typed over.
+    #[must_use]
+    pub fn note(&self) -> Option<Told> {
+        let note = self.tool.note()?;
+        Some(match &self.typing_problem {
+            Some(problem) => Told::Refused(format!(
+                "{problem}. Typed: {}. Type it again, or press Esc to put it back.",
+                self.typed
+            )),
+            None if self.typed.is_empty() || note.typed.is_empty() => {
+                Told::Did(format!("{} {}", note.doing, note.next))
+            }
+            None => Told::Did(format!(
+                "{} Typed: {}. {}",
+                note.doing, self.typed, note.typed
+            )),
+        })
+    }
+
     /// How many frames in a row the view has been shown at the size it has
     /// now, not counting the first at that size. Nought until it has been
     /// shown twice.
@@ -324,6 +523,13 @@ impl Viewport {
         // a screen with a pixel and a half to the point.
         let rect = rect.round_to_pixels(ui.pixels_per_point());
         let view_points = [f64::from(rect.width()), f64::from(rect.height())];
+        self.handed_over = false;
+
+        // A change is worked out for the project as it was when the tool
+        // took hold. If the project is another one now, the tool lets go.
+        if self.tool.is_changing() && self.tool_began_at != Some(session.revision()) {
+            self.gesture(Gesture::Cancelled, Some(session), view_points);
+        }
 
         // The scene the pointer is tried against is the project as it is
         // now, with the mark of the last frame's pointer.
@@ -332,16 +538,25 @@ impl Viewport {
         // Escape comes first. egui ends a drag itself when Escape is pressed,
         // so in that frame the pointer reports the drag as over: the tool
         // has to hear "give up" before it hears "released", or it would
-        // keep the turn.
+        // keep the turn, or make the move.
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-            self.gesture(Gesture::Cancelled, view_points);
+            self.gesture(Gesture::Cancelled, Some(session), view_points);
         }
-        self.take_pointer(ui, &response, rect, actions);
+        self.take_carried(ui, &response, rect, session);
+        self.take_pointer(ui, &response, rect, session, actions);
+        self.take_typing(ui, session, view_points);
         if keys {
             self.take_keys(ui, &response, view_points);
         }
-        // The pointer may be over another part now.
-        self.sync_scene(session)?;
+        for action in self.asked.drain(..) {
+            actions.push(action);
+        }
+        // The pointer may be over another part now, or a tool may have
+        // another change to show. A change that was just handed over stays
+        // on show as it is: the app makes it once the frame is drawn.
+        if !self.handed_over {
+            self.sync_scene(session)?;
+        }
         self.settle_camera(view_points);
 
         // A window that is minimised has no room, and nothing to draw.
@@ -354,7 +569,98 @@ impl Viewport {
             ui.painter()
                 .image(shown.id, rect, all_of_it, egui::Color32::WHITE);
         }
+        self.paint_over(ui, rect, session);
         Ok(())
+    }
+
+    /// Follows a stock that is being dragged out of the library. egui
+    /// carries it: the library's row sets it down as the payload of a
+    /// drag-and-drop, and this reads it.
+    ///
+    /// egui takes the payload away itself when Escape is pressed, and at
+    /// the end of the frame in which the button comes up. A payload that
+    /// has gone without being let go over the view is a drag given up.
+    fn take_carried(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        rect: egui::Rect,
+        session: &Session,
+    ) {
+        let view_points = [f64::from(rect.width()), f64::from(rect.height())];
+        let give_up = |view: &mut Self| {
+            view.carrying = false;
+            view.gesture(Gesture::Cancelled, Some(session), view_points);
+            view.gesture(Gesture::Released, Some(session), view_points);
+        };
+        let Some(stock) = egui::DragAndDrop::payload::<StockId>(ui.ctx()) else {
+            if self.carrying {
+                give_up(self);
+            }
+            return;
+        };
+        if !self.carrying {
+            self.carrying = true;
+            self.gesture(
+                Gesture::Carried((*stock).clone()),
+                Some(session),
+                view_points,
+            );
+        }
+        let over_the_view = response.contains_pointer();
+        if ui.input(|input| input.pointer.any_released()) {
+            // What is put down is what was on show: the pointer's place in
+            // this frame is not looked at.
+            if over_the_view && response.dnd_release_payload::<StockId>().is_some() {
+                self.carrying = false;
+                self.gesture(Gesture::Released, Some(session), view_points);
+            } else {
+                give_up(self);
+            }
+        } else if let Some(pointer) = pointer_in(ui, rect).filter(|_| over_the_view) {
+            self.gesture(Gesture::Pointed(pointer), Some(session), view_points);
+        } else {
+            self.gesture(Gesture::Away, Some(session), view_points);
+        }
+    }
+
+    /// What is typed while a part is being moved or an end pulled is a
+    /// size, and Enter finishes the drag at exactly that size.
+    fn take_typing(&mut self, ui: &egui::Ui, session: &Session, view_points: [f64; 2]) {
+        if !self.tool.takes_a_size() {
+            return;
+        }
+        let events = ui.input(|input| input.events.clone());
+        for event in events {
+            match event {
+                egui::Event::Text(text) => {
+                    self.typed
+                        .extend(text.chars().filter(|letter| !letter.is_control()));
+                    self.typing_problem = None;
+                }
+                egui::Event::Key {
+                    key: egui::Key::Backspace,
+                    pressed: true,
+                    ..
+                } => {
+                    self.typed.pop();
+                    self.typing_problem = None;
+                }
+                egui::Event::Key {
+                    key: egui::Key::Enter,
+                    pressed: true,
+                    ..
+                } if !self.typed.trim().is_empty() => {
+                    match kerf_core::units::read(&self.typed, session.document().units()) {
+                        Ok(read) => {
+                            self.gesture(Gesture::Typed(read.length), Some(session), view_points);
+                        }
+                        Err(error) => self.typing_problem = Some(error.to_string()),
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Turns what the pointer did to the view this frame into gestures,
@@ -364,34 +670,53 @@ impl Viewport {
         ui: &egui::Ui,
         response: &egui::Response,
         rect: egui::Rect,
+        session: &Session,
         actions: &mut Actions,
     ) {
         let view_points = [f64::from(rect.width()), f64::from(rect.height())];
         if response.drag_started() {
-            let (slide, travelled) = ui.input(|input| {
+            let (slide, origin, now) = ui.input(|input| {
                 let pointer = &input.pointer;
                 let slide = pointer.button_down(egui::PointerButton::Middle)
                     || pointer.button_down(egui::PointerButton::Secondary);
-                // egui holds a drag back until the pointer has gone far
-                // enough to tell it from a click. How far it went by then
-                // is part of the drag.
-                let travelled = pointer
-                    .press_origin()
-                    .zip(pointer.interact_pos())
-                    .map_or(egui::Vec2::ZERO, |(from, to)| to - from);
-                (slide, travelled)
+                (slide, pointer.press_origin(), pointer.interact_pos())
             });
-            let hold = if slide { Hold::Slide } else { Hold::Turn };
-            self.gesture(Gesture::Pressed(hold), view_points);
-            self.moved(travelled, view_points);
+            // What the button went down on decides what the drag does.
+            let grab = origin
+                .filter(|_| !slide)
+                .and_then(|at| self.grab_at(at, rect, session));
+            match grab.zip(pointer_in(ui, rect)) {
+                Some((grab, pointer)) => {
+                    self.gesture(Gesture::Grabbed(grab, pointer), Some(session), view_points);
+                }
+                None => {
+                    let hold = if slide { Hold::Slide } else { Hold::Turn };
+                    self.gesture(Gesture::Pressed(hold), Some(session), view_points);
+                    // egui holds a drag back until the pointer has gone far
+                    // enough to tell it from a click. How far it went by
+                    // then is part of the drag.
+                    let travelled = origin
+                        .zip(now)
+                        .map_or(egui::Vec2::ZERO, |(from, to)| to - from);
+                    self.moved(travelled, session, view_points);
+                }
+            }
             // The keys go to the view once it has been touched, and a
             // field that was being typed in is left.
             response.request_focus();
         } else if response.dragged() {
-            self.moved(response.drag_delta(), view_points);
+            self.moved(response.drag_delta(), session, view_points);
+            // In the frame the button comes up the pointer is not followed:
+            // what is made is what was on show.
+            if self.tool.takes_a_size()
+                && !response.drag_stopped()
+                && let Some(pointer) = pointer_in(ui, rect)
+            {
+                self.gesture(Gesture::Pointed(pointer), Some(session), view_points);
+            }
         }
         if response.drag_stopped() {
-            self.gesture(Gesture::Released, view_points);
+            self.gesture(Gesture::Released, Some(session), view_points);
         }
 
         if let Some(at) = response.hover_pos() {
@@ -415,21 +740,34 @@ impl Viewport {
             }
         }
 
-        // While a drag is under way the mark stays where it was: it would
-        // only flicker as parts pass under the pointer.
+        // While a drag is under way the marks stay where they were: they
+        // would only flicker as parts pass under the pointer.
         if self.tool.is_idle() {
-            self.hovered = response.hover_pos().and_then(|at| self.part_at(at, rect));
+            let at = response.hover_pos();
+            self.hot_handle = at
+                .and_then(|at| self.handle_at(at, rect, session))
+                .map(|(_, end)| end);
+            self.hovered = at.and_then(|at| self.part_at(at, rect));
+        }
+        if self.hot_handle.is_some() && self.tool.is_idle() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        } else if self.tool.takes_a_size() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
 
-        if response.clicked() {
+        // Enter and the space bar count as a click on whatever has the
+        // keyboard. Only a click of the pointer selects.
+        if response.clicked_by(egui::PointerButton::Primary) {
             response.request_focus();
             let adding = ui.input(|input| {
                 input.modifiers.command || input.modifiers.ctrl || input.modifiers.shift
             });
-            let part = response
-                .interact_pointer_pos()
-                .and_then(|at| self.part_at(at, rect));
+            let at = response.interact_pointer_pos();
+            // A click on a handle is a drag that did not happen.
+            let on_a_handle = at.is_some_and(|at| self.handle_at(at, rect, session).is_some());
+            let part = at.and_then(|at| self.part_at(at, rect));
             match (part, adding) {
+                _ if on_a_handle => {}
                 (Some(part), true) => actions.push(Action::Toggle(part)),
                 (Some(part), false) => actions.push(Action::SelectOnly(part)),
                 // A click on nothing with Ctrl or Shift held was most
@@ -440,29 +778,250 @@ impl Viewport {
         }
     }
 
-    fn moved(&mut self, by: egui::Vec2, view_points: [f64; 2]) {
+    fn moved(&mut self, by: egui::Vec2, session: &Session, view_points: [f64; 2]) {
         if by != egui::Vec2::ZERO {
             self.gesture(
                 Gesture::Moved(Drag {
                     right: f64::from(by.x),
                     down: f64::from(by.y),
                 }),
+                Some(session),
                 view_points,
             );
         }
     }
 
-    /// The part seen at a place in the window, if one that can be picked is
-    /// there. A ghosted part is passed through, and a hidden one is not in
-    /// the scene.
-    fn part_at(&self, at: egui::Pos2, rect: egui::Rect) -> Option<PartId> {
+    /// What is met first along the line of sight through a place in the
+    /// window, if anything that can be picked is there. A ghosted part is
+    /// passed through, and a hidden one is not in the scene.
+    fn hit_at(&self, at: egui::Pos2, rect: egui::Rect) -> Option<kerf_render::Hit> {
         let (_, scene) = self.scene.as_ref()?;
         let at = at - rect.min;
         let ray = self.camera.ray(
             [f64::from(at.x), f64::from(at.y)],
             [f64::from(rect.width()), f64::from(rect.height())],
         )?;
-        scene.pick(&ray).map(|hit| PartId::new(hit.id))
+        scene.pick(&ray)
+    }
+
+    /// The part seen at a place in the window.
+    fn part_at(&self, at: egui::Pos2, rect: egui::Rect) -> Option<PartId> {
+        self.hit_at(at, rect).map(|hit| PartId::new(hit.id))
+    }
+
+    /// What a press at a place in the window takes hold of: a handle if one
+    /// is within reach, and otherwise the part seen there.
+    fn grab_at(&self, at: egui::Pos2, rect: egui::Rect, session: &Session) -> Option<Grab> {
+        if let Some((part, end)) = self.handle_at(at, rect, session) {
+            return Some(Grab::End { part, end });
+        }
+        let hit = self.hit_at(at, rect)?;
+        Some(Grab::Part {
+            part: PartId::new(hit.id),
+            at_mm: hit.point_mm,
+        })
+    }
+
+    /// Where a place in the world is seen, in points in the window.
+    fn seen_at(&self, at_mm: [f64; 3], rect: egui::Rect) -> Option<egui::Pos2> {
+        let [across, down] = self
+            .camera
+            .project(at_mm, [f64::from(rect.width()), f64::from(rect.height())])?;
+        let place = rect.min + egui::vec2(across as f32, down as f32);
+        (place.x.is_finite() && place.y.is_finite()).then_some(place)
+    }
+
+    /// The handles on show, each with the part it belongs to and where it
+    /// is in the window.
+    ///
+    /// There are handles when exactly one part is selected and its layer is
+    /// not locked, while no drag is under way; and while an end is being
+    /// pulled there is that end's handle, where the tool shows the end.
+    fn handles(&self, session: &Session, rect: egui::Rect) -> Vec<(PartId, End, egui::Pos2)> {
+        let pulled = self.tool.pulled();
+        if !self.tool.is_idle() && pulled.is_none() {
+            return Vec::new();
+        }
+        let mut selected = session.selection().iter();
+        let (Some(part), None) = (selected.next(), selected.next()) else {
+            return Vec::new();
+        };
+        if session.is_locked(*part) {
+            return Vec::new();
+        }
+        let document = self
+            .tool
+            .preview()
+            .map_or_else(|| session.document(), |preview| &preview.document);
+        resizing::handles(document, *part)
+            .into_iter()
+            .filter(|handle| pulled.is_none_or(|(_, end)| end == handle.end))
+            .filter_map(|handle| Some((*part, handle.end, self.seen_at(handle.at_mm, rect)?)))
+            .collect()
+    }
+
+    /// The handle within reach of a place in the window, the nearest if
+    /// both are.
+    fn handle_at(
+        &self,
+        at: egui::Pos2,
+        rect: egui::Rect,
+        session: &Session,
+    ) -> Option<(PartId, End)> {
+        self.handles(session, rect)
+            .into_iter()
+            .map(|(part, end, place)| (part, end, place.distance(at)))
+            .filter(|(_, _, away)| *away <= HANDLE_REACH)
+            .min_by(|one, other| one.2.total_cmp(&other.2))
+            .map(|(part, end, _)| (part, end))
+    }
+
+    /// Paints what lies over the picture: a mark where each snap holds, the
+    /// handles on the ends of the selected part, and the length beside an
+    /// end that is being pulled.
+    fn paint_over(&mut self, ui: &egui::Ui, rect: egui::Rect, session: &Session) {
+        let painter = ui.painter_at(rect);
+        let outline = egui::Stroke::new(2.0, MARK_LINE);
+
+        let preview = self.tool.preview();
+        let marks: Vec<egui::Pos2> = preview
+            .iter()
+            .flat_map(|preview| &preview.marks)
+            .filter_map(|mark| self.seen_at(*mark, rect))
+            .collect();
+        for at in &marks {
+            // A diamond: a square on its corner, which no part of a box
+            // drawn in perspective looks like.
+            let corners = vec![
+                *at + egui::vec2(0.0, -SNAP_MARK),
+                *at + egui::vec2(SNAP_MARK, 0.0),
+                *at + egui::vec2(0.0, SNAP_MARK),
+                *at + egui::vec2(-SNAP_MARK, 0.0),
+            ];
+            painter.add(egui::Shape::convex_polygon(corners, MARK_HOT, outline));
+        }
+
+        let handles = self.handles(session, rect);
+        let pulled = self.tool.pulled().map(|(_, end)| end);
+        for (_, end, at) in &handles {
+            let hot = pulled == Some(*end) || self.hot_handle == Some(*end);
+            let (radius, fill) = if hot {
+                (HANDLE_RADIUS_HOT, MARK_HOT)
+            } else {
+                (HANDLE_RADIUS, MARK_FILL)
+            };
+            painter.circle(*at, radius, fill, outline);
+            painter.circle_filled(*at, 2.0, MARK_LINE);
+            if hot && pulled.is_none() {
+                plate(
+                    ui,
+                    &painter,
+                    *at + egui::vec2(16.0, -30.0),
+                    HANDLE_HINT,
+                    rect,
+                );
+            }
+        }
+
+        // The plumb line under a lifted part: a light line with a dark edge,
+        // which shows against the wood and against the ground alike, and a
+        // dot where it meets the ground.
+        let plumb = preview
+            .and_then(|preview| preview.plumb)
+            .and_then(|(from, to)| self.seen_at(from, rect).zip(self.seen_at(to, rect)));
+        if let Some((from, foot)) = plumb {
+            painter.line_segment([from, foot], egui::Stroke::new(4.0, MARK_LINE));
+            painter.line_segment([from, foot], egui::Stroke::new(2.0, MARK_FILL));
+            painter.circle(foot, 3.5, MARK_FILL, outline);
+        }
+
+        if let Some((at_mm, text)) = preview.and_then(|preview| preview.label.as_ref())
+            && let Some(at) = self.seen_at(*at_mm, rect)
+        {
+            plate(ui, &painter, at + egui::vec2(16.0, -30.0), text, rect);
+        }
+
+        let compass = self.compass(rect);
+        let centre = rect.left_bottom() + egui::vec2(COMPASS_INSET, -COMPASS_INSET);
+        for (axis, arm) in &compass {
+            painter.line_segment([centre, centre + *arm], egui::Stroke::new(4.0, MARK_LINE));
+            painter.line_segment([centre, centre + *arm], egui::Stroke::new(2.0, MARK_FILL));
+            // The letter stands just beyond the end of its line. An axis
+            // that points at the eye has no line to speak of, and its
+            // letter stands on the middle.
+            let beyond = if arm.length() > 1.0 {
+                arm.normalized() * COMPASS_LETTER
+            } else {
+                egui::Vec2::ZERO
+            };
+            let at = centre + *arm + beyond;
+            let letter = painter.layout_no_wrap(
+                axis_name(*axis).to_owned(),
+                egui::FontId::proportional(13.0),
+                MARK_FILL,
+            );
+            let corner = at - letter.size() / 2.0;
+            painter.rect_filled(
+                egui::Rect::from_min_size(corner, letter.size()).expand(1.0),
+                2.0,
+                MARK_LINE.gamma_multiply(0.6),
+            );
+            painter.galley(corner, letter, MARK_FILL);
+        }
+
+        #[cfg(test)]
+        {
+            self.handles_shown = handles
+                .iter()
+                .map(|(_, end, at)| (*end, [at.x, at.y]))
+                .collect();
+            self.snap_marks_shown = marks.iter().map(|at| [at.x, at.y]).collect();
+            self.plumb_shown = plumb.map(|(from, foot)| [[from.x, from.y], [foot.x, foot.y]]);
+            self.compass_shown = compass
+                .iter()
+                .map(|(axis, arm)| (*axis, [arm.x, arm.y]))
+                .collect();
+        }
+    }
+
+    /// The compass in the corner of the view: for each of the world's axes,
+    /// the way it runs as the camera sees it, as a line on the screen from
+    /// one middle point. "About X" and "along Y" mean nothing to someone
+    /// who cannot see which way X and Y run.
+    ///
+    /// The lines are those of three equal lengths at the place the camera
+    /// looks at, so an axis seen end on is short and one seen from the side
+    /// is long, and the longest is [`COMPASS_ARM`] points.
+    fn compass(&self, rect: egui::Rect) -> Vec<(Axis, egui::Vec2)> {
+        let view = [f64::from(rect.width()), f64::from(rect.height())];
+        let target = self.camera.target_mm;
+        // Short beside the distance to the eye, so that the far end of an
+        // arm is not drawn smaller than the near end to any degree that
+        // shows.
+        let unit = self.camera.distance_mm * 0.02;
+        let Some(middle) = self.camera.project(target, view) else {
+            return Vec::new();
+        };
+        let arms: Vec<(Axis, egui::Vec2)> = Axis::ALL
+            .into_iter()
+            .filter_map(|axis| {
+                let mut tip = target;
+                tip[place_of(axis)] += unit;
+                let [across, down] = self.camera.project(tip, view)?;
+                let arm = egui::vec2((across - middle[0]) as f32, (down - middle[1]) as f32);
+                Some((axis, arm))
+            })
+            .collect();
+        let longest = arms
+            .iter()
+            .map(|(_, arm)| arm.length())
+            .fold(0.0_f32, f32::max);
+        if !(longest.is_finite() && longest > 0.0) {
+            return Vec::new();
+        }
+        arms.into_iter()
+            .map(|(axis, arm)| (axis, arm * (COMPASS_ARM / longest)))
+            .collect()
     }
 
     /// The keyboard's way to do what the pointer does: an arrow key is a
@@ -530,15 +1089,28 @@ impl Viewport {
     ///
     /// A scene that cannot be shown leaves the last one on show and a
     /// reason for the status line.
+    ///
+    /// While a tool has a change to show, the scene is the project with
+    /// that change made, and the tool says which parts are marked.
     fn sync_scene(&mut self, session: &Session) -> Result<(), AppError> {
+        let preview = self.tool.preview();
+        let document = preview.map_or_else(|| session.document(), |preview| &preview.document);
         let wanted = Shows {
             revision: session.revision(),
-            showing: Showing {
-                selected: session.selection().clone(),
-                hovered: self.hovered,
-                ghosted: BTreeSet::new(),
+            change: preview.map(|preview| preview.change.command.clone()),
+            showing: match preview {
+                Some(preview) => Showing {
+                    selected: preview.selected.clone(),
+                    hovered: None,
+                    ghosted: preview.ghosted.clone(),
+                },
+                None => Showing {
+                    selected: session.selection().clone(),
+                    hovered: self.hovered,
+                    ghosted: BTreeSet::new(),
+                },
             },
-            ground: Ground::for_units(session.document().units()),
+            ground: Ground::for_units(document.units()),
         };
         let on_show = self
             .scene
@@ -547,20 +1119,27 @@ impl Viewport {
         if on_show || self.refused.as_ref() == Some(&wanted) {
             return Ok(());
         }
-        let scene =
-            match self
-                .builder
-                .build(session.document(), &wanted.showing, Some(wanted.ground))
-            {
-                Ok(scene) => scene,
-                Err(no_shape) => {
-                    self.problem = Some(no_shape.to_string());
-                    self.refused = Some(wanted);
-                    return Ok(());
-                }
-            };
+        let scene = match self
+            .builder
+            .build(document, &wanted.showing, Some(wanted.ground))
+        {
+            Ok(scene) => scene,
+            Err(no_shape) => {
+                self.problem = Some(no_shape.to_string());
+                self.refused = Some(wanted);
+                return Ok(());
+            }
+        };
+        #[cfg(test)]
+        let previewed = preview.map(|preview| preview.document.clone());
         match self.hand_over(&scene) {
             Ok(()) => {
+                #[cfg(test)]
+                {
+                    if previewed.is_some() {
+                        self.previewed = previewed;
+                    }
+                }
                 self.scene = Some((wanted, scene));
                 self.scenes += 1;
                 self.refused = None;
@@ -712,8 +1291,42 @@ impl Viewport {
     }
 
     /// The state of the tool.
-    pub fn tool(&self) -> Tool {
-        self.tool
+    pub fn tool(&self) -> &Tool {
+        &self.tool
+    }
+
+    /// The project a tool last showed in place of the real one.
+    pub fn previewed(&self) -> Option<&kerf_core::Document> {
+        self.previewed.as_ref()
+    }
+
+    /// The handles as they were last painted: which end each pulls, and
+    /// where it is, in points in the window.
+    pub fn handles_shown(&self) -> &[(End, [f32; 2])] {
+        &self.handles_shown
+    }
+
+    /// The marks of the snaps as they were last painted, in points in the
+    /// window.
+    pub fn snap_marks_shown(&self) -> &[[f32; 2]] {
+        &self.snap_marks_shown
+    }
+
+    /// The plumb line under a lifted part as it was last painted: its top
+    /// and its foot, in points in the window.
+    pub fn plumb_shown(&self) -> Option<[[f32; 2]; 2]> {
+        self.plumb_shown
+    }
+
+    /// The lines of the compass as they were last painted: for each axis,
+    /// how far its line reaches from the compass's middle, in points.
+    pub fn compass_shown(&self) -> &[(Axis, [f32; 2])] {
+        &self.compass_shown
+    }
+
+    /// What has been typed as a size in the middle of a drag.
+    pub fn typed(&self) -> &str {
+        &self.typed
     }
 
     /// How many times the scene has been drawn.
@@ -740,6 +1353,18 @@ impl Viewport {
     pub fn texture(&self) -> Option<&wgpu::Texture> {
         self.shown.as_ref().map(|shown| &shown.texture)
     }
+}
+
+/// Where the pointer is, counted from the top left corner of the view, and
+/// whether Shift is held. `None` if the window has not seen the pointer.
+fn pointer_in(ui: &egui::Ui, rect: egui::Rect) -> Option<Pointer> {
+    ui.input(|input| {
+        let at = input.pointer.latest_pos()? - rect.min;
+        Some(Pointer {
+            at: [f64::from(at.x), f64::from(at.y)],
+            shift: input.modifiers.shift,
+        })
+    })
 }
 
 /// The view of an empty project: the floor round the origin.

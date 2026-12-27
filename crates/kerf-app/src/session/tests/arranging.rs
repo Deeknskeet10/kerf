@@ -2,12 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Turning the selected parts, squaring them up and copying them.
+//! Turning the selected parts, squaring them up, copying them, and making
+//! a change that was worked out beforehand.
 //!
 //! The sizes of a 2x4 are the catalogue's, read here as `W` (its width)
 //! and `T` (its thickness); none is written in this file.
 
-use kerf_core::{Angle, Placement};
+use kerf_core::{Angle, Command, Placement};
 use kerf_geom::{middle, turned_about};
 
 use super::*;
@@ -336,6 +337,7 @@ fn a_locked_layer_refuses_a_turn_and_a_copy() {
         .duplicate_selected()
         .expect_err("nor copied into its layer");
     assert_eq!(refused.to_string(), locked);
+    assert_eq!(session.why_not_changed(part).as_deref(), Some(locked));
     assert!(session.is_locked(part));
     assert_eq!(session.document(), &before);
     assert_eq!(selected(&session), [part.get()]);
@@ -349,4 +351,57 @@ fn a_locked_layer_refuses_a_turn_and_a_copy() {
         session.duplicate_selected(),
         Err(SessionError::NothingSelected)
     ));
+}
+
+/// A change that was worked out beforehand is made as one step and selects
+/// what it says; one that leaves the project as it is makes no step; and
+/// one worked out for a project that has changed since is not made.
+#[test]
+fn a_change_worked_out_beforehand_is_made_once_and_only_to_its_own_project() {
+    let folder = TestFolder::new("session-commit");
+    let mut session = session_in(&folder);
+    let new = session.new_part(&StockId::new("2x4")).expect("a new part");
+    let somewhere = Placement::at(Point3::new(
+        Length::from_nm(3 * INCH),
+        Length::from_nm(4 * INCH),
+        Length::ZERO,
+    ));
+    let change = session.placing(&new, somewhere.clone());
+    assert_eq!(change.label, "Add 2x4");
+    assert_eq!(change.said, "Added 2x4 to Layer 1.");
+
+    // The preview is the project with the change made, and the project
+    // itself is untouched by it.
+    let previewed = session.preview(&change.command).expect("a preview");
+    assert!(session.document().parts().is_empty());
+    assert!(session.commit(change.clone()).expect("the change is made"));
+    assert_eq!(session.document(), &previewed);
+    assert_eq!(selected(&session), [new.part.id.get()]);
+    assert_eq!(placement_of(&session, new.part.id), somewhere);
+    assert_eq!(session.undo_label(), Some("Add 2x4"));
+
+    // The same change again was worked out for the empty project.
+    let before = session.document().clone();
+    assert!(matches!(session.commit(change), Err(SessionError::Stale)));
+    assert_eq!(session.document(), &before);
+
+    // A move to where the part already is changes nothing: no step.
+    let steps = session.revision();
+    let nowhere = Change {
+        label: "Move 2x4".to_owned(),
+        command: Command::SetPlacement {
+            part: new.part.id,
+            placement: somewhere,
+        },
+        select: BTreeSet::from([new.part.id]),
+        revision: steps,
+        said: String::new(),
+    };
+    assert!(
+        !session
+            .commit(nowhere)
+            .expect("a move of nothing is allowed")
+    );
+    assert_eq!(session.revision(), steps);
+    assert_eq!(session.undo_label(), Some("Add 2x4"));
 }

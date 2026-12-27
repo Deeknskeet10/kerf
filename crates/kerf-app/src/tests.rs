@@ -29,6 +29,7 @@ mod gallery;
 mod measure;
 mod shell;
 mod start;
+mod tools;
 mod turning;
 mod view;
 
@@ -328,6 +329,102 @@ impl Bench {
         self.harness.hover_at(to);
         self.harness.drop_at(to);
         self.harness.run();
+    }
+
+    /// Where a place in the world is seen in the window, through the view's
+    /// camera.
+    fn seen_at(&self, at_mm: [f64; 3]) -> egui::Pos2 {
+        let rect = self.view_rect();
+        let [across, down] = self
+            .camera()
+            .project(at_mm, [f64::from(rect.width()), f64::from(rect.height())])
+            .expect("the place is in front of the eye");
+        rect.min + egui::vec2(across as f32, down as f32)
+    }
+
+    /// The line of sight through a place in the window.
+    fn ray_at(&self, at: egui::Pos2) -> kerf_render::Ray {
+        let rect = self.view_rect();
+        let at = at - rect.min;
+        self.camera()
+            .ray(
+                [f64::from(at.x), f64::from(at.y)],
+                [f64::from(rect.width()), f64::from(rect.height())],
+            )
+            .expect("a line of sight")
+    }
+
+    /// The first half of a drag by hand: the main button goes down at
+    /// `from` with these modifier keys held, and the pointer moves to each
+    /// of `through` in turn, a frame for each, as egui gets them. The
+    /// button stays down, and the app is left to settle.
+    fn hold_and_move(
+        &mut self,
+        from: egui::Pos2,
+        through: &[egui::Pos2],
+        modifiers: egui::Modifiers,
+    ) {
+        self.harness.hover_at(from);
+        self.harness.event(egui::Event::ModifiersChanged(modifiers));
+        self.harness.event(egui::Event::PointerButton {
+            pos: from,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers,
+        });
+        for to in through {
+            self.harness.hover_at(*to);
+        }
+        self.harness.run();
+    }
+
+    /// Moves the pointer, with whatever is held still held.
+    fn move_to(&mut self, to: egui::Pos2) {
+        self.harness.hover_at(to);
+        self.harness.run();
+    }
+
+    /// Presses or lets go of modifier keys in the middle of a drag.
+    fn hold_keys(&mut self, modifiers: egui::Modifiers) {
+        self.harness.event(egui::Event::ModifiersChanged(modifiers));
+        self.harness.run();
+    }
+
+    /// The second half of a drag by hand: the main button comes up where
+    /// the pointer is, at `at`, and then every modifier key.
+    fn let_go(&mut self, at: egui::Pos2) {
+        self.harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        self.harness
+            .event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        self.harness.run();
+    }
+
+    /// Where a stock's row is in the library, scrolled to first as a hand
+    /// would with the wheel.
+    fn row_place(&mut self, key: &str) -> egui::Pos2 {
+        let name = {
+            let stock = self
+                .session()
+                .catalog()
+                .stock(&StockId::new(key))
+                .unwrap_or_else(|| panic!("the catalogue has {key}"));
+            crate::panels::library::row_text(stock, self.session().document().units())
+        };
+        self.harness.get_by_label(&name).scroll_to_me();
+        self.harness.run();
+        self.harness.get_by_label(&name).rect().center()
+    }
+
+    /// Picks a stock up from its row in the library and carries it to a
+    /// place in the window, with the button still down.
+    fn carry_from_library(&mut self, key: &str, to: egui::Pos2) {
+        let from = self.row_place(key);
+        self.hold_and_move(from, &[to], egui::Modifiers::NONE);
     }
 
     /// A click in the window with the main button, with these modifier
