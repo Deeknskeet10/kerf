@@ -31,7 +31,10 @@
 //! <https://popularwoodworking.com/techniques/11-tips-for-dadoes-and-rabbets>),
 //! which is a third of the stock. Taking that third as a share of any
 //! stock is Kerf's own reading of it. It is rounded down to a whole 1/16
-//! in and never less than 1/16 in, whatever the project's units.
+//! in and never less than 1/16 in, whatever the project's units. That is
+//! in a broad face; in an edge the depth is half the edge's thickness, and
+//! a part housed by its long-grain edge is left room to move
+//! (`super::housing`). A shelf's end needs none.
 //!
 //! A dado that stops short of an edge, a stopped dado, is not in this
 //! milestone: it is refused and says so.
@@ -48,14 +51,18 @@ use super::{case, refusal};
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Dado;
 
-const PARAMS: &[Param] = &[Param {
-    key: DEPTH,
-    label: "Depth",
-    help: "How deep the dado is cut into the part it is in. A third of that part is usual; \
-           past a half it weakens it.",
-    group: "",
-    kind: ParamKind::Length,
-}];
+const PARAMS: &[Param] = &[
+    Param {
+        key: DEPTH,
+        label: "Depth",
+        help: "How deep the dado is cut into the part it is in. In a broad face a third of that \
+               part is usual, and past a half weakens it; in an edge, half the edge's \
+               thickness.",
+        group: "",
+        kind: ParamKind::Length,
+    },
+    housing::ROOM_PARAM,
+];
 
 impl JointKind for Dado {
     fn key(&self) -> &'static str {
@@ -203,8 +210,8 @@ impl JointKind for Dado {
                 "a shelf narrower than the side, a stopped dado",
                 shelf(&narrow, 1536, Vec::new()),
                 "Shelf stops 1/4\" short of the side of Side, so the dado would stop inside \
-                 Side. Housings that stop short of a side are not in Kerf yet: make Shelf reach \
-                 the side, or choose a butt or a mortise and tenon.",
+                 Side. Stopped housings are not in Kerf yet: make Shelf reach the side, or \
+                 choose a butt.",
             ),
             refusal(
                 "a shelf wider than the side",

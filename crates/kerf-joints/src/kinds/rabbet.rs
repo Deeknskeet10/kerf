@@ -36,7 +36,11 @@
 //! Made Simple: Rabbets, Dadoes, and Grooves", Woodcraft, 8 April 2008,
 //! read on 27 December 2026 at
 //! <https://www.woodcraft.com/blogs/shop-knowledge-guides/joinery-made-simple-rabbets-dadoes-and-grooves>):
-//! Kerf warns past two thirds.
+//! Kerf warns past two thirds. That is in a broad face; in an edge, a
+//! panel's edge let into the edge of a stile, the depth is half the edge's
+//! thickness, with the warnings that are Kerf's own (`super::housing`).
+//! A solid panel housed by its long-grain edge is left 1/8 in of room at
+//! the bottom, after Paul Anthony (`super::housing`).
 //!
 //! Its width is the thickness of the part it houses, and is not set: the
 //! part is housed whole. A rabbet that stops short of a side is not in
@@ -56,14 +60,18 @@ pub struct Rabbet;
 
 const WANTED: Lies = Lies::Rabbet { at_end: true };
 
-const PARAMS: &[Param] = &[Param {
-    key: DEPTH,
-    label: "Depth",
-    help: "How deep the rabbet is cut into the part it is in. Half of that part is the usual \
-           rule; past two thirds it is weak.",
-    group: "",
-    kind: ParamKind::Length,
-}];
+const PARAMS: &[Param] = &[
+    Param {
+        key: DEPTH,
+        label: "Depth",
+        help: "How deep the rabbet is cut into the part it is in. In a broad face half of that \
+               part is the usual rule, and past two thirds it is weak; in an edge, half the \
+               edge's thickness.",
+        group: "",
+        kind: ParamKind::Length,
+    },
+    housing::ROOM_PARAM,
+];
 
 impl JointKind for Rabbet {
     fn key(&self) -> &'static str {
@@ -126,6 +134,8 @@ impl JointKind for Rabbet {
         let timber = stock("timber", inches_64(768), inches_64(192));
         let rail = stock("rail", inches_64(224), inches_64(96));
         let panel = stock("panel", inches_64(768), inches_64(32));
+        let stile = stock("stile", inches_64(160), inches_64(48));
+        let quarter = stock("quarter-panel", inches_64(768), inches_64(16));
         let set = |value: Length| vec![kerf_core::Setting::new(DEPTH, Value::Length(value))];
         let top = |stock: &kerf_core::Stock, settings| {
             housing::shelf(
@@ -142,9 +152,10 @@ impl JointKind for Rabbet {
                 self,
                 &rail,
                 &panel,
-                // 11 1/4 in, so that the 3/4 in the rabbet adds makes it
-                // its stock's 12 in exactly.
-                [inches_64(720), inches_64(1536)],
+                // 11 3/8 in, so that the 3/4 - 1/8 = 5/8 in the rabbet
+                // adds, its depth less the room a solid panel is left,
+                // makes it its stock's 12 in exactly.
+                [inches_64(728), inches_64(1536)],
                 inches_64(192),
                 settings,
             )
@@ -171,6 +182,28 @@ impl JointKind for Rabbet {
             case(
                 "a back panel in a rabbet along a rail's side",
                 back(Vec::new()),
+            ),
+            case(
+                "a panel's edge in a rabbet in the edge of a stile",
+                housing::in_edge(
+                    self,
+                    &stile,
+                    &quarter,
+                    [inches_64(704), inches_64(1536)],
+                    Length::ZERO,
+                    Vec::new(),
+                ),
+            ),
+            case(
+                "a panel's edge in a rabbet in the edge of a stile, at its other face",
+                housing::in_edge(
+                    self,
+                    &stile,
+                    &quarter,
+                    [inches_64(704), inches_64(1536)],
+                    inches_64(32),
+                    Vec::new(),
+                ),
             ),
         ]
     }
@@ -218,8 +251,8 @@ impl JointKind for Rabbet {
                 "a top narrower than the side",
                 shelf_at(&narrow, 2304, Vec::new()),
                 "Shelf stops 1/4\" short of the side of Side, so the rabbet would stop inside \
-                 Side. Housings that stop short of a side are not in Kerf yet: make Shelf reach \
-                 the side, or choose a butt or a mortise and tenon.",
+                 Side. Stopped housings are not in Kerf yet: make Shelf reach the side, or \
+                 choose a butt.",
             ),
             refusal(
                 "a rabbet as deep as the side is thick",

@@ -26,11 +26,21 @@
 //! (Craig Bentzley, "Joinery Made Simple: Rabbets, Dadoes, and Grooves",
 //! Woodcraft, 8 April 2008, read on 27 December 2026 at
 //! <https://www.woodcraft.com/blogs/shop-knowledge-guides/joinery-made-simple-rabbets-dadoes-and-grooves>).
-//! That article gives no depth for a groove, so the groove takes the
-//! dado's rules (`super::dado`): a third of the part it is cut in by
-//! default, rounded down to a whole 1/16 in and never less than 1/16 in,
-//! whatever the project's units, and a warning past a half. Carrying the
-//! dado's rules over to the groove is Kerf's own.
+//! That article gives no depth for a groove, so in a broad face the
+//! groove takes the dado's rules (`super::dado`): a third of the part it
+//! is cut in by default, rounded down to a whole 1/16 in and never less
+//! than 1/16 in, whatever the project's units, and a warning past a half.
+//! Carrying the dado's rules over to the groove is Kerf's own. In an edge,
+//! the panel's edge in a stile's, it is half the edge's thickness, after
+//! Woodcraft's "Building Paneled Doors", with the two warnings that are
+//! Kerf's own (`super::housing`).
+//!
+//! # Room for the panel
+//!
+//! A solid panel housed by its long-grain edge is left 1/8 in of room at
+//! the bottom of the groove, after Paul Anthony, and grows by the depth
+//! less that room; a plywood panel, or a panel's end, is housed to the
+//! bottom (`super::housing`).
 //!
 //! A groove that stops short of an end, a stopped groove, is not in this
 //! milestone: it is refused and says so.
@@ -47,14 +57,18 @@ use super::{case, refusal};
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Groove;
 
-const PARAMS: &[Param] = &[Param {
-    key: DEPTH,
-    label: "Depth",
-    help: "How deep the groove is cut into the part it is in. A third of that part is usual; \
-           past a half it weakens it.",
-    group: "",
-    kind: ParamKind::Length,
-}];
+const PARAMS: &[Param] = &[
+    Param {
+        key: DEPTH,
+        label: "Depth",
+        help: "How deep the groove is cut into the part it is in. In a broad face a third of \
+               that part is usual, and past a half weakens it; in an edge, half the edge's \
+               thickness.",
+        group: "",
+        kind: ParamKind::Length,
+    },
+    housing::ROOM_PARAM,
+];
 
 impl JointKind for Groove {
     fn key(&self) -> &'static str {
@@ -119,6 +133,12 @@ impl JointKind for Groove {
         let thin_panel = stock("thin-panel", inches_64(384), inches_64(8));
         let beam = stock("beam", inches_64(768), inches_64(384));
         let plank = stock("plank", inches_64(768), inches_64(128));
+        let stile = stock("stile", inches_64(160), inches_64(48));
+        let odd_stile = stock("odd-stile", inches_64(161), inches_64(47));
+        let quarter = stock("quarter-panel", inches_64(768), inches_64(16));
+        let odd_quarter = stock("odd-quarter-panel", inches_64(767), inches_64(15));
+        let thick_panel = stock("thick-panel", inches_64(768), inches_64(40));
+        let wide_panel = stock("wide-panel", inches_64(1536), inches_64(16));
         let set = |value: Length| vec![kerf_core::Setting::new(DEPTH, Value::Length(value))];
         let in_rail = |rail: &kerf_core::Stock,
                        panel: &kerf_core::Stock,
@@ -163,6 +183,64 @@ impl JointKind for Groove {
             case(
                 "the deepest groove, 1/64 in short of through",
                 in_rail(&rail, &panel, 672, 1536, 96, set(inches_64(95))),
+            ),
+            case(
+                "a panel's edge in the edge of a stile",
+                housing::in_edge(
+                    self,
+                    &stile,
+                    &quarter,
+                    [inches_64(704), inches_64(1536)],
+                    inches_64(16),
+                    Vec::new(),
+                ),
+            ),
+            case(
+                "odd sizes, a panel's edge in the edge of a stile",
+                housing::in_edge(
+                    self,
+                    &odd_stile,
+                    &odd_quarter,
+                    [inches_64(701), inches_64(1535)],
+                    inches_64(15),
+                    Vec::new(),
+                ),
+            ),
+            case(
+                "a thick panel in the edge of a stile, thin walls",
+                housing::in_edge(
+                    self,
+                    &stile,
+                    &thick_panel,
+                    [inches_64(704), inches_64(1536)],
+                    inches_64(4),
+                    Vec::new(),
+                ),
+            ),
+            case(
+                "a solid panel in the edge of a stile with no room",
+                housing::in_edge(
+                    self,
+                    &stile,
+                    &quarter,
+                    [inches_64(704), inches_64(1536)],
+                    inches_64(16),
+                    vec![kerf_core::Setting::new(
+                        housing::ROOM,
+                        Value::Length(Length::ZERO),
+                    )],
+                ),
+            ),
+            case(
+                "a panel's end in the edge of a rail",
+                housing::end_in_edge(
+                    self,
+                    &stile,
+                    &wide_panel,
+                    [inches_64(1280), inches_64(768)],
+                    inches_64(16),
+                    Vec::new(),
+                ),
             ),
         ]
     }
@@ -209,8 +287,26 @@ impl JointKind for Groove {
                     inches_64(96),
                     Vec::new(),
                 ),
-                "Panel would have to be 1/2\" wider than its stock gives to take this joint. \
+                // A third of the rail's 1 1/2 in is 1/2 in, less 1/8 in of
+                // room: 3/8 in past the 12 in the panel already is.
+                "Panel would have to be 3/8\" wider than its stock gives to take this joint. \
                  Make Panel smaller by that much, or the joint shallower.",
+            ),
+            refusal(
+                "room as deep as the groove",
+                housing::panel(
+                    self,
+                    &rail,
+                    &panel,
+                    [inches_64(736), inches_64(1536)],
+                    inches_64(96),
+                    vec![kerf_core::Setting::new(
+                        housing::ROOM,
+                        Value::Length(inches_64(32)),
+                    )],
+                ),
+                "The room left at the bottom of the groove, 1/2\", is as much as the groove is \
+                 deep: Panel would not reach into it. Leave less room, or cut the groove deeper.",
             ),
         ]
     }
