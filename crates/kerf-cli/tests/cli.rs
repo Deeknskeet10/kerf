@@ -602,15 +602,16 @@ fn help_and_version_are_answers_and_not_mistakes() {
     assert_eq!(text(&help.stderr), "");
 
     // The picture's file comes last, and the project before it may be left
-    // out. `validate` takes the project and may be made strict.
+    // out. `validate` takes the project and may be made strict. The program's
+    // own name is left out of what is looked for: on Windows it ends in .exe.
     let shot = done("shot --help", &kerf_cli(&[word("shot"), word("--help")]));
-    assert!(shot.contains("kerf-cli shot [PROJECT] <OUT>"), "{shot}");
+    assert!(shot.contains(" shot [PROJECT] <OUT>"), "{shot}");
     let validate = done(
         "validate --help",
         &kerf_cli(&[word("validate"), word("--help")]),
     );
     assert!(
-        validate.contains("kerf-cli validate [OPTIONS] <PROJECT>") && validate.contains("--strict"),
+        validate.contains(" validate [OPTIONS] <PROJECT>") && validate.contains("--strict"),
         "{validate}"
     );
 
