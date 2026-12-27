@@ -83,6 +83,61 @@ pub(crate) fn box_mesh(min: [f64; 3], max: [f64; 3]) -> Mesh {
     }
 }
 
+/// A box with a pocket cut into its Front face, the one that points along
+/// +Y: the shape of a part with a blind mortise in it, built by hand.
+///
+/// The pocket's opening reaches from `across[0]` to `across[1]` along X and
+/// from `up[0]` to `up[1]` along Z, and its floor is `deep` behind the face.
+/// The opening must lie inside the face and the floor inside the box.
+///
+/// Corners 0 to 7 are the box's, as in [`box_mesh`]. Corners 8 to 11 are the
+/// opening's, in the face, and 12 to 15 the floor's: bit 0 for the higher X,
+/// bit 1 for the higher Z. That is 10 triangles for the five whole faces, 8
+/// for the face round the opening, 8 for the pocket's four walls and 2 for
+/// its floor: 28.
+pub(crate) fn pocketed_box(
+    min: [f64; 3],
+    max: [f64; 3],
+    across: [f64; 2],
+    up: [f64; 2],
+    deep: f64,
+) -> Mesh {
+    let mut mesh = box_mesh(min, max);
+    for y in [max[1], max[1] - deep] {
+        for corner in 0..4 {
+            mesh.positions
+                .push([across[corner & 1], y, up[corner >> 1]]);
+        }
+    }
+    // Drop the Front face's two triangles: the pocket opens in it.
+    mesh.triangles
+        .retain(|triangle| *triangle != [2, 6, 3] && *triangle != [3, 6, 7]);
+
+    // Round the Front face, counter-clockwise seen from in front of it:
+    // low X and low Z, low X and high Z, high X and high Z, high X and low
+    // Z. The opening's corners and the floor's go round the same way.
+    let face = [2, 6, 7, 3];
+    let opening = [8, 10, 11, 9];
+    let floor = [12, 14, 15, 13];
+    for side in 0..4 {
+        let next = (side + 1) % 4;
+        // The face between its own edge and the opening's.
+        mesh.triangles.push([face[side], face[next], opening[next]]);
+        mesh.triangles
+            .push([face[side], opening[next], opening[side]]);
+        // The wall from the opening down to the floor. It faces into the
+        // pocket, which is outside the solid.
+        mesh.triangles
+            .push([opening[side], opening[next], floor[next]]);
+        mesh.triangles
+            .push([opening[side], floor[next], floor[side]]);
+    }
+    // The floor faces out through the opening, as the face does.
+    mesh.triangles.push([floor[0], floor[1], floor[2]]);
+    mesh.triangles.push([floor[0], floor[2], floor[3]]);
+    mesh
+}
+
 /// Two meshes as one, the second's indices shifted past the first's. The
 /// first mesh's triangles come first.
 pub(crate) fn together(mut first: Mesh, second: &Mesh) -> Mesh {
@@ -110,6 +165,34 @@ mod tests {
         assert!(report.is_valid());
         assert_eq!(report.bodies, 1);
         assert_eq!(report.volume_mm3, 6_000_000.0);
+    }
+
+    /// A box of 100 x 40 x 300 mm is 1,200,000 mm3. The pocket is 70 - 30 =
+    /// 40 mm across, 200 - 100 = 100 mm up and 25 mm deep: 100,000 mm3. What
+    /// is left is 1,100,000 mm3, in one piece, and closed.
+    ///
+    /// The box round it is still the whole box, and a volume that comes out
+    /// right means every triangle faces outward: one that faced inward would
+    /// take its share away twice.
+    #[test]
+    fn the_pocketed_box_is_a_sound_solid_less_its_pocket() {
+        let pocketed = pocketed_box(
+            [0.0, 0.0, 0.0],
+            [100.0, 40.0, 300.0],
+            [30.0, 70.0],
+            [100.0, 200.0],
+            25.0,
+        );
+        assert_eq!(pocketed.positions.len(), 16);
+        assert_eq!(pocketed.triangles.len(), 28);
+        let report = check_mesh(&pocketed);
+        assert!(report.is_valid(), "{report:?}");
+        assert_eq!(report.bodies, 1);
+        assert_eq!(report.volume_mm3, 1_100_000.0);
+        assert_eq!(
+            pocketed.bounds(),
+            Some(([0.0, 0.0, 0.0], [100.0, 40.0, 300.0]))
+        );
     }
 
     /// 6,000,000 mm3 and 450 x 100 x 400 = 18,000,000 mm3.

@@ -180,7 +180,7 @@ mod tests {
     use kerf_geom::RigidMm;
 
     use super::*;
-    use crate::test_shapes::{box_mesh, item, quarter_turn_about_z, shifted};
+    use crate::test_shapes::{box_mesh, item, pocketed_box, quarter_turn_about_z, shifted};
 
     fn close(found: [f64; 3], expected: [f64; 3]) -> bool {
         found
@@ -358,6 +358,85 @@ mod tests {
         assert!(close(hit.point_mm, [100.0, 15.0, 5.0]), "{hit:?}");
         assert!(close(hit.normal, [1.0, 0.0, 0.0]), "{hit:?}");
         assert!((hit.distance_mm - 100.0).abs() < 1e-9, "{hit:?}");
+    }
+
+    /// What is picked is the mesh that is drawn, joints and all: a ray
+    /// through the opening of a mortise does not meet the face the mortise
+    /// was cut in. It goes on to the mortise's floor, or to one of its walls.
+    ///
+    /// The part is 100 x 40 x 300 mm from its own origin, with a pocket in
+    /// its Front face, at y = 40: from x = 30 to 70 and z = 100 to 200, and
+    /// 25 mm deep, so its floor is at y = 15.
+    ///
+    /// - Straight in through the middle of the opening, from (50, 200, 150)
+    ///   along -Y: past the face at y = 40 to the floor at y = 15, which is
+    ///   185 mm on. The floor points out through the opening, along +Y.
+    /// - Beside the opening, from (10, 200, 150): the face itself, 160 mm
+    ///   on, at (10, 40, 150).
+    /// - In at a slant, from (10, 90, 150) along (1, -1, 0): it is at the
+    ///   face's height, y = 40, after 50 mm each way, at x = 60, which is in
+    ///   the opening. It goes on to the wall at x = 70 after 60 mm each way,
+    ///   at y = 30, between the face and the floor: (70, 30, 150), which is
+    ///   60 x root 2 = 84.853 mm from where it began. That wall points into
+    ///   the pocket, along -X.
+    ///
+    /// The same three rays at the box the part was before the mortise was
+    /// cut all meet its Front face. That is what a pick that went by the
+    /// part's three sizes would say.
+    #[test]
+    fn a_ray_through_the_opening_of_a_mortise_does_not_meet_the_face() {
+        let (min, max) = ([0.0, 0.0, 0.0], [100.0, 40.0, 300.0]);
+        let mortised = Arc::new(pocketed_box(min, max, [30.0, 70.0], [100.0, 200.0], 25.0));
+        let blank = Arc::new(box_mesh(min, max));
+        let scene_of = |mesh: &Arc<kerf_geom::Mesh>| Scene {
+            items: vec![item(5, mesh, RigidMm::IDENTITY)],
+            ground: None,
+        };
+        let straight_in = Ray {
+            origin_mm: [50.0, 200.0, 150.0],
+            direction: [0.0, -1.0, 0.0],
+        };
+        let beside = Ray {
+            origin_mm: [10.0, 200.0, 150.0],
+            direction: [0.0, -1.0, 0.0],
+        };
+        let slanted = Ray {
+            origin_mm: [10.0, 90.0, 150.0],
+            direction: [1.0, -1.0, 0.0],
+        };
+
+        let scene = scene_of(&mortised);
+        let hit = scene.pick(&straight_in).unwrap();
+        assert_eq!(hit.id, 5);
+        assert!(close(hit.point_mm, [50.0, 15.0, 150.0]), "{hit:?}");
+        assert!(close(hit.normal, [0.0, 1.0, 0.0]), "{hit:?}");
+        assert!((hit.distance_mm - 185.0).abs() < 1e-9, "{hit:?}");
+
+        let hit = scene.pick(&beside).unwrap();
+        assert!(close(hit.point_mm, [10.0, 40.0, 150.0]), "{hit:?}");
+        assert!(close(hit.normal, [0.0, 1.0, 0.0]), "{hit:?}");
+        assert!((hit.distance_mm - 160.0).abs() < 1e-9, "{hit:?}");
+
+        let hit = scene.pick(&slanted).unwrap();
+        assert!(close(hit.point_mm, [70.0, 30.0, 150.0]), "{hit:?}");
+        assert!(close(hit.normal, [-1.0, 0.0, 0.0]), "{hit:?}");
+        assert!(
+            (hit.distance_mm - 60.0 * 2.0_f64.sqrt()).abs() < 1e-9,
+            "{hit:?}"
+        );
+
+        // The box: every one of the three meets the face at y = 40.
+        let scene = scene_of(&blank);
+        for (ray, distance) in [
+            (straight_in, 160.0),
+            (beside, 160.0),
+            (slanted, 50.0 * 2.0_f64.sqrt()),
+        ] {
+            let hit = scene.pick(&ray).unwrap();
+            assert!((hit.point_mm[1] - 40.0).abs() < 1e-9, "{hit:?}");
+            assert!(close(hit.normal, [0.0, 1.0, 0.0]), "{hit:?}");
+            assert!((hit.distance_mm - distance).abs() < 1e-9, "{hit:?}");
+        }
     }
 
     /// A ray that starts inside a cube passes out of it: faces are met from
