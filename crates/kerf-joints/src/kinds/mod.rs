@@ -10,13 +10,16 @@
 //! whole, so it needs no line for a new kind.
 
 mod butt;
+mod housing;
 mod mortise_and_tenon;
+mod rabbet;
 
 /// Every kind by the name of its type. The crate's root re-exports this
 /// module whole.
 pub mod named {
     pub use super::butt::Butt;
     pub use super::mortise_and_tenon::MortiseAndTenon;
+    pub use super::rabbet::Rabbet;
 }
 
 use kerf_core::{Joint, Length, Value};

@@ -81,6 +81,48 @@ pub fn part(
     part
 }
 
+/// A part as [`part`] makes it, placed so that the low corner of its box
+/// in the world, the corner with the lowest X, Y and Z, is at `low`.
+///
+/// A kind's cases lay parts out by their faces in the world: two faces
+/// level, an end on a side. Where a size is an odd number of nanometres a
+/// part's origin is off centre by half a nanometre, and which way depends
+/// on its facing; placing it by its corner leaves no such sum to the case.
+#[must_use]
+pub fn part_at(
+    id: u64,
+    name: &str,
+    stock: &Stock,
+    length: Length,
+    facing: Square,
+    low: Point3,
+) -> Part {
+    put_at(
+        part(id, name, stock, length, facing, Point3::default()),
+        stock,
+        low,
+    )
+}
+
+/// `part`, of `stock`, moved so that the low corner of its box in the
+/// world is at `low`, its facing and sizes as they were.
+#[must_use]
+pub fn put_at(part: Part, stock: &Stock, low: Point3) -> Part {
+    let mut found = part;
+    found.placement.origin = Point3::default();
+    // A made-up part stands square and its sizes are far inside a
+    // document's reach, so its world box exists; were it not, the part is
+    // left at the origin and the case's document says what is wrong.
+    if let Some(world) = kerf_geom::extent(found.size(stock), &found.placement) {
+        found.placement.origin = Point3::from_nm(
+            low.x.nm() - world.min.x.nm(),
+            low.y.nm() - world.min.y.nm(),
+            low.z.nm() - world.min.z.nm(),
+        );
+    }
+    found
+}
+
 /// A project in inches that holds these stocks, parts and joints.
 ///
 /// # Errors
