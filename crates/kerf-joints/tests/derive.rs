@@ -354,9 +354,61 @@ fn growth_past_an_edge_needs_the_stock_to_give_it() {
     assert_eq!(derived.parts[&RAIL].blank.width, inches_64(240));
 }
 
+/// Where joints together would grow a part past its stock, the one that
+/// asks the most at that face is refused, and the rest are tried again.
+/// The rail's stock is 3 1/2 in wide and the rail is ripped to 3 in, so
+/// 1/2 in is left. Against the post a strip grows its right edge 5/8 in;
+/// against a second post at its other end, 1/8 in. Together they ask
+/// 5/8 in there, 1/8 in more than is left: the first is refused with
+/// that 1/8 in (3 + 5/8 - 3 1/2), for it does not fit even alone. Without
+/// it the rail grows 1/8 in, 3 1/8 in to cut, within its stock, and the
+/// second is cut.
+#[test]
+fn only_the_joint_that_asks_too_much_at_a_face_is_refused() {
+    let mut parts = rail_and_post(
+        &rail(),
+        &post(),
+        inches_64(1280),
+        inches_64(1920),
+        inches_64(1664),
+        false,
+    );
+    parts[0].width = Sizing::Own(inches_64(192));
+    // The rail's top end is at 1 3/4 + 20 = 21 3/4 in; the second post's
+    // left face is there, its middle 1 3/4 in further on.
+    parts.push(made_up::part(
+        3,
+        "Far post",
+        &post(),
+        inches_64(1920),
+        made_up::STANDING,
+        Point3::new(inches_64(1392 + 112), Length::ZERO, Length::ZERO),
+    ));
+    let loose = made_up::document(vec![rail(), post()], parts, Vec::new()).unwrap();
+    let by = |sixty_fourths: i64| vec![Setting::new("by", Value::Length(inches_64(sixty_fourths)))];
+    let document = with_joints(
+        loose,
+        vec![
+            (&EdgeStrip, RAIL, POST, by(40)),
+            (&EdgeStrip, RAIL, PartId::new(3), by(8)),
+        ],
+    );
+    let derived = derive(&document, &registry());
+    assert_eq!(
+        state_words(&document, &derived.joints[&JointId::new(1)].state),
+        "Rail would have to be 1/8\" wider than its stock gives to take this joint. Make Rail \
+         smaller by that much, or the joint shallower."
+    );
+    assert_eq!(derived.joints[&JointId::new(2)].state, JointState::Fits);
+    let shaped = &derived.parts[&RAIL];
+    assert_eq!(shaped.growth, [(Face::Right, inches_64(8))]);
+    assert_eq!(shaped.blank.width, inches_64(200));
+    assert!(shaped.unsure);
+}
+
 /// The finished solid is the stored box less what is removed, with what
-/// is kept joined on after, kept shallow: a union of the box and the tenon for the rail,
-/// a difference of the box and the mortise for the post.
+/// is kept joined on after, kept shallow: a union of the box and the tenon
+/// for the rail, a difference of the box and the mortise for the post.
 #[test]
 fn the_finished_solid_is_one_union_and_one_difference() {
     let document = joined(&MortiseAndTenon, rail(), Vec::new(), |_| {});

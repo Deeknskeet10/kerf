@@ -30,8 +30,9 @@ use crate::{
 /// A joint whose kind is not known, whose rules are newer than its kind's,
 /// whose parts do not stand the way it says, that has a value `Wrong`, or
 /// that its kind cannot cut, does not fit: it cuts nothing, grows nothing,
-/// and both its parts are `unsure`. So does every joint that would grow a
-/// part wider or thicker than its stock gives.
+/// and both its parts are `unsure`. So does a joint that would grow a part
+/// wider or thicker than its stock gives: where several together would,
+/// the one that asks the most at a face, until the rest fit.
 #[must_use]
 pub fn derive(document: &Document, registry: &Registry) -> Derived {
     let mut joints: BTreeMap<JointId, Worked> = document
@@ -257,9 +258,38 @@ fn growth_of(
     found
 }
 
-/// Refuses every joint that would grow a part past what its stock gives
+/// Refuses the joints that would grow a part past what its stock gives
 /// across the width or the thickness, and says by how much.
+///
+/// Where a part's growth on a side passes its stock, the joint or joints
+/// that ask the most at one face there are refused: the face that grows
+/// further, or the first of the two where they grow as far. Then it goes
+/// round again with what is left, until every part fits its stock. So a
+/// joint that fits alone is not refused for one that does not. Each round
+/// refuses at least one joint that fitted, so it ends.
 fn refuse_growth_past_stock(document: &Document, joints: &mut BTreeMap<JointId, Worked>) {
+    loop {
+        let refusals = growth_refusals(document, joints);
+        if refusals.is_empty() {
+            return;
+        }
+        for (id, says) in refusals {
+            if let Some(worked) = joints.get_mut(&id)
+                && worked.result.is_some()
+            {
+                worked.result = None;
+                worked.state = JointState::DoesNotFit(says);
+            }
+        }
+    }
+}
+
+/// One round of [`refuse_growth_past_stock`]: the joints that ask the most
+/// at a face of a part that its stock cannot give, with what each is told.
+fn growth_refusals(
+    document: &Document,
+    joints: &BTreeMap<JointId, Worked>,
+) -> Vec<(JointId, Says)> {
     let mut refusals: Vec<(JointId, Says)> = Vec::new();
     for part in document.parts() {
         let (Some(stock), Some(size)) = (document.stock(&part.stock), document.size_of(part.id))
@@ -288,6 +318,13 @@ fn refuse_growth_past_stock(document: &Document, joints: &mut BTreeMap<JointId, 
             if excess <= 0 {
                 continue;
             }
+            // The face that grows further; the first where both grow as far.
+            let face = if at(faces[1]) > at(faces[0]) {
+                faces[1]
+            } else {
+                faces[0]
+            };
+            let asked = at(face);
             for joint in document.joints_of(part.id) {
                 let Some(result) = joints
                     .get(&joint.id)
@@ -295,7 +332,7 @@ fn refuse_growth_past_stock(document: &Document, joints: &mut BTreeMap<JointId, 
                 else {
                     continue;
                 };
-                let grows_here = joint
+                let asks_most = joint
                     .meeting
                     .parts()
                     .into_iter()
@@ -305,9 +342,9 @@ fn refuse_growth_past_stock(document: &Document, joints: &mut BTreeMap<JointId, 
                         result.cuts[place]
                             .grows
                             .iter()
-                            .any(|growth| faces.contains(&growth.face))
+                            .any(|growth| growth.face == face && growth.by == asked)
                     });
-                if grows_here {
+                if asks_most {
                     refusals.push((
                         joint.id,
                         says![
@@ -325,14 +362,7 @@ fn refuse_growth_past_stock(document: &Document, joints: &mut BTreeMap<JointId, 
             }
         }
     }
-    for (id, says) in refusals {
-        if let Some(worked) = joints.get_mut(&id)
-            && worked.result.is_some()
-        {
-            worked.result = None;
-            worked.state = JointState::DoesNotFit(says);
-        }
-    }
+    refusals
 }
 
 /// One part, worked out. `None` only for a part whose stock is missing,
