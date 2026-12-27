@@ -150,6 +150,21 @@ impl Bench {
         Self::start(folder, session, setup)
     }
 
+    /// The app on the repository's sample workbench, opened as the command
+    /// line opens it, with the copies of unsaved work kept in the test's
+    /// own folder. The sample is only read: a test on this bench must not
+    /// save, because Save would write to the sample itself.
+    fn with_workbench(test: &str) -> Self {
+        let folder = TestFolder::new(test);
+        let copies = Autosave::in_folder(folder.path().join("copies"));
+        let (session, not_opened) =
+            crate::open_session(Some(&start::workbench()), Some(copies)).expect("a session");
+        assert_eq!(not_opened, None);
+        let mut bench = Self::start(folder, session, Setup::default());
+        bench.harness.run();
+        bench
+    }
+
     /// The app started on `session`, in `folder`.
     fn start(folder: TestFolder, session: Session, setup: Setup) -> Self {
         // The adapter is asked for as the app's window asks for it: the

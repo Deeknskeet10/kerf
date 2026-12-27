@@ -26,12 +26,11 @@ use kerf_geom::{
     Contact, Extent, Which, contact, extent, length_from_mm, middle, overlaps, point_mm,
 };
 
-use super::{Bench, Setup};
+use super::Bench;
 use crate::app::Dialog;
 use crate::files::in_app::NAME_FIELD;
 use crate::panels::properties;
 use crate::panels::status::NOT_DONE;
-use crate::test_folder::TestFolder;
 use crate::tool::Tool;
 use crate::tool::resizing::End;
 
@@ -427,6 +426,93 @@ fn a_stock_is_placed_only_over_the_view_and_rests_on_what_is_under_it() {
         contact(box_of(&bench, below), on_top).map(|touch| touch.axis),
         Some(Axis::Z)
     );
+    bench.press_with(CTRL, egui::Key::Z);
+    assert_eq!(*bench.session().document(), before, "placing was one step");
+}
+
+/// The leg of the sample workbench that is nearest the eye: nothing stands
+/// in front of its middle.
+fn nearest_leg(bench: &Bench) -> PartId {
+    let document = bench.session().document();
+    let eye = bench.camera().eye_mm();
+    let away = |id: PartId| {
+        let middle = point_mm(middle(
+            document.size_of(id).expect("a size"),
+            &part(bench, id).placement,
+        ));
+        (middle[0] - eye[0]).hypot(middle[1] - eye[1])
+    };
+    bench
+        .parts()
+        .into_iter()
+        .filter(|id| part(bench, *id).name == "Leg")
+        .min_by(|one, other| away(*one).total_cmp(&away(*other)))
+        .expect("the workbench has legs")
+}
+
+/// A stock let go over the side of a part is put on the ground straight
+/// below the place the pointer is on, and not where the line of sight goes
+/// on to meet the ground behind that part, out of sight.
+///
+/// By hand: the pointer is over the middle of the nearest leg of the sample
+/// workbench. The leg stands upright, so the first face the line of sight
+/// meets is one of its sides, at some height above the ground.
+///
+/// - The new part's box is put with its middle over that place on the leg,
+///   to the nearest step of a drag along X and along Y: half a step at most
+///   each way. A snap may then move it, by no more than a snap reaches. So
+///   its middle is within half a step and a reach of the place on the leg,
+///   along each of X and Y, and it lies on the ground.
+/// - The line of sight goes on through the leg and comes down to the ground
+///   behind it. The test checks first that that place is more than three
+///   times as far from the place on the leg as the part may be, so that a
+///   part put there is caught.
+#[test]
+fn a_stock_let_go_over_the_side_of_a_part_lands_on_the_ground_under_the_pointer() {
+    let mut bench = Bench::with_workbench("tools-place-on-a-side");
+    let before = bench.session().document().clone();
+    let leg = nearest_leg(&bench);
+    let over = bench.place_of(leg);
+    let ray = bench.ray_at(over);
+    let met = bench.scene().pick(&ray).expect("the leg is seen there");
+    assert_eq!(met.id, leg.get(), "the leg is under the pointer");
+    assert!(met.normal[2].abs() < 1e-9, "one of its sides: {met:?}");
+    assert!(met.point_mm[2] > 100.0, "well above the ground: {met:?}");
+
+    let under = [met.point_mm[0], met.point_mm[1], 0.0];
+    let may_be_off = mm(step(&bench)) / 2.0 + reach_mm(&bench, under) + 1e-6;
+    let beyond = ray
+        .meets_plane([0.0; 3], [0.0, 0.0, 1.0])
+        .expect("the line of sight comes to the ground");
+    let behind = (beyond[0] - under[0]).hypot(beyond[1] - under[1]);
+    assert!(
+        behind > 3.0 * may_be_off * std::f64::consts::SQRT_2,
+        "the ground behind the leg is far from the place on it: {behind} mm, {may_be_off} mm"
+    );
+
+    bench.carry_from_library("2x4", over);
+    assert!(
+        bench.status().starts_with("Placing 2x4."),
+        "{}",
+        bench.status()
+    );
+    let_go_and_get_what_was_shown(&mut bench, over);
+    let new = bench
+        .parts()
+        .into_iter()
+        .find(|id| before.part(*id).is_none())
+        .expect("a part was added");
+    assert_eq!(bench.selected(), [new.get()]);
+    let put = box_of(&bench, new);
+    assert_eq!(put.min.z, Length::ZERO, "it lies on the ground");
+    for (axis, low, high) in [(0, put.min.x, put.max.x), (1, put.min.y, put.max.y)] {
+        let middle = f64::midpoint(mm(low), mm(high));
+        assert!(
+            (middle - under[axis]).abs() <= may_be_off,
+            "its middle is under the pointer's place on the leg: {middle} mm, and {} mm there",
+            under[axis]
+        );
+    }
     bench.press_with(CTRL, egui::Key::Z);
     assert_eq!(*bench.session().document(), before, "placing was one step");
 }
@@ -1260,34 +1346,11 @@ fn escape_gives_a_pull_up_and_a_part_at_a_free_angle_has_one_handle() {
 /// with the fourteen other parts left where they are. One undo puts it back.
 #[test]
 fn a_leg_of_the_sample_workbench_is_picked_and_dragged() {
-    let folder = TestFolder::new("tools-workbench");
-    let copies = kerf_io::Autosave::in_folder(folder.path().join("copies"));
-    let (session, not_opened) =
-        crate::open_session(Some(&super::start::workbench()), Some(copies)).expect("a session");
-    assert_eq!(not_opened, None);
-    let mut bench = Bench::start(folder, session, Setup::default());
-    bench.harness.run();
+    let mut bench = Bench::with_workbench("tools-workbench");
     let document = bench.session().document().clone();
     assert_eq!(bench.parts_on_show().len(), 15);
 
-    // The leg nearest the eye: nothing stands in front of its middle.
-    let eye = bench.camera().eye_mm();
-    let nearest = |one: &PartId, other: &PartId| {
-        let away = |id: PartId| {
-            let middle = point_mm(middle(
-                document.size_of(id).expect("a size"),
-                &part(&bench, id).placement,
-            ));
-            (middle[0] - eye[0]).hypot(middle[1] - eye[1])
-        };
-        away(*one).total_cmp(&away(*other))
-    };
-    let leg = bench
-        .parts()
-        .into_iter()
-        .filter(|id| part(&bench, *id).name == "Leg")
-        .min_by(nearest)
-        .expect("the workbench has legs");
+    let leg = nearest_leg(&bench);
     let from = bench.place_of(leg);
     bench.click_at(from, NONE);
     assert_eq!(bench.selected(), [leg.get()]);

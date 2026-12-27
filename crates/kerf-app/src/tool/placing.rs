@@ -8,10 +8,16 @@
 //! follows the pointer. It lies flat along X, as a part added with the Add
 //! button does, and the middle of its box is under the pointer:
 //!
-//! - **On a part**, if the pointer's ray meets a face that looks upward:
-//!   the ghost rests on that face. Where the part under it stands square
-//!   the height is that part's top exactly, read from the document and not
-//!   from the ray.
+//! - **On a part**, if the first thing the pointer's ray meets is a face
+//!   that looks upward: the ghost rests on that face. Where the part under
+//!   it stands square the height is that part's top exactly, read from the
+//!   document and not from the ray.
+//! - **On the ground below the pointer**, if the first thing the ray meets
+//!   is any other face of a part, such as the side of a leg: straight down
+//!   from the place on that face. The ray itself would go on through the
+//!   part to the ground behind it, and the new part would land out of
+//!   sight. The ghost then stands partly in the part it was pointed at,
+//!   unless a snap puts it against it: it is shown before it is let go.
 //! - **On the ground** otherwise: where the ray meets the plane Z = 0.
 //!
 //! Its place across the floor is rounded to the step a drag moves in, and
@@ -147,13 +153,11 @@ impl Placing {
         let document = session.document();
         let ray = sight.ray(camera, pointer).ok_or(NOWHERE)?;
 
-        // What the part is put down on, and how high its top is.
-        let on_a_part = sight
-            .scene
-            .and_then(|scene| scene.pick(&ray))
-            .filter(|hit| hit.normal[2] >= UPWARD);
-        let (under_mm, height) = match on_a_part {
-            Some(hit) => {
+        // What the part is put down on, and how high its top is. The first
+        // thing the pointer's ray meets is what the pointer is on.
+        let met = sight.scene.and_then(|scene| scene.pick(&ray));
+        let (under_mm, height) = match met {
+            Some(hit) if hit.normal[2] >= UPWARD => {
                 let id = PartId::new(hit.id);
                 let exact_top = document
                     .part(id)
@@ -165,6 +169,10 @@ impl Placing {
                     .ok_or(TOO_FAR)?;
                 (hit.point_mm, height)
             }
+            // A side of a part: the ground straight below the place the
+            // pointer is on. The ray itself goes on through the part and
+            // comes to the ground behind it, out of sight.
+            Some(hit) => ([hit.point_mm[0], hit.point_mm[1], 0.0], Length::ZERO),
             None => {
                 let ground = ray
                     .meets_plane([0.0; 3], [0.0, 0.0, 1.0])
