@@ -13,12 +13,12 @@
 //! of two posts and six rails between them: 8 parts and 12 joints a ladder,
 //! one joint at each end of each rail. The stock is `kerf_joints::made_up`'s,
 //! which says in its source that no mill sells it. The kind of joint is
-//! found through the registry: the mortise and tenon where it fits, and
-//! otherwise the first kind that does.
+//! found through the registry and named by none here: the first kind that
+//! fits and cuts something, which the line names.
 
 use std::time::{Duration, Instant};
 
-use kerf_core::{Axis, Document, Joint, Length, Part, Point3, Square};
+use kerf_core::{Axis, Contents, Document, Joint, Length, Part, PartId, Point3, Square};
 use kerf_geom::{Meshes, solid_mesh};
 use kerf_joints::made_up::{self, inches_64, plus};
 use kerf_joints::{JointState, Registry, clashes, derive, new_joint, offers};
@@ -31,9 +31,6 @@ const LADDERS: usize = 25;
 /// How many rails each ladder has between its two posts.
 const RAILS: usize = 6;
 
-/// The kind of joint asked for first.
-const PREFERRED: &str = "mortise-and-tenon";
-
 /// What the made-up project holds and how long each step took.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timed {
@@ -41,6 +38,9 @@ pub struct Timed {
     pub parts: usize,
     /// How many joints.
     pub joints: usize,
+    /// What the kinds of the joints are called, each once, in the order
+    /// they first come.
+    pub kinds: Vec<&'static str>,
     /// How many of them fit.
     pub fitting: usize,
     /// How many distinct finished solids were meshed.
@@ -75,11 +75,12 @@ pub fn timings() -> Result<String, CliError> {
 fn said(timed: &Timed) -> String {
     let ms = |duration: Duration| format!("{:.1} ms", duration.as_secs_f64() * 1000.0);
     format!(
-        "a made-up project, not a design: {} parts and {} joints, {} of which fit; derive took \
-         {}, meshing every part took {}, or {} for its {} distinct solids, the clash check took \
-         {} and found {}",
+        "a made-up project, not a design: {} parts and {} joints ({}), {} of which fit; derive \
+         took {}, meshing every part took {}, or {} for its {} distinct solids, the clash check \
+         took {} and found {}",
         timed.parts,
         timed.joints,
+        timed.kinds.join(", "),
         timed.fitting,
         ms(timed.derive),
         ms(timed.every_mesh),
@@ -121,9 +122,19 @@ fn run(registry: &Registry) -> Result<Timed, CliError> {
     let found = clashes(&document, &derived);
     let clash_took = started.elapsed();
 
+    let mut kinds = Vec::new();
+    for joint in document.joints() {
+        if let Some(kind) = registry.kind(&joint.kind)
+            && !kinds.contains(&kind.name())
+        {
+            kinds.push(kind.name());
+        }
+    }
+
     Ok(Timed {
         parts: document.parts().len(),
         joints: document.joints().len(),
+        kinds,
         fitting: derived
             .joints
             .values()
@@ -218,41 +229,59 @@ fn project(registry: &Registry) -> Result<Document, CliError> {
     let mut joints: Vec<Joint> = Vec::new();
     let mut contents = loose.contents().clone();
     for (one, other) in pairs {
-        let offered = offers(&loose, registry, one, other);
-        let meeting = offered
-            .meeting
-            .map_err(|why| CliError::MadeUp(why.show(&loose)))?;
-        let fits = |key: &str| {
-            offered
-                .kinds
-                .iter()
-                .any(|offer| offer.key == key && offer.fits.is_ok())
-        };
-        let key = if fits(PREFERRED) {
-            PREFERRED
-        } else {
-            offered
-                .kinds
-                .iter()
-                .find(|offer| offer.fits.is_ok())
-                .map(|offer| offer.key)
-                .ok_or_else(|| {
-                    CliError::MadeUp(format!(
-                        "no kind of joint fits {} and {}",
-                        one.get(),
-                        other.get()
-                    ))
-                })?
-        };
-        let Some(kind) = registry.kind(key) else {
-            continue;
-        };
-        let mut joint = new_joint(&loose, kind, meeting);
+        let mut joint = first_that_cuts(&loose, registry, one, other)?;
         joint.id = kerf_core::JointId::new(u64::try_from(joints.len()).unwrap_or(0) + 1);
         joints.push(joint);
     }
     contents.joints = joints;
     Document::new(contents).map_err(|error| CliError::MadeUp(error.to_string()))
+}
+
+/// A joint between `one` and `other` of the first kind of `registry`, in
+/// its order, that `offers` says fits where they meet and that cuts
+/// something from one of them, so that the timings take in the kernel's
+/// work. No kind is named here: which one it is is the registry's to say.
+///
+/// Whether a kind cuts is found by working out the two parts alone with a
+/// joint of that kind between them.
+fn first_that_cuts(
+    loose: &Document,
+    registry: &Registry,
+    one: PartId,
+    other: PartId,
+) -> Result<Joint, CliError> {
+    let offered = offers(loose, registry, one, other);
+    let meeting = offered
+        .meeting
+        .map_err(|why| CliError::MadeUp(why.show(loose)))?;
+    for offer in offered.kinds.iter().filter(|offer| offer.fits.is_ok()) {
+        let Some(kind) = registry.kind(offer.key) else {
+            continue;
+        };
+        let joint = new_joint(loose, kind, meeting);
+        let alone = Document::new(Contents {
+            parts: loose
+                .parts()
+                .iter()
+                .filter(|part| part.id == one || part.id == other)
+                .cloned()
+                .collect(),
+            joints: vec![joint.clone()],
+            ..loose.contents().clone()
+        })
+        .map_err(|error| CliError::MadeUp(error.to_string()))?;
+        let cuts = derive(&alone, registry)
+            .joints
+            .get(&joint.id)
+            .and_then(|worked| worked.result.as_ref())
+            .is_some_and(|result| result.cuts.iter().any(|cut| !cut.removes.is_empty()));
+        if cuts {
+            return Ok(joint);
+        }
+    }
+    Err(CliError::MadeUp(format!(
+        "no kind of joint fits {one} and {other} and cuts either"
+    )))
 }
 
 #[cfg(test)]
@@ -273,15 +302,36 @@ mod tests {
         // all six rails share, and its two posts, mortised on one side or
         // the other. 25 x 3 = 75.
         assert_eq!(timed.solids, 75);
+        // Every rail meets its posts alike, so one kind joins them all.
+        assert_eq!(timed.kinds.len(), 1, "{:?}", timed.kinds);
         let line = said(&timed);
         assert!(
-            line.starts_with(
-                "a made-up project, not a design: 200 parts and 300 joints, 300 of which fit; \
-                 derive took "
-            ),
+            line.starts_with(&format!(
+                "a made-up project, not a design: 200 parts and 300 joints ({}), 300 of which \
+                 fit; derive took ",
+                timed.kinds[0]
+            )),
             "{line}"
         );
         assert!(line.ends_with("and found no clash"), "{line}");
+    }
+
+    /// Each joint of the made-up project fits and cuts something, so the
+    /// timings take in the kernel's work on every joint.
+    #[test]
+    fn every_joint_of_the_made_up_project_cuts_something() {
+        let registry = Registry::builtin();
+        let document = project(&registry).unwrap();
+        let derived = derive(&document, &registry);
+        for joint in document.joints() {
+            let worked = &derived.joints[&joint.id];
+            let result = worked.result.as_ref().unwrap();
+            assert!(
+                result.cuts.iter().any(|cut| !cut.removes.is_empty()),
+                "{} cuts nothing",
+                joint.id
+            );
+        }
     }
 
     /// The line, with times set here: 1.25 ms is shown to a tenth as 1.2
@@ -292,6 +342,7 @@ mod tests {
         let timed = Timed {
             parts: 200,
             joints: 300,
+            kinds: vec!["One kind", "Another"],
             fitting: 299,
             solids: 75,
             clashes: 2,
@@ -302,8 +353,8 @@ mod tests {
         };
         assert_eq!(
             said(&timed),
-            "a made-up project, not a design: 200 parts and 300 joints, 299 of which fit; derive \
-             took 0.7 ms, meshing every part took 12.0 ms, or 4.5 ms for its 75 distinct solids, \
+            "a made-up project, not a design: 200 parts and 300 joints (One kind, Another), 299 \
+             of which fit; derive took 0.7 ms, meshing every part took 12.0 ms, or 4.5 ms for its 75 distinct solids, \
              the clash check took 190.1 ms and found 2 clashes"
         );
     }
