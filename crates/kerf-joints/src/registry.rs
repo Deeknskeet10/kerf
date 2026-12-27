@@ -27,6 +27,7 @@ impl Registry {
             Box::new(crate::Rabbet),
             Box::new(crate::Dado),
             Box::new(crate::Groove),
+            Box::new(crate::HalfLap),
             Box::new(crate::MortiseAndTenon),
         ])
     }

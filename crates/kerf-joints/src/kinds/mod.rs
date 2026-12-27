@@ -12,6 +12,7 @@
 mod butt;
 mod dado;
 mod groove;
+mod half_lap;
 mod housing;
 mod mortise_and_tenon;
 mod rabbet;
@@ -22,6 +23,7 @@ pub mod named {
     pub use super::butt::Butt;
     pub use super::dado::Dado;
     pub use super::groove::Groove;
+    pub use super::half_lap::HalfLap;
     pub use super::mortise_and_tenon::MortiseAndTenon;
     pub use super::rabbet::Rabbet;
 }
@@ -38,6 +40,21 @@ pub(crate) const SIXTEENTH: Length = Length::from_nm(4 * Length::SIXTY_FOURTH_IN
 /// default worked out to stay within a limit stays within it.
 pub(crate) const fn down_to_sixteenth(length: Length) -> Length {
     Length::from_nm(length.nm() - length.nm().rem_euclid(SIXTEENTH.nm()))
+}
+
+/// `length` rounded to the nearest whole sixteenth of an inch, a half
+/// going down. For a default that is a share of something, such as half
+/// a board, where rounding down would make the shares less even than they
+/// need be.
+pub(crate) const fn nearest_sixteenth(length: Length) -> Length {
+    let step = SIXTEENTH.nm();
+    let left = length.nm().rem_euclid(step);
+    let down = length.nm() - left;
+    if left * 2 > step {
+        Length::from_nm(down + step)
+    } else {
+        Length::from_nm(down)
+    }
 }
 
 /// The length the user set for `key`, if a length is set there. A value of
