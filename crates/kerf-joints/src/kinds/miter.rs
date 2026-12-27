@@ -138,17 +138,47 @@ fn layout(site: &Site) -> Result<Layout, Says> {
         ]);
     }
     let Some(end) = end else {
-        return Err(says![
-            one,
-            " meets ",
-            other,
-            " away from its end. A miter needs both parts to end at the corner: make the end \
+        // Not at a corner as the parts stand: say how far the far side of
+        // the first part is from the nearer end of the other.
+        let (mine, theirs) = (site.own_box(0), site.box_in(1, 0));
+        let nearest = [Face::Top, Face::Bottom]
+            .into_iter()
+            .map(|end| site.face_in(1, end, 0))
+            .filter(|towards| towards.axis != Axis::Z)
+            .map(|towards| beyond(face(theirs, towards), face(mine, towards), towards))
+            .min_by_key(|off| off.nm().unsigned_abs());
+        let needs = " A miter needs a corner.";
+        return Err(match nearest {
+            Some(off) if off.is_positive() => says![
+                one,
+                " does not end level with the end of ",
+                other,
+                ": it stops ",
+                off,
+                " short of it.",
+                needs
+            ],
+            Some(off) if off < Length::ZERO => says![
+                one,
+                " does not end level with the end of ",
+                other,
+                ": it stands ",
+                Length::from_nm(-off.nm()),
+                " past it.",
+                needs
+            ],
+            _ => says![
+                one,
+                " meets ",
+                other,
+                " away from its end. A miter needs both parts to end at the corner: make the end \
              of ",
-            other,
-            " level with the far side of ",
-            one,
-            "."
-        ]);
+                other,
+                " level with the far side of ",
+                one,
+                "."
+            ],
+        });
     };
     let n = meets.face.outward();
     let towards = site.face_in(1, end, 0);
@@ -526,8 +556,18 @@ fn refusals(kind: &Miter) -> Vec<Refusal> {
         refusal(
             "a rail into the middle of a stile",
             flat(kind, [&frame, &frame], [1152, 1536], 600, 0),
-            "Rail meets Stile away from its end. A miter needs both parts to end at the \
-             corner: make the end of Stile level with the far side of Rail.",
+            // The rail's near side is 600/64 = 9 3/8 in from the stile's
+            // bottom; its far side 24 - 12 3/8 = 11 5/8 in from the top.
+            "Rail does not end level with the end of Stile: it stops 9 3/8\" short of it. A \
+             miter needs a corner.",
+        ),
+        refusal(
+            "a rail standing past the end of a stile",
+            // The rail's far side is at 1344 + 192 = 1536/64 = 24 in, the
+            // stile's top at 1408/64 = 22 in.
+            flat(kind, [&frame, &frame], [1152, 1408], 1344, 0),
+            "Rail does not end level with the end of Stile: it stands 2\" past it. A miter \
+             needs a corner.",
         ),
         refusal(
             "a rail not level with the stile",

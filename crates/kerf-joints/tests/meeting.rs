@@ -501,15 +501,16 @@ fn a_site_holds_the_parts_to_the_stored_meeting() {
         end: Face::Top,
     };
     let z = |sixty_fourths: i64| Point3::new(Length::ZERO, Length::ZERO, inches_64(sixty_fourths));
-    assert!(Site::of(&moved(z(0), 1920), &corner).is_ok());
-    assert_eq!(
-        said(&moved(z(4), 1920), &corner),
-        "The end of Post is no longer level with Rail: Rail stands 1/16\" past it."
-    );
-    assert_eq!(
-        said(&moved(z(-4), 1920), &corner),
-        "The end of Post is no longer level with Rail: it stands 1/16\" past Rail."
-    );
+    // The end of one part against a side of the other is one stored
+    // relation: whether it is at a corner is taken from where the parts
+    // stand, either way round.
+    let standing =
+        |document: &Document, meeting: &Meeting| Site::of(document, meeting).unwrap().meeting;
+    assert_eq!(standing(&moved(z(0), 1920), &corner), corner);
+    assert_eq!(standing(&moved(z(0), 1920), &butt), corner);
+    assert_eq!(standing(&moved(z(4), 1920), &corner), butt);
+    assert_eq!(standing(&moved(z(-4), 1920), &corner), butt);
+    assert_eq!(standing(&moved(z(0), 1664), &corner), butt);
 
     // Turned end for end in place: its top end now faces the post.
     let mut parts = scene(1664, false);

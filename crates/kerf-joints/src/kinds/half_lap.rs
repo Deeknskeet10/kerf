@@ -15,7 +15,12 @@
 //! - **Corner lap** and **tee lap**, an end against a side, at the other
 //!   part's end or away from it. The part that meets grows across the
 //!   other, as far as that part is deep, and keeps its share there; the
-//!   other loses that space from its face on the same side.
+//!   other loses that space from its face on the same side. The two are
+//!   one construction: the notch in the other part runs out past its end
+//!   at a corner and stops inside it away from one. So a corner lap whose
+//!   other part is lengthened carries on as a tee lap, the same cut where
+//!   the parts now meet, and a tee lap brought level with an end becomes a
+//!   corner lap.
 //! - **Splice lap**, two ends. The first part grows along the second by
 //!   the lap's length and keeps its share; the second loses that space
 //!   from its end.

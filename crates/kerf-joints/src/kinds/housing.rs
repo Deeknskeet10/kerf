@@ -236,6 +236,35 @@ pub(crate) fn layout(site: &Site, wanted: Lies) -> Result<Housing, Says> {
             ]);
         }
     };
+    // How far the mouth stops short of the nearer face of the receiving
+    // part along `axis`: what is off where a rabbet was wanted.
+    let short_of = |axis: Axis| {
+        [Direction::plus(axis), Direction::minus(axis)]
+            .into_iter()
+            .map(|outward| beyond(face(receiver, outward), face(mouth, outward), outward))
+            .min()
+            .unwrap_or(Length::ZERO)
+    };
+    if let (Lies::Dado | Lies::Groove, Lies::Rabbet { .. }) = (lies, wanted) {
+        let (short, what, instead) = if lies == Lies::Dado {
+            (short_of(grain), "the end of ", "a dado")
+        } else {
+            (short_of(across), "the side of ", "a groove")
+        };
+        return Err(says![
+            one,
+            " stops ",
+            short,
+            " short of ",
+            what,
+            other,
+            ", so this housing is ",
+            instead,
+            ". A rabbet is open at an end or a side: make ",
+            one,
+            " level with it."
+        ]);
+    }
     if lies != wanted && !matches!((lies, wanted), (Lies::Rabbet { .. }, Lies::Rabbet { .. })) {
         return Err(match lies {
             Lies::Dado => says![

@@ -54,8 +54,10 @@ pub struct Seen {
 /// `facing.apply(p) + origin` in the first's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Site {
-    /// How the parts meet, as the joint stores it. The parts do stand this
-    /// way: a site is not made otherwise.
+    /// How the parts meet, as the joint stores it and as they stand now:
+    /// the end of one part against the side of another is a corner or a
+    /// butt by where the parts stand, whichever of the two the joint
+    /// stores. The parts do stand this way: a site is not made otherwise.
     pub meeting: Meeting,
     /// The two parts, in the order of `Meeting::members`.
     pub parts: [Seen; 2],
@@ -110,6 +112,9 @@ impl Site {
     ///
     /// After this a kind may rely on the meeting: the named faces do meet,
     /// a corner's end is level, crossing parts do pass through each other.
+    /// A stored butt of an end against a side, or a stored corner, is
+    /// handed on as the parts stand now: a corner where the meeting part's
+    /// far side is level with an end of the other, a butt where it is not.
     ///
     /// # Errors
     ///
@@ -134,15 +139,49 @@ impl Site {
         };
         let second_in_first = two_stance.seen_from(one_stance).ok_or_else(far)?;
         let first_in_second = one_stance.seen_from(two_stance).ok_or_else(far)?;
-        let site = Self {
+        let mut site = Self {
             meeting: *meeting,
             parts: [one, two],
             facing: second_in_first.facing,
             origin: second_in_first.origin,
             stances: [first_in_second, second_in_first],
         };
+        site.meeting = site.as_it_stands();
         site.holds()?;
         Ok(site)
+    }
+
+    /// The stored meeting, as the parts stand now. The end of one part
+    /// against a named side of the other is one stored relation, a butt
+    /// or a corner: whether it is at a corner is taken from where the
+    /// parts stand, by the rule [`crate::detect`] keeps (the meeting
+    /// part's far side level with an end of the other, the top end
+    /// first). So lengthening a leg leaves its rails' joints standing as
+    /// butts, and they follow it. Which parts and which faces are never
+    /// guessed again: every other meeting is as stored.
+    fn as_it_stands(&self) -> Meeting {
+        let (meets, receives) = match self.meeting {
+            Meeting::Butt { meets, receives }
+            | Meeting::Corner {
+                meets, receives, ..
+            } if meets.face.is_end() => (meets, receives),
+            stored => return stored,
+        };
+        let (mine, theirs) = (self.own_box(0), self.box_in(1, 0));
+        for end in [Face::Top, Face::Bottom] {
+            let towards = self.face_in(1, end, 0);
+            // The far side of the meeting part is a side of it: where it
+            // looks along its own grain it is an end, and two ends level
+            // make no corner.
+            if towards.axis != Axis::Z && face(mine, towards) == face(theirs, towards) {
+                return Meeting::Corner {
+                    meets,
+                    receives,
+                    end,
+                };
+            }
+        }
+        Meeting::Butt { meets, receives }
     }
 
     /// The part at `place`, 0 or 1.

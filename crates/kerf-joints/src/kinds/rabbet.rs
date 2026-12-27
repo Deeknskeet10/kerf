@@ -193,8 +193,10 @@ impl JointKind for Rabbet {
         vec![
             refusal(
                 "a shelf away from the ends",
+                // The side is 36 in long and the shelf's top 24 in up.
                 shelf_at(&side, 1536, Vec::new()),
-                "This housing runs across the grain of Side, away from its ends: that is a dado.",
+                "Shelf stops 12\" short of the end of Side, so this housing is a dado. A rabbet \
+                 is open at an end or a side: make Shelf level with it.",
             ),
             refusal(
                 "a panel away from the rail's sides",
@@ -206,8 +208,11 @@ impl JointKind for Rabbet {
                     inches_64(96),
                     Vec::new(),
                 ),
-                "This housing runs along the grain of Rail, away from its sides: that is a \
-                 groove.",
+                // The rail is 3 1/2 in wide and the panel 1/2 in thick,
+                // 1 1/2 in from one side: 3 1/2 - 1 1/2 - 1/2 = 1 1/2 in
+                // from the other.
+                "Panel stops 1 1/2\" short of the side of Rail, so this housing is a groove. A \
+                 rabbet is open at an end or a side: make Panel level with it.",
             ),
             refusal(
                 "a top narrower than the side",

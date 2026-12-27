@@ -57,12 +57,14 @@ fn work_one(document: &Document, registry: &Registry, joint: &Joint) -> Worked {
         |_| between(document, joint),
         |site| where_they_meet(document, site),
     );
+    let stands = site.as_ref().ok().map(|site| site.meeting);
     let refused = |says: Says, values: Option<_>, findings: Vec<Finding>| Worked {
         state: JointState::DoesNotFit(says),
         values,
         findings,
         result: None,
         at,
+        stands,
     };
     let Some(kind) = registry.kind(&joint.kind) else {
         return refused(
@@ -111,6 +113,7 @@ fn work_one(document: &Document, registry: &Registry, joint: &Joint) -> Worked {
             findings,
             result: Some(result),
             at,
+            stands,
         },
         Err(why) => refused(why, Some(values), findings),
     }

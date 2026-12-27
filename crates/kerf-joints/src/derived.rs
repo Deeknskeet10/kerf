@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use kerf_core::{Face, JointId, Length, PartId, PartSize, Point3, SizeNote};
+use kerf_core::{Face, JointId, Length, Meeting, PartId, PartSize, Point3, SizeNote};
 use kerf_geom::Solid;
 
 use crate::{Finding, JointResult, Piece, Says, Values};
@@ -46,6 +46,11 @@ pub struct Worked {
     /// Where to mark the joint in the view, in the world: the middle of
     /// where its parts meet, or between the two parts if they do not.
     pub at: Point3,
+    /// How its parts meet as they stand now: the stored meeting, with the
+    /// end of one part against the side of another taken as a corner or a
+    /// butt by where the parts stand (`Site::meeting`). `None` where they
+    /// no longer meet the way the joint stores, so there is no site.
+    pub stands: Option<Meeting>,
 }
 
 /// Whether a piece of a part was kept past a face or cut out of the part.

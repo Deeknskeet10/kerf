@@ -15,15 +15,15 @@
 use std::time::Instant;
 
 use kerf_core::{
-    Dimension, Document, Face, Joint, JointId, Length, PartId, Point3, Setting, SizeNote, Sizing,
-    Stock, Value,
+    Axis, Command, Dimension, Document, Face, Joint, JointId, Length, Meeting, PartId, Point3,
+    Setting, Side, SizeNote, Sizing, Stock, Value,
 };
 use kerf_geom::{Cuboid, Solid};
 use kerf_joints::made_up::{self, inches_64, rail_and_post, stock};
 use kerf_joints::{
-    Butt, Case, Finding, Growth, JointKind, JointResult, JointState, Level, MortiseAndTenon, Param,
-    ParamKind, PartCut, Piece, Refusal, Registry, Resolved, Says, Site, Step, Values, clashes,
-    derive,
+    Butt, Case, Finding, Growth, JointKind, JointResult, JointState, Level, Miter, MortiseAndTenon,
+    Param, ParamKind, PartCut, Piece, Refusal, Registry, Resolved, Says, Site, Step, Values,
+    clashes, derive,
 };
 
 const RAIL: PartId = PartId::new(1);
@@ -496,4 +496,205 @@ fn a_large_project_is_worked_out_quickly() {
             clash.volume
         );
     }
+}
+
+/// The made-up rail into the made-up post with a mortise and tenon, the
+/// post `post_length` long and the rail's upper edge `top` up, as
+/// `detect` finds them to meet.
+fn mortised(post_length: i64, top: i64) -> Document {
+    made_up::joined(
+        &MortiseAndTenon,
+        vec![rail(), post()],
+        rail_and_post(
+            &rail(),
+            &post(),
+            inches_64(1280),
+            inches_64(post_length),
+            inches_64(top),
+            false,
+        ),
+        Vec::new(),
+    )
+    .unwrap()
+}
+
+/// `document` with `command` applied.
+fn changed(document: &Document, command: Command) -> Document {
+    let mut document = document.clone();
+    document.apply(command).unwrap();
+    document
+}
+
+fn length_of(part: PartId, sixty_fourths: i64) -> Command {
+    Command::SetLength {
+        part,
+        length: inches_64(sixty_fourths),
+    }
+}
+
+/// A rail level with the top of a post, 30 in long, is stored as a
+/// corner. Made 2 in longer, the post's top is 32 in up and the rail's
+/// upper edge 2 in below it: the end of the rail still meets the same
+/// side of the same post, so the joint still fits and is handed to the
+/// kind as a butt. It works out exactly what a rail 2 in below the top of
+/// a 32 in post works out, joined there from the start: the tenon 1/2 in
+/// by 1 3/4 in by 2 1/2 in, set back 7/8 in, and the mortise from
+/// 26 1/2 in plus 7/8 in, 27 3/8 in, to 29 1/8 in up, where it was,
+/// measured from the post's bottom. Its first length again, everything is as at first.
+#[test]
+fn lengthening_a_post_keeps_its_corner_joint_and_follows_it() {
+    let first = mortised(1920, 1920);
+    assert!(matches!(
+        first.joints()[0].meeting,
+        Meeting::Corner { end: Face::Top, .. }
+    ));
+    let at_first = derive(&first, &registry());
+    let joint = first.joints()[0].id;
+    assert!(matches!(
+        at_first.joints[&joint].stands,
+        Some(Meeting::Corner { .. })
+    ));
+
+    let longer = changed(&first, length_of(POST, 2048));
+    let worked = derive(&longer, &registry());
+    let after = &worked.joints[&joint];
+    assert_eq!(after.state, JointState::Fits);
+    assert!(matches!(after.stands, Some(Meeting::Butt { .. })));
+    assert_eq!(
+        worked.parts[&POST].features, at_first.parts[&POST].features,
+        "the mortise stays where the rail is"
+    );
+    let values = after.values.as_ref().unwrap();
+    assert_eq!(values.length("thickness"), Some(inches_64(32)));
+    assert_eq!(values.length("width"), Some(inches_64(112)));
+    assert_eq!(values.length("length"), Some(inches_64(160)));
+    assert_eq!(values.length("set-back"), Some(inches_64(56)));
+
+    // Joined below the top from the start: the same, to the last field.
+    let below = mortised(2048, 1920);
+    assert!(matches!(below.joints()[0].meeting, Meeting::Butt { .. }));
+    assert_eq!(worked, derive(&below, &registry()));
+
+    let again = changed(&longer, length_of(POST, 1920));
+    assert_eq!(derive(&again, &registry()), at_first);
+}
+
+/// A rail against the middle of a post, stored as a butt: the post made
+/// 2 in longer changes nothing about the joint or either part but the
+/// post's length.
+#[test]
+fn lengthening_a_post_leaves_a_joint_in_its_middle_alone() {
+    let first = mortised(1920, 1664);
+    let at_first = derive(&first, &registry());
+    let joint = first.joints()[0].id;
+    let longer = changed(&first, length_of(POST, 2048));
+    let worked = derive(&longer, &registry());
+    assert_eq!(worked.joints[&joint], at_first.joints[&joint]);
+    assert_eq!(worked.parts[&RAIL], at_first.parts[&RAIL]);
+    assert_eq!(worked.parts[&POST].features, at_first.parts[&POST].features);
+    assert_eq!(worked.parts[&POST].blank.length, inches_64(2048));
+}
+
+/// The tenon's length follows the post's depth by the kind's rule: the
+/// smaller of five times the 1/2 in thickness, 2 1/2 in, and three
+/// quarters of the depth rounded down to 1/16 in. The post's own width,
+/// across which the tenon goes, is set and the post moved by half the
+/// change so that its right face stays on the rail's end (1 3/4 in from
+/// the post's first middle):
+///
+/// - 3 in, moved 1/4 in towards the rail: 3/4 x 3 = 2 1/4 in.
+/// - 3 1/4 in, moved 1/8 in: 3/4 x 3 1/4 = 2 7/16 in.
+/// - 4 in, moved 1/4 in away: 3/4 x 4 = 3 in, so five times, 2 1/2 in.
+#[test]
+fn a_tenon_follows_the_depth_of_its_post() {
+    let first = mortised(1920, 1664);
+    let joint = first.joints()[0].id;
+    for (width, moved, length) in [(192, 16, 144), (208, 8, 156), (256, -16, 160)] {
+        let mut placement = first.part(POST).unwrap().placement.clone();
+        placement.origin.x = inches_64(moved);
+        let document = changed(
+            &changed(
+                &first,
+                Command::SetSizing {
+                    part: POST,
+                    side: Side::Width,
+                    sizing: Sizing::Own(inches_64(width)),
+                },
+            ),
+            Command::SetPlacement {
+                part: POST,
+                placement,
+            },
+        );
+        let worked = derive(&document, &registry());
+        let after = &worked.joints[&joint];
+        assert_eq!(
+            state_words(&document, &after.state),
+            "fits",
+            "a post {width}/64 in wide"
+        );
+        assert_eq!(
+            after.values.as_ref().unwrap().length("length"),
+            Some(inches_64(length)),
+            "a post {width}/64 in wide"
+        );
+        assert_eq!(
+            worked.parts[&RAIL].growth,
+            [(Face::Bottom, inches_64(length))]
+        );
+    }
+}
+
+/// A miter needs a corner. The made-up frame: a stile 3 in wide and 24
+/// in long lying along the world's +Y from the origin, and a rail as wide
+/// lying along +X with its end on the stile's right edge and its far side
+/// at 24 in, level with the stile's top. Made 2 in longer, the stile's top
+/// is at 26 in and the rail stops 2 in short of it: the joint does not
+/// fit, in the miter's words. Its first length again, everything is as at
+/// first.
+#[test]
+fn a_miter_stops_fitting_when_its_corner_is_gone_and_fits_again() {
+    let frame = stock("frame", inches_64(192), inches_64(48));
+    let first = made_up::joined(
+        &Miter,
+        vec![frame.clone()],
+        vec![
+            made_up::part_at(
+                1,
+                "Rail",
+                &frame,
+                inches_64(1152),
+                made_up::lying(made_up::plus(Axis::Y), made_up::plus(Axis::X)).unwrap(),
+                Point3::new(inches_64(192), inches_64(1344), Length::ZERO),
+            ),
+            made_up::part_at(
+                2,
+                "Stile",
+                &frame,
+                inches_64(1536),
+                made_up::lying(made_up::plus(Axis::X), made_up::plus(Axis::Y)).unwrap(),
+                Point3::default(),
+            ),
+        ],
+        Vec::new(),
+    )
+    .unwrap();
+    let registry = Registry::builtin();
+    let at_first = derive(&first, &registry);
+    let joint = first.joints()[0].id;
+    assert_eq!(at_first.joints[&joint].state, JointState::Fits);
+
+    let longer = changed(&first, length_of(POST, 1664));
+    let worked = derive(&longer, &registry);
+    let after = &worked.joints[&joint];
+    assert_eq!(
+        state_words(&longer, &after.state),
+        "Rail does not end level with the end of Stile: it stops 2\" short of it. A miter \
+         needs a corner."
+    );
+    assert!(matches!(after.stands, Some(Meeting::Butt { .. })));
+    assert!(after.result.is_none());
+
+    let again = changed(&longer, length_of(POST, 1536));
+    assert_eq!(derive(&again, &registry), at_first);
 }
