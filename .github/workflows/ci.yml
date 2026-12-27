@@ -7,10 +7,11 @@
 #   linux    `nix flake check -L`, the same command as `just flake-check`:
 #            the package, format, clippy, tests (with STEP export), bans,
 #            the toolchain version, the kernel test on corpus 1, the STEP
-#            files, the software render against its reference, the app's
+#            files, the software render against its reference, the
+#            packaged sample project (validated and drawn), the app's
 #            start under an X11 server and under a Wayland compositor (both
 #            without a screen), the programs' run paths, and the desktop
-#            entry.
+#            entry with the project file's type.
 #   windows  `just check` and `just shot` with the toolchain rustup installs
 #   macos    from rust-toolchain.toml. The picture is checked for its size
 #            and uploaded. No Nix and no STEP export there.
