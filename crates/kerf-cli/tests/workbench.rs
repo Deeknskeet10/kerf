@@ -27,7 +27,19 @@
 //! - **Layer "Top".** One piece of 3/4 plywood, 60 in long and 24 in wide,
 //!   lying on the legs, the aprons and the cross rails.
 //!
-//! That is 15 parts. Nothing is joined: the parts butt against each other.
+//! That is 15 parts. Milestone 1 left them unjoined, butting against each
+//! other, as SPEC 6.1 asks; milestone 2 joins the frame:
+//!
+//! - **Joints.** A mortise and tenon wherever a frame member's end meets a
+//!   leg or another member: each apron and stretcher into the two legs at
+//!   its ends, and each cross rail into the two long aprons. That is 20.
+//!   How each pair meets is found by `kerf_joints::detect`, and each joint
+//!   is added through `Command::add_joint`. No part moves and no stored
+//!   size changes: each rail's tenons are wood past its stored ends, so its
+//!   length to cut is longer than its length between shoulders. Every value
+//!   is the kind's default but one, the cross rails' tenon thickness, set
+//!   at [`cross_rail_settings`] with the reason. The top is not joined: it
+//!   is screwed down, and Kerf does not model screws.
 //!
 //! The cross rails are there for the top. Without them a sheet of 3/4
 //! plywood would be held only around its edge, with 57 in clear between the
@@ -93,9 +105,10 @@ use std::sync::OnceLock;
 use kerf_catalog::Catalog;
 use kerf_core::{
     Axis, Command, Direction, Document, Layer, LayerId, Length, Orientation, Part, PartId,
-    Placement, Point3, Side, Sizing, Square, Stock, StockId, Units, size_notes,
+    Placement, Point3, Setting, Side, Sizing, Square, Stock, StockId, Units, Value, size_notes,
 };
 use kerf_geom::{Contact, Extent, Which, contact, extent, overlaps};
+use kerf_joints::{JointState, Registry, derive};
 
 // ---------------------------------------------------------------------------
 // Sizes
@@ -482,7 +495,7 @@ fn build() -> Bench {
         },
     );
 
-    Bench {
+    let mut bench = Bench {
         document,
         legs,
         long_aprons,
@@ -491,7 +504,79 @@ fn build() -> Bench {
         short_stretchers,
         cross_rails,
         top,
+    };
+    join(&mut bench);
+    bench
+}
+
+/// The kind every joint of the bench is: a key a file names it by.
+const MORTISE_AND_TENON: &str = "mortise-and-tenon";
+
+/// Each place where a frame member's end meets a leg or another member,
+/// as (the member whose end it is, the part it meets): each apron and
+/// stretcher into the two legs at its ends, the one it starts from first,
+/// then each cross rail into the two long aprons. 8 x 2 + 2 x 2 = 20.
+fn joined_pairs(bench: &Bench) -> Vec<(PartId, PartId)> {
+    let mut pairs = Vec::new();
+    for (rail, ends, _) in bench.rails() {
+        for place in ends {
+            pairs.push((rail, bench.legs[place]));
+        }
     }
+    for rail in bench.cross_rails {
+        for apron in bench.long_aprons {
+            pairs.push((rail, apron));
+        }
+    }
+    pairs
+}
+
+/// Joins the bench: a mortise and tenon at each of [`joined_pairs`], laid
+/// out as `kerf_joints::detect` finds the two parts to meet, added through
+/// `Command::add_joint`. The top is not joined: it is screwed down, and
+/// Kerf does not model screws.
+fn join(bench: &mut Bench) {
+    let registry = Registry::builtin();
+    let kind = registry.kind(MORTISE_AND_TENON).unwrap();
+    for (member, meets) in joined_pairs(bench) {
+        let document = &mut bench.document;
+        let meeting = kerf_joints::detect(document, member, meets)
+            .unwrap_or_else(|why| panic!("{member} and {meets}: {}", why.show(document)));
+        let mut joint = kerf_joints::new_joint(document, kind, meeting);
+        if bench.cross_rails.contains(&member) {
+            joint.settings = cross_rail_settings();
+        }
+        let command = Command::add_joint(document, joint);
+        document.apply(command).unwrap();
+    }
+}
+
+/// The one value the bench sets: each cross rail's tenon is 3/16 in thick.
+/// Every other value of every joint is the kind's own default.
+///
+/// Why. The kind runs the mortise's long side along the grain of the part
+/// it is cut in. A long apron's grain runs along X, and so does a cross
+/// rail's thickness of 1 1/2 in, so the tenon's width runs across that:
+/// half of it, 3/4 in. Its thickness then runs up the rail's 3 1/2 in, and
+/// is a third of the smaller of the rail's 3 1/2 and the apron's 3 1/2,
+/// 1 1/6 in, rounded down to 1 1/8 and held to no more than the width:
+/// 3/4 in. The apron is only 1 1/2 in deep, and the kind keeps a quarter of
+/// that behind a blind tenon, so the tenon is at most 1 1/2 x 3/4 = 1 1/8
+/// in long. Five times 3/4 is 3 3/4 in, so with the defaults the joint
+/// warns that the tenon goes in less than five times its thickness.
+///
+/// The thickest tenon that is five times as long and still leaves the
+/// quarter is 1 1/8 / 5 = 0.225 in, which on the 1/16 in grid is 3/16 in.
+/// Its length is then worked out as 5 x 3/16 = 15/16 in, which leaves
+/// 1 1/2 - 15/16 = 9/16 in behind it, more than a quarter of 1 1/2 (3/8);
+/// and its width of 3/4 is four times its thickness, under the six at which
+/// the kind warns. One value set, and no warning. Making it a through tenon
+/// as well would allow 1/4 in, but that is two values.
+fn cross_rail_settings() -> Vec<Setting> {
+    vec![Setting::new(
+        "thickness",
+        Value::Length("3/16 in".parse().unwrap()),
+    )]
 }
 
 // ---------------------------------------------------------------------------
@@ -1030,10 +1115,15 @@ fn the_top_lies_on_all_four_legs_all_four_aprons_and_both_cross_rails() {
 ///
 /// - The top is no wider than a sheet and no longer than one: 24 in of 48,
 ///   and 60 in of 96. Its thickness is the sheet's.
-/// - The rails and the cross rails are no longer than the longest 2x4 the
-///   catalogue lists, and take the 2x4's width and thickness as they come.
+/// - The rails and the cross rails, cut long enough for their tenons, are
+///   no longer than the longest 2x4 the catalogue lists, and take the
+///   2x4's width and thickness as they come.
 /// - The catalogue lists no lengths for a 4x4, so the legs' length cannot
 ///   be held against one.
+///
+/// Since the bench has joints, the size notes are judged on each part's
+/// blank, the wood it is cut from (`docs/adr/0013-what-a-joint-does-to-a-part.md`),
+/// as well as on its stored sizes.
 #[test]
 fn every_part_can_be_cut_from_its_stock_as_it_comes() {
     let (bench, design, wood) = (build(), design(), wood());
@@ -1048,11 +1138,13 @@ fn every_part_can_be_cut_from_its_stock_as_it_comes() {
         (Sizing::Own(design.depth), Sizing::Stock)
     );
 
+    let derived = derive(document, &Registry::builtin());
     let longest_board = wood.board.longest().unwrap();
     let rails = bench.rails().map(|(rail, _, _)| rail);
     for rail in rails.into_iter().chain(bench.cross_rails) {
+        let blank = derived.parts[&rail].blank;
         let rail = document.part(rail).unwrap();
-        assert!(rail.length <= longest_board);
+        assert!(rail.length < blank.length && blank.length <= longest_board);
         assert_eq!((rail.width, rail.thickness), (Sizing::Stock, Sizing::Stock));
     }
     assert_eq!(wood.post.longest(), None);
@@ -1060,7 +1152,139 @@ fn every_part_can_be_cut_from_its_stock_as_it_comes() {
     for part in document.parts() {
         let stock = document.stock(&part.stock).unwrap();
         assert!(size_notes(part, stock).is_empty(), "{}", part.id);
+        assert!(derived.parts[&part.id].notes.is_empty(), "{}", part.id);
     }
+}
+
+// ---------------------------------------------------------------------------
+// The joints
+// ---------------------------------------------------------------------------
+
+/// The bench's 20 joints: each apron and stretcher into the two legs at its
+/// ends (8 x 2 = 16) and each cross rail into the two long aprons (2 x 2 =
+/// 4), all of them mortise and tenon, with the member's end meeting the
+/// other part, as `kerf_joints::detect` found it. Each fits, and each is of
+/// the kind's present rules. The top is joined to nothing.
+#[test]
+fn the_bench_has_a_mortise_and_tenon_wherever_a_member_ends() {
+    let bench = build();
+    let document = &bench.document;
+    let registry = Registry::builtin();
+    let derived = derive(document, &registry);
+    let kind = registry.kind(MORTISE_AND_TENON).unwrap();
+
+    let pairs = joined_pairs(&bench);
+    assert_eq!(pairs.len(), 20);
+    assert_eq!(document.joints().len(), 20);
+    for (joint, (member, meets)) in document.joints().iter().zip(pairs) {
+        assert_eq!(joint.kind, MORTISE_AND_TENON);
+        assert_eq!(joint.rules, kind.rules());
+        assert_eq!(joint.meeting.parts(), [member, meets], "{}", joint.id);
+        assert_eq!(
+            derived.joints[&joint.id].state,
+            JointState::Fits,
+            "{}",
+            joint.id
+        );
+    }
+    assert_eq!(document.joints_of(bench.top).count(), 0);
+}
+
+/// The tenons, and the lengths to cut, against the woodworking reviewer's
+/// hand figures (`kerf-research/m1-evidence/review/joinery-report.md`,
+/// "For the joints milestone, first"), worked again here.
+///
+/// A 2x4 rail into a 4x4 leg, by the kind's defaults (Schwarz's rules):
+///
+/// - thick: a third of the smaller of the rail's 1 1/2 and the leg's
+///   3 1/2 across the tenon, 1/2 in;
+/// - wide: half the rail's 3 1/2, 1 3/4 in;
+/// - long: five times its thickness, 2 1/2 in, which leaves 3 1/2 -
+///   2 1/2 = 1 in of leg behind it, more than a quarter of 3 1/2.
+///
+/// So the reviewer's 1/2 by 1 3/4 by 2 1/2 in. Each rail has a tenon at
+/// each end, and its length to cut is its length between shoulders and
+/// two tenons:
+///
+/// - a long apron or stretcher: 53 + 2 x 2 1/2 = 58 in, the reviewer's 58;
+/// - a short apron or stretcher: 17 + 2 x 2 1/2 = 22 in, the reviewer's 22.
+///
+/// A cross rail, with its tenon set 3/16 in thick ([`cross_rail_settings`]):
+/// 3/4 in wide (half its 1 1/2), 5 x 3/16 = 15/16 in long, and cut
+/// 21 + 2 x 15/16 = 22 7/8 in long. The reviewer gave no figure for it.
+///
+/// The legs and the top grow nothing: 35 1/4 in and 60 in. No part grows
+/// across its width or thickness.
+#[test]
+fn the_lengths_to_cut_are_the_reviewers_hand_figures() {
+    let bench = build();
+    let document = &bench.document;
+    let derived = derive(document, &Registry::builtin());
+    let is = |text: &str| text.parse::<Length>().unwrap();
+    let wood = wood();
+
+    for joint in document.joints() {
+        let values = derived.joints[&joint.id].values.as_ref().unwrap();
+        let [member, _] = joint.meeting.parts();
+        let (thick, wide, long) = if bench.cross_rails.contains(&member) {
+            ("3/16 in", "3/4 in", "15/16 in")
+        } else {
+            ("1/2 in", "1 3/4 in", "2 1/2 in")
+        };
+        assert_eq!(values.length("thickness"), Some(is(thick)), "{}", joint.id);
+        assert_eq!(values.length("width"), Some(is(wide)), "{}", joint.id);
+        assert_eq!(values.length("length"), Some(is(long)), "{}", joint.id);
+    }
+
+    let cut = |part: PartId| derived.parts[&part].blank;
+    for rail in bench.long_aprons.into_iter().chain(bench.long_stretchers) {
+        assert_eq!(cut(rail).length, is("58 in"), "{rail}");
+    }
+    for rail in bench.short_aprons.into_iter().chain(bench.short_stretchers) {
+        assert_eq!(cut(rail).length, is("22 in"), "{rail}");
+    }
+    for rail in bench.cross_rails {
+        assert_eq!(cut(rail).length, is("22 7/8 in"), "{rail}");
+    }
+    for leg in bench.legs {
+        assert_eq!(cut(leg).length, is("35 1/4 in"), "{leg}");
+    }
+    assert_eq!(cut(bench.top).length, is("60 in"));
+    for part in document.parts() {
+        let blank = cut(part.id);
+        let stored = document.size_of(part.id).unwrap();
+        assert_eq!(
+            (blank.width, blank.thickness),
+            (stored.width, stored.thickness),
+            "{}",
+            part.id
+        );
+    }
+    // The stock as the catalogue gives it, so that the figures above hold.
+    assert_eq!(
+        (wood.rail_wide, wood.rail_thick, wood.leg_wide),
+        (is("3 1/2 in"), is("1 1/2 in"), is("3 1/2 in"))
+    );
+}
+
+/// No two finished parts share space. The two tenons that enter a leg from
+/// its two inner faces are at one height, and each is 1/2 in thick and
+/// centred on a rail that is flush with the leg's outer face: the long
+/// rail's tenon lies 1/2 to 1 in in from the leg's face along Y, and the
+/// short rail's 1/2 to 1 in along X. Each reaches 2 1/2 in from the face it
+/// enters, 3 1/2 - 2 1/2 = 1 in from the far face, which is where the
+/// other tenon's inner cheek is. So the two meet along an edge, as the
+/// reviewer said they "just meet", and share no space. Nothing is left
+/// out and every pair could be measured.
+#[test]
+fn no_two_finished_parts_run_into_each_other() {
+    let bench = build();
+    let document = &bench.document;
+    let derived = derive(document, &Registry::builtin());
+    let found = kerf_joints::clashes(document, &derived);
+    assert_eq!(found.found, [], "{:?}", found.found);
+    assert_eq!(found.unmeasured, [], "{:?}", found.unmeasured);
+    assert_eq!(found.left_out, 0);
 }
 
 /// The file kept in the repository is the bench built here: it opens as an

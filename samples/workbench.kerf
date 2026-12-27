@@ -212,3 +212,183 @@ length = "60 in"
 width = "24 in"
 at = ["0 in", "12 in", "904.675 mm"]
 facing = ["+y", "+z"]
+
+[[joint]]
+id = 1
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [5, 1]
+faces = ["bottom", "right"]
+end = "top"
+
+[[joint]]
+id = 2
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [5, 2]
+faces = ["top", "left"]
+end = "top"
+
+[[joint]]
+id = 3
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [6, 3]
+faces = ["bottom", "right"]
+end = "top"
+
+[[joint]]
+id = 4
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [6, 4]
+faces = ["top", "left"]
+end = "top"
+
+[[joint]]
+id = 5
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [7, 1]
+faces = ["bottom", "front"]
+end = "top"
+
+[[joint]]
+id = 6
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [7, 3]
+faces = ["top", "back"]
+end = "top"
+
+[[joint]]
+id = 7
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [8, 2]
+faces = ["bottom", "front"]
+end = "top"
+
+[[joint]]
+id = 8
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [8, 4]
+faces = ["top", "back"]
+end = "top"
+
+[[joint]]
+id = 9
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [9, 1]
+faces = ["bottom", "right"]
+
+[[joint]]
+id = 10
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [9, 2]
+faces = ["top", "left"]
+
+[[joint]]
+id = 11
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [10, 3]
+faces = ["bottom", "right"]
+
+[[joint]]
+id = 12
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [10, 4]
+faces = ["top", "left"]
+
+[[joint]]
+id = 13
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [11, 1]
+faces = ["bottom", "front"]
+
+[[joint]]
+id = 14
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [11, 3]
+faces = ["top", "back"]
+
+[[joint]]
+id = 15
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [12, 2]
+faces = ["bottom", "front"]
+
+[[joint]]
+id = 16
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [12, 4]
+faces = ["top", "back"]
+
+[[joint]]
+id = 17
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [13, 5]
+faces = ["bottom", "back"]
+
+[joint.set]
+thickness = "3/16 in"
+
+[[joint]]
+id = 18
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [13, 6]
+faces = ["top", "front"]
+
+[joint.set]
+thickness = "3/16 in"
+
+[[joint]]
+id = 19
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [14, 5]
+faces = ["bottom", "back"]
+
+[joint.set]
+thickness = "3/16 in"
+
+[[joint]]
+id = 20
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [14, 6]
+faces = ["top", "front"]
+
+[joint.set]
+thickness = "3/16 in"

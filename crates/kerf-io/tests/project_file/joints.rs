@@ -925,15 +925,25 @@ fn sample_workbench() -> PathBuf {
 
 /// `tests/files/workbench-format-1.kerf` is the sample workbench as the
 /// last Kerf of format 1 wrote it and shipped it. It opens, through the
-/// step from format 1, as the very document that today's sample holds,
-/// and from the line after `kerf = 1` on the two files are the same bytes:
-/// the step changes the number and nothing else.
+/// step from format 1, as the document that today's sample holds with its
+/// joints left aside, and from the line after `kerf = 1` on, the old file
+/// is the new one's first bytes: the step changes the number and nothing
+/// else.
+///
+/// The joints are left aside because milestone 2 gave the sample its 20
+/// (`crates/kerf-cli/tests/workbench.rs`), which a file of format 1 cannot
+/// hold. They are written after everything else, so all the new file adds
+/// is its `[[joint]]` tables, at its end.
 #[test]
 fn the_kept_workbench_of_format_1_opens_as_the_sample_of_format_2() {
     let old_file = kept("workbench-format-1.kerf");
     let old = load(&old_file).unwrap();
     let new = load(&sample_workbench()).unwrap();
-    assert_eq!(old, new);
+    assert!(!new.joints().is_empty(), "the sample has its joints");
+    let mut unjoined = contents_of(&new);
+    unjoined.joints.clear();
+    let unjoined = Document::new(unjoined).unwrap();
+    assert_eq!(old, unjoined);
 
     // A few values, read off the kept file by eye: fifteen parts in two
     // layers, cut from three kinds of stock, and no joint.
@@ -955,13 +965,21 @@ fn the_kept_workbench_of_format_1_opens_as_the_sample_of_format_2() {
         .strip_prefix("kerf = 1\n")
         .expect("the kept file is of format 1");
     let sample = fs::read_to_string(sample_workbench()).unwrap();
+    let joints = sample
+        .strip_prefix("kerf = 2\n")
+        .expect("the sample is of format 2")
+        .strip_prefix(after_the_number)
+        .expect("the sample is the kept file and then its joints");
+    assert!(joints.starts_with("\n[[joint]]\n"), "{joints}");
     assert_eq!(
-        sample.strip_prefix("kerf = 2\n"),
-        Some(after_the_number),
-        "the sample is of format 2 and otherwise the kept file"
+        joints.matches("\n[[joint]]\n").count(),
+        new.joints().len(),
+        "nothing but the joints is added"
     );
-    // Saved by this Kerf, the old project is the new sample byte for byte.
-    assert_eq!(to_text(&old), sample);
+    // Saved by this Kerf, the old project is the new sample, joints aside,
+    // byte for byte.
+    assert_eq!(to_text(&old), to_text(&unjoined));
+    assert_eq!(format!("{}{joints}", to_text(&old)), sample);
 }
 
 /// What a document is made of, for a test that changes one thing.
