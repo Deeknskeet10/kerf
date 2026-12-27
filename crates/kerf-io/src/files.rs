@@ -541,18 +541,43 @@ mod tests {
     }
 
     /// The set-user, set-group and sticky bits were given to the old bytes
-    /// and are not carried over to new ones. 0o4750 is set-user with 0750,
-    /// and what replaces it is 0750.
+    /// and are not carried over to new ones: a file at 0750 with one of
+    /// them is replaced by a file at 0750 alone.
+    ///
+    /// Not every system lets a test give its own file each of these bits. A
+    /// Nix build refuses set-user and set-group to anything it makes, and
+    /// Linux drops set-group for a group the user is not in. So each bit is
+    /// tried, the rule is held for every one the system took, and at least
+    /// one must have been taken, so that the test cannot pass on nothing.
+    /// Linux takes the sticky bit, in a Nix build as well.
     #[cfg(unix)]
     #[test]
     fn the_special_bits_of_a_replaced_file_are_not_kept() {
+        use std::os::unix::fs::PermissionsExt as _;
+
         let folder = TestFolder::new("files-permissions-special");
-        let file = folder.path().join("out.txt");
-        fs::write(&file, "old").unwrap();
-        set_mode_of(&file, 0o4750);
-        assert_eq!(mode_of(&file), 0o4750, "the test's own file");
-        write_in_one_step(&file, b"new").unwrap();
-        assert_eq!(mode_of(&file), 0o750);
+        let mut held_for = Vec::new();
+        for (name, bit) in [
+            ("set-user", 0o4000),
+            ("set-group", 0o2000),
+            ("sticky", 0o1000),
+        ] {
+            let file = folder.path().join(format!("{name}.txt"));
+            fs::write(&file, "old").unwrap();
+            let asked = bit | 0o750;
+            let taken = fs::set_permissions(&file, fs::Permissions::from_mode(asked)).is_ok()
+                && mode_of(&file) == asked;
+            if !taken {
+                continue;
+            }
+            write_in_one_step(&file, b"new").unwrap();
+            assert_eq!(mode_of(&file), 0o750, "{name}");
+            held_for.push(name);
+        }
+        assert!(
+            !held_for.is_empty(),
+            "this system took none of the special bits, so nothing was tested"
+        );
     }
 
     /// Where no file is replaced, the new file has what the system gives
