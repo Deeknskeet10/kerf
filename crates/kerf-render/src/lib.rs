@@ -10,6 +10,11 @@
 //! document: it is the single place where a project becomes a [`Scene`], so
 //! the app and `kerf-cli shot` show a project the same way.
 //!
+//! This crate does not know joints either. A part's finished shape, with its
+//! joints cut, is worked out by whoever calls and handed over in [`Shapes`];
+//! [`SceneBuilder::build_with_shapes`] draws each part with the mesh it was
+//! handed, and a part that was handed none as the box of its three sizes.
+//!
 //! What is drawn is a [`Scene`]: a list of [`Item`]s, each a mesh from
 //! `kerf-geom` with a placement, a colour, a [`Look`] (solid or ghost) and a
 //! [`Mark`] (hovered, selected or neither), and an optional [`Ground`] grid.
@@ -68,6 +73,6 @@ pub use camera::Camera;
 pub use error::RenderError;
 pub use offscreen::{Image, ImageSize, Rendered, render_offscreen, render_scene_offscreen};
 pub use pick::{Hit, Ray};
-pub use project::{NoShape, SceneBuilder, Showing};
+pub use project::{NoShape, SceneBuilder, Shapes, Showing};
 pub use renderer::{SceneRenderer, TARGET_FORMAT};
 pub use scene::{Ground, Item, Look, Mark, Scene};

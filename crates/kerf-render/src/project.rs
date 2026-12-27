@@ -12,9 +12,14 @@
 //!   drawn and cannot be picked, so hiding a layer hides exactly its parts.
 //! - A part in a ghosted layer is drawn as a ghost and cannot be picked.
 //! - A part is drawn in the colour of its species.
-//! - A part's mesh is worked out from its three sizes and kept, so parts of
-//!   one size share one mesh, and a scene built again after a part has only
-//!   moved sends nothing new to the adapter.
+//! - A part is drawn with the shape it is handed in [`Shapes`]: its finished
+//!   mesh, with its joints cut. This crate does not know joints
+//!   (`docs/adr/0013-what-a-joint-does-to-a-part.md`, "Who works it out"),
+//!   so whoever does works the meshes out and hands them over.
+//! - A part that is handed no shape is drawn as the box of its three sizes.
+//!   That mesh is worked out here and kept, so parts of one size share one
+//!   mesh, and a scene built again after a part has only moved sends nothing
+//!   new to the adapter.
 //!
 //! What the document does not hold is given beside it in a [`Showing`]:
 //! which parts are selected, which one the pointer is over, and which are
@@ -64,6 +69,31 @@ impl Ground {
     }
 }
 
+/// The shapes of parts, worked out by someone else and handed in.
+///
+/// A part's finished shape is its stored box with its joints cut, and the
+/// step from a document to those shapes belongs to `kerf-joints` and to the
+/// kernel in `kerf-geom`. The app runs that step on a thread of its own and
+/// `kerf-cli` in line; either hands the result over here.
+/// [`SceneBuilder::build_with_shapes`] draws with it.
+#[derive(Debug, Clone, Default)]
+pub struct Shapes {
+    /// The mesh of each part that has one, in the part's own frame, in
+    /// millimetres, each triangle counter-clockwise seen from outside: what
+    /// `kerf_geom::part_mesh` gives for a part with no joints.
+    ///
+    /// A mesh is used as it is, by the `Arc` it comes in, and a renderer
+    /// knows a mesh by that `Arc` (see [`crate::Item::mesh`]). So whoever
+    /// hands meshes over keeps them: a part handed the same `Arc` for the
+    /// next scene sends nothing to the adapter, and parts of one shape
+    /// handed clones of one `Arc` are sent once between them.
+    ///
+    /// A part that is not in this map is drawn as the box of its three
+    /// sizes. A mesh for a part that the document does not hold, or that is
+    /// in a hidden layer, is passed over.
+    pub meshes: HashMap<PartId, Arc<Mesh>>,
+}
+
 /// A part whose shape could not be worked out.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{part} cannot be drawn: {why}")]
@@ -75,11 +105,12 @@ pub struct NoShape {
     pub why: PartMeshError,
 }
 
-/// Builds scenes from documents, keeping the meshes between one scene and
-/// the next.
+/// Builds scenes from documents, keeping the meshes it works out itself
+/// between one scene and the next.
 #[derive(Debug, Default)]
 pub struct SceneBuilder {
-    /// The mesh of a part of each size in the last scene built.
+    /// The box of each size that a part of the last scene was drawn as for
+    /// want of a shape handed in.
     meshes: HashMap<PartSize, Arc<Mesh>>,
 }
 
@@ -90,20 +121,46 @@ impl SceneBuilder {
         Self::default()
     }
 
-    /// The scene of `document`, with the parts in the document's order.
+    /// The scene of `document` with no shapes handed in: every part is
+    /// drawn as the box of its three sizes. See
+    /// [`SceneBuilder::build_with_shapes`], which this is with no
+    /// [`Shapes`].
+    ///
+    /// # Errors
+    ///
+    /// The first part whose box cannot be worked out, as there.
+    pub fn build(
+        &mut self,
+        document: &Document,
+        showing: &Showing,
+        ground: Option<Ground>,
+    ) -> Result<Scene, NoShape> {
+        self.build_with_shapes(document, showing, &Shapes::default(), ground)
+    }
+
+    /// The scene of `document`, with the parts in the document's order and
+    /// each part in the shape `shapes` hands it.
+    ///
+    /// A part with a mesh in [`Shapes::meshes`] is drawn with that mesh, the
+    /// same `Arc`, and is picked by it: a ray through the opening of a
+    /// mortise goes on to the mortise's floor. A part with none is drawn as
+    /// the box of its three sizes, which is worked out here and kept by size.
     ///
     /// The id of each item is its part's number, so [`Scene::pick`] answers
     /// with a part number.
     ///
     /// # Errors
     ///
-    /// The first part whose shape cannot be worked out. A document does not
-    /// hold a part with a size that makes no box, so this is a failure of
-    /// the kernel.
-    pub fn build(
+    /// The first part with no shape handed in whose box cannot be worked
+    /// out. A document does not hold a part with a size that makes no box,
+    /// so this is a failure of the kernel. A mesh that is handed in is not
+    /// looked into here: [`crate::SceneRenderer::set_scene`] refuses one
+    /// that cannot be drawn and names the part.
+    pub fn build_with_shapes(
         &mut self,
         document: &Document,
         showing: &Showing,
+        shapes: &Shapes,
         ground: Option<Ground>,
     ) -> Result<Scene, NoShape> {
         let mut used = HashMap::new();
@@ -120,12 +177,19 @@ impl SceneBuilder {
             if layer.visibility == Visibility::Hidden {
                 continue;
             }
-            let size = part.size(stock);
-            let mesh = match used.get(&size).or_else(|| self.meshes.get(&size)) {
-                Some(kept) => Arc::clone(kept),
-                None => Arc::new(part_mesh(size).map_err(|why| NoShape { part: part.id, why })?),
+            let mesh = if let Some(handed) = shapes.meshes.get(&part.id) {
+                Arc::clone(handed)
+            } else {
+                let size = part.size(stock);
+                let mesh = match used.get(&size).or_else(|| self.meshes.get(&size)) {
+                    Some(kept) => Arc::clone(kept),
+                    None => {
+                        Arc::new(part_mesh(size).map_err(|why| NoShape { part: part.id, why })?)
+                    }
+                };
+                used.insert(size, Arc::clone(&mesh));
+                mesh
             };
-            used.insert(size, Arc::clone(&mesh));
 
             let ghost =
                 layer.visibility == Visibility::Ghosted || showing.ghosted.contains(&part.id);
@@ -150,12 +214,14 @@ impl SceneBuilder {
                 pickable: !ghost,
             });
         }
-        // Meshes of sizes no part has any more are let go.
+        // Boxes of sizes that no part was drawn as this time are let go.
         self.meshes = used;
         Ok(Scene { items, ground })
     }
 
-    /// How many meshes are being kept: one for each size in the last scene.
+    /// How many meshes are being kept: one for each size of a part that the
+    /// last scene drew as its box. Meshes that were handed in are not
+    /// counted: whoever handed them in keeps them.
     #[must_use]
     pub fn meshes_kept(&self) -> usize {
         self.meshes.len()
@@ -170,6 +236,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::test_shapes::pocketed_box;
 
     fn mm(millimetres: i64) -> Length {
         Length::from_nm(millimetres * Length::NM_PER_MM)
@@ -418,6 +485,238 @@ mod tests {
         let grown = builder.build(&document, &Showing::default(), None).unwrap();
         assert!(Arc::ptr_eq(&grown.items[0].mesh, &grown.items[3].mesh));
         assert_eq!(builder.meshes_kept(), 1);
+    }
+
+    /// The plank of parts 1 to 3 with a mortise in its Front face, built by
+    /// hand: the box from (-45, -15, 0) to (45, 15, 600), with a pocket from
+    /// x = -20 to 20 and z = 250 to 350, 20 mm deep from the face at y = 15,
+    /// so its floor is at y = -5.
+    fn mortised() -> Arc<Mesh> {
+        Arc::new(pocketed_box(
+            [-45.0, -15.0, 0.0],
+            [45.0, 15.0, 600.0],
+            [-20.0, 20.0],
+            [250.0, 350.0],
+            20.0,
+        ))
+    }
+
+    fn handed(meshes: &[(u64, &Arc<Mesh>)]) -> Shapes {
+        Shapes {
+            meshes: meshes
+                .iter()
+                .map(|(number, mesh)| (id(*number), Arc::clone(mesh)))
+                .collect(),
+        }
+    }
+
+    /// A part that is handed a shape is drawn with that very mesh, the same
+    /// `Arc`, and stands where it stood. Two parts handed one `Arc` share
+    /// it, and building again with the same shapes gives the same `Arc`s,
+    /// so a renderer sends the mesh once.
+    #[test]
+    fn a_shape_that_is_handed_in_is_the_mesh_in_the_scene() {
+        let mortised = mortised();
+        let shapes = handed(&[(1, &mortised), (3, &mortised)]);
+        let mut builder = SceneBuilder::new();
+        let scene = builder
+            .build_with_shapes(&document(), &Showing::default(), &shapes, None)
+            .unwrap();
+        assert_eq!(ids(&scene), [1, 2, 3, 4]);
+        assert!(Arc::ptr_eq(&scene.items[0].mesh, &mortised));
+        assert!(Arc::ptr_eq(&scene.items[2].mesh, &mortised));
+        // 28 triangles: the pocket is there. A box has 12.
+        assert_eq!(scene.items[0].mesh.triangles.len(), 28);
+        // Part 3 stands 400 mm along X, in its species' colour, as before.
+        assert_eq!(scene.items[2].placement.translation, [400.0, 0.0, 0.0]);
+        assert_eq!(scene.items[2].colour, [200, 170, 120]);
+        assert_eq!(
+            (
+                scene.items[2].look,
+                scene.items[2].mark,
+                scene.items[2].pickable
+            ),
+            (Look::Solid, Mark::None, true)
+        );
+
+        let again = builder
+            .build_with_shapes(&document(), &Showing::default(), &shapes, None)
+            .unwrap();
+        for (before, after) in scene.items.iter().zip(&again.items) {
+            assert!(Arc::ptr_eq(&before.mesh, &after.mesh));
+        }
+    }
+
+    /// A part that is handed no shape is drawn as the box of its three
+    /// sizes, as it was before shapes could be handed in, and that box is
+    /// kept by size from one scene to the next. Meshes that were handed in
+    /// are not kept here.
+    ///
+    /// Parts 1 and 3 are handed the mortised plank. Part 2, of the same
+    /// size, gets the box of 90 x 30 x 600 mm, and part 4 its own of 400 mm:
+    /// two boxes kept. Then part 2 is handed the mortised plank as well, and
+    /// only part 4's box is kept. Then no shapes at all, through `build`:
+    /// parts 1 to 3 share one box again.
+    #[test]
+    fn a_part_that_is_handed_no_shape_is_drawn_as_its_box() {
+        let mortised = mortised();
+        let mut builder = SceneBuilder::new();
+        let some = builder
+            .build_with_shapes(
+                &document(),
+                &Showing::default(),
+                &handed(&[(1, &mortised), (3, &mortised)]),
+                None,
+            )
+            .unwrap();
+        assert!(!Arc::ptr_eq(&some.items[1].mesh, &mortised));
+        assert_eq!(some.items[1].mesh.triangles.len(), 12);
+        assert_eq!(
+            some.items[1].mesh.bounds(),
+            Some(([-45.0, -15.0, 0.0], [45.0, 15.0, 600.0]))
+        );
+        assert_eq!(
+            some.items[3].mesh.bounds(),
+            Some(([-45.0, -15.0, 0.0], [45.0, 15.0, 400.0]))
+        );
+        assert_eq!(builder.meshes_kept(), 2);
+
+        // Moved on to the next scene: the boxes are the ones kept.
+        let again = builder
+            .build_with_shapes(
+                &document(),
+                &Showing::default(),
+                &handed(&[(1, &mortised)]),
+                None,
+            )
+            .unwrap();
+        assert!(Arc::ptr_eq(&again.items[1].mesh, &some.items[1].mesh));
+        assert!(Arc::ptr_eq(&again.items[3].mesh, &some.items[3].mesh));
+        // Part 3 is handed nothing now, and shares part 2's box.
+        assert!(Arc::ptr_eq(&again.items[2].mesh, &again.items[1].mesh));
+
+        let most = builder
+            .build_with_shapes(
+                &document(),
+                &Showing::default(),
+                &handed(&[(1, &mortised), (2, &mortised), (3, &mortised)]),
+                None,
+            )
+            .unwrap();
+        assert!(Arc::ptr_eq(&most.items[1].mesh, &mortised));
+        assert_eq!(builder.meshes_kept(), 1);
+
+        let none = builder
+            .build(&document(), &Showing::default(), None)
+            .unwrap();
+        for item in &none.items[..3] {
+            assert!(Arc::ptr_eq(&item.mesh, &none.items[0].mesh));
+            assert_eq!(item.mesh.triangles.len(), 12);
+        }
+        assert!(Arc::ptr_eq(&none.items[3].mesh, &some.items[3].mesh));
+        assert_eq!(builder.meshes_kept(), 2);
+    }
+
+    /// Layers mean what they meant, with shapes handed in: a hidden layer's
+    /// parts are left out whatever is handed in for them, and a ghosted
+    /// part is a ghost of the shape it was handed, and cannot be picked. A
+    /// mesh for a part the document does not hold is passed over.
+    #[test]
+    fn hidden_and_ghosted_layers_are_as_before_with_shapes_handed_in() {
+        let (mortised, short) = (
+            mortised(),
+            Arc::new(pocketed_box(
+                [-45.0, -15.0, 0.0],
+                [45.0, 15.0, 400.0],
+                [-20.0, 20.0],
+                [150.0, 250.0],
+                20.0,
+            )),
+        );
+        let shapes = handed(&[
+            (1, &mortised),
+            (2, &mortised),
+            (3, &mortised),
+            (4, &short),
+            (99, &mortised),
+        ]);
+        let mut builder = SceneBuilder::new();
+        let mut document = document();
+
+        set_visibility(&mut document, FRAME, Visibility::Hidden);
+        let scene = builder
+            .build_with_shapes(&document, &Showing::default(), &shapes, None)
+            .unwrap();
+        assert_eq!(ids(&scene), [4]);
+        assert!(Arc::ptr_eq(&scene.items[0].mesh, &short));
+
+        set_visibility(&mut document, FRAME, Visibility::Shown);
+        set_visibility(&mut document, TOP, Visibility::Ghosted);
+        let showing = Showing {
+            ghosted: BTreeSet::from([id(2)]),
+            ..Showing::default()
+        };
+        let scene = builder
+            .build_with_shapes(&document, &showing, &shapes, None)
+            .unwrap();
+        assert_eq!(ids(&scene), [1, 2, 3, 4]);
+        let looks: Vec<(Look, bool)> = scene
+            .items
+            .iter()
+            .map(|item| (item.look, item.pickable))
+            .collect();
+        assert_eq!(
+            looks,
+            [
+                (Look::Solid, true),
+                (Look::Ghost, false),
+                (Look::Solid, true),
+                (Look::Ghost, false),
+            ]
+        );
+        assert!(Arc::ptr_eq(&scene.items[1].mesh, &mortised));
+        assert!(Arc::ptr_eq(&scene.items[3].mesh, &short));
+        // Nothing was drawn as a box, so none is kept.
+        assert_eq!(builder.meshes_kept(), 0);
+    }
+
+    /// A click goes by the shape that was handed in. Part 1 stands at the
+    /// origin and is not turned, so the world is its own frame.
+    ///
+    /// A ray from (0, 200, 300) along -Y comes at the middle of its Front
+    /// face, which is at y = 15: 185 mm on. With the mortised plank handed
+    /// in, the ray goes through the mortise's opening to its floor at y =
+    /// -5: 205 mm on. Part 2, 200 mm along X, is handed nothing, and the
+    /// same ray moved over to it meets its face.
+    #[test]
+    fn a_pick_goes_by_the_shape_that_was_handed_in() {
+        let ray_at = |x: f64| crate::Ray {
+            origin_mm: [x, 200.0, 300.0],
+            direction: [0.0, -1.0, 0.0],
+        };
+        let mut builder = SceneBuilder::new();
+        let boxes = builder
+            .build(&document(), &Showing::default(), None)
+            .unwrap();
+        let hit = boxes.pick(&ray_at(0.0)).unwrap();
+        assert_eq!(hit.id, 1);
+        assert!((hit.distance_mm - 185.0).abs() < 1e-9, "{hit:?}");
+
+        let cut = builder
+            .build_with_shapes(
+                &document(),
+                &Showing::default(),
+                &handed(&[(1, &mortised())]),
+                None,
+            )
+            .unwrap();
+        let hit = cut.pick(&ray_at(0.0)).unwrap();
+        assert_eq!(hit.id, 1);
+        assert!((hit.distance_mm - 205.0).abs() < 1e-9, "{hit:?}");
+        assert!((hit.point_mm[1] + 5.0).abs() < 1e-9, "{hit:?}");
+        let hit = cut.pick(&ray_at(200.0)).unwrap();
+        assert_eq!(hit.id, 2);
+        assert!((hit.distance_mm - 185.0).abs() < 1e-9, "{hit:?}");
     }
 
     /// An inch project has a line every 25.4 mm and a stronger one every
