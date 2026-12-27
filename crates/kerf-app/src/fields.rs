@@ -15,6 +15,11 @@
 //!   kept to show beside it.
 //! - Escape drops the draft: the old value is back.
 //!
+//! Save is the one thing that reads a field while the keyboard is still in
+//! it ([`Fields::enter_now`]): what is typed is meant to be in the file. If
+//! it is accepted it is saved with the rest. If it is refused the project
+//! is saved as it stands, and the field keeps its text and the reason.
+//!
 //! A field that was only looked at is never read. A length that cannot be
 //! shown exactly is shown rounded, and reading the rounded text back would
 //! change the part behind the user's back.
@@ -83,9 +88,19 @@ pub struct Fields {
     /// The fields shown in this frame. A draft whose field is gone is
     /// dropped: its part is no longer selected, or no longer there.
     shown: HashSet<FieldKey>,
+    /// Whether the field that has the keyboard is to be read in this frame
+    /// as it stands, without the keyboard leaving it.
+    entering: bool,
 }
 
 impl Fields {
+    /// Has the field that holds the keyboard read in this frame, as Enter
+    /// would have it read, with the keyboard left where it is. The app asks
+    /// for this before it saves, so that what is typed goes into the file.
+    pub const fn enter_now(&mut self) {
+        self.entering = true;
+    }
+
     /// Shows a one-line field that holds `value` until the user types in
     /// it. Returns the text the user entered, in the frame they press Enter
     /// or leave the field having changed it.
@@ -129,7 +144,9 @@ impl Fields {
                 },
             );
         }
-        if !response.lost_focus() {
+        // Read where it stands, for a save: the keyboard stays in the field.
+        let in_place = self.entering && response.has_focus();
+        if !response.lost_focus() && !in_place {
             return None;
         }
         let (escape, enter) = ui.input(|input| {
@@ -138,7 +155,7 @@ impl Fields {
                 input.key_pressed(egui::Key::Enter),
             )
         });
-        if escape {
+        if escape && !in_place {
             self.drafts.remove(&key);
             return None;
         }
@@ -147,7 +164,7 @@ impl Fields {
             return None;
         }
         draft.handed_over = true;
-        draft.by_enter = enter;
+        draft.by_enter = enter && !in_place;
         Some(draft.text.clone())
     }
 
@@ -210,6 +227,7 @@ impl Fields {
     pub fn end_frame(&mut self) {
         let shown = std::mem::take(&mut self.shown);
         self.drafts.retain(|key, _| shown.contains(key));
+        self.entering = false;
     }
 }
 

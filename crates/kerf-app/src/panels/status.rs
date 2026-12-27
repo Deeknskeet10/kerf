@@ -44,6 +44,16 @@ impl Status {
         }
     }
 
+    /// These words and then `next`'s on the one line: something that was
+    /// done in the middle of what `next` goes on saying.
+    #[must_use]
+    pub fn then(&self, next: &Self) -> Self {
+        Self {
+            text: format!("{} {}", self.text, next.text),
+            refused: self.refused || next.refused,
+        }
+    }
+
     /// The words, as they are shown.
     #[cfg(test)]
     #[must_use]

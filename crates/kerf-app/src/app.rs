@@ -121,6 +121,11 @@ pub struct KerfApp {
     /// The angle typed in the properties panel, and the axis chosen for it.
     turn: TurnEntry,
     status: Status,
+    /// What was done while a tool in the view had a change in hand, as a
+    /// save by its keys is. The tool says what it is doing in every frame,
+    /// and this is shown in front of that until the change is made or
+    /// given up.
+    in_passing: Option<Status>,
     dialog: Dialog,
     files: Box<dyn FileDialog>,
     /// The folder the file dialog was last used in, or was told to start
@@ -204,6 +209,7 @@ impl KerfApp {
             library: Library::default(),
             turn: TurnEntry::default(),
             status,
+            in_passing: None,
             dialog,
             files: Box::new(InAppDialog::default()),
             folder: options.folder,
@@ -273,6 +279,11 @@ impl KerfApp {
                 }
                 self.status = Status::refused(error);
             }
+        }
+        // A tool with a change in hand says what it is doing in every
+        // frame. What was done meanwhile is kept in front of that.
+        if self.view.is_changing() {
+            self.in_passing = Some(self.status.clone());
         }
     }
 
@@ -513,7 +524,13 @@ impl KerfApp {
             return Ok(None);
         }
         self.session.save()?;
-        let said = format!("Saved {}.", self.session.name());
+        let said = if self.view.is_changing() {
+            // Saved in the middle of a drag: the file is the project as it
+            // stands, and the drag goes on.
+            format!("Saved {}, without the change in hand.", self.session.name())
+        } else {
+            format!("Saved {}.", self.session.name())
+        };
         Ok(match then {
             Some(then) => self.go_on(ctx, then).or(Some(said)),
             None => Some(said),
@@ -742,6 +759,7 @@ impl KerfApp {
             library,
             turn,
             status,
+            in_passing,
             ..
         } = self;
 
@@ -789,12 +807,19 @@ impl KerfApp {
         }
         // What a tool in the view has to say: a refusal or an ending once,
         // and otherwise what it is doing, for as long as it is doing it.
+        if !view.is_changing() {
+            *in_passing = None;
+        }
         let said = view
             .take_told()
             .or_else(|| view.note())
             .map(|told| match told {
                 Told::Did(what) => Status::did(what),
                 Told::Refused(why) => Status::refused(why),
+            })
+            .map(|said| match in_passing {
+                Some(first) => first.then(&said),
+                None => said,
             });
         if let Some(said) = said.filter(|said| said != &*status) {
             *status = said;
@@ -935,8 +960,19 @@ impl eframe::App for KerfApp {
         //
         // While a drag is under way in the view the keys are the drag's:
         // Escape gives it up, and what is typed is a size for it.
+        //
+        // Save and Save As are the exception to both: they are taken
+        // whenever no dialog is open. A field that is being typed in is
+        // read first, so that what it holds is in the file. In the middle
+        // of a drag the project is saved as it stands, without the change
+        // in hand, and the status line says so.
         let typing = ctx.text_edit_focused() || self.was_typing;
-        let nothing_open = self.dialog == Dialog::None && !egui::Popup::is_any_open(&ctx);
+        let no_dialog = self.dialog == Dialog::None;
+        let nothing_open = no_dialog && !egui::Popup::is_any_open(&ctx);
+        let save = no_dialog.then(|| shortcuts::take_save(&ctx)).flatten();
+        if save.is_some() && typing {
+            self.fields.enter_now();
+        }
         if nothing_open && !typing && !self.view.is_dragging() {
             shortcuts::take(&ctx, &mut actions);
             let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
@@ -944,10 +980,18 @@ impl eframe::App for KerfApp {
                 actions.push(Action::ClearSelection);
             }
         }
+        if !no_dialog {
+            // What is typed now is the dialog's, not a size for a drag.
+            self.view.give_up();
+        }
 
         if let Err(error) = self.show_window(ui, &mut actions, nothing_open) {
             self.stop(&ctx, error);
             return;
+        }
+        // After whatever a field handed over in this frame.
+        if let Some(save) = save {
+            actions.push(save);
         }
         self.show_dialog(&ctx);
 

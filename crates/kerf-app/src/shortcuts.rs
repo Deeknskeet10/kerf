@@ -8,9 +8,13 @@
 //! into the entry's own [`Action`], so a shortcut and its entry cannot do
 //! different things.
 //!
-//! No shortcut acts on the project while a text field has the keyboard:
-//! there Delete removes a letter, Ctrl+A selects the text and Ctrl+Z undoes
-//! the typing. The app does not call [`take`] then.
+//! No shortcut but Save and Save As acts on the project while a text field
+//! has the keyboard: there Delete removes a letter, Ctrl+A selects the text
+//! and Ctrl+Z undoes the typing. The app does not call [`take`] then.
+//!
+//! Save and Save As mean nothing else in a field, and a save that does not
+//! happen is work that can be lost. So [`take_save`] is asked whenever no
+//! dialog is open: in a field, and in the middle of a drag in the view.
 
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
 use kerf_core::Axis;
@@ -74,13 +78,12 @@ pub const ZOOM_IN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key
 /// View, Zoom out. The 3D view takes this key itself.
 pub const ZOOM_OUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Minus);
 
-/// The shortcuts that act on the project, each with what it asks for.
+/// The shortcuts that act on the project while no text is being typed and
+/// nothing is being dragged, each with what it asks for.
 ///
 /// egui matches a shortcut even when more modifiers are held than it names,
 /// so one that names Shift comes before the same key without it.
-const ALL: [(KeyboardShortcut, Action); 14] = [
-    (SAVE_AS, Action::SaveAs),
-    (SAVE, Action::Save),
+const ALL: [(KeyboardShortcut, Action); 12] = [
     (NEW, Action::New),
     (OPEN, Action::Open),
     (REDO, Action::Redo),
@@ -119,8 +122,21 @@ const ALL: [(KeyboardShortcut, Action); 14] = [
     ),
 ];
 
-/// Turns the shortcuts pressed in this frame into what they ask for. Each
-/// key is used up, so that no widget acts on it as well.
+/// Save or Save As, if its shortcut was pressed in this frame. The key is
+/// used up. Save As is tried first: egui matches Ctrl+S when Shift is held
+/// as well.
+#[must_use]
+pub fn take_save(ctx: &Context) -> Option<Action> {
+    [(SAVE_AS, Action::SaveAs), (SAVE, Action::Save)]
+        .into_iter()
+        .find_map(|(shortcut, action)| {
+            ctx.input_mut(|input| input.consume_shortcut(&shortcut))
+                .then_some(action)
+        })
+}
+
+/// Turns the other shortcuts pressed in this frame into what they ask for.
+/// Each key is used up, so that no widget acts on it as well.
 pub fn take(ctx: &Context, actions: &mut Actions) {
     for (shortcut, action) in ALL {
         if ctx.input_mut(|input| input.consume_shortcut(&shortcut)) {

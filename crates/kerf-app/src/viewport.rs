@@ -454,6 +454,23 @@ impl Viewport {
         !self.tool.is_idle()
     }
 
+    /// Whether a change to the project is in hand: a part is being moved,
+    /// an end pulled, or a stock carried.
+    #[must_use]
+    pub const fn is_changing(&self) -> bool {
+        self.tool.is_changing()
+    }
+
+    /// Gives up a change that is in hand, as Escape does: a dialog has
+    /// opened over the view, and what is typed from now on is the dialog's
+    /// and not a size for the drag. A drag that only turns or slides the
+    /// view goes on.
+    pub fn give_up(&mut self) {
+        if self.tool.is_changing() {
+            self.gesture(Gesture::Cancelled, None, [1.0, 1.0]);
+        }
+    }
+
     /// Why the project could not be shown as it is, if that has not been
     /// said yet.
     pub const fn take_problem(&mut self) -> Option<String> {
