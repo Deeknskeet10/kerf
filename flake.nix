@@ -162,10 +162,14 @@
           # description of the project file's type, so that a file manager
           # opens a project in Kerf. The `desktop-entry` check validates
           # what lands here.
+          #
+          # The sample project comes with the package as a first file to
+          # open. The `sample-validate` and `sample-render` checks hold it.
           postInstall = ''
             install -D -m 644 ${./packaging/linux/kerf.desktop} "$out/share/applications/kerf.desktop"
             install -D -m 644 ${./packaging/linux/kerf.svg} "$out/share/icons/hicolor/scalable/apps/kerf.svg"
             install -D -m 644 ${./packaging/linux/kerf.xml} "$out/share/mime/packages/kerf.xml"
+            install -D -m 644 ${./samples/workbench.kerf} "$out/share/kerf/samples/workbench.kerf"
             install -D -m 644 ${./LICENSE} "$out/share/licenses/kerf/LICENSE"
           '';
 
@@ -664,6 +668,81 @@
               fi
               cp found.txt "$out"
             '';
+
+        # Milestone 1: the sample project comes with the package, and the
+        # packaged kerf-cli finds nothing in it to warn about.
+        #
+        # The packaged file must be samples/workbench.kerf byte for byte:
+        # that is the file the workspace's tests build again and compare, so
+        # what they say of it holds for what is installed. `validate
+        # --strict` ends with status 1 if the project has a warning, and
+        # the last line of its report counts them. The report is kept.
+        sample-validate = packageCheck "sample-validate" {
+          script = ''
+            sample=${kerf}/share/kerf/samples/workbench.kerf
+            if [ ! -f "$sample" ]; then
+              echo "error: the package has no share/kerf/samples/workbench.kerf" >&2
+              exit 1
+            fi
+            if ! cmp "$sample" ${./samples/workbench.kerf}; then
+              echo "error: the packaged sample is not samples/workbench.kerf byte for byte" >&2
+              exit 1
+            fi
+            echo "the packaged sample is samples/workbench.kerf byte for byte"
+
+            status=0
+            env -i ${kerf}/bin/kerf-cli validate --strict "$sample" > "$out/said.txt" || status=$?
+            cat "$out/said.txt"
+            echo "kerf-cli validate --strict: exit $status"
+            if [ "$status" -ne 0 ]; then
+              echo "error: kerf-cli validate --strict failed on the packaged sample" >&2
+              exit 1
+            fi
+            if [ "$(tail -n 1 "$out/said.txt")" != "no warnings" ]; then
+              echo "error: the report on the packaged sample does not end with the line \"no warnings\"" >&2
+              exit 1
+            fi
+          '';
+        };
+
+        # The packaged `shot` draws the packaged sample on the flake's
+        # software driver, started as in the `render` check: one variable,
+        # the driver's manifest. It must end with status 0 within a minute,
+        # say that it drew parts through Vulkan on a CPU device, and leave a
+        # PNG of 1280 x 720. The size is read from the file, by the script
+        # that reads it for the Windows and macOS jobs.
+        #
+        # The picture is kept as `workbench.png` for a person to look at. It
+        # is compared with nothing that is committed: the only reference
+        # picture is the demo part's, in the two checks above.
+        sample-render = packageCheck "sample-render" {
+          script = ''
+            sample=${kerf}/share/kerf/samples/workbench.kerf
+            started="$(date +%s%N)"
+            status=0
+            timeout 60 env -i VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" \
+              ${kerf}/bin/kerf-cli shot "$sample" "$out/workbench.png" > "$out/said.txt" || status=$?
+            milliseconds=$(( ($(date +%s%N) - started) / 1000000 ))
+
+            cat "$out/said.txt"
+            echo "kerf-cli shot of the sample: exit $status after $milliseconds ms"
+            if [ "$status" -ne 0 ]; then
+              echo "error: kerf-cli shot failed on the packaged sample" >&2
+              exit 1
+            fi
+            if ! grep -q -F 'backend Vulkan, type Cpu' "$out/said.txt"; then
+              echo "error: the picture was not drawn through Vulkan by a CPU device" >&2
+              exit 1
+            fi
+            # "13 parts of <file>", or "12 of the 13 parts of <file>" when a
+            # layer is hidden. Not the ground alone.
+            if ! grep -q -E ': ([0-9]+ of the )?[0-9]+ parts? of ' "$out/said.txt"; then
+              echo "error: kerf-cli shot does not say that it drew parts of the sample" >&2
+              exit 1
+            fi
+            bash ${./.github/scripts/png-size.sh} "$out/workbench.png" 1280 720
+          '';
+        };
 
         # Acceptance, "Packaging: the run-time search path of each binary
         # lists the libraries it loads at run time", for kerf-cli.
