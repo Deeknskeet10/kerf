@@ -82,8 +82,8 @@ pub struct Shaped {
     pub blank: PartSize,
     /// How far the part grows past each face that grows, each face once.
     pub growth: Vec<(Face, Length)>,
-    /// The finished part in its own frame: the stored box with everything
-    /// its joints keep, less everything they remove.
+    /// The finished part in its own frame: the stored box less everything
+    /// its joints remove, with everything they keep joined on after.
     pub solid: Solid,
     /// What each joint keeps and removes, with its label.
     pub features: Vec<Feature>,

@@ -354,8 +354,8 @@ fn growth_past_an_edge_needs_the_stock_to_give_it() {
     assert_eq!(derived.parts[&RAIL].blank.width, inches_64(240));
 }
 
-/// The finished solid is the stored box with what is kept, less what is
-/// removed, kept shallow: a union of the box and the tenon for the rail,
+/// The finished solid is the stored box less what is removed, with what
+/// is kept joined on after, kept shallow: a union of the box and the tenon for the rail,
 /// a difference of the box and the mortise for the post.
 #[test]
 fn the_finished_solid_is_one_union_and_one_difference() {
@@ -371,6 +371,174 @@ fn the_finished_solid_is_one_union_and_one_difference() {
     };
     assert!(matches!(**post, Solid::Cuboid(_)));
     assert_eq!(cuts.len(), 1);
+}
+
+/// One cubic inch in cubic nanometres: 25,400,000^3.
+const CUBIC_INCH: i128 = 25_400_000 * 25_400_000 * 25_400_000;
+
+/// `document` with joints of these kinds between these parts, as
+/// `detect` finds them to meet, numbered from 1, each with its settings.
+fn with_joints(
+    document: Document,
+    joints: Vec<(&dyn JointKind, PartId, PartId, Vec<Setting>)>,
+) -> Document {
+    let mut contents = document.contents().clone();
+    for (number, (kind, one, other, settings)) in joints.into_iter().enumerate() {
+        let meeting = kerf_joints::detect(&document, one, other).unwrap();
+        let mut joint = kerf_joints::new_joint(&document, kind, meeting);
+        joint.id = JointId::new(number as u64 + 1);
+        joint.settings = settings;
+        contents.joints.push(joint);
+    }
+    Document::new(contents).unwrap()
+}
+
+/// The exact volume of a part's finished solid, and the same on its mesh.
+fn finished_volume(derived: &kerf_joints::Derived, part: PartId) -> (i128, kerf_geom::Volume) {
+    let solid = &derived.parts[&part].solid;
+    (
+        kerf_geom::box_volume(solid).unwrap(),
+        kerf_geom::measure(solid).unwrap().volume,
+    )
+}
+
+/// A rail with a tenon on its end and a groove along its edge. The rail
+/// and post are those of `rail_and_post`, the rail's upper edge 26 in up:
+/// it is 3 1/2 in wide (upright), 1 1/2 in thick (y from -3/4 to 3/4 in)
+/// and 20 in long, from x = 1 3/4 in to 21 3/4 in. A made-up panel 1/4 in
+/// thick, cut 6 in wide from 8 in stock and 20 in long, stands on the
+/// rail's upper edge with its grain along the rail's, y from -1/8 to
+/// 1/8 in. Its edge is the narrower, so it meets: a groove, set 1/2 in
+/// deep, z from 25 1/2 to 26 in, along the rail and out through both its
+/// ends, where it is cut 1/64 in past them. The tenon is set back nothing
+/// from the rail's upper edge: z from 26 - 1 3/4 = 24 1/4 in to 26 in, y
+/// from -1/4 to 1/4 in, 2 1/2 in long past the rail's end.
+///
+/// The groove's cut past the end lies where the tenon's root is, over
+/// 1/4 in (y) by 1/2 in (z). Kept before the removals were taken, the
+/// tenon lost a notch 1/4 x 1/2 x 1/64 in there. Now the rail is its
+/// stored box, 3 1/2 x 1 1/2 x 20 = 105 in3, less the groove inside it,
+/// 1/4 x 1/2 x 20 = 2.5 in3, with the tenon, 1/2 x 1 3/4 x 2 1/2 =
+/// 2.1875 in3, joined on after: 104.6875 in3 exactly, 1,715,527.3... mm3
+/// at 16,387.064 mm3 to the inch.
+#[test]
+fn a_groove_out_through_an_end_leaves_the_tenon_there_whole() {
+    let panel = stock("panel", inches_64(512), inches_64(16));
+    let mut parts = rail_and_post(
+        &rail(),
+        &post(),
+        inches_64(1280),
+        inches_64(1920),
+        inches_64(1664),
+        false,
+    );
+    let mut board = made_up::part(
+        3,
+        "Panel",
+        &panel,
+        inches_64(1280),
+        made_up::lying(made_up::plus(Axis::Z), made_up::plus(Axis::X)).unwrap(),
+        Point3::default(),
+    );
+    board.width = Sizing::Own(inches_64(384));
+    parts.push(made_up::put_at(
+        board,
+        &panel,
+        Point3::new(inches_64(112), inches_64(-8), inches_64(1664)),
+    ));
+    let loose = made_up::document(vec![rail(), post(), panel], parts, Vec::new()).unwrap();
+    let document = with_joints(
+        loose,
+        vec![
+            (
+                &MortiseAndTenon,
+                RAIL,
+                POST,
+                vec![Setting::new("set-back", Value::Length(Length::ZERO))],
+            ),
+            (
+                &kerf_joints::Groove,
+                PartId::new(3),
+                RAIL,
+                vec![Setting::new("depth", Value::Length(inches_64(32)))],
+            ),
+        ],
+    );
+    let registry = Registry::builtin();
+    let derived = derive(&document, &registry);
+    for worked in derived.joints.values() {
+        assert_eq!(state_words(&document, &worked.state), "fits");
+    }
+    let (exact, mesh) = finished_volume(&derived, RAIL);
+    assert_eq!(exact * 10_000, 1_046_875 * CUBIC_INCH);
+    assert!(mesh.equals(kerf_geom::Volume::from_mm3(104.6875 * 16_387.064)));
+}
+
+/// A leg with a mortise open at its top and a tenon on that same end. The
+/// rail of `rail_and_post` is level with the top of the 30 in post, its
+/// tenon set back nothing, so its mortise is open at the post's top and
+/// cut 1/64 in past it: x from 1 3/4 - 2 1/2 = -3/4 in to 1 3/4 in, y
+/// from -1/4 to 1/4 in, z from 30 - 1 3/4 = 28 1/4 in to 30 in, 2.1875
+/// in3 inside the post. On the post's top lies a made-up beam of the same
+/// 3 1/2 in square stock, 20 in long along the world's X, centred over
+/// the post, and the post's top end has a tenon set 1/2 in thick, 1 3/4 in
+/// wide and 2 in long into it: the post is square, so its width runs
+/// along the beam's grain, x from -7/8 to 7/8 in, y from -1/4 to 1/4 in.
+///
+/// The mortise's cut past the top lies over the tenon's root for
+/// 1 5/8 in (x from -3/4 to 7/8 in) by 1/2 in. The post is now its box,
+/// 3 1/2 x 3 1/2 x 30 = 367.5 in3, less the mortise, with the tenon,
+/// 1/2 x 1 3/4 x 2 = 1.75 in3: 367.0625 in3 exactly.
+#[test]
+fn a_mortise_open_at_an_end_leaves_the_tenon_there_whole() {
+    let mut parts = rail_and_post(
+        &rail(),
+        &post(),
+        inches_64(1280),
+        inches_64(1920),
+        inches_64(1920),
+        false,
+    );
+    parts.push(made_up::part_at(
+        3,
+        "Beam",
+        &post(),
+        inches_64(1280),
+        made_up::lying(made_up::plus(Axis::Y), made_up::plus(Axis::X)).unwrap(),
+        Point3::new(inches_64(-640), inches_64(-112), inches_64(1920)),
+    ));
+    let loose = made_up::document(vec![rail(), post()], parts, Vec::new()).unwrap();
+    let length =
+        |key: &str, sixty_fourths: i64| Setting::new(key, Value::Length(inches_64(sixty_fourths)));
+    let document = with_joints(
+        loose,
+        vec![
+            (
+                &MortiseAndTenon,
+                RAIL,
+                POST,
+                vec![Setting::new("set-back", Value::Length(Length::ZERO))],
+            ),
+            (
+                &MortiseAndTenon,
+                POST,
+                PartId::new(3),
+                vec![
+                    length("thickness", 32),
+                    length("width", 112),
+                    length("length", 128),
+                ],
+            ),
+        ],
+    );
+    let derived = derive(&document, &Registry::builtin());
+    for worked in derived.joints.values() {
+        assert_eq!(state_words(&document, &worked.state), "fits");
+    }
+    assert_eq!(derived.parts[&POST].growth, [(Face::Top, inches_64(128))]);
+    let (exact, mesh) = finished_volume(&derived, POST);
+    assert_eq!(exact * 10_000, 3_670_625 * CUBIC_INCH);
+    assert!(mesh.equals(kerf_geom::Volume::from_mm3(367.0625 * 16_387.064)));
 }
 
 /// Two hundred and one parts and three hundred and twenty joints: 41

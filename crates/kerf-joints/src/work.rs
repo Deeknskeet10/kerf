@@ -7,9 +7,9 @@
 //! Each joint is worked out from the stored boxes of its two parts and
 //! from nothing another joint did. Then each part grows at each face by
 //! the most any of its joints asks there, where its stock can give it, and
-//! its finished solid is its stored box with everything its joints keep,
-//! less everything they remove. All of it is exact: no kernel and no
-//! float.
+//! its finished solid is its stored box less everything its joints
+//! remove, with everything they keep joined on after. All of it is exact:
+//! no kernel and no float.
 
 use std::collections::BTreeMap;
 
@@ -401,9 +401,15 @@ fn shape(document: &Document, part: &Part, joints: &BTreeMap<JointId, Worked>) -
     })
 }
 
-/// The finished solid: `Difference(Union[stored box, everything kept],
-/// [everything removed])`, with no union or difference where there is
-/// nothing to add or take away, so the tree stays shallow.
+/// The finished solid: `Union[Difference(stored box, [everything
+/// removed]), everything kept]`, with no union or difference where there
+/// is nothing to add or take away, so the tree stays shallow.
+///
+/// The removals are taken from the stored box alone and the kept wood is
+/// joined on after (`docs/adr/0013-what-a-joint-does-to-a-part.md`). A
+/// removal that runs out through a face is cut [`crate::REACH`] past it,
+/// and past an end that may be where another joint keeps a tenon: taken
+/// after the kept wood, a groove so notched the tenon's root.
 pub(crate) fn finished(stored: Solid, features: &[Feature]) -> Solid {
     let kept: Vec<Solid> = features
         .iter()
@@ -415,16 +421,16 @@ pub(crate) fn finished(stored: Solid, features: &[Feature]) -> Solid {
         .filter(|feature| feature.deed == Deed::Removed)
         .map(|feature| feature.piece.solid.clone())
         .collect();
-    let with_kept = if kept.is_empty() {
+    let cut = if removed.is_empty() {
         stored
     } else {
-        let mut all = vec![stored];
+        Solid::Difference(Box::new(stored), removed)
+    };
+    if kept.is_empty() {
+        cut
+    } else {
+        let mut all = vec![cut];
         all.extend(kept);
         Solid::Union(all)
-    };
-    if removed.is_empty() {
-        with_kept
-    } else {
-        Solid::Difference(Box::new(with_kept), removed)
     }
 }

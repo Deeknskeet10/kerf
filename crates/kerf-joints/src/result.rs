@@ -8,8 +8,8 @@
 //! never moves a part and never changes a stored size. Past a face of a
 //! part it may add wood, the part's growth there, and say what it keeps in
 //! that space; inside the part's stored box it may remove wood. A part's
-//! finished shape is its stored box with everything its joints keep, less
-//! everything they remove.
+//! finished shape is its stored box less everything its joints remove,
+//! with everything they keep joined on after.
 //!
 //! Every solid here is in the own frame of the part it belongs to
 //! (`docs/adr/0001-frames-and-the-grid.md`), on the nanometre grid.
