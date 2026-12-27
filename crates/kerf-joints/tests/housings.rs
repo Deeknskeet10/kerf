@@ -43,7 +43,7 @@ use kerf_core::{Document, Face, Length, PartId, Point3, Setting, Sizing, Stock, 
 use kerf_geom::{Cuboid, Solid, Volume, box_volume, measure, part_blank};
 use kerf_joints::made_up::{self, STANDING, inches_64, lying, part, part_at, plus, put_at, stock};
 use kerf_joints::{
-    Dado, Deed, Derived, JointKind, JointState, Level, Rabbet, Registry, Step, derive,
+    Dado, Deed, Derived, Groove, JointKind, JointState, Level, Rabbet, Registry, Step, derive,
 };
 
 const MEETS: PartId = PartId::new(1);
@@ -288,5 +288,80 @@ fn a_deep_dado_is_warned_about() {
         joint.findings[0].says.show(&document),
         "The dado is 1/2\" deep in Side, which is 3/4\" thick there. A dado deeper than half \
          the part it is cut in weakens that part."
+    );
+}
+
+/// A third of the rail's 1 1/2 in is 1/2 in. The panel's left face grows
+/// 1/2 in, which makes it 12 in wide, its stock's width. In the rail's
+/// frame the groove runs across x from 1 1/2 - 1 3/4 = -1/4 in to
+/// 2 - 1 3/4 = 1/4 in; along y from 3/4 - 1/2 =
+/// 1/4 in to the front face and 1/64 in past it; along z out through both
+/// ends. The rail loses 1/2 x 1/2 x 24 = 6 in3. In the panel's frame its
+/// left face is at -(11 1/2 in / 2) = -146,050,000, and the housed edge
+/// runs from there 1/2 in further, across its whole thickness and length.
+#[test]
+fn a_panel_takes_a_groove_a_third_of_the_rail_deep() {
+    let document = panel(&Groove, 96);
+    let derived = worked(&document);
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits);
+    assert_eq!(
+        joint.values.as_ref().unwrap().length("depth"),
+        Some(inches_64(32))
+    );
+    let board = &derived.parts[&MEETS];
+    assert_eq!(board.growth, [(Face::Left, inches_64(32))]);
+    assert_eq!(board.blank.width, inches_64(768));
+    assert_eq!(board.features[0].piece.label, "housed edge");
+    assert_eq!(
+        board.features[0].piece.solid,
+        cuboid(
+            [-146_050_000 - 12_700_000, -6_350_000, 0],
+            [-146_050_000, 6_350_000, 609_600_000]
+        )
+    );
+    let rail = &derived.parts[&RECEIVES];
+    assert_eq!(rail.features[0].piece.label, "groove");
+    assert_eq!(
+        rail.features[0].piece.solid,
+        cuboid(
+            [-6_350_000, 6_350_000, -396_875],
+            [6_350_000, 19_050_000 + 396_875, 609_600_000 + 396_875]
+        )
+    );
+    assert_eq!(removed(&derived, RECEIVES), 6 * CUBIC_INCH);
+    assert!(removed_on_the_mesh(&derived, RECEIVES).equals(Volume::from_mm3(6.0 * 16_387.064)));
+}
+
+/// Each of the three takes only its own housing, and names the one that
+/// fits.
+#[test]
+fn each_housing_names_the_one_the_parts_want() {
+    let says = |_kind: &dyn JointKind, document: &Document| {
+        let derived = worked(document);
+        match &derived.joints[&document.joints()[0].id].state {
+            JointState::DoesNotFit(why) => why.show(document),
+            JointState::Fits => "fits".to_owned(),
+        }
+    };
+    let across = shelf(&Groove, 1536, Vec::new());
+    assert_eq!(
+        says(&Groove, &across),
+        "This housing runs across the grain of Side, away from its ends: that is a dado."
+    );
+    let along = panel(&Dado, 96);
+    assert_eq!(
+        says(&Dado, &along),
+        "This housing runs along the grain of Rail, away from its sides: that is a groove."
+    );
+    let at_end = shelf(&Dado, 2304, Vec::new());
+    assert_eq!(
+        says(&Dado, &at_end),
+        "This housing is open at the end of Side: that is a rabbet."
+    );
+    let at_side = panel(&Groove, 192);
+    assert_eq!(
+        says(&Groove, &at_side),
+        "This housing is open along the side of Rail: that is a rabbet."
     );
 }

@@ -11,6 +11,7 @@
 
 mod butt;
 mod dado;
+mod groove;
 mod housing;
 mod mortise_and_tenon;
 mod rabbet;
@@ -20,6 +21,7 @@ mod rabbet;
 pub mod named {
     pub use super::butt::Butt;
     pub use super::dado::Dado;
+    pub use super::groove::Groove;
     pub use super::mortise_and_tenon::MortiseAndTenon;
     pub use super::rabbet::Rabbet;
 }
