@@ -354,9 +354,17 @@
         # given before `--`, prints what it said, and holds the run against
         # the rule above. The app's arguments must ask for 30 frames.
         #
+        # If `kerfOpens` is set, the app was given a project file, and it
+        # must say so in a first line, "kerf: opened $kerfOpens", before the
+        # line about its frames. Without it the app says the one line.
+        #
         #   runApp <label> VARIABLE=value... -- <arguments of kerf>...
         runApp() {
           local label="$1" status=0 started milliseconds lines frames phrase
+          local opened="''${kerfOpens:-}" expected=1
+          if [ -n "$opened" ]; then
+            expected=2
+          fi
           local -a environment=()
           shift
           while [ "$1" != "--" ]; do
@@ -387,15 +395,19 @@
             exit 1
           fi
           lines="$(grep -c "" "$label.out" || true)"
-          if [ "$lines" -ne 1 ]; then
-            echo "error: $label: standard output must be exactly one line, and it has $lines" >&2
+          if [ "$lines" -ne "$expected" ]; then
+            echo "error: $label: standard output must be exactly $expected line(s), and it has $lines" >&2
+            exit 1
+          fi
+          if [ -n "$opened" ] && [ "$(head -n 1 "$label.out")" != "kerf: opened $opened" ]; then
+            echo "error: $label: the first line on standard output is not \"kerf: opened $opened\"" >&2
             exit 1
           fi
           if ! grep -q -x -E 'kerf: showed [0-9]+ frames, drawn by .+' "$label.out"; then
             echo "error: $label: the line on standard output is not \"kerf: showed <M> frames, drawn by <adapter>\"" >&2
             exit 1
           fi
-          frames="$(sed -E 's/^kerf: showed ([0-9]+) frames, .*$/\1/' "$label.out")"
+          frames="$(tail -n 1 "$label.out" | sed -E 's/^kerf: showed ([0-9]+) frames, .*$/\1/')"
           if [ "$frames" -lt 30 ]; then
             echo "error: $label: the app showed $frames frames, and 30 are required" >&2
             exit 1
@@ -434,6 +446,38 @@
             exit 1
           fi
           echo "--- $label: wrote $out/before.png and $out/after.png, and they differ"
+        }
+      '';
+
+      # A shell function for the two start checks: the packaged app opens the
+      # sample project that ships beside it. The app must say that it opened
+      # the file and how many parts it holds, which is counted here from the
+      # file itself. Its picture of its own window is kept as `sample.png`,
+      # and must not be the picture of the empty project, `before.png`.
+      #
+      #   runAppOnSample <label> VARIABLE=value...
+      startSample = ''
+        runAppOnSample() {
+          local label="$1" sample="${kerf}/share/kerf/samples/workbench.kerf" parts
+          shift
+          parts="$(grep -c -x -F '[[part]]' "$sample" || true)"
+          if [ "$parts" -lt 1 ]; then
+            echo "error: $label: $sample holds no part" >&2
+            exit 1
+          fi
+          kerfOpens="workbench.kerf, $parts parts"
+          runApp "$label" "$@" -- "$sample" --exit-after-frames 30 \
+            --picture-before "$out/sample.png"
+          unset kerfOpens
+          if [ "$(head -c 8 "$out/sample.png" | od -An -v -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
+            echo "error: $label: sample.png is missing or is not a PNG" >&2
+            exit 1
+          fi
+          if cmp -s "$out/before.png" "$out/sample.png"; then
+            echo "error: $label: the picture of the sample is the picture of the empty project, byte for byte" >&2
+            exit 1
+          fi
+          echo "--- $label: opened $parts parts and wrote $out/sample.png, which is not the empty project's picture"
         }
       '';
 
@@ -886,12 +930,15 @@
           tools = [ pkgs.xvfb ];
           script = ''
             ${startApp}
+            ${startSample}
             startX11
             runApp start DISPLAY="$display" VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" \
               -- --exit-after-frames 30
             runAppForPictures pictures DISPLAY="$display" VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD"
+            runAppOnSample sample DISPLAY="$display" VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD"
             stopX11
             cp start.out "$out/said.txt"
+            cp sample.out "$out/said-sample.txt"
           '';
         };
 
@@ -908,13 +955,17 @@
           tools = [ pkgs.cage ];
           script = ''
             ${startApp}
+            ${startSample}
             startWayland
             runApp start WAYLAND_DISPLAY="$waylandDisplay" XDG_RUNTIME_DIR="$waylandRuntime" \
               VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" -- --exit-after-frames 30
             runAppForPictures pictures WAYLAND_DISPLAY="$waylandDisplay" \
               XDG_RUNTIME_DIR="$waylandRuntime" VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD"
+            runAppOnSample sample WAYLAND_DISPLAY="$waylandDisplay" \
+              XDG_RUNTIME_DIR="$waylandRuntime" VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD"
             stopWayland
             cp start.out "$out/said.txt"
+            cp sample.out "$out/said-sample.txt"
           '';
         };
 
