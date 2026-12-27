@@ -24,6 +24,7 @@
 mod demo;
 mod error;
 mod files;
+mod joint_shot;
 mod shot;
 mod step;
 mod time;
@@ -40,6 +41,7 @@ use kerf_geom::RigidMm;
 
 use crate::demo::{Jointed, blank, second_leg_placement};
 use crate::error::CliError;
+use crate::joint_shot::Failure;
 use crate::step::Piece;
 
 /// Kerf without a window: pictures, checks and exports from the command
@@ -127,6 +129,25 @@ enum Command {
         #[arg(long, value_name = "JSON")]
         expect: Option<PathBuf>,
     },
+    /// Draw one of a kind of joint's own made-up cases, together or pulled
+    /// apart, and save the picture as a PNG.
+    ///
+    /// The kinds are named as a project file names them, such as
+    /// "mortise-and-tenon". The two parts are drawn in a pale and a dark
+    /// wood. The picture is 1280 x 720 pixels.
+    JointShot {
+        /// The kind of joint.
+        kind: String,
+        /// The PNG file to write.
+        out: PathBuf,
+        /// Which of the kind's cases, counted from 1 [default: 1].
+        #[arg(long, value_name = "N", default_value_t = 1)]
+        case: usize,
+        /// Pull the parts apart: each step of the joint's way apart goes
+        /// its own travel and then this far beyond it.
+        #[arg(long, value_name = "LENGTH", value_parser = length, allow_hyphen_values = true)]
+        apart: Option<Length>,
+    },
 }
 
 /// A length as the user typed it, read by the one parser Kerf has.
@@ -155,14 +176,14 @@ impl Done {
     }
 }
 
-fn run(command: Command) -> Result<Done, CliError> {
-    match command {
-        Command::Shot { project: None, out } => shot::shot(&out).map(Done::line),
+fn run(command: Command) -> Result<Done, Failure> {
+    Ok(match command {
+        Command::Shot { project: None, out } => shot::shot(&out).map(Done::line)?,
         Command::Shot {
             project: Some(project),
             out,
-        } => shot::shot_project(&project, &out).map(Done::line),
-        Command::Validate { project, strict } => validate::validate(&project, strict),
+        } => shot::shot_project(&project, &out).map(Done::line)?,
+        Command::Validate { project, strict } => validate::validate(&project, strict)?,
         Command::DemoStep {
             out,
             length,
@@ -185,7 +206,7 @@ fn run(command: Command) -> Result<Done, CliError> {
                 placement: RigidMm::IDENTITY,
                 faces: sizes.faces(),
             };
-            step::export(&out, expect.as_deref(), &[piece]).map(Done::line)
+            step::export(&out, expect.as_deref(), &[piece]).map(Done::line)?
         }
         Command::DemoLegs { out, expect } => {
             let leg = blank(demo_part::LENGTH)?;
@@ -206,9 +227,15 @@ fn run(command: Command) -> Result<Done, CliError> {
                     faces: Some(6),
                 },
             ];
-            step::export(&out, expect.as_deref(), &pieces).map(Done::line)
+            step::export(&out, expect.as_deref(), &pieces).map(Done::line)?
         }
-    }
+        Command::JointShot {
+            kind,
+            out,
+            case,
+            apart,
+        } => Done::line(joint_shot::joint_shot(&kind, &out, case, apart)?),
+    })
 }
 
 /// `text` on one line: an error from a library may run over several.
