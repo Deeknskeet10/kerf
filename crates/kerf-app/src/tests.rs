@@ -28,6 +28,7 @@
 mod gallery;
 mod keeping;
 mod measure;
+mod sheet;
 mod shell;
 mod start;
 mod tools;

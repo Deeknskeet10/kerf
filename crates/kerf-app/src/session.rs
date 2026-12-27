@@ -690,9 +690,14 @@ impl Session {
     /// other size is the part's own, and one inside the range is what the
     /// piece measures, with nothing ripped or planed.
     ///
+    /// The part stays where the panel says it is
+    /// ([`Session::sized_in_place`]), and the size and the move that keeps
+    /// it there are one step to undo.
+    ///
     /// # Errors
     ///
     /// The document's refusal: a size of nothing, a locked layer.
+    /// [`SessionError::TooFar`] if the part cannot be kept where it is.
     pub fn set_side(&mut self, part: PartId, side: Side, size: Length) -> Result<(), SessionError> {
         let document = self.document();
         let held = document.part(part).ok_or(SessionError::NoSuchPart(part))?;
@@ -704,29 +709,69 @@ impl Session {
         } else {
             Sizing::Own(size)
         };
-        self.run(
-            format!("Set {side}"),
-            Command::SetSizing { part, side, sizing },
-        )?;
+        let command = self.sized_in_place(part, side, sizing)?;
+        self.run(format!("Set {side}"), command)?;
         Ok(())
     }
 
-    /// Puts a side of a part back to the size its stock comes at.
+    /// Puts a side of a part back to the size its stock comes at. The part
+    /// stays where the panel says it is, as in [`Session::set_side`].
     ///
     /// # Errors
     ///
     /// The document's refusal: the stock leaves that side free, or the
-    /// layer is locked.
+    /// layer is locked. [`SessionError::TooFar`] if the part cannot be kept
+    /// where it is.
     pub fn use_stock_size(&mut self, part: PartId, side: Side) -> Result<(), SessionError> {
-        self.run(
-            format!("Use the stock's {side}"),
-            Command::SetSizing {
-                part,
-                side,
-                sizing: Sizing::Stock,
-            },
-        )?;
+        let command = self.sized_in_place(part, side, Sizing::Stock)?;
+        self.run(format!("Use the stock's {side}"), command)?;
         Ok(())
+    }
+
+    /// The change that gives a side of a part another size and leaves the
+    /// part where the panel says it is.
+    ///
+    /// A part is placed by the middle of its bottom end, so a new width or
+    /// thickness on its own grows or shrinks the part about that middle. A
+    /// sheet lying on four legs, given the thickness it was measured at,
+    /// would sink into the legs by half of what it gained. Nobody means
+    /// that by typing a thickness.
+    ///
+    /// The place the panel shows for a part that stands square is the
+    /// lowest corner of its box ([`Session::position_of`]). That corner is
+    /// what stays: the part is moved back by exactly as far as the new size
+    /// alone would have moved the corner, in whole nanometres. A part at a
+    /// free angle has no such box, and keeps its bottom end, which is the
+    /// place the panel shows for it.
+    fn sized_in_place(
+        &self,
+        part: PartId,
+        side: Side,
+        sizing: Sizing,
+    ) -> Result<Command, SessionError> {
+        let resize = Command::SetSizing { part, side, sizing };
+        let before = self.document();
+        let held = before.part(part).ok_or(SessionError::NoSuchPart(part))?;
+        // The model says what size the part then has, or why it may not.
+        let after = self.preview(&resize)?;
+        let corner = |document: &Document| {
+            document
+                .size_of(part)
+                .and_then(|size| extent(size, &held.placement))
+                .map(|found| found.min)
+        };
+        let (Some(was), Some(would_be)) = (corner(before), corner(&after)) else {
+            return Ok(resize);
+        };
+        if was == would_be {
+            return Ok(resize);
+        }
+        let back = was.checked_sub(would_be).ok_or(SessionError::TooFar)?;
+        let placement = held.placement.moved_by(back).ok_or(SessionError::TooFar)?;
+        Ok(Command::All(vec![
+            resize,
+            Command::SetPlacement { part, placement },
+        ]))
     }
 
     /// Moves a part so that its position ([`Session::position_of`]) along
