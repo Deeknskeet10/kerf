@@ -71,6 +71,10 @@ pub enum CliError {
         /// The name asked for.
         name: String,
     },
+    /// The made-up project `timings` builds could not be built: a fault in
+    /// this program, said in the words of whatever refused it.
+    #[error("the made-up project for the timings cannot be built: {0}")]
+    MadeUp(String),
     /// `validate --strict` found something to say about the project. The
     /// warnings themselves are on standard output.
     #[error("{} has {}, and --strict allows none", .file.display(), warnings(*.count))]

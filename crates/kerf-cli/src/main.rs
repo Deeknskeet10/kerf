@@ -28,6 +28,7 @@ mod joint_shot;
 mod shot;
 mod step;
 mod time;
+mod timings;
 mod validate;
 
 use std::io::{self, Write as _};
@@ -159,6 +160,15 @@ enum Command {
         #[arg(long, value_name = "LENGTH", value_parser = length, allow_hyphen_values = true)]
         apart: Option<Length>,
     },
+    /// Time the steps from a document to its finished parts, on a made-up
+    /// project of 200 parts and 300 joints.
+    ///
+    /// The project is 25 ladders of two posts and six rails, each rail
+    /// joined to both posts, in made-up stock. Says in one line how long
+    /// working the project out, meshing its parts and checking them for
+    /// clashes took. It reports and never fails on a time; run it from a
+    /// release build for figures worth comparing.
+    Timings,
 }
 
 /// A length as the user typed it, read by the one parser Kerf has.
@@ -258,6 +268,7 @@ fn run(command: Command) -> Result<Done, Failure> {
             case,
             apart,
         } => Done::line(joint_shot::joint_shot(&kind, &out, case, apart)?),
+        Command::Timings => Done::line(timings::timings()?),
     })
 }
 
