@@ -605,7 +605,9 @@ fn help_and_version_are_answers_and_not_mistakes() {
     // out. `validate` takes the project and may be made strict. The program's
     // own name is left out of what is looked for: on Windows it ends in .exe.
     let shot = done("shot --help", &kerf_cli(&[word("shot"), word("--help")]));
-    assert!(shot.contains(" shot [PROJECT] <OUT>"), "{shot}");
+    // `--hide` and `--ghost` came with joints, and clap lists them as
+    // `[OPTIONS]` before the arguments.
+    assert!(shot.contains(" shot [OPTIONS] [PROJECT] <OUT>"), "{shot}");
     let validate = done(
         "validate --help",
         &kerf_cli(&[word("validate"), word("--help")]),
@@ -765,6 +767,125 @@ fn shot_draws_a_project_and_an_empty_one_is_the_ground_alone() {
             "hidden.kerf",
             "hidden.png"
         ]
+    );
+}
+
+/// A project with a joint is drawn with its parts cut. The first case of
+/// each kind in the registry is drawn with no part marked, and the first
+/// refusal with both its parts marked, which the line counts. The two
+/// pictures differ: the marked parts wear the mark.
+#[test]
+fn shot_draws_joints_and_marks_the_parts_of_one_that_does_not_fit() {
+    let scratch = Scratch::new("shot-joints");
+    let registry = kerf_joints::Registry::builtin();
+    for kind in registry.kinds() {
+        let fits = saved(
+            &scratch,
+            &format!("{}-fits.kerf", kind.key()),
+            &kind.cases()[0].document,
+        );
+        let refused = saved(
+            &scratch,
+            &format!("{}-refused.kerf", kind.key()),
+            &kind.refusals()[0].case.document,
+        );
+        let shot = |project: &Path| {
+            let out = project.with_extension("png");
+            let printed = done(
+                kind.key(),
+                &kerf_cli(&[word("shot"), word(project), word(&out)]),
+            );
+            (printed, picture(&out))
+        };
+        let (fits_said, _) = shot(&fits);
+        assert!(
+            fits_said.contains(&format!("2 parts of {}, 1280 x 720", fits.display())),
+            "{fits_said}"
+        );
+        let (refused_said, _) = shot(&refused);
+        assert!(
+            refused_said.contains(&format!(
+                "2 parts of {}, 2 of them marked because a joint in each does not fit or its \
+                 shape cannot be worked out, 1280 x 720",
+                refused.display()
+            )),
+            "{refused_said}"
+        );
+    }
+}
+
+/// `--hide` leaves a layer out of the picture and `--ghost` draws the
+/// parts of a name faintly; the file is not changed. A name the project
+/// does not have is refused, and either with no project is refused.
+#[test]
+fn shot_hides_a_layer_and_ghosts_parts_only_in_the_picture() {
+    let scratch = Scratch::new("shot-hide");
+    let mut document = empty_project();
+    stand(&mut document, "Leg", [0, 0, 0]);
+    stand(&mut document, "Rail", [200, 0, 0]);
+    let bench = saved(&scratch, "bench.kerf", &document);
+    let before = fs::read(&bench).unwrap();
+    let out = scratch.file("bench.png");
+
+    let printed = done(
+        "hide",
+        &kerf_cli(&[
+            word("shot"),
+            word(&bench),
+            word(&out),
+            word("--hide"),
+            word("Frame"),
+        ]),
+    );
+    assert!(
+        printed.contains(&format!(
+            "the ground alone, because every part of {} is in a hidden layer",
+            bench.display()
+        )),
+        "{printed}"
+    );
+    let printed = done(
+        "ghost",
+        &kerf_cli(&[
+            word("shot"),
+            word(&bench),
+            word(&out),
+            word("--ghost"),
+            word("Leg"),
+        ]),
+    );
+    assert!(printed.contains("2 parts of"), "{printed}");
+    assert_eq!(fs::read(&bench).unwrap(), before, "the project was changed");
+
+    failed_with(
+        "no such layer",
+        &kerf_cli(&[
+            word("shot"),
+            word(&bench),
+            word(&out),
+            word("--hide"),
+            word("Top"),
+        ]),
+        1,
+        "has no layer named \"Top\"",
+    );
+    failed_with(
+        "no such part",
+        &kerf_cli(&[
+            word("shot"),
+            word(&bench),
+            word(&out),
+            word("--ghost"),
+            word("Apron"),
+        ]),
+        1,
+        "has no part named \"Apron\"",
+    );
+    failed_with(
+        "no project",
+        &kerf_cli(&[word("shot"), word(&out), word("--hide"), word("Top")]),
+        1,
+        "--hide and --ghost need a project to draw",
     );
 }
 

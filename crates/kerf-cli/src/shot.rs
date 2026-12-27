@@ -11,13 +11,21 @@
 //! not change. A project goes through `kerf_render::SceneBuilder`, the one
 //! place a document becomes a scene, so the picture shows the project the
 //! way the app's view does.
+//!
+//! A project's parts are drawn as they will be cut: the project is worked
+//! out by `kerf_joints::derive`, each part's finished solid is meshed by the
+//! default kernel in line (`kerf_geom::Meshes::mesh`), and the meshes are
+//! handed to the scene builder (`docs/adr/0013-what-a-joint-does-to-a-part.md`,
+//! "Who works it out"). A part whose joint does not fit wears the trouble
+//! mark, and the line that is printed counts them.
 
 use std::path::Path;
 
-use kerf_core::{Length, Point3, demo};
-use kerf_geom::RigidMm;
+use kerf_core::{Document, Length, Point3, Visibility, demo};
+use kerf_geom::{Meshes, RigidMm};
+use kerf_joints::{Registry, derive};
 use kerf_render::{
-    Camera, Ground, Image, ImageSize, SceneBuilder, Showing, render_offscreen,
+    Camera, Ground, Image, ImageSize, SceneBuilder, Shapes, Showing, render_offscreen,
     render_scene_offscreen,
 };
 
@@ -62,14 +70,26 @@ pub fn shot(out: &Path) -> Result<String, CliError> {
     ))
 }
 
+/// What a picture of a project leaves out or draws faintly, for that
+/// picture only. The file is not changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Leave {
+    /// The names of layers to hide.
+    pub hide: Vec<String>,
+    /// The names of parts to draw as ghosts: every part of each name.
+    pub ghost: Vec<String>,
+}
+
 /// Draws the project file `project` and writes the picture to `out` as a
-/// PNG. Returns a line that says what was written, how much of the project
+/// PNG, with the layers and parts `leave` names hidden or ghosted. Returns a line that says what was written, how much of the project
 /// is in it and which adapter drew it.
 ///
 /// The picture is the project as the app shows it when it is opened, with
 /// nothing selected: every part in the colour of its species with its edges
-/// drawn, the parts of a ghosted layer faint, the parts of a hidden layer
-/// left out, and the ground grid under them. The view is the home view of
+/// drawn and its joints cut, the parts of a ghosted layer faint, the parts
+/// of a hidden layer left out, and the ground grid under them. A part with a
+/// joint that does not fit, or whose shape the kernel cannot work out,
+/// wears the trouble mark. The view is the home view of
 /// the box round everything that is drawn, so the whole project is in the
 /// picture.
 ///
@@ -83,19 +103,58 @@ pub fn shot(out: &Path) -> Result<String, CliError> {
 /// Returns an error that names the file if `out` cannot be written or is a
 /// project itself, or if `project` cannot be opened or drawn; and an error
 /// if the picture cannot be drawn or encoded.
-pub fn shot_project(project: &Path, out: &Path) -> Result<String, CliError> {
+pub fn shot_project(project: &Path, out: &Path, leave: &Leave) -> Result<String, CliError> {
     files::check_picture_target(out)?;
-    let document = kerf_io::load(project)?;
+    let mut document = kerf_io::load(project)?;
     // Both folders are there by now: the project was read from one, and the
     // picture's passed the check.
     if files::same_place(project, out)? {
         return Err(CliError::OverTheProject(out.to_owned()));
     }
 
+    // The joints are worked out before any layer is hidden: hiding is for
+    // the picture and changes no part's shape.
+    let shapes = shapes(&document);
+    for name in &leave.hide {
+        let Some(layer) = document.layers().iter().find(|layer| &layer.name == name) else {
+            return Err(CliError::NoSuchLayer {
+                file: project.to_owned(),
+                name: name.clone(),
+            });
+        };
+        let command = kerf_core::Command::SetVisibility {
+            layer: layer.id,
+            visibility: Visibility::Hidden,
+        };
+        // Setting a layer's visibility is refused by no rule of a document;
+        // the document is the picture's own copy and is not saved.
+        document.apply(command).map_err(|_| CliError::NoSuchLayer {
+            file: project.to_owned(),
+            name: name.clone(),
+        })?;
+    }
+    let mut showing = Showing::default();
+    for name in &leave.ghost {
+        let named: Vec<_> = document
+            .parts()
+            .iter()
+            .filter(|part| &part.name == name)
+            .map(|part| part.id)
+            .collect();
+        if named.is_empty() {
+            return Err(CliError::NoSuchPart {
+                file: project.to_owned(),
+                name: name.clone(),
+            });
+        }
+        showing.ghosted.extend(named);
+    }
+
     let scene = SceneBuilder::new()
-        .build(
+        .build_with_shapes(
             &document,
-            &Showing::default(),
+            &showing,
+            &shapes,
             Some(Ground::for_units(document.units())),
         )
         .map_err(|source| CliError::NoShape {
@@ -106,14 +165,60 @@ pub fn shot_project(project: &Path, out: &Path) -> Result<String, CliError> {
     let rendered = render_scene_offscreen(&scene, &Camera::home(lowest, highest), SIZE)?;
 
     kerf_io::write_in_one_step(out, &png(&rendered.image)?)?;
+    let marked = scene.items.iter().filter(|item| item.troubled).count();
     Ok(format!(
-        "wrote {}: {}, {} x {}, drawn by {}",
+        "wrote {}: {}{}, {} x {}, drawn by {}",
         out.display(),
         drawn(project, scene.items.len(), document.parts().len()),
+        troubled(marked),
         SIZE.width,
         SIZE.height,
         rendered.adapter
     ))
+}
+
+/// The shape of every part of `document`, worked out as the app works it
+/// out: the project by `kerf_joints::derive`, then each part's finished
+/// solid meshed by the default kernel, equal solids once.
+///
+/// A part is troubled when one of its joints does not fit, so that the
+/// shape drawn is missing what that joint would cut; or when its solid has
+/// no mesh, and it is then handed none and drawn as its stored box. Either
+/// way it wears the trouble mark. A part that `derive` could not work out
+/// at all is handed nothing and drawn as its box.
+fn shapes(document: &Document) -> Shapes {
+    let derived = derive(document, &Registry::builtin());
+    let mut meshes = Meshes::new();
+    let mut shapes = Shapes::default();
+    for (part, shaped) in &derived.parts {
+        if shaped.unsure {
+            shapes.troubled.insert(*part);
+        }
+        match meshes.mesh(&shaped.solid) {
+            Ok(mesh) => {
+                shapes.meshes.insert(*part, mesh);
+            }
+            Err(_) => {
+                shapes.troubled.insert(*part);
+            }
+        }
+    }
+    shapes
+}
+
+/// What the line says of the parts drawn with the trouble mark: nothing
+/// when there are none.
+fn troubled(marked: usize) -> String {
+    match marked {
+        0 => String::new(),
+        1 => ", 1 of them marked because a joint in it does not fit or its shape cannot be \
+               worked out"
+            .to_owned(),
+        _ => format!(
+            ", {marked} of them marked because a joint in each does not fit or its shape cannot \
+             be worked out"
+        ),
+    }
 }
 
 /// `length` in floating-point millimetres, for the renderer. `kerf-geom`
@@ -221,6 +326,65 @@ mod tests {
         assert_eq!(
             empty_view(),
             ([-1000.0, -1000.0, 0.0], [1000.0, 1000.0, 0.0])
+        );
+    }
+
+    /// Every case of every kind in the registry: each part is handed the
+    /// mesh of its finished solid, as the kernel makes it, and none is
+    /// troubled.
+    #[test]
+    fn each_part_of_a_joint_that_fits_is_handed_its_finished_shape() {
+        let registry = Registry::builtin();
+        for kind in registry.kinds() {
+            for case in kind.cases() {
+                let document = &case.document;
+                let shapes = shapes(document);
+                assert!(shapes.troubled.is_empty(), "{}", case.name);
+                assert_eq!(shapes.meshes.len(), document.parts().len(), "{}", case.name);
+                let derived = derive(document, &registry);
+                for (part, mesh) in &shapes.meshes {
+                    let solid = &derived.parts[part].solid;
+                    assert_eq!(
+                        **mesh,
+                        kerf_geom::solid_mesh(solid).unwrap(),
+                        "{}",
+                        case.name
+                    );
+                }
+            }
+        }
+    }
+
+    /// Every refusal of every kind: both parts of a joint that does not fit
+    /// are troubled, and each is still handed a mesh, of its solid with
+    /// nothing cut, so that it is drawn where it stands.
+    #[test]
+    fn both_parts_of_a_joint_that_does_not_fit_are_troubled() {
+        let registry = Registry::builtin();
+        for kind in registry.kinds() {
+            for refusal in kind.refusals() {
+                let document = &refusal.case.document;
+                let shapes = shapes(document);
+                let all: std::collections::BTreeSet<_> =
+                    document.parts().iter().map(|part| part.id).collect();
+                assert_eq!(shapes.troubled, all, "{}", refusal.case.name);
+                assert_eq!(shapes.meshes.len(), all.len(), "{}", refusal.case.name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_line_says_how_many_parts_wear_the_trouble_mark() {
+        assert_eq!(troubled(0), "");
+        assert_eq!(
+            troubled(1),
+            ", 1 of them marked because a joint in it does not fit or its shape cannot be worked \
+             out"
+        );
+        assert_eq!(
+            troubled(2),
+            ", 2 of them marked because a joint in each does not fit or its shape cannot be \
+             worked out"
         );
     }
 

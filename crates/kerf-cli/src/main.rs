@@ -59,10 +59,11 @@ enum Command {
     /// PNG.
     ///
     /// With a project, the picture shows it as the app does when it opens:
-    /// every part in the colour of its wood on the ground grid, the parts of
-    /// a ghosted layer faintly and the parts of a hidden layer not at all,
-    /// with everything that is drawn in view. A project with nothing to draw
-    /// gives the grid alone.
+    /// every part in the colour of its wood on the ground grid, cut as its
+    /// joints cut it, the parts of a ghosted layer faintly and the parts of
+    /// a hidden layer not at all, with everything that is drawn in view. A
+    /// part with a joint that does not fit is marked. A project with nothing
+    /// to draw gives the grid alone.
     ///
     /// Without a project, the picture shows the built-in demo part alone.
     ///
@@ -74,6 +75,14 @@ enum Command {
         project: Option<PathBuf>,
         /// The PNG file to write.
         out: PathBuf,
+        /// Leave out the layer of this name, in this picture only: the file
+        /// is not changed. May be given more than once.
+        #[arg(long, value_name = "LAYER")]
+        hide: Vec<String>,
+        /// Draw every part of this name faintly, so that what is inside it
+        /// shows, in this picture only. May be given more than once.
+        #[arg(long, value_name = "PART")]
+        ghost: Vec<String>,
     },
     /// Open a project and say what it holds and what to look at before
     /// cutting.
@@ -178,11 +187,23 @@ impl Done {
 
 fn run(command: Command) -> Result<Done, Failure> {
     Ok(match command {
-        Command::Shot { project: None, out } => shot::shot(&out).map(Done::line)?,
+        Command::Shot {
+            project: None,
+            out,
+            hide,
+            ghost,
+        } => {
+            if !hide.is_empty() || !ghost.is_empty() {
+                return Err(CliError::NothingToHide.into());
+            }
+            shot::shot(&out).map(Done::line)?
+        }
         Command::Shot {
             project: Some(project),
             out,
-        } => shot::shot_project(&project, &out).map(Done::line)?,
+            hide,
+            ghost,
+        } => shot::shot_project(&project, &out, &shot::Leave { hide, ghost }).map(Done::line)?,
         Command::Validate { project, strict } => validate::validate(&project, strict)?,
         Command::DemoStep {
             out,
@@ -366,17 +387,40 @@ mod tests {
         let parsed = |arguments: &[&str]| Cli::try_parse_from(arguments).map(|cli| cli.command);
         assert!(matches!(
             parsed(&["kerf-cli", "shot", "out.png"]),
-            Ok(Command::Shot { project: None, out }) if out == Path::new("out.png")
+            Ok(Command::Shot { project: None, out, .. }) if out == Path::new("out.png")
         ));
         assert!(matches!(
             parsed(&["kerf-cli", "shot", "bench.kerf", "out.png"]),
-            Ok(Command::Shot { project: Some(project), out })
+            Ok(Command::Shot { project: Some(project), out, .. })
                 if project == Path::new("bench.kerf") && out == Path::new("out.png")
         ));
         let mistake =
             parsed(&["kerf-cli", "shot", "bench.kerf", "out.png", "more.png"]).unwrap_err();
         let said = what_is_wrong(&mistake.render().to_string());
         assert!(said.contains("more.png"), "{said}");
+    }
+
+    /// `--hide` and `--ghost` may each be given several times, anywhere.
+    #[test]
+    fn shot_may_hide_layers_and_ghost_parts() {
+        let parsed = Cli::try_parse_from([
+            "kerf-cli",
+            "shot",
+            "--hide",
+            "Top",
+            "bench.kerf",
+            "out.png",
+            "--ghost",
+            "Leg",
+            "--hide",
+            "Base",
+        ])
+        .map(|cli| cli.command);
+        assert!(matches!(
+            parsed,
+            Ok(Command::Shot { project: Some(_), hide, ghost, .. })
+                if hide == ["Top", "Base"] && ghost == ["Leg"]
+        ));
     }
 
     /// `validate` takes the project, and `--strict` before it or after.

@@ -51,6 +51,26 @@ pub enum CliError {
         /// The part, and why it has no shape.
         source: kerf_render::NoShape,
     },
+    /// `shot --hide` or `--ghost` with no project: the demo part has no
+    /// layers and no parts to leave out.
+    #[error("--hide and --ghost need a project to draw; the demo part has no layers or parts")]
+    NothingToHide,
+    /// `shot --hide` names a layer the project does not have.
+    #[error("{} has no layer named {name:?}", .file.display())]
+    NoSuchLayer {
+        /// The project.
+        file: PathBuf,
+        /// The name asked for.
+        name: String,
+    },
+    /// `shot --ghost` names a part the project does not have.
+    #[error("{} has no part named {name:?}", .file.display())]
+    NoSuchPart {
+        /// The project.
+        file: PathBuf,
+        /// The name asked for.
+        name: String,
+    },
     /// `validate --strict` found something to say about the project. The
     /// warnings themselves are on standard output.
     #[error("{} has {}, and --strict allows none", .file.display(), warnings(*.count))]
