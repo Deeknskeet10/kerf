@@ -211,6 +211,7 @@ impl SceneBuilder {
                 ],
                 look: if ghost { Look::Ghost } else { Look::Solid },
                 mark,
+                troubled: false,
                 pickable: !ghost,
             });
         }

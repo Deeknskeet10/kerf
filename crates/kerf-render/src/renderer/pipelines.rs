@@ -43,7 +43,9 @@ pub(crate) struct Record {
     colour: [f32; 4],
     /// For lines: the width in pixels, how many pixels nearer the eye than
     /// it lies the line is drawn, and 1 if an edge whose faces both turn
-    /// away from the eye is left out.
+    /// away from the eye is left out. For stripes across faces: the width
+    /// and the nudge likewise, and in the fourth place how many pixels it
+    /// is from one stripe to the next along a row of the picture.
     line: [f32; 4],
 }
 
@@ -98,6 +100,15 @@ impl Record {
         self.line[2] = 1.0;
         self
     }
+
+    /// For slanting stripes across faces, each drawn with one stroke as a
+    /// line is, and `every_px` pixels from one to the next along a row of
+    /// the picture.
+    pub(crate) fn stripes(rows: [[f32; 4]; 3], stroke: &Stroke, every_px: f64) -> Self {
+        let mut record = Self::lines(rows, stroke);
+        record.line[3] = every_px as f32;
+        record
+    }
 }
 
 /// A way of drawing: which corners, and how they meet what is already in
@@ -110,6 +121,10 @@ pub(crate) enum Way {
     /// is drawn after them and lies behind, so a ghost's far edges do not
     /// show through its near faces.
     GhostFaces,
+    /// Slanting stripes over faces that are already drawn, from the faces'
+    /// own corners. They are hidden by what is in front of them and hide
+    /// nothing. See `stripes.wgsl`.
+    Stripes,
     /// Lines that are hidden by what is in front of them and hide what is
     /// drawn after them and lies behind.
     Edges,
@@ -138,6 +153,7 @@ const MIXED: wgpu::BlendState = wgpu::BlendState {
 pub(super) struct Pipelines {
     faces: wgpu::RenderPipeline,
     ghost_faces: wgpu::RenderPipeline,
+    stripes: wgpu::RenderPipeline,
     edges: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     lines_over: wgpu::RenderPipeline,
@@ -156,6 +172,20 @@ impl Pipelines {
                     include_str!("../view.wgsl"),
                     include_str!("../solids.wgsl"),
                     include_str!("../lines.wgsl"),
+                )
+                .into(),
+            ),
+        });
+        // The trouble mark's stripes have a module to themselves. The one
+        // above is the text it was before there was such a mark, so what it
+        // draws, the plain picture of one part among it, is what it drew.
+        let stripes_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("kerf stripes shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("../srgb.wgsl"),
+                    include_str!("../view.wgsl"),
+                    include_str!("../stripes.wgsl"),
                 )
                 .into(),
             ),
@@ -195,10 +225,18 @@ impl Pipelines {
             immediate_size: 0,
         });
 
-        let build = |way| pipeline(device, &layout, &shader, setup, way);
+        let build = |way| {
+            let shader = if way == Way::Stripes {
+                &stripes_shader
+            } else {
+                &shader
+            };
+            pipeline(device, &layout, shader, setup, way)
+        };
         Self {
             faces: build(Way::Faces),
             ghost_faces: build(Way::GhostFaces),
+            stripes: build(Way::Stripes),
             edges: build(Way::Edges),
             lines: build(Way::Lines),
             lines_over: build(Way::LinesOver),
@@ -211,6 +249,7 @@ impl Pipelines {
         match way {
             Way::Faces => &self.faces,
             Way::GhostFaces => &self.ghost_faces,
+            Way::Stripes => &self.stripes,
             Way::Edges => &self.edges,
             Way::Lines => &self.lines,
             Way::LinesOver => &self.lines_over,
@@ -226,7 +265,7 @@ fn pipeline(
     setup: PassSetup,
     way: Way,
 ) -> wgpu::RenderPipeline {
-    let of_faces = matches!(way, Way::Faces | Way::GhostFaces);
+    let of_faces = matches!(way, Way::Faces | Way::GhostFaces | Way::Stripes);
     // Corner::position, then Corner::normal.
     let face_corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
     // LineCorner::at, LineCorner::toward and LineCorner::side, then the two
@@ -261,23 +300,27 @@ fn pipeline(
 
     // Depth is cleared to 1, the farthest, and the nearest wins. A line
     // that lies on a face is at the face's own depth or a little nearer, so
-    // for a line an equal depth passes too.
+    // for a line an equal depth passes too. So it does for stripes, which
+    // lie on the faces they are drawn from.
     let (depth_write, depth_compare) = match way {
         Way::Faces | Way::GhostFaces => (true, wgpu::CompareFunction::Less),
         Way::Edges => (true, wgpu::CompareFunction::LessEqual),
-        Way::Lines => (false, wgpu::CompareFunction::LessEqual),
+        Way::Stripes | Way::Lines => (false, wgpu::CompareFunction::LessEqual),
         Way::LinesOver => (false, wgpu::CompareFunction::Always),
     };
-    let (vertex, lit, shown) = if of_faces {
-        ("solid_vertex", "solid_fragment", "solid_fragment_shown")
-    } else {
-        ("line_vertex", "line_fragment", "line_fragment_shown")
+    let (vertex, lit, shown) = match way {
+        Way::Faces | Way::GhostFaces => ("solid_vertex", "solid_fragment", "solid_fragment_shown"),
+        Way::Stripes => ("stripe_vertex", "stripe_fragment", "stripe_fragment_shown"),
+        Way::Edges | Way::Lines | Way::LinesOver => {
+            ("line_vertex", "line_fragment", "line_fragment_shown")
+        }
     };
 
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(match way {
             Way::Faces => "kerf faces pipeline",
             Way::GhostFaces => "kerf ghost faces pipeline",
+            Way::Stripes => "kerf stripes pipeline",
             Way::Edges => "kerf edges pipeline",
             Way::Lines => "kerf lines pipeline",
             Way::LinesOver => "kerf lines over everything pipeline",
@@ -408,5 +451,22 @@ mod tests {
 
         let record = Record::faces(STAYS, [0.25, 0.5, 0.75], 1.0);
         assert_eq!(record.colour, [0.25, 0.5, 0.75, 1.0]);
+    }
+
+    /// A record for stripes is a line's record with the spacing in the
+    /// fourth place, which a line leaves at zero.
+    #[test]
+    fn a_record_for_stripes_carries_their_spacing() {
+        let stroke = Stroke {
+            colour: [255, 255, 0],
+            cover: 0.75,
+            width_px: 3.0,
+            nearer_px: 1.0,
+        };
+        let record = Record::stripes(STAYS, &stroke, 20.0);
+        assert_eq!(record.colour, [1.0, 1.0, 0.0, 0.75]);
+        assert_eq!(record.line, [3.0, 1.0, 0.0, 20.0]);
+        assert_eq!(record.rows, STAYS);
+        assert_eq!(Record::lines(STAYS, &stroke).line[3], 0.0);
     }
 }

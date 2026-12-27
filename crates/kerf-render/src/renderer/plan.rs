@@ -28,20 +28,27 @@ use crate::style;
 pub(crate) enum Phase {
     /// The faces of solid items, which hide one another by depth.
     Faces,
+    /// The stripes of the trouble mark on solid items: after every solid
+    /// face, so that a part in front hides them as it hides the faces they
+    /// lie on, and before every line, so that edges and marks are drawn
+    /// over them.
+    Stripes,
     /// The grid, after the faces so that it is mixed with whatever it lies
     /// over, and before everything that is drawn on top of it.
     Ground,
     /// The edges of solid items.
     Edges,
     /// Ghosts, faces and then edges, the farthest ghost first, so that a
-    /// nearer ghost is mixed over a farther one.
+    /// nearer ghost is mixed over a farther one. A troubled ghost's stripes
+    /// come between its faces and its edges.
     Ghosts,
     /// A selected item's outline where something is in front of it.
     Behind,
     /// The dark rims of selected items' outlines, all before any bright
     /// line, so that one item's rim never covers another's line.
     Rims,
-    /// The bright lines of marked items.
+    /// The bright lines of marked items, and of troubled ones that have no
+    /// mark.
     Marks,
 }
 
@@ -215,8 +222,8 @@ impl Plan {
         Ok(reach)
     }
 
-    /// Adds the draws of one item: its faces and edges, and the lines of
-    /// its mark.
+    /// Adds the draws of one item: its faces and edges, the stripes of the
+    /// trouble mark if it is troubled, and the lines of its mark.
     fn add_item(
         &mut self,
         item: &Item,
@@ -228,19 +235,41 @@ impl Plan {
         let (faces, edges) = (Source::Faces(key), Source::Edges(key));
         let mut add = |phase, way, source, record| self.add(phase, way, source, record, middle);
         let lines = |stroke| Record::lines(rows, stroke);
+        // The trouble mark: over the item's faces, a dark band and then the
+        // bright stripe down its middle. An untroubled item has neither
+        // draw, so its picture is what it was before there was such a mark.
+        let stripes = |stroke| Record::stripes(rows, stroke, style::TROUBLE_EVERY_PX);
         match item.look {
             Look::Solid => {
                 let solid = Record::faces(rows, colour, 1.0);
                 add(Phase::Faces, Way::Faces, faces, solid)?;
+                if item.troubled {
+                    let (band, stripe) = (&style::TROUBLE_BAND, &style::TROUBLE_STRIPE);
+                    add(Phase::Stripes, Way::Stripes, faces, stripes(band))?;
+                    add(Phase::Stripes, Way::Stripes, faces, stripes(stripe))?;
+                }
                 add(Phase::Edges, Way::Edges, edges, lines(&style::EDGE))?;
             }
             Look::Ghost => {
                 let faint = Record::faces(rows, colour, style::GHOST_COVER);
                 add(Phase::Ghosts, Way::GhostFaces, faces, faint)?;
+                if item.troubled {
+                    let (band, stripe) = (&style::GHOST_TROUBLE_BAND, &style::GHOST_TROUBLE_STRIPE);
+                    add(Phase::Ghosts, Way::Stripes, faces, stripes(band))?;
+                    add(Phase::Ghosts, Way::Stripes, faces, stripes(stripe))?;
+                }
                 add(Phase::Ghosts, Way::Lines, edges, lines(&style::GHOST_EDGE))?;
             }
         }
         match item.mark {
+            // A troubled item with no mark gets an outline of its own: the
+            // dark bands of its stripes would otherwise eat into its shape
+            // where they meet the dark background. A hovered or selected
+            // one has that mark's outline, and a ghost a ghost's edges.
+            Mark::None if item.troubled && item.look == Look::Solid => {
+                add(Phase::Rims, Way::Lines, edges, lines(&style::TROUBLE_RIM))?;
+                add(Phase::Marks, Way::Lines, edges, lines(&style::TROUBLE_EDGE))?;
+            }
             Mark::None => {}
             Mark::Hovered => {
                 add(Phase::Rims, Way::Lines, edges, lines(&style::HOVER_RIM))?;
@@ -437,6 +466,128 @@ mod tests {
         assert_eq!(plan.records.len(), 17);
         // The grid is new to the renderer, so its lines are in the plan.
         assert!(plan.layout.is_some() && plan.ground.is_some());
+    }
+
+    /// A troubled item has the trouble mark's draws beside its own, and an
+    /// untroubled one has none of them.
+    ///
+    /// - Solid and unmarked: after its faces, the stripes' dark band and
+    ///   their bright stripe, both from the faces' own corners; then its
+    ///   edges; then its own outline, a rim and a line.
+    /// - Solid and selected: the same stripes, and the selection's three
+    ///   draws in place of the troubled outline.
+    /// - A ghost: the stripes between its faces and its edges, in the
+    ///   ghosts' step, so that they are drawn with the ghost, in its turn
+    ///   from the farthest to the nearest. It has no outline of its own.
+    ///
+    /// Each stripes draw carries its stroke's numbers and the spacing: a
+    /// band 7 pixels wide and a stripe of 3, one pixel nearer than the face,
+    /// 20 pixels from one to the next (`style.rs`).
+    #[test]
+    fn a_troubled_item_has_stripes_over_its_faces() {
+        let mesh = cube();
+        let key = key_of(&mesh);
+        let (faces, edges) = (Source::Faces(key), Source::Edges(key));
+        let steps_of = |item: Item| {
+            let scene = Scene {
+                items: vec![item],
+                ground: None,
+            };
+            let plan = Plan::new(&scene, &nothing_held, None).unwrap();
+            // The mesh is sent once, however many draws use it.
+            assert_eq!(plan.fresh.len(), 1);
+            let steps: Vec<(Phase, Way, Source)> = plan
+                .draws
+                .iter()
+                .map(|draw| (draw.phase, draw.way, draw.source))
+                .collect();
+            (plan, steps)
+        };
+        let troubled = |mark, look| Item {
+            troubled: true,
+            mark,
+            look,
+            ..item(1, &mesh, RigidMm::IDENTITY)
+        };
+
+        let (plan, steps) = steps_of(troubled(Mark::None, Look::Solid));
+        assert_eq!(
+            steps,
+            [
+                (Phase::Faces, Way::Faces, faces),
+                (Phase::Stripes, Way::Stripes, faces),
+                (Phase::Stripes, Way::Stripes, faces),
+                (Phase::Edges, Way::Edges, edges),
+                (Phase::Rims, Way::Lines, edges),
+                (Phase::Marks, Way::Lines, edges),
+            ]
+        );
+        let record_of = |draw: usize| plan.records[plan.draws[draw].record as usize];
+        assert_eq!(
+            record_of(1),
+            Record::stripes(STAYS, &style::TROUBLE_BAND, 20.0)
+        );
+        assert_eq!(
+            record_of(2),
+            Record::stripes(STAYS, &style::TROUBLE_STRIPE, 20.0)
+        );
+        assert_eq!(record_of(4), Record::lines(STAYS, &style::TROUBLE_RIM));
+        assert_eq!(record_of(5), Record::lines(STAYS, &style::TROUBLE_EDGE));
+
+        let (_, steps) = steps_of(troubled(Mark::Selected, Look::Solid));
+        assert_eq!(
+            steps,
+            [
+                (Phase::Faces, Way::Faces, faces),
+                (Phase::Stripes, Way::Stripes, faces),
+                (Phase::Stripes, Way::Stripes, faces),
+                (Phase::Edges, Way::Edges, edges),
+                (Phase::Behind, Way::LinesOver, edges),
+                (Phase::Rims, Way::Lines, edges),
+                (Phase::Marks, Way::Lines, edges),
+            ]
+        );
+
+        let (plan, steps) = steps_of(troubled(Mark::None, Look::Ghost));
+        assert_eq!(
+            steps,
+            [
+                (Phase::Ghosts, Way::GhostFaces, faces),
+                (Phase::Ghosts, Way::Stripes, faces),
+                (Phase::Ghosts, Way::Stripes, faces),
+                (Phase::Ghosts, Way::Lines, edges),
+            ]
+        );
+        let record_of = |draw: usize| plan.records[plan.draws[draw].record as usize];
+        assert_eq!(
+            record_of(1),
+            Record::stripes(STAYS, &style::GHOST_TROUBLE_BAND, 20.0)
+        );
+        assert_eq!(
+            record_of(2),
+            Record::stripes(STAYS, &style::GHOST_TROUBLE_STRIPE, 20.0)
+        );
+
+        // Untroubled, the same three items have none of the stripes' draws
+        // and none in the stripes' step.
+        for (mark, look) in [
+            (Mark::None, Look::Solid),
+            (Mark::Selected, Look::Solid),
+            (Mark::None, Look::Ghost),
+        ] {
+            let (_, steps) = steps_of(Item {
+                troubled: false,
+                ..troubled(mark, look)
+            });
+            assert!(
+                steps
+                    .iter()
+                    .all(|(phase, way, _)| *phase != Phase::Stripes && *way != Way::Stripes),
+                "{mark:?} {look:?}: {steps:?}"
+            );
+        }
+        // The stripes' step is after the faces and before every line.
+        assert!(Phase::Faces < Phase::Stripes && Phase::Stripes < Phase::Ground);
     }
 
     /// A mesh the renderer holds is not made ready again, and the lines of

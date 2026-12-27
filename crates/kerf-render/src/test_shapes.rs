@@ -15,7 +15,7 @@ use crate::scene::{Item, Look, Mark};
 /// The colour of [`item`]: the pale softwood of the plain picture.
 pub(crate) const PALE: [u8; 3] = [230, 205, 160];
 
-/// A solid, unmarked item that can be picked, in [`PALE`].
+/// A solid, unmarked, untroubled item that can be picked, in [`PALE`].
 pub(crate) fn item(id: u64, mesh: &Arc<Mesh>, placement: RigidMm) -> Item {
     Item {
         id,
@@ -24,6 +24,7 @@ pub(crate) fn item(id: u64, mesh: &Arc<Mesh>, placement: RigidMm) -> Item {
         colour: PALE,
         look: Look::Solid,
         mark: Mark::None,
+        troubled: false,
         pickable: true,
     }
 }

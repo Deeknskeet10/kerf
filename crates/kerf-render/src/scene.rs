@@ -50,6 +50,28 @@ pub struct Item {
     pub look: Look,
     /// Whether the item is marked out from the others.
     pub mark: Mark,
+    /// Whether the item is drawn with the trouble mark, which says that it
+    /// is not shown as it will be made: the app says yes for a part whose
+    /// finished shape could not be worked out, and hands over its blank as
+    /// the mesh.
+    ///
+    /// The mark is caution tape: yellow stripes, each in a dark band, that
+    /// slant across every face of the item with its wood showing between
+    /// them, and its edges drawn in the same yellow with a dark rim. The
+    /// stripes are a pattern and not a colour, so they are seen without
+    /// colour too: the dark bands show on a pale wood and the yellow on a
+    /// dark one.
+    ///
+    /// The stripes lie on the faces and a [`Mark`] on the edges, so a
+    /// troubled item that is hovered or selected shows both: it has that
+    /// mark's outline in place of the yellow one, and keeps its stripes. A
+    /// troubled ghost has fainter stripes and a ghost's own edges.
+    ///
+    /// The stripes are laid out on the picture and not on the item. They
+    /// are as wide on a small part as on a large one, so they can always be
+    /// made out, and they stay where they are while the item turns under
+    /// them.
+    pub troubled: bool,
     /// Whether [`Scene::pick`] can find the item. The app says no for a
     /// ghosted part and for a preview that follows the pointer.
     pub pickable: bool,

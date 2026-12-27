@@ -61,7 +61,7 @@ use kerf_geom::RigidMm;
 
 use super::*;
 use crate::scene::{Ground, Item, Look, Mark, Scene};
-use crate::test_shapes::{item, quarter_turn_about_z, shifted};
+use crate::test_shapes::{item, pocketed_box, quarter_turn_about_z, shifted};
 
 /// A pale wood, the plan's part colour.
 const PALE: [u8; 3] = crate::test_shapes::PALE;
@@ -1572,4 +1572,555 @@ fn the_pictures_to_look_at_can_be_drawn() {
             &format!("scene-marks-{name}-corners"),
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// The trouble mark
+// ---------------------------------------------------------------------------
+
+fn troubled(mut item: Item) -> Item {
+    item.troubled = true;
+    item
+}
+
+/// The yellow the trouble mark is drawn in, as bytes (`CAUTION` in
+/// `style.rs`). As light it is (1, 0.610496, 0).
+const CAUTION: [f64; 3] = [255.0, 205.0, 0.0];
+
+/// A cube of 100 mm from the origin, alone, with no ground.
+fn a_cube(colour: [u8; 3], change: impl Fn(Item) -> Item) -> Scene {
+    let mut scene = one_cube(colour, Mark::None);
+    scene.items = scene.items.into_iter().map(change).collect();
+    scene
+}
+
+/// The darkest and the lightest of the 41 pixels of the middle row from 21
+/// left of the middle pixel to 19 right of it, by [`brightness`]. That is
+/// two whole steps of the trouble mark's stripes, from the middle of one
+/// stripe to the middle of the next but one.
+fn darkest_and_lightest(image: &Image) -> (f64, f64) {
+    (-21..=19)
+        .map(|across| brightness(from_the_middle(image, across, 0)))
+        .fold((f64::INFINITY, 0.0), |(darkest, lightest), found| {
+            (darkest.min(found), lightest.max(found))
+        })
+}
+
+/// A troubled item wears the trouble mark: stripes that slant across its
+/// faces, each a dark band with a yellow stripe down its middle, with the
+/// wood untouched between them. The mark is more than a colour: on a pale
+/// wood the band is much darker than the wood, on a dark wood the stripe is
+/// much lighter, and on either the face is light and dark by turns where an
+/// untroubled one is flat.
+///
+/// A cube of 100 mm is looked at with the camera's target at the middle of
+/// its Front face, (50, 100, 50), which is seen at the middle of the middle
+/// pixel, (320, 180). A millimetre there is 0.954 pixels. The face is 100 mm
+/// wide at 30 degrees to the picture, so it reaches 100 x cos 30 x 0.954 / 2
+/// = 41 pixels to either side of the middle, and no less up and down the 21
+/// columns either side that are used here. Every pixel below is on the
+/// Front face, 15 pixels or more from its edges.
+///
+/// **Where the stripes are** (`stripes.wgsl`). They slant up to the right,
+/// 20 pixels from one to the next along a row (`TROUBLE_EVERY_PX`). The
+/// middle of a stripe is where a pixel's column and row and one more (its
+/// middle is half a pixel in, both ways) add up to a multiple of 20. In row
+/// 180 that is column 319, where 319 + 180 + 1 = 500, and columns 299 and
+/// 339: 1 left of the middle pixel, 21 left and 19 right. A pixel `k`
+/// columns from there is 0.7071 k from the stripe's middle, measured across
+/// the stripe.
+///
+/// **What each pixel shows.** The yellow stripe is 3 pixels wide and covers
+/// everything (`TROUBLE_STRIPE`); the dark band is 7 wide and covers 0.7
+/// (`TROUBLE_BAND`). An edge is a ramp one pixel wide, so a line of width w
+/// covers 0.5 + w / 2 - 0.7071 k of a pixel, held between 0 and 1:
+///
+/// | k | stripe covers | band covers | the pixel shows |
+/// | --- | --- | --- | --- |
+/// | 0, 1 | 1 | 1 | the yellow itself, (255, 205, 0) |
+/// | 2 | 0.586 | 1 | yellow going over to the band |
+/// | 3, 4 | 0 | 1 | 0.3 of the face's light |
+/// | 5 | 0 | 0.464 | the band going over to the face |
+/// | 6 to 10 | 0 | 0 | the face, untouched |
+///
+/// 0.3 of the pale Front face, (0.530834, 0.409545, 0.235822), is (0.159250,
+/// 0.122864, 0.070747), which is (111.09, 98.28, 75.20). Of the dark one,
+/// (0.071795, 0.034394, 0.022208), it is (0.021539, 0.010318, 0.006662),
+/// which is (40.34, 25.98, 19.32).
+///
+/// **More than a colour.** [`brightness`] is the mean of the three bytes.
+/// The pale face is 165.8, its band 94.9 and the yellow 153.3: the band is
+/// 71 darker than the wood. The dark face is 56.3, its band 28.5: the yellow
+/// is 97 lighter than the wood. So from the darkest pixel of two steps of
+/// the stripes to the lightest is 71 on the pale wood and 125 on the dark
+/// one, where an untroubled face is the same throughout.
+///
+/// **Slanting.** From the middle of a stripe, 5 columns right and 5 rows up
+/// is on the same stripe: the sum has not changed. 5 right and 5 down is 10
+/// along, half way to the next stripe, where the face shows.
+///
+/// **The line scale.** At a scale of 2 the stripes are twice as wide and 40
+/// pixels apart: columns 299 and 339 are still the middles of stripes (480
+/// and 520 are multiples of 40) and column 319 is now half way between two
+/// (500 is not), 20 columns from either, where the face shows.
+///
+/// Why this fails if the mark is not drawn: every one of these pixels shows
+/// the face, and the troubled picture is the untroubled one.
+#[test]
+fn a_troubled_item_wears_stripes_that_are_more_than_a_colour() {
+    let camera = looking_at([50.0, 100.0, 50.0]);
+    let (_gpu, mut renderer) = a_renderer();
+    for (name, colour, face, band) in [
+        ("pale", PALE, PALE_FRONT, [111.09, 98.28, 75.20]),
+        ("dark", DARK, DARK_FRONT, [40.34, 25.98, 19.32]),
+    ] {
+        let plain = draw(&mut renderer, &a_cube(colour, |item| item), &camera, SMALL);
+        let striped = draw(&mut renderer, &a_cube(colour, troubled), &camera, SMALL);
+
+        // Untroubled, the face is one flat colour from end to end.
+        for across in -21..=19 {
+            let found = from_the_middle(&plain, across, 0);
+            assert!(is(found, face, 2.0), "{name}, plain, {across}: {found:?}");
+        }
+        let (darkest, lightest) = darkest_and_lightest(&plain);
+        assert!(lightest - darkest <= 2.0, "{name}: {darkest} to {lightest}");
+
+        // The middles of three stripes, and the pixel either side of one.
+        for across in [-21, -2, -1, 0, 19] {
+            let found = from_the_middle(&striped, across, 0);
+            assert!(is(found, CAUTION, 2.0), "{name}, {across}: {found:?}");
+        }
+        // The dark band, clear of the yellow, on both sides of a stripe.
+        for across in [-5, -4, 2, 3] {
+            let found = from_the_middle(&striped, across, 0);
+            assert!(
+                is(found, band, 3.0),
+                "{name}, {across}: {found:?}, by hand {band:?}"
+            );
+        }
+        // Between two stripes the face is left as it was, to the byte.
+        for across in 5..=13 {
+            let found = from_the_middle(&striped, across, 0);
+            assert!(is(found, face, 2.0), "{name}, {across}: {found:?}");
+            assert_eq!(
+                found,
+                from_the_middle(&plain, across, 0),
+                "{name}, {across}"
+            );
+        }
+
+        // Down a column the stripes come every 20 rows too.
+        for down in [-20, 0, 20] {
+            let found = from_the_middle(&striped, -1, down);
+            assert!(is(found, CAUTION, 2.0), "{name}, down {down}: {found:?}");
+        }
+        for down in [-10, 10] {
+            let found = from_the_middle(&striped, -1, down);
+            assert!(is(found, face, 2.0), "{name}, down {down}: {found:?}");
+        }
+        // Up to the right is along the stripe; down to the right leaves it.
+        let along = from_the_middle(&striped, 4, -5);
+        let off = from_the_middle(&striped, 4, 5);
+        assert!(is(along, CAUTION, 2.0), "{name}: {along:?}");
+        assert!(is(off, face, 2.0), "{name}: {off:?}");
+
+        // More than a colour: light and dark by turns.
+        let (darkest, lightest) = darkest_and_lightest(&striped);
+        report(&format!(
+            "kerf-render trouble mark on {name}: {darkest:.1} to {lightest:.1} across two \
+             stripes, where the face is {:.1}",
+            brightness(from_the_middle(&plain, 0, 0))
+        ));
+        assert!(
+            lightest - darkest >= 60.0,
+            "{name}: {darkest} to {lightest}"
+        );
+    }
+
+    // On the pale wood it is the band that stands out, and on the dark wood
+    // the stripe: each 60 or more from the wood's own brightness.
+    let pale = draw(&mut renderer, &a_cube(PALE, troubled), &camera, SMALL);
+    let wood = brightness(from_the_middle(&pale, 9, 0));
+    let band = brightness(from_the_middle(&pale, 2, 0));
+    assert!(band < wood - 60.0, "the band is {band} on a wood of {wood}");
+
+    // The line scale: twice as far apart on the pale cube.
+    renderer.set_line_scale(2.0);
+    let doubled = picture(&mut renderer, &camera, SMALL).unwrap();
+    for across in [-21, 19] {
+        let found = from_the_middle(&doubled, across, 0);
+        assert!(is(found, CAUTION, 2.0), "doubled, {across}: {found:?}");
+    }
+    let found = from_the_middle(&doubled, -1, 0);
+    assert!(is(found, PALE_FRONT, 2.0), "doubled: {found:?}");
+    renderer.set_line_scale(1.0);
+
+    let dark = draw(&mut renderer, &a_cube(DARK, troubled), &camera, SMALL);
+    let wood = brightness(from_the_middle(&dark, 9, 0));
+    let stripe = brightness(from_the_middle(&dark, -1, 0));
+    assert!(
+        stripe > wood + 60.0,
+        "the stripe is {stripe} on a wood of {wood}"
+    );
+}
+
+/// A troubled ghost has the stripes too, fainter, and plain to see against
+/// the little of its faces that a ghost shows.
+///
+/// The same cube and camera as the test above, with the cube a ghost. Its
+/// Front face covers 0.18 of the background behind it (`GHOST_COVER`), and
+/// nothing else of the cube is seen through it: its far faces are not drawn
+/// and its far edges are hidden by the near faces. The background is
+/// (0.014444, 0.017642, 0.021219).
+///
+/// On a ghost the band covers 0.3 and the stripe 0.6 (`GHOST_TROUBLE_BAND`,
+/// `GHOST_TROUBLE_STRIPE`). With yellow (1, 0.610496, 0):
+///
+/// | | pale | dark |
+/// | --- | --- | --- |
+/// | the face: 0.18 x face + 0.82 x background | (0.107394, 0.088184, 0.059848) | (0.024767, 0.020657, 0.021397) |
+/// | as bytes | (92.15, 83.78, 69.20) | (43.60, 39.40, 40.19) |
+/// | under the band: 0.7 of that | (0.075176, 0.061729, 0.041893) | (0.017337, 0.014460, 0.014978) |
+/// | as bytes | (77.49, 70.28, 57.70) | (35.64, 32.02, 32.70) |
+/// | the stripe: 0.6 x yellow + 0.4 x the line above | (0.630070, 0.390989, 0.016757) | (0.606935, 0.372082, 0.005991) |
+/// | as bytes | (207.90, 167.89, 34.94) | (204.47, 164.17, 17.87) |
+///
+/// The stripe's middle is 1 column left of the middle pixel, the band alone
+/// 3 and 4 columns from there, and the face alone 6 to 14 (the table in the
+/// test above). The stripe is 55 brighter than the pale ghost's face and 88
+/// brighter than the dark one's: a ghost that is troubled is not missed.
+/// It is not the full yellow either, which is a solid item's.
+#[test]
+fn a_troubled_ghost_has_fainter_stripes() {
+    let camera = looking_at([50.0, 100.0, 50.0]);
+    let (_gpu, mut renderer) = a_renderer();
+    for (name, colour, face, band, stripe) in [
+        (
+            "pale",
+            PALE,
+            [92.15, 83.78, 69.20],
+            [77.49, 70.28, 57.70],
+            [207.90, 167.89, 34.94],
+        ),
+        (
+            "dark",
+            DARK,
+            [43.60, 39.40, 40.19],
+            [35.64, 32.02, 32.70],
+            [204.47, 164.17, 17.87],
+        ),
+    ] {
+        let plain = draw(&mut renderer, &a_cube(colour, ghost), &camera, SMALL);
+        let striped = draw(
+            &mut renderer,
+            &a_cube(colour, |item| troubled(ghost(item))),
+            &camera,
+            SMALL,
+        );
+
+        let on_the_stripe = from_the_middle(&striped, -1, 0);
+        assert!(
+            is(on_the_stripe, stripe, 3.0),
+            "{name}: {on_the_stripe:?}, by hand {stripe:?}"
+        );
+        assert!(
+            !is(on_the_stripe, CAUTION, 20.0),
+            "{name}: {on_the_stripe:?}"
+        );
+        for across in [2, 3] {
+            let found = from_the_middle(&striped, across, 0);
+            assert!(
+                is(found, band, 3.0),
+                "{name}, {across}: {found:?}, by hand {band:?}"
+            );
+        }
+        for across in 5..=13 {
+            let found = from_the_middle(&striped, across, 0);
+            assert!(
+                is(found, face, 3.0),
+                "{name}, {across}: {found:?}, by hand {face:?}"
+            );
+            assert_eq!(
+                found,
+                from_the_middle(&plain, across, 0),
+                "{name}, {across}"
+            );
+        }
+        let between = from_the_middle(&striped, 9, 0);
+        assert!(
+            brightness(on_the_stripe) > brightness(between) + 40.0,
+            "{name}: {on_the_stripe:?} beside {between:?}"
+        );
+    }
+}
+
+/// A troubled item that is hovered or selected shows both: the mark's
+/// outline on its edges, and the stripes on its faces. With no mark its
+/// edges are drawn in the mark's own yellow.
+///
+/// The cube of the marks' test, looked at with the camera's target at the
+/// middle of its upright edge between Right and Front, (100, 100, 50), so
+/// the edge runs up the picture through the middle of the middle pixel. The
+/// Right face is on its left, 48 pixels wide (100 mm at 60 degrees to the
+/// picture), and the Front face on its right, 83 wide.
+///
+/// **The edge.** Each outline's line is 1.5 pixels wide or more and covers
+/// the middle pixel's four samples:
+///
+/// - no mark: the yellow, which covers everything (`TROUBLE_EDGE`);
+/// - hovered: the white line that covers 0.9, over a rim and an edge that
+///   let through less than a hundredth of what is under them, so (243.7,
+///   243.7, 243.6) as on an untroubled cube, give or take one;
+/// - selected: the accent, which covers everything.
+///
+/// **The faces.** In row 180 the stripes' middles are at columns 299 and
+/// 339 (the test above): 21 left of the edge, on the Right face, and 19
+/// right of it, on the Front face. Both show the yellow whatever the mark.
+/// Column 329, 9 right of the edge, is half way between two stripes and
+/// shows the Front face in the mark's own tint, which the marks' test works
+/// out: (192.60, 171.44, 133.33) unmarked, (193.66, 173.55, 137.35) hovered
+/// and (182.44, 170.42, 139.77) selected. It is clear of every outline: the
+/// widest, the selected one's rim, reaches 2.75 pixels.
+///
+/// Why this fails if one mark hides the other: without the stripes the two
+/// stripe pixels show the faces, and without the mark's outline the middle
+/// pixel is yellow in all three.
+#[test]
+fn a_troubled_item_keeps_its_stripes_under_a_mark() {
+    let camera = looking_at([100.0, 100.0, 50.0]);
+    let (_gpu, mut renderer) = a_renderer();
+    for (mark, edge, within, face) in [
+        (Mark::None, CAUTION, 2.0, PALE_FRONT),
+        (
+            Mark::Hovered,
+            [243.73, 243.67, 243.58],
+            3.0,
+            [193.66, 173.55, 137.35],
+        ),
+        (Mark::Selected, ACCENT, 2.0, [182.44, 170.42, 139.77]),
+    ] {
+        let scene = a_cube(PALE, |item| troubled(marked(item, mark)));
+        let image = draw(&mut renderer, &scene, &camera, SMALL);
+
+        let on_the_edge = from_the_middle(&image, 0, 0);
+        assert!(
+            is(on_the_edge, edge, within),
+            "{mark:?}: the edge shows {on_the_edge:?}, by hand {edge:?}"
+        );
+        for across in [-21, 19] {
+            let found = from_the_middle(&image, across, 0);
+            assert!(is(found, CAUTION, 2.0), "{mark:?}, {across}: {found:?}");
+        }
+        let between = from_the_middle(&image, 9, 0);
+        assert!(
+            is(between, face, 2.0),
+            "{mark:?}: between two stripes {between:?}, by hand {face:?}"
+        );
+    }
+
+    // Untroubled and unmarked, the same edge is the thin dark line.
+    let plain = draw(&mut renderer, &one_cube(PALE, Mark::None), &camera, SMALL);
+    let found = from_the_middle(&plain, 0, 0);
+    assert!(is(found, [73.81, 64.91, 49.41], 3.0), "{found:?}");
+}
+
+/// The stripes are on the troubled item and nowhere else, and what stands
+/// in front of the item hides them as it hides the item.
+///
+/// A pale cube of 100 mm on a grid, looked at with the camera's target at
+/// the middle of its Front face, (50, 100, 50), as in the tests above. A
+/// dark plate of 60 x 20 x 60 mm stands between, facing Front, with the
+/// middle of its Front face on the line of sight, 150 mm towards the eye:
+/// at (50, 100, 50) + 150 x (0.433, 0.75, 0.5) = (114.95, 212.5, 125). So
+/// the plate reaches from (84.95, 192.5, 95) to (144.95, 212.5, 155). It is
+/// 450 mm from the eye, where a millimetre is 0.954 x 600 / 450 = 1.272
+/// pixels, and its Front face, 60 mm each way at 30 degrees to the picture,
+/// is 60 x cos 30 x 1.272 = 66 pixels wide and high: 33 either side of the
+/// middle pixel. The cube's Front face reaches 41 either side, so the plate
+/// hides its middle and leaves a frame of it showing.
+///
+/// In row 180 the middles of the cube's stripes are at columns 299, 319 and
+/// 339, all behind the plate. With the cube troubled, the pixels from 21
+/// left of the middle to 21 right, 8 rows up and down, are what they were
+/// to the byte, and show the plate's Front face: the stripes behind the
+/// plate are not drawn on it. Stripes drawn whatever stood in front would
+/// put the yellow there.
+///
+/// Every pixel that the trouble mark changes is within 3 pixels of the box
+/// round where the cube's eight corners are seen: the stripes are on the
+/// cube's own faces, and its outline reaches 1.75 pixels out from its
+/// edges. It changes a great many pixels there. By hand the cube's Right
+/// face is 48 pixels by 83, about 4,000, its top about 4,500 and what shows
+/// of its Front face 83 x 83 - 66 x 66 = 2,500, and the bands and stripes
+/// cover half of that: 5,000 or so.
+#[test]
+fn the_stripes_stay_on_their_item_and_behind_what_hides_it() {
+    let cube = a_box([100.0; 3]);
+    let plate = a_box([60.0, 20.0, 60.0]);
+    let scene = |trouble: bool| Scene {
+        items: vec![
+            Item {
+                troubled: trouble,
+                ..coloured(item(1, &cube, RigidMm::IDENTITY), PALE)
+            },
+            coloured(item(2, &plate, shifted([84.95, 192.5, 95.0])), DARK),
+        ],
+        ground: Some(Ground {
+            spacing_mm: 50.0,
+            major_every: 2,
+        }),
+    };
+    let camera = looking_at([50.0, 100.0, 50.0]);
+    let (_gpu, mut renderer) = a_renderer();
+    let plain = draw(&mut renderer, &scene(false), &camera, SMALL);
+    let striped = draw(&mut renderer, &scene(true), &camera, SMALL);
+    save_for_a_look(&striped, "trouble-mark-behind");
+
+    for down in -8..=8 {
+        for across in -21..=21 {
+            let found = from_the_middle(&striped, across, down);
+            assert!(is(found, DARK_FRONT, 2.0), "({across}, {down}): {found:?}");
+            assert_eq!(found, from_the_middle(&plain, across, down));
+        }
+    }
+
+    // The box round the cube as it is seen, and 3 pixels more.
+    let size = [f64::from(SMALL.width), f64::from(SMALL.height)];
+    let (mut lowest, mut highest) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for corner in 0..8 {
+        let world = [0, 1, 2].map(|axis| {
+            if (corner >> axis) & 1 == 0 {
+                0.0
+            } else {
+                100.0
+            }
+        });
+        let seen = camera.project(world, size).unwrap();
+        for way in 0..2 {
+            lowest[way] = lowest[way].min(seen[way] - 3.0);
+            highest[way] = highest[way].max(seen[way] + 3.0);
+        }
+    }
+    let mut changed = 0;
+    for row in 0..SMALL.height {
+        for column in 0..SMALL.width {
+            if striped.pixel(column, row) == plain.pixel(column, row) {
+                continue;
+            }
+            changed += 1;
+            let middle = [f64::from(column) + 0.5, f64::from(row) + 0.5];
+            assert!(
+                (0..2).all(|way| middle[way] >= lowest[way] && middle[way] <= highest[way]),
+                "the mark changed pixel ({column}, {row}), outside {lowest:?} to {highest:?}"
+            );
+        }
+    }
+    assert!(changed > 2000, "the mark changed {changed} pixels");
+}
+
+/// Several pictures of one width one above another, for looking at.
+fn one_above_another(parts: &[Image]) -> Image {
+    let width = parts[0].size.width;
+    let height: u32 = parts.iter().map(|part| part.size.height).sum();
+    let rgba = parts
+        .iter()
+        .flat_map(|part| part.rgba.iter().copied())
+        .collect();
+    Image {
+        size: ImageSize { width, height },
+        rgba,
+    }
+}
+
+/// A row of short legs of one wood, 150 mm apart, from left to right as
+/// the home view shows them: a mortised leg as it will be cut; the blank of
+/// a leg whose mortise could not be worked out, troubled; the same two
+/// selected; a troubled blank under the pointer; a troubled ghost; and an
+/// untroubled ghost.
+///
+/// A leg is 60 x 60 x 300 mm. The mortise is in the face that points
+/// Front: 30 mm across, 80 mm up and 30 mm deep.
+fn a_row_of_legs(colour: [u8; 3]) -> Scene {
+    let size = [60.0, 60.0, 300.0];
+    let mortised = Arc::new(pocketed_box(
+        [0.0; 3],
+        size,
+        [15.0, 45.0],
+        [180.0, 260.0],
+        30.0,
+    ));
+    let blank = a_box(size);
+    let leg = |place: u32, mesh: &Arc<Mesh>| {
+        let x = f64::from(6 - place) * 150.0;
+        coloured(item(u64::from(place), mesh, shifted([x, 0.0, 0.0])), colour)
+    };
+    Scene {
+        items: vec![
+            leg(0, &mortised),
+            troubled(leg(1, &blank)),
+            marked(leg(2, &mortised), Mark::Selected),
+            troubled(marked(leg(3, &blank), Mark::Selected)),
+            troubled(marked(leg(4, &blank), Mark::Hovered)),
+            troubled(ghost(leg(5, &blank))),
+            ghost(leg(6, &mortised)),
+        ],
+        ground: Some(Ground {
+            spacing_mm: 50.0,
+            major_every: 4,
+        }),
+    }
+}
+
+/// Draws the pictures a person looks at before saying the trouble mark
+/// reads, and saves them where `KERF_TEST_IMAGE_DIR` says. Without that
+/// variable it only checks that they can be drawn.
+///
+/// - `trouble-mark`: [`a_row_of_legs`] on a pale wood, and under it the
+///   same on a dark one.
+/// - `trouble-mark-close`: the first four legs of each row, twice the size:
+///   untroubled, troubled, and each of them selected.
+/// - `trouble-mark-pale-stripes` and `trouble-mark-dark-stripes`: where the
+///   troubled leg's stripes cross its upright edge, six times larger.
+#[test]
+fn the_trouble_mark_can_be_looked_at() {
+    let (_gpu, mut renderer) = a_renderer();
+    let strip = ImageSize {
+        width: 1280,
+        height: 480,
+    };
+    let mut rows = Vec::new();
+    let mut close = Vec::new();
+    for (name, colour) in [("pale", PALE), ("dark", DARK)] {
+        let scene = a_row_of_legs(colour);
+        let camera = home_of(&scene);
+        let image = draw(&mut renderer, &scene, &camera, strip);
+        assert!(
+            picture(&mut renderer, &camera, strip).unwrap() == image,
+            "the same scene drawn twice gave two pictures"
+        );
+        rows.push(image);
+
+        // The four legs on the left, from x = 450 to 960.
+        let camera = Camera::home([450.0, 0.0, 0.0], [960.0, 60.0, 300.0]);
+        let image = picture(&mut renderer, &camera, strip).unwrap();
+        // The troubled leg's upright edge between Right and Front.
+        let view = View::new(camera, strip);
+        let (column, row) = view.place([810.0, 60.0, 150.0]);
+        save_for_a_look(
+            &magnified(&image, [column as u32 - 50, row as u32 - 40], [100, 80], 6),
+            &format!("trouble-mark-{name}-stripes"),
+        );
+        close.push(image);
+    }
+    save_for_a_look(&one_above_another(&rows), "trouble-mark");
+    save_for_a_look(&one_above_another(&close), "trouble-mark-close");
+
+    // The table, with its top and one leg troubled: a large part and a
+    // small one among parts that are as they will be cut.
+    let mut table = a_table();
+    table.items[4].troubled = true;
+    table.items[1].troubled = true;
+    let camera = home_of(&table);
+    let image = draw(&mut renderer, &table, &camera, SIZE);
+    save_for_a_look(&image, "trouble-mark-table");
 }

@@ -8,8 +8,10 @@
 //! The rule from `AGENTS.md` is that colour is never the only signal. So a
 //! mark changes the weight of an item's edges as well as their colour, and
 //! a selected item's outline is drawn through whatever stands in front of
-//! it. The numbers were settled by drawing the pictures and looking at them
-//! on a pale wood and on a dark one.
+//! it. The trouble mark is a pattern: stripes across an item's faces, where
+//! no mark is drawn, so it is seen beside any of them. The numbers were
+//! settled by drawing the pictures and looking at them on a pale wood and
+//! on a dark one, in colour and with the colour taken out.
 
 use crate::light::{linear_colour, linear_from_level};
 use crate::scene::Mark;
@@ -106,6 +108,81 @@ pub(crate) const SELECTED_BEHIND: Stroke = Stroke {
     cover: 0.4,
     width_px: 2.0,
     nearer_px: 0.0,
+};
+
+/// The colour of the trouble mark: the yellow of a caution tape, which no
+/// wood is, and which is not the accent a selection is drawn in.
+///
+/// The trouble mark is what a part wears when it is not shown as it will be
+/// cut (see [`crate::Item::troubled`]): stripes that slant across its faces,
+/// each a dark band with a bright stripe down its middle, and its edges
+/// drawn the same way. The stripes are the signal that is not colour.
+const CAUTION: [u8; 3] = [255, 205, 0];
+
+/// From one stripe of the trouble mark to the next, in pixels counted along
+/// a row of the picture, before the renderer's line scale. The stripes
+/// slant at 45 degrees, so across them it is root one half of this, 14.1
+/// pixels, of which half is the wood showing between two bands.
+///
+/// At 16 pixels, with narrower stripes, a table top looked hatched like the
+/// cut face in a drawing and not taped; this is calmer on a large part and
+/// still puts two stripes or three on the face of a leg.
+pub(crate) const TROUBLE_EVERY_PX: f64 = 20.0;
+
+/// The dark band of each stripe of the trouble mark on a solid item. On a
+/// pale wood the yellow is nearly as light as the wood, and it is the two
+/// pixels of this band on either side of it that are seen.
+pub(crate) const TROUBLE_BAND: Stroke = Stroke {
+    colour: [0, 0, 0],
+    cover: 0.7,
+    width_px: 7.0,
+    nearer_px: 1.0,
+};
+
+/// The bright stripe down the middle of each dark band, drawn over it. On a
+/// dark wood the band is lost, and it is this that is seen.
+pub(crate) const TROUBLE_STRIPE: Stroke = Stroke {
+    colour: CAUTION,
+    cover: 1.0,
+    width_px: 3.0,
+    nearer_px: 1.0,
+};
+
+/// The dark band of each stripe on a ghost: fainter, as everything about a
+/// ghost is.
+pub(crate) const GHOST_TROUBLE_BAND: Stroke = Stroke {
+    cover: 0.3,
+    ..TROUBLE_BAND
+};
+
+/// The bright stripe on a ghost. It covers more than a ghost's own edges
+/// do: a part that is not shown as it will be cut must not be missed for
+/// being in a ghosted layer.
+pub(crate) const GHOST_TROUBLE_STRIPE: Stroke = Stroke {
+    cover: 0.6,
+    ..TROUBLE_STRIPE
+};
+
+/// The dark rim of a troubled item's edges, as wide as a hovered item's.
+///
+/// Without an outline of its own a troubled item lost its shape: where a
+/// dark band met the item's outline it could not be told from the dark
+/// background, and the outline looked notched.
+pub(crate) const TROUBLE_RIM: Stroke = Stroke {
+    colour: [0, 0, 0],
+    cover: 0.65,
+    width_px: 3.5,
+    nearer_px: 3.0,
+};
+
+/// The bright line of a troubled item's edges, drawn over the rim. A
+/// hovered or selected item has that mark's outline here and not this one:
+/// the stripes on its faces go on saying that it is troubled.
+pub(crate) const TROUBLE_EDGE: Stroke = Stroke {
+    colour: CAUTION,
+    cover: 1.0,
+    width_px: 1.5,
+    nearer_px: 4.0,
 };
 
 /// The grid's stronger lines: thin and faint.
@@ -228,6 +305,32 @@ mod tests {
         // Edges are drawn nearer than they lie, and the grid farther.
         assert!(EDGE.nearer_px > 0.0);
         assert!(GROUND_MAJOR.nearer_px < 0.0);
+    };
+
+    // The trouble mark is stripes that can be told from the wood between
+    // them, whatever the wood: each dark band shows a pixel and a half or
+    // more on either side of its bright stripe, and as much wood shows
+    // between two bands as a band is wide. Across the stripes, one is root
+    // one half of the spacing along a row from the next.
+    //
+    // A ghost's stripes are fainter than a solid item's, and still plainer
+    // than its edges. The stripes are drawn nearer than the faces they lie
+    // on and not as near as the edges. A troubled item's outline is built
+    // like a hovered item's and is no heavier, so a selected item's is
+    // heavier than both.
+    const _: () = {
+        assert!(TROUBLE_BAND.width_px >= TROUBLE_STRIPE.width_px + 3.0);
+        assert!(TROUBLE_EVERY_PX * std::f64::consts::FRAC_1_SQRT_2 >= 2.0 * TROUBLE_BAND.width_px);
+        assert!(GHOST_TROUBLE_BAND.cover < TROUBLE_BAND.cover);
+        assert!(GHOST_TROUBLE_STRIPE.cover < TROUBLE_STRIPE.cover);
+        assert!(GHOST_TROUBLE_STRIPE.cover > GHOST_EDGE.cover);
+        assert!(TROUBLE_BAND.nearer_px > 0.0 && TROUBLE_BAND.nearer_px < EDGE.nearer_px);
+        assert!(TROUBLE_STRIPE.nearer_px >= TROUBLE_BAND.nearer_px);
+        assert!(TROUBLE_RIM.width_px > TROUBLE_EDGE.width_px + 1.5);
+        assert!(TROUBLE_RIM.width_px <= HOVER_RIM.width_px);
+        assert!(SELECTED_RIM.width_px > TROUBLE_RIM.width_px);
+        assert!(TROUBLE_RIM.nearer_px > EDGE.nearer_px);
+        assert!(TROUBLE_EDGE.nearer_px > TROUBLE_RIM.nearer_px);
     };
 
     /// The grid's four sets: the strong lines are stronger than the fine
