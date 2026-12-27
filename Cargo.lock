@@ -1831,6 +1831,10 @@ dependencies = [
 [[package]]
 name = "kerf-joints"
 version = "0.0.0"
+dependencies = [
+ "kerf-core",
+ "kerf-geom",
+]
 
 [[package]]
 name = "kerf-render"

@@ -1,0 +1,119 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What every kind of joint must be able to do.
+//!
+//! A kind of joint is one module that implements [`JointKind`] and is
+//! named once, in the registry. Nothing else in Kerf knows it: the app
+//! builds its panel from [`JointKind::params`], the file holds its key,
+//! and the contract suite finds it through the registry
+//! (`docs/adr/0014-the-joint-contract.md`). Adding a joint changes its
+//! module, its tests and the registry, and nothing else.
+//!
+//! The five things the SPEC asks of a kind, in the order they are called
+//! for one joint:
+//!
+//! 1. [`JointKind::accepts`]: whether it fits how the parts meet.
+//! 2. [`JointKind::params`]: what can be set.
+//! 3. [`JointKind::resolve`]: every value, set or worked out.
+//! 4. [`JointKind::check`]: what is wrong or worth a warning.
+//! 5. [`JointKind::cut`]: what is done to each part.
+
+use kerf_core::{Document, Joint};
+
+use crate::{JointResult, Param, Says, Site, Values};
+
+/// How much a finding matters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Level {
+    /// The joint cannot be cut as it is set. It cuts nothing until this is
+    /// put right.
+    Wrong,
+    /// The joint is cut, and the user should know this before cutting wood.
+    Warning,
+}
+
+/// Something a kind has to say about one joint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// How much it matters.
+    pub level: Level,
+    /// What it is, in the words of the shop.
+    pub says: Says,
+    /// The key of the parameter it is about, or nothing if it is about the
+    /// joint as a whole. The panel shows it beside that parameter.
+    pub about: &'static str,
+}
+
+/// One made-up joint of a kind: two parts and the joint between them.
+///
+/// A kind gives a list of these. The contract suite runs every one, the
+/// first is the picture the app shows for the kind, and
+/// `kerf-io` saves and loads each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Case {
+    /// What the case is, for a test's report: "2x stock rail into a
+    /// square post, defaults".
+    pub name: String,
+    /// A document that holds exactly the two parts and the one joint. Its
+    /// stock is made up and says so.
+    pub document: Document,
+}
+
+/// A kind of joint.
+pub trait JointKind: Send + Sync {
+    /// The key a file names the kind by, such as `mortise-and-tenon`. It
+    /// never changes once a released Kerf has written it.
+    fn key(&self) -> &'static str;
+
+    /// The number of the kind's rules. A joint made now carries it. A kind
+    /// that changes how it works a value out raises it, and keeps the old
+    /// rule for joints that carry the old number.
+    fn rules(&self) -> u32;
+
+    /// What the kind is called: "Mortise and tenon".
+    fn name(&self) -> &'static str;
+
+    /// A sentence or two that say what it is and what it is good for.
+    fn about(&self) -> &'static str;
+
+    /// The parameters, in the order the panel lists them.
+    fn params(&self) -> &'static [Param];
+
+    /// Whether the kind fits the way these parts meet.
+    ///
+    /// # Errors
+    ///
+    /// Why not, in the words of the shop and with the sizes that are off:
+    /// "Rail stops 1/4" short of Leg 1."
+    fn accepts(&self, site: &Site) -> Result<(), Says>;
+
+    /// Every parameter of `joint` as it stands: the value the user set, or
+    /// the one worked out from the parts. Asked only where
+    /// [`JointKind::accepts`] said yes.
+    ///
+    /// A worked-out value depends on the parts and on the other values of
+    /// this joint, never on another joint, and never on the project's
+    /// units.
+    fn resolve(&self, site: &Site, joint: &Joint) -> Values;
+
+    /// What is wrong with these values, and what is worth a warning. Empty
+    /// for a joint that is in order.
+    fn check(&self, site: &Site, values: &Values) -> Vec<Finding>;
+
+    /// What the joint does to each part. Asked only where
+    /// [`JointKind::check`] found nothing wrong.
+    ///
+    /// # Errors
+    ///
+    /// Why the joint could not be worked out after all. A kind's
+    /// [`JointKind::check`] is meant to leave nothing for this.
+    fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says>;
+
+    /// Made-up joints of this kind: at least one for each way of meeting
+    /// it accepts, over stock from thin boards to heavy timbers, with its
+    /// values worked out and with values set at the ends of their ranges.
+    /// The first is the kind's picture.
+    fn cases(&self) -> Vec<Case>;
+}
