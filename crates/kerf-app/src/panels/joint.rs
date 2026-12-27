@@ -14,7 +14,8 @@
 //! - A length is typed as any length in the app; a count and a slope are
 //!   typed too; a yes or no is a box to tick; a choice is a list.
 //! - A value that is worked out says so. One the user set can be put back
-//!   to worked out.
+//!   to worked out. One that is typed and not yet made says that, until
+//!   Enter makes it or Escape drops it.
 //! - A value that means nothing as the others stand is greyed out and says
 //!   so; how far a value may go is a hint beside it; what the kind says
 //!   about a value is written under it.
@@ -39,14 +40,14 @@ use crate::session::Session;
 pub const WORKED_OUT: &str = "worked out";
 /// What is written beside a value the user set.
 pub const SET_BY_YOU: &str = "set by you";
+/// What is written beside a value that is typed and not yet made.
+pub const TYPED: &str = "typed, not made yet";
 /// What is written beside a value that means nothing as the others stand.
 pub const DOES_NOT_APPLY: &str = "does not apply";
 /// The button that reads how the parts meet the other way round.
 pub const SWAP: &str = "Swap the parts";
 /// The button that fits the joint again to how its parts now meet.
 pub const FIT_AGAIN: &str = "Fit again";
-/// The button that removes the joint.
-pub const REMOVE: &str = "Remove this joint";
 /// What the panel says while a typed value is on show and not made.
 pub const SHOWN_FIRST: &str =
     "Shown before it is made: press Enter to make the change, or Esc to put it back.";
@@ -94,10 +95,12 @@ pub fn show_panel(
 
     ui.strong(heading(&session.kind_name(&joint.kind)));
     ui.label(session.pair_names(joint.meeting.parts()));
-    ui.add(
-        egui::Label::new(egui::RichText::new(meeting_words(document, &joint.meeting)).weak())
-            .wrap(),
-    );
+    // How the parts meet as they stand now, once the joint is worked out;
+    // the stored meeting where they no longer meet as it says.
+    let meeting = worked
+        .and_then(|worked| worked.stands.as_ref())
+        .unwrap_or(&joint.meeting);
+    ui.add(egui::Label::new(egui::RichText::new(meeting_words(document, meeting)).weak()).wrap());
     if preview.is_some() {
         ui.add(egui::Label::new(egui::RichText::new(SHOWN_FIRST).italics()).wrap());
     }
@@ -127,8 +130,9 @@ pub fn show_panel(
                 actions.push(Action::FitAgain(id));
             }
         }
+        // One name for the one action, here and in the Edit menu.
         if ui
-            .button(REMOVE)
+            .button(crate::panels::menu::REMOVE_JOINT)
             .on_hover_text("Takes the joint away. The parts stay where they are, at their sizes.")
             .clicked()
         {
@@ -240,12 +244,25 @@ fn param_row(
 ) {
     let units = session.document().units();
     let key = FieldKey::JointValue(joint, param.key);
+    // Whether the value is set or worked out is said of the project as it
+    // is, not as a typed value would make it: until Enter, a typed value
+    // is only typed.
+    let stored = session
+        .worked(joint)
+        .and_then(|worked| worked.values.as_ref())
+        .and_then(|values| values.get(param.key));
+    let typed = fields.draft(key).is_some_and(|text| {
+        stored.is_none_or(|stored| text.trim() != shown_value(&stored.value, units))
+    });
+    let set = stored.map_or(resolved.set, |stored| stored.set);
     ui.add_enabled_ui(resolved.applies, |ui| {
         row_with_help(ui, param.label, Some(param.help), |ui, label| {
             control(ui, fields, actions, joint, param, resolved, units, label);
             if !resolved.applies {
                 ui.weak(DOES_NOT_APPLY);
-            } else if resolved.set {
+            } else if typed {
+                ui.weak(TYPED);
+            } else if set {
                 ui.weak(SET_BY_YOU);
                 let back = ui
                     .small_button("Work out")

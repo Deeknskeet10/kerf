@@ -242,10 +242,13 @@ pub fn meeting_words(document: &Document, meeting: &Meeting) -> String {
 }
 
 /// What a face is to a part of `size`: an end, an edge (one of the
-/// narrower pair of sides), or a broad face.
+/// narrower pair of sides), or a broad face. On a part as wide as it is
+/// thick, such as a square post, no side is an edge or a face more than
+/// another: it is a side.
 const fn side_word(face: Face, size: PartSize) -> &'static str {
     let edge = match face.axis() {
         Axis::Z => return "the end",
+        _ if size.width.nm() == size.thickness.nm() => return "a side",
         // Across the width the sides are the thickness wide.
         Axis::X => size.thickness.nm() <= size.width.nm(),
         Axis::Y => size.width.nm() <= size.thickness.nm(),
@@ -259,4 +262,54 @@ fn capitalised(sentence: &str) -> String {
     letters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(letters).collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use kerf_joints::Registry;
+
+    use super::*;
+
+    /// How the parts of the first case of the built-in kind `key` meet, in
+    /// words, with the names of its two parts.
+    fn first_case_words(key: &str) -> (String, [String; 2]) {
+        let registry = Registry::builtin();
+        let case = registry
+            .kind(key)
+            .expect("a built-in kind")
+            .cases()
+            .into_iter()
+            .next()
+            .expect("a case");
+        let document = &case.document;
+        let meeting = &document.joints()[0].meeting;
+        let names = meeting.parts().map(|part| {
+            document
+                .part(part)
+                .map(|held| held.name.clone())
+                .expect("a part")
+        });
+        (meeting_words(document, meeting), names)
+    }
+
+    /// A rail's end into a post three and a half inches square: no side of
+    /// the post is an edge or a face more than another.
+    #[test]
+    fn a_square_post_has_sides() {
+        let (words, [rail, post]) = first_case_words("mortise-and-tenon");
+        assert_eq!(
+            words,
+            format!("The end of {rail} meets a side of {post}, away from its ends.")
+        );
+    }
+
+    /// A shelf's end into the broad face of a case side, a board.
+    #[test]
+    fn a_board_has_an_edge_and_a_face() {
+        let (words, [shelf, side]) = first_case_words("dado");
+        assert_eq!(
+            words,
+            format!("The end of {shelf} meets a face of {side}, away from its ends.")
+        );
+    }
 }

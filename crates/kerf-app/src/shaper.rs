@@ -881,12 +881,14 @@ mod tests {
 
     /// A session on a rail pushed an inch into its post, so that the two
     /// run into each other.
-    fn clashing() -> (
+    fn clashing(
+        test: &str,
+    ) -> (
         crate::test_folder::TestFolder,
         crate::session::Session,
         PartId,
     ) {
-        let folder = crate::test_folder::TestFolder::new("shaper-clashing");
+        let folder = crate::test_folder::TestFolder::new(test);
         let (mut session, [rail, _]) = crate::test_kinds::session_on(
             &folder,
             &crate::test_kinds::unjoined_case("mortise-and-tenon"),
@@ -911,7 +913,7 @@ mod tests {
     fn a_clash_stays_on_show_through_a_change_that_keeps_it() {
         let (wake, woken) = counting_wake();
         let mut shaper = Shaper::new(wake);
-        let (_folder, mut session, rail) = clashing();
+        let (_folder, mut session, rail) = clashing("shaper-clash-stays");
         ask(&mut shaper, &session);
         wait_until(&mut shaper, Shaper::clashes_are_current);
         let found = shaper.clashes().expect("answered").clone();
@@ -956,7 +958,7 @@ mod tests {
     #[test]
     fn a_job_that_panics_is_answered_and_the_worker_lives_on() {
         let mut shaper = Shaper::new(no_wake());
-        let (_folder, session, _) = clashing();
+        let (_folder, session, _) = clashing("shaper-mesh-panics");
         shaper.plant(WorkerFault::PanicInMeshes);
         let solid = notched(100);
         shaper.ask_mesh(&solid);
@@ -975,7 +977,7 @@ mod tests {
     #[test]
     fn a_check_that_panics_is_said() {
         let mut shaper = Shaper::new(no_wake());
-        let (_folder, session, _) = clashing();
+        let (_folder, session, _) = clashing("shaper-check-panics");
         shaper.plant(WorkerFault::PanicInChecks);
         ask(&mut shaper, &session);
         wait_until(&mut shaper, |shaper| shaper.clash_fault().is_some());

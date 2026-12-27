@@ -534,11 +534,15 @@ impl Bench {
     }
 
     /// The entry of the open menu with these words. An entry is named by
-    /// its words and then its shortcut, as a screen reader says it.
+    /// its words and then its shortcut, as a screen reader says it. A
+    /// button with the same words outside the menu, such as the joint
+    /// panel's, is not it.
     fn entry<'a>(&'a self, words: &'a str) -> egui_kittest::Node<'a> {
         self.harness.get_by(move |node| {
-            node.label()
-                .is_some_and(|label| is_the_entry(&label, words))
+            in_a_menu(node)
+                && node
+                    .label()
+                    .is_some_and(|label| is_the_entry(&label, words))
         })
     }
 
@@ -547,8 +551,10 @@ impl Bench {
     fn entry_is_offered(&self, words: &str) -> Option<bool> {
         self.harness
             .query_by(move |node| {
-                node.label()
-                    .is_some_and(|label| is_the_entry(&label, words))
+                in_a_menu(node)
+                    && node
+                        .label()
+                        .is_some_and(|label| is_the_entry(&label, words))
             })
             .map(|entry| !entry.accesskit_node().is_disabled())
     }
@@ -652,6 +658,18 @@ impl Bench {
     fn copies(&self) -> Vec<PathBuf> {
         copies_in(&self.folder)
     }
+}
+
+/// Whether a node is inside an open menu.
+fn in_a_menu(node: &egui_kittest::kittest::AccessKitNode<'_>) -> bool {
+    let mut above = node.parent();
+    while let Some(up) = above {
+        if up.role() == eframe::egui::accesskit::Role::Menu {
+            return true;
+        }
+        above = up.parent();
+    }
+    false
 }
 
 /// Whether a menu entry named `label` is the one with these words: the

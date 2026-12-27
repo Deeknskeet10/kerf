@@ -431,7 +431,7 @@ fn a_joint_is_removed_from_the_panel_and_the_menu() {
         Registry::builtin(),
     );
     join_with(&mut bench, "Mortise and tenon");
-    bench.click(joint::REMOVE);
+    bench.click(menu::REMOVE_JOINT);
     assert!(bench.session().document().joints().is_empty());
     bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
     assert_eq!(bench.session().document().joints().len(), 1);
@@ -909,4 +909,171 @@ fn the_workbench_shows_a_mark_for_each_joint() {
         "the sample's joints all fit"
     );
     picture(&mut bench, "11-the-workbench-with-its-marks");
+}
+
+/// A value typed and not yet made says so, not "set by you"; cleared, the
+/// row says again what it said; made by Enter, it is set by you, and a new
+/// value typed over it is only typed until Escape puts it back.
+#[test]
+fn a_typed_value_says_it_is_not_made_yet() {
+    let (mut bench, _) = bench_on(
+        "joints-typed-not-made",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    join_with(&mut bench, "Mortise and tenon");
+    let label = first_length_label(&bench, MORTISE);
+    let shown = bench.shown_in(label);
+    let was = kerf_core::units::read(&shown, kerf_core::Units::FractionalInches)
+        .expect("a length")
+        .length;
+    let typed = |less_64ths: i64| {
+        kerf_core::units::show(
+            kerf_core::Length::from_nm(was.nm() - less_64ths * 396_875),
+            kerf_core::Units::FractionalInches,
+        )
+        .to_string()
+    };
+    assert!(!bench.says(joint::TYPED));
+    bench.type_into(label, &typed(8));
+    assert!(bench.says(joint::TYPED));
+    assert!(!bench.says(joint::SET_BY_YOU), "not set until Enter");
+    picture(&mut bench, "12-a-value-typed-and-not-made");
+    bench.press(egui::Key::Escape);
+    assert!(!bench.says(joint::TYPED));
+    assert!(!bench.says(joint::SET_BY_YOU));
+
+    bench.type_into(label, &typed(8));
+    bench.press(egui::Key::Enter);
+    assert!(bench.says(joint::SET_BY_YOU));
+    assert!(!bench.says(joint::TYPED));
+    bench.type_into(label, &typed(16));
+    assert!(bench.says(joint::TYPED));
+    assert!(!bench.says(joint::SET_BY_YOU));
+    bench.press(egui::Key::Escape);
+    assert!(bench.says(joint::SET_BY_YOU));
+    assert!(!bench.says(joint::TYPED));
+}
+
+/// The panel says how the parts meet in words that fit them: the side of a
+/// post of square section is a side, not an edge or a face.
+#[test]
+fn the_panel_says_how_the_parts_meet() {
+    let (mut bench, _) = bench_on(
+        "joints-meeting-words",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    join_with(&mut bench, "Mortise and tenon");
+    assert!(bench.says("The end of Rail meets a side of Post, away from its ends."));
+    picture(&mut bench, "13-how-a-rail-meets-a-square-post");
+}
+
+/// A half lap swapped through the panel's own button, as one step named
+/// for it, and undone.
+#[test]
+fn a_joint_is_swapped_from_the_panel_and_undone() {
+    let crossing = unjoined_case_where("half-lap", |name| name == "cross lap, two rails laid flat");
+    let (mut bench, _) = bench_on("joints-swap", &crossing, Registry::builtin());
+    let name = Registry::builtin().kind("half-lap").expect("a kind").name();
+    let joint = join_with(&mut bench, name);
+    let before = bench.session().document().clone();
+    let meeting = |bench: &Bench| {
+        bench
+            .session()
+            .document()
+            .joint(joint)
+            .expect("joint")
+            .meeting
+    };
+    let first = meeting(&bench);
+    assert!(bench.says(joint::SWAP));
+    bench.click(joint::SWAP);
+    assert_ne!(meeting(&bench), first, "read the other way round");
+    assert!(
+        bench
+            .session()
+            .undo_label()
+            .is_some_and(|label| label.starts_with("Swap the parts of the joint")),
+        "{:?}",
+        bench.session().undo_label()
+    );
+    assert_eq!(
+        bench.session().worked(joint).expect("worked").state,
+        JointState::Fits
+    );
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert_eq!(bench.session().document(), &before);
+    assert_eq!(meeting(&bench), first);
+}
+
+/// A joined pair selected by Shift+J and dragged moves together: both
+/// parts by the same amount, the joint still fits, and one undo puts both
+/// back.
+#[test]
+fn a_joined_pair_is_dragged_together() {
+    let (mut bench, [rail, post]) = bench_on(
+        "joints-drag-pair",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    let joint = join_with(&mut bench, "Mortise and tenon");
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    bench.press_with(egui::Modifiers::SHIFT, egui::Key::J);
+    assert_eq!(bench.selected(), [rail.get(), post.get()]);
+    let before = bench.session().document().clone();
+    let place = |bench: &Bench, part| bench.session().position_of(part).expect("a place").0;
+    let (rail_was, post_was) = (place(&bench, rail), place(&bench, post));
+
+    let from = bench.place_of(post);
+    let to = from + egui::vec2(60.0, 40.0);
+    bench.hold_and_move(from, &[to], egui::Modifiers::NONE);
+    bench.let_go(to);
+    let (rail_now, post_now) = (place(&bench, rail), place(&bench, post));
+    let by = |now: kerf_core::Point3, was: kerf_core::Point3| {
+        [
+            now.x.nm() - was.x.nm(),
+            now.y.nm() - was.y.nm(),
+            now.z.nm() - was.z.nm(),
+        ]
+    };
+    assert_ne!(by(post_now, post_was), [0; 3], "the pair moved");
+    assert_eq!(
+        by(rail_now, rail_was),
+        by(post_now, post_was),
+        "by the same"
+    );
+    assert_eq!(
+        bench.session().worked(joint).expect("worked").state,
+        JointState::Fits
+    );
+    assert_eq!(bench.session().undo_label(), Some("Move 2 parts"));
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert_eq!(bench.session().document(), &before, "one undo for both");
+}
+
+/// A part turned to a free angle is left out of the check for clashes,
+/// and the notices say so.
+#[test]
+fn a_part_at_a_free_angle_is_said_to_be_left_out() {
+    let (mut bench, [rail, _]) = bench_on(
+        "joints-free-angle",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    assert_eq!(bench.selected(), [rail.get()]);
+    bench
+        .harness
+        .state_mut()
+        .session_mut()
+        .turn_selected(kerf_core::Axis::Z, kerf_core::Angle::from_degrees(30))
+        .expect("turned");
+    wait_for(&mut bench, "the check", |bench| {
+        bench.app().shaper().clashes_are_current()
+    });
+    assert_eq!(bench.app().shaper().clashes().expect("checked").left_out, 1);
+    assert!(bench.says("One part turned to a free angle was not checked for clashes."));
 }
