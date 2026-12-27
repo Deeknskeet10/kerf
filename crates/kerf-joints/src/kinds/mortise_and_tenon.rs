@@ -52,15 +52,31 @@
 //! <https://www.popularwoodworking.com/techniques/tenons-rule-so-here-are-the-rules-on-tenons>):
 //!
 //! - "Traditional texts say the tenon's thickness should be one-third the
-//!   thickness of the stock being mortised." The tenon must also fit the
-//!   rail, so the thickness is a third of the smaller of the two sizes
-//!   across the thickness axis: the rail's, and the post's.
+//!   thickness of the stock being mortised." American Woodworker gives
+//!   the rail's side of it: "the tenon should be no more than one-third of
+//!   the total thickness of the rail." ("Q & A: Mortise and Tenon
+//!   Dimensions", read on 27 December 2026 at
+//!   <https://popularwoodworking.com/projects/q-a-mortise-and-tenon-dimensions>).
+//!   Kerf reads the two together as a third of the smaller of the two
+//!   sizes across the thickness axis, the rail's and the post's: that
+//!   reading is Kerf's own.
 //! - "The general rule is that the minimum tenon length is five times its
 //!   thickness."
 //! - "Make the tenon one-half the width of the rail you're cutting it
 //!   on", and "if that tenon's width would be greater than six times its
 //!   thickness, then you should split it into two (or more tenons)". Kerf
-//!   does not split it; it warns.
+//!   does not split it; it warns, with American Woodworker's reason: "If
+//!   the tenon is more than 3-in. wide it is best to cut multiple tenons
+//!   to better accommodate the expansion and contraction of the wood
+//!   across the grain." The trigger is Schwarz's six times.
+//!
+//! American Woodworker gives two more that Kerf warns by: "a tenon should
+//! be at least twice as long as it is thick.", for every blind tenon
+//! whether or not a longer one fits; and "Keeping the sides of the mortise
+//! at least as thick as the tenon produces the strongest possible
+//! joinery.", for the walls across the tenon's thickness where they are
+//! long grain. A rail flush with the post's face, with the default tenon,
+//! leaves a wall exactly as thick as the tenon.
 //!
 //! A blind tenon of five times its thickness can be longer than the post
 //! is deep. Kerf then keeps a quarter of the post's depth behind it, the
@@ -71,15 +87,31 @@
 //! in, so that it stays inside the limit it was worked out for, and none
 //! depends on the project's units.
 //!
-//! Three rules are Kerf's own and have no source: the wood left at the end
-//! of the post beside a mortise along its grain is short grain, and a
-//! warning is given when it is less than the tenon's thickness; the wood
-//! left behind a blind mortise is warned about when it is less than a
-//! quarter of the post's depth, the share the default keeps; and a tenon
-//! shorter than five times its thickness is warned about only where a
-//! longer blind tenon would fit, that is when it is shorter than the
-//! length worked out for that post, and never for a through tenon. A stub
-//! tenon in thin stock is ordinary work, not a mistake.
+//! These rules are Kerf's own:
+//!
+//! - The wood left between the mortise and an end of the post is short
+//!   grain, and is warned about when it is less than the larger of the
+//!   tenon's thickness and 3/8 in. It is measured along whichever of the
+//!   tenon's axes runs along the post's grain: its width for a rail on
+//!   edge into a leg, its thickness for a rail laid flat. "Unless there's a
+//!   haunch, set the tenons at least 3/8 in. below the top of the leg"
+//!   (Fine Woodworking, "Strong Tenons in Skinny Legs", seen as a search
+//!   result only: the page itself was not opened) is where the 3/8 in
+//!   comes from. As first built the rule held only along the width, and
+//!   only at less than the tenon's thickness. Where the rail lies level
+//!   with the end the set-back cannot help, and the words say what can:
+//!   move the rail, or use a half lap.
+//! - The wood left behind a blind mortise is warned about when it is less
+//!   than a quarter of the post's depth, the share the default keeps.
+//! - A tenon shorter than five times its thickness is warned about only
+//!   where a longer blind tenon would fit, that is when it is shorter than
+//!   the length worked out for that post, and never for a through tenon,
+//!   and the words name the length that fits. A stub tenon in thin stock
+//!   is ordinary work, not a mistake.
+//! - A mortise across the post's grain is warned about only where it is
+//!   both longer than half the post's width that way and deeper than half
+//!   its thickness: then it cuts through most of the long grain holding
+//!   the post together there.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Value};
 use kerf_geom::Extent;
@@ -107,6 +139,11 @@ const SET_BACK: &str = "set-back";
 const PROUD: &str = "proud";
 const DEEPER: &str = "mortise-deeper";
 
+/// The least wood left between a mortise and the end of the part it is
+/// cut in, whatever the tenon: 3/8 in (Fine Woodworking, as quoted in the
+/// module's notes).
+const END_WOOD: Length = Length::from_nm(6 * SIXTEENTH.nm());
+
 const PARAMS: &[Param] = &[
     Param {
         key: THROUGH,
@@ -118,30 +155,33 @@ const PARAMS: &[Param] = &[
     Param {
         key: THICKNESS,
         label: "Tenon thickness",
-        help: "Across the mortise. A third of the stock is the usual rule.",
+        help: "Between the tenon's cheeks, across the rail's thinner way. A third of the rail, \
+               or of the part the mortise is cut in where that is thinner, is the usual rule.",
         group: "Tenon",
         kind: ParamKind::Length,
     },
     Param {
         key: WIDTH,
         label: "Tenon width",
-        help: "Along the grain of the part the mortise is cut in. Half the rail is the usual rule.",
+        help: "Along the rail's wider face, across its grain; on a square rail, along the grain \
+               of the other part. Half the rail's width is the usual rule.",
         group: "Tenon",
         kind: ParamKind::Length,
     },
     Param {
         key: LENGTH,
         label: "Tenon length",
-        help: "From the shoulder to the end of a blind tenon. At least five times its thickness \
-               holds well.",
+        help: "From the shoulder to the end of a blind tenon. Five times its thickness holds \
+               well where it fits; less than twice its thickness holds poorly.",
         group: "Tenon",
         kind: ParamKind::Length,
     },
     Param {
         key: SET_BACK,
         label: "Set back from the end",
-        help: "How far the tenon stands back from the edge of the rail nearer the end of the \
-               other part. This is the wood left beyond the mortise there.",
+        help: "How far the tenon stands back from the rail's edge that is nearer an end of the \
+               other part. It is measured from whichever end is nearer, so it follows the rail \
+               when the parts are moved. This is the wood left beyond the mortise there.",
         group: "Tenon",
         kind: ParamKind::Length,
     },
@@ -183,9 +223,6 @@ struct Layout {
     towards_end: Direction,
     /// How deep the post is along `n`.
     depth: Length,
-    /// Whether the post ends level with the rail along `width_axis`, at a
-    /// corner.
-    corner: bool,
     /// Whether `width_axis` runs along the post's grain, so that the faces
     /// of the post along it are its ends; across it, they are its sides.
     along_grain: bool,
@@ -307,7 +344,6 @@ fn layout(site: &Site) -> Result<Layout, Says> {
         thickness_axis,
         towards_end,
         depth: crate::boxes::size(post_box, n.axis),
-        corner: corner_end.is_some(),
         along_grain,
     })
 }
@@ -837,25 +873,38 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
             );
         }
     }
-    let glued = if sizes.through {
-        layout.depth
-    } else {
-        sizes.reach
-    };
     // Only where a longer blind tenon would fit: a stub tenon in thin
     // stock is ordinary work, and a through tenon is as long as it can be.
+    // The words name the length that fits.
+    let twice = Length::from_nm(sizes.thickness.nm().saturating_mul(2));
     let five = Length::from_nm(sizes.thickness.nm().saturating_mul(5));
-    if !sizes.through && glued < worked_length(sizes.thickness, layout.depth).min(five) {
+    let fits = worked_length(sizes.thickness, layout.depth).min(five);
+    if !sizes.through && sizes.reach < fits {
         warn(
             LENGTH,
             says![
                 "The tenon goes ",
-                glued,
+                sizes.reach,
                 " into ",
                 post,
-                ", less than five times its thickness (",
-                five,
-                "). A longer tenon holds better."
+                ", less than five times its thickness: a tenon up to ",
+                fits,
+                " fits here and holds better."
+            ],
+        );
+    }
+    // American Woodworker: at least twice as long as it is thick, whether
+    // a longer one fits or not.
+    if !sizes.through && sizes.reach < twice {
+        warn(
+            LENGTH,
+            says![
+                "The tenon is only ",
+                sizes.reach,
+                " long, less than twice its thickness (",
+                twice,
+                "). A tenon that short has too little glue face to hold: make it longer, or \
+                 choose another joint."
             ],
         );
     }
@@ -863,13 +912,95 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
         warn(
             WIDTH,
             says![
-                "The tenon is more than six times as wide as it is thick. A tenon that wide is \
-                 better split in two."
+                "The tenon is ",
+                sizes.width,
+                " wide and ",
+                sizes.thickness,
+                " thick, more than six times as wide as it is thick. The rail shrinks and \
+                 swells across its width and the mortise does not, so a tenon that wide works \
+                 loose: make it narrower, or cut it as two tenons with a gap between them or as \
+                 a haunched tenon, which Kerf does not draw yet."
             ],
         );
     }
-    for wood in [end_wood, other_wood] {
-        if !layout.along_grain {
+
+    // The wood left between the mortise and an end of the post, along
+    // whichever axis runs along the post's grain: the tenon's width or its
+    // thickness. One rule for both: at least the tenon's thickness, and
+    // never less than 3/8 in.
+    let need = sizes.thickness.max(END_WOOD);
+    let short_end = |wood: Length, on_width: bool| {
+        if on_width {
+            says![
+                "The mortise leaves only ",
+                wood,
+                " of wood at the end of ",
+                post,
+                ", less than ",
+                need,
+                ". That short grain can split out: set the tenon further back, move ",
+                rail,
+                " away from the end of ",
+                post,
+                ", or use a half lap."
+            ]
+        } else {
+            says![
+                "The mortise leaves only ",
+                wood,
+                " of wood at the end of ",
+                post,
+                ", less than ",
+                need,
+                ". That short grain can split out: move ",
+                rail,
+                " away from the end of ",
+                post,
+                ", or use a half lap."
+            ]
+        }
+    };
+    if layout.along_grain {
+        for wood in [end_wood, other_wood] {
+            if wood == Length::ZERO {
+                warn(
+                    SET_BACK,
+                    says![
+                        "The mortise is open at the end of ",
+                        post,
+                        ". Short grain there splits easily: set the tenon back from the end."
+                    ],
+                );
+            } else if wood < need {
+                warn(SET_BACK, short_end(wood, true));
+            }
+        }
+        // Across the tenon's thickness the walls of the mortise are long
+        // grain: American Woodworker keeps them at least as thick as the
+        // tenon.
+        if let Some(wall) = walls.iter().min().copied()
+            && wall < sizes.thickness
+        {
+            warn(
+                THICKNESS,
+                says![
+                    "The mortise leaves only ",
+                    wall,
+                    " of wood beside it in ",
+                    post,
+                    ", thinner than the tenon is thick (",
+                    sizes.thickness,
+                    "). The walls of a mortise want to be at least as thick as the tenon: make \
+                     the tenon thinner, or move ",
+                    rail,
+                    " in from the face of ",
+                    post,
+                    "."
+                ],
+            );
+        }
+    } else {
+        for wood in [end_wood, other_wood] {
             // Beside a mortise across the grain the wood is long grain:
             // only a mortise open at the side is worth a word.
             if wood == Length::ZERO {
@@ -882,24 +1013,37 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
                     ],
                 );
             }
-        } else if wood == Length::ZERO {
+        }
+        // The tenon's thickness runs along the post's grain: the walls
+        // across it are the wood at the post's ends.
+        if let Some(wood) = walls.iter().min().copied()
+            && wood < need
+        {
+            warn(THICKNESS, short_end(wood, false));
+        }
+        // Kerf's own: a mortise across the grain that is both longer than
+        // half the post's width that way and deeper than half its
+        // thickness cuts through most of the long grain there.
+        let across = layout.post_size(layout.width_axis);
+        if sizes.width.nm().saturating_mul(2) > across.nm()
+            && sizes.mortise.nm().saturating_mul(2) > layout.depth.nm()
+        {
             warn(
-                SET_BACK,
+                WIDTH,
                 says![
-                    "The mortise is open at the end of ",
+                    "The mortise runs ",
+                    sizes.width,
+                    " across the grain of ",
                     post,
-                    ". Short grain there splits easily: set the tenon back from the end."
-                ],
-            );
-        } else if wood < sizes.thickness && (layout.corner || wood == end_wood) {
-            warn(
-                SET_BACK,
-                says![
-                    "The mortise leaves only ",
-                    wood,
-                    " of wood at the end of ",
+                    ", more than half its ",
+                    across,
+                    " width, and ",
+                    sizes.mortise,
+                    " deep, more than half its ",
+                    layout.depth,
+                    " thickness. That cuts through most of the long grain holding ",
                     post,
-                    ". That short grain can split out: set the tenon further back."
+                    " together there: make the tenon narrower or shorter."
                 ],
             );
         }
@@ -921,6 +1065,7 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
     let stile = stock("stile", inches_64(189), inches_64(47));
     let beam = stock("beam", inches_64(605), inches_64(459));
     let timber = stock("timber", inches_64(617), inches_64(617));
+    let one_by = stock("one-by", inches_64(224), inches_64(48));
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
     let schwarz = |settings: Vec<kerf_core::Setting>, top: i64| {
@@ -1065,6 +1210,22 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
         case(
             "a rail on edge into the side of a rail on edge, level with it",
             on_edge(kind, &rail),
+        ),
+        case(
+            "a thin rail laid flat level with the top of a post, little wood above",
+            made_up::joined(
+                kind,
+                vec![one_by.clone(), post.clone()],
+                rail_and_post(
+                    &one_by,
+                    &post,
+                    inches_64(1280),
+                    inches_64(1920),
+                    inches_64(1920),
+                    true,
+                ),
+                Vec::new(),
+            ),
         ),
     ]
 }

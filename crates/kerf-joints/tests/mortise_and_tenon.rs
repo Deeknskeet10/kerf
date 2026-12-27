@@ -338,7 +338,8 @@ fn at_a_corner_the_tenon_keeps_back_from_the_end() {
     };
     assert_eq!(mortise.max().z.nm(), 762_000_000 + 396_875);
 
-    // Set back 1/4 in, less than the tenon's 1/2 in thickness.
+    // Set back 1/4 in, less than the larger of the tenon's 1/2 in
+    // thickness and 3/8 in: 1/2 in.
     let thin = joined(
         1920,
         vec![Setting::new("set-back", Value::Length(inches_64(16)))],
@@ -347,8 +348,123 @@ fn at_a_corner_the_tenon_keeps_back_from_the_end() {
     let joint = &derived.joints[&thin.joints()[0].id];
     assert_eq!(
         joint.findings[0].says.show(&thin),
-        "The mortise leaves only 1/4\" of wood at the end of Post. That short grain can split \
-         out: set the tenon further back."
+        "The mortise leaves only 1/4\" of wood at the end of Post, less than 1/2\". That short \
+         grain can split out: set the tenon further back, move Rail away from the end of Post, \
+         or use a half lap."
+    );
+    // Set back 1/2 in, it leaves as much as it needs: nothing is said.
+    let enough = joined(
+        1920,
+        vec![Setting::new("set-back", Value::Length(inches_64(32)))],
+    );
+    let derived = worked(&enough);
+    assert!(derived.joints[&enough.joints()[0].id].findings.is_empty());
+}
+
+/// A made-up 1x4, 3 1/2 in by 3/4 in, laid flat into the post with its
+/// upper face level with the post's top, 30 in up. The tenon follows the
+/// rail and lies flat: its thickness, a third of the rail's 3/4 in (the
+/// smaller beside the post's 30 in along that way), is 1/4 in, upright,
+/// along the post's grain; centred on the rail it stands (3/4 - 1/4) / 2
+/// = 1/4 in below the post's top. That is less than the larger of the
+/// tenon's thickness and 3/8 in, 3/8 in: the wood left at the end of the
+/// post, along whichever way runs along its grain, can split out. The
+/// set-back is across the post's grain here and cannot help, so the words
+/// offer what can: move the rail, or a half lap.
+///
+/// It is also more than six times as wide as it is thick: 1 3/4 in (half
+/// of 3 1/2 in) by 1/4 in.
+#[test]
+fn a_flat_rail_level_with_the_top_of_a_post_leaves_too_little_above_its_mortise() {
+    let board = stock("one-by-four", inches_64(224), inches_64(48));
+    let document = made_up::joined(
+        &MortiseAndTenon,
+        vec![board.clone(), post()],
+        rail_and_post(
+            &board,
+            &post(),
+            inches_64(1280),
+            inches_64(1920),
+            inches_64(1920),
+            true,
+        ),
+        Vec::new(),
+    )
+    .unwrap();
+    let derived = worked(&document);
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits);
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.length("thickness"), Some(inches_64(16)));
+    assert_eq!(values.length("width"), Some(inches_64(112)));
+    let said: Vec<String> = joint
+        .findings
+        .iter()
+        .map(|finding| finding.says.show(&document))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "The tenon is 1 3/4\" wide and 1/4\" thick, more than six times as wide as it is \
+             thick. The rail shrinks and swells across its width and the mortise does not, so \
+             a tenon that wide works loose: make it narrower, or cut it as two tenons with a \
+             gap between them or as a haunched tenon, which Kerf does not draw yet.",
+            "The mortise leaves only 1/4\" of wood at the end of Post, less than 3/8\". That \
+             short grain can split out: move Rail away from the end of Post, or use a half lap."
+        ]
+    );
+    assert!(
+        joint
+            .findings
+            .iter()
+            .all(|finding| finding.level == Level::Warning)
+    );
+}
+
+/// The rail on edge moved 1 in towards the post's face at y = 1 3/4 in,
+/// so that its face is flush with the post's: y from 1/4 to 1 3/4 in.
+/// With the default 1/2 in tenon, centred on the rail, y from 3/4 to
+/// 1 1/4 in, the wall left beside the mortise is 1 3/4 - 1 1/4 = 1/2 in,
+/// exactly the tenon's thickness: nothing is said. A 3/4 in tenon, y from
+/// 5/8 to 1 3/8 in, leaves 3/8 in, thinner than the tenon (American
+/// Woodworker: the sides of the mortise at least as thick as the tenon).
+#[test]
+fn a_mortise_wall_thinner_than_the_tenon_is_warned_about() {
+    let flush = |settings: Vec<Setting>| {
+        let mut parts = rail_and_post(
+            &rail(),
+            &post(),
+            inches_64(1280),
+            inches_64(1920),
+            inches_64(1664),
+            false,
+        );
+        parts[0].placement.origin.y = inches_64(64);
+        made_up::joined(&MortiseAndTenon, vec![rail(), post()], parts, settings).unwrap()
+    };
+    let document = flush(Vec::new());
+    let derived = worked(&document);
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits);
+    assert!(joint.findings.is_empty(), "{:?}", joint.findings);
+
+    let thick = flush(vec![Setting::new(
+        "thickness",
+        Value::Length(inches_64(48)),
+    )]);
+    let derived = worked(&thick);
+    let said: Vec<String> = derived.joints[&thick.joints()[0].id]
+        .findings
+        .iter()
+        .map(|finding| finding.says.show(&thick))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "The mortise leaves only 3/8\" of wood beside it in Post, thinner than the tenon is \
+          thick (3/4\"). The walls of a mortise want to be at least as thick as the tenon: \
+          make the tenon thinner, or move Rail in from the face of Post."
+        ]
     );
 }
 
@@ -397,10 +513,40 @@ fn a_short_or_wide_tenon_is_warned_about() {
     assert_eq!(
         said,
         [
-            "The tenon goes 1\" into Post, less than five times its thickness (1 1/4\"). A \
-             longer tenon holds better.",
-            "The tenon is more than six times as wide as it is thick. A tenon that wide is \
-             better split in two."
+            "The tenon goes 1\" into Post, less than five times its thickness: a tenon up to \
+             1 1/4\" fits here and holds better.",
+            "The tenon is 1 3/4\" wide and 1/4\" thick, more than six times as wide as it is \
+             thick. The rail shrinks and swells across its width and the mortise does not, so \
+             a tenon that wide works loose: make it narrower, or cut it as two tenons with a \
+             gap between them or as a haunched tenon, which Kerf does not draw yet."
+        ]
+    );
+}
+
+/// A blind tenon shorter than twice its thickness is warned about whether
+/// or not a longer one fits (American Woodworker: "a tenon should be at
+/// least twice as long as it is thick."). The default 1/2 in tenon set
+/// 3/4 in long is short of twice 1/2 in, 1 in, and of the 2 1/2 in that
+/// fits.
+#[test]
+fn a_tenon_shorter_than_twice_its_thickness_is_warned_about() {
+    let document = joined(
+        1664,
+        vec![Setting::new("length", Value::Length(inches_64(48)))],
+    );
+    let derived = worked(&document);
+    let said: Vec<String> = derived.joints[&document.joints()[0].id]
+        .findings
+        .iter()
+        .map(|finding| finding.says.show(&document))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "The tenon goes 3/4\" into Post, less than five times its thickness: a tenon up to \
+             2 1/2\" fits here and holds better.",
+            "The tenon is only 3/4\" long, less than twice its thickness (1\"). A tenon that \
+             short has too little glue face to hold: make it longer, or choose another joint."
         ]
     );
 }
@@ -635,13 +781,58 @@ fn a_tenon_is_called_short_only_where_a_longer_one_would_fit() {
             .collect()
     };
     let short = on_edge(vec![Setting::new("length", Value::Length(inches_64(64)))]);
+    // The words name the length that fits, 1 1/8 in, not five times the
+    // thickness, 2 1/2 in, which does not.
     assert_eq!(
         said(&short),
         [
-            "The tenon goes 1\" into Apron, less than five times its thickness (2 1/2\"). A \
-          longer tenon holds better."
+            "The tenon goes 1\" into Apron, less than five times its thickness: a tenon up to \
+             1 1/8\" fits here and holds better."
         ]
     );
     let through = on_edge(vec![Setting::new("through", Value::Toggle(true))]);
     assert!(said(&through).is_empty(), "{:?}", said(&through));
+}
+
+/// A mortise across the grain is warned about only where it is both long
+/// across the grain and deep, Kerf's own rule: more than half the
+/// receiving part's width across its grain, and more than half its
+/// thickness. The cross rail's default, 1 3/4 in of the apron's 3 1/2 in
+/// and 1 1/8 in of its 1 1/2 in, is not more than half the width (the
+/// bench's cross rails are this), and nothing is said. A tenon set 2 in
+/// wide is, and it goes 1 1/8 in deep, more than 3/4 in.
+#[test]
+fn a_mortise_long_and_deep_across_the_grain_is_warned_about() {
+    let said = |document: &Document| -> Vec<String> {
+        let derived = worked(document);
+        derived.joints[&document.joints()[0].id]
+            .findings
+            .iter()
+            .map(|finding| finding.says.show(document))
+            .collect()
+    };
+    let wide = on_edge(vec![Setting::new("width", Value::Length(inches_64(128)))]);
+    assert_eq!(
+        said(&wide),
+        [
+            "The mortise runs 2\" across the grain of Apron, more than half its 3 1/2\" width, \
+             and 1 1/8\" deep, more than half its 1 1/2\" thickness. That cuts through most of \
+             the long grain holding Apron together there: make the tenon narrower or shorter."
+        ]
+    );
+    let shorter = on_edge(vec![
+        Setting::new("width", Value::Length(inches_64(128))),
+        Setting::new("thickness", Value::Length(inches_64(24))),
+        Setting::new("length", Value::Length(inches_64(48))),
+    ]);
+    // 3/4 in deep is not more than half of 1 1/2 in. Set 3/8 in thick, the
+    // tenon is twice its thickness long, but short of the 1 1/8 in that
+    // fits (three quarters of 1 1/2 in, less than five times 3/8 in).
+    assert_eq!(
+        said(&shorter),
+        [
+            "The tenon goes 3/4\" into Apron, less than five times its thickness: a tenon up to \
+             1 1/8\" fits here and holds better."
+        ]
+    );
 }
