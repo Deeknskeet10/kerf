@@ -28,6 +28,7 @@
 mod gallery;
 mod measure;
 mod shell;
+mod start;
 mod view;
 
 use std::path::{Path, PathBuf};

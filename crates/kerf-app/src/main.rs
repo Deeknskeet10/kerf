@@ -27,6 +27,14 @@
 //! reader's message when the command line cannot be read. Started with
 //! `--exit-after-frames`, it also says on standard output, in one line, how
 //! many frames it showed and which graphics adapter drew them.
+//!
+//! Started with a project file as well as `--exit-after-frames`, it first
+//! says in a line of its own which file it opened and how many parts the
+//! project holds: `kerf: opened workbench.kerf, 13 parts`. Nobody is at the
+//! window in such a run, so a file that cannot be opened ends it with
+//! status 1 and the reader's message, before any window opens. Without
+//! `--exit-after-frames` the app opens on an empty project and shows the
+//! message in its status line.
 
 mod action;
 mod app;
@@ -126,13 +134,50 @@ fn open_session(
     Ok((session, not_opened))
 }
 
+/// What a run that counts its frames says about the project file it was
+/// given, before it says what it showed: `kerf: opened workbench.kerf, 13
+/// parts`, with the file's name and not its folder. `None` for a run that
+/// was given no file or does not count its frames.
+///
+/// # Errors
+///
+/// [`AppError::NotOpened`], with the reader's own words, if such a run's
+/// file could not be opened (`not_opened`): a check that reads only the
+/// exit status must not take an empty project for the file it named.
+fn opened_line(
+    file: Option<&std::path::Path>,
+    counting_frames: bool,
+    session: &Session,
+    not_opened: Option<&str>,
+) -> Result<Option<String>, AppError> {
+    let (Some(file), true) = (file, counting_frames) else {
+        return Ok(None);
+    };
+    if let Some(why) = not_opened {
+        return Err(AppError::NotOpened(why.to_owned()));
+    }
+    let name = file
+        .file_name()
+        .map_or_else(|| file.to_string_lossy(), |name| name.to_string_lossy());
+    Ok(Some(error::one_line(&format_args!(
+        "kerf: opened {name}, {} parts",
+        session.document().parts().len()
+    ))))
+}
+
 /// Opens the project and the window and stays until the window closes.
-/// Returns the line to print on standard output, if there is one.
+/// Returns what to print on standard output, if there is anything.
 fn run(cli: Cli) -> Result<Option<String>, AppError> {
     // Copies of unsaved work are kept in the user's own state folder. Where
     // the system has none, as in a bare environment with no home, the app
     // runs without them.
     let (session, not_opened) = open_session(cli.file.as_deref(), Autosave::for_this_user())?;
+    let opened = opened_line(
+        cli.file.as_deref(),
+        cli.exit_after_frames.is_some(),
+        &session,
+        not_opened.as_deref(),
+    )?;
     let options = Options {
         exit_after_frames: cli.exit_after_frames,
         pictures: PicturePlan {
@@ -165,9 +210,21 @@ fn run(cli: Cli) -> Result<Option<String>, AppError> {
             Ok(Box::new(app))
         }),
     )?;
-    // With `--exit-after-frames` and nothing wrong there is one line to
-    // print. Otherwise there is none.
-    outcome.report(cli.exit_after_frames)
+    // With `--exit-after-frames` and nothing wrong there is a line to
+    // print, after the line about the file if there is one. Otherwise there
+    // is nothing.
+    Ok(both_lines(opened, outcome.report(cli.exit_after_frames)?))
+}
+
+/// The line about the file that was opened, then the line about what was
+/// shown, each on a line of its own. The first is said only with the
+/// second: a run that failed says nothing on standard output.
+fn both_lines(opened: Option<String>, showed: Option<String>) -> Option<String> {
+    let showed = showed?;
+    Some(match opened {
+        Some(opened) => format!("{opened}\n{showed}"),
+        None => showed,
+    })
 }
 
 #[cfg(test)]

@@ -98,6 +98,11 @@ pub enum AppError {
     /// The line that says what was shown could not be printed.
     #[error("what the window showed could not be written to standard output: {0}")]
     ReportNotWritten(String),
+    /// The project file named on the command line could not be opened, in
+    /// a run that counts its frames and so has nobody at the window to read
+    /// why. The words are the reader's own.
+    #[error("{0}")]
+    NotOpened(String),
 }
 
 impl AppError {
