@@ -485,9 +485,29 @@ impl Bench {
     /// Clicks a widget in a list that may go on past the end of its panel.
     /// The list is scrolled to the widget first, as a hand would with the
     /// wheel: a click lands where the pointer is, whatever is drawn there.
+    ///
+    /// The list glides to the widget over several frames, and something
+    /// else may be asking for frames meanwhile, so the click waits until
+    /// the widget has stopped moving: a click aimed at where it was a
+    /// frame ago misses it.
     fn click_in_list(&mut self, name: &str) {
         self.harness.get_by_label(name).scroll_to_me();
         self.harness.run();
+        let mut was = self.harness.get_by_label(name).rect();
+        let mut still = 0;
+        for _ in 0..200 {
+            if still == 3 {
+                break;
+            }
+            self.harness.step();
+            let now = self.harness.get_by_label(name).rect();
+            if now == was {
+                still += 1;
+            } else {
+                still = 0;
+                was = now;
+            }
+        }
         self.click(name);
     }
 

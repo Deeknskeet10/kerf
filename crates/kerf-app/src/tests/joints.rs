@@ -77,7 +77,9 @@ fn join_with(bench: &mut Bench, name: &str) -> JointId {
     select_both(bench);
     bench.press(egui::Key::J);
     assert!(matches!(bench.dialog(), Dialog::Join { .. }));
-    bench.click(&chooser::kind_button(name));
+    // With seven kinds the list is longer than the window, so the kind is
+    // scrolled to first, as a hand would with the wheel.
+    bench.click_in_list(&chooser::kind_button(name));
     assert_eq!(bench.dialog(), &Dialog::None);
     bench
         .session()

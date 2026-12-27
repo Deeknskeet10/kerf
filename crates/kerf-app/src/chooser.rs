@@ -105,7 +105,12 @@ pub fn show(
         egui::ScrollArea::vertical()
             .max_height((ctx.content_rect().height() - 220.0).max(160.0))
             .show(ui, |ui| {
-                for offer in &found.kinds {
+                // The kinds that fit come first, each group in the
+                // registry's order: what can be chosen is not left below
+                // the fold behind what cannot.
+                let (fitting, others): (Vec<&Offer>, Vec<&Offer>) =
+                    found.kinds.iter().partition(|offer| offer.fits.is_ok());
+                for offer in fitting.into_iter().chain(others) {
                     if let Some(key) = offer_row(ui, session, offer, can_join, pictures) {
                         chosen = Some(Chosen::Kind(key));
                     }
