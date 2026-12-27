@@ -889,6 +889,44 @@ fn shot_hides_a_layer_and_ghosts_parts_only_in_the_picture() {
     );
 }
 
+/// A joint that does not fit is a warning, and `--strict` fails it after
+/// the report, as for any warning: the first refusal of each kind in the
+/// registry, saved as a project.
+#[test]
+fn validate_strict_fails_a_joint_that_does_not_fit() {
+    let scratch = Scratch::new("validate-joint");
+    let registry = kerf_joints::Registry::builtin();
+    for kind in registry.kinds() {
+        let refusal = &kind.refusals()[0];
+        let file = saved(
+            &scratch,
+            &format!("{}.kerf", kind.key()),
+            &refusal.case.document,
+        );
+        let output = kerf_cli(&[word("validate"), word("--strict"), word(&file)]);
+        let printed = text(&output.stdout);
+        assert_eq!(output.status.code(), Some(1), "{printed}");
+        let document = &refusal.case.document;
+        let joint = &document.joints()[0];
+        let [one, other] = joint.meeting.parts().map(|part| {
+            let name = &document.part(part).unwrap().name;
+            format!("{part} {name:?}")
+        });
+        let line = format!(
+            "\nwarning: {} ({}) between {one} and {other} does not fit: {}\n",
+            joint.id,
+            kind.key(),
+            refusal.says
+        );
+        assert!(printed.contains(&line), "{printed}");
+        assert!(
+            text(&output.stderr).contains("and --strict allows none"),
+            "{}",
+            text(&output.stderr)
+        );
+    }
+}
+
 /// A picture is never written over a project: not when the picture's file
 /// is forgotten and the one path given is the project, not when the project
 /// is named twice, and not when a project under another name is given as
@@ -1000,10 +1038,11 @@ fn validate_warns_about_parts_that_pass_through_each_other_and_strict_fails_them
          cut from it were not checked against what is sold\n",
         file.display()
     );
+    // In the clash check's own words since milestone 2, which no longer
+    // give the size of the box the two share (`src/validate.rs`).
     let report = format!(
-        "{holds}warning: part 1 \"Leg\" and part 2 \"Rail\" pass through each other, sharing a \
-         space 80 mm by 30 mm by 500 mm: a joint is still missing there, or one of them is \
-         misplaced\n\
+        "{holds}warning: part 1 \"Leg\" and part 2 \"Rail\": Leg and Rail run into each other. \
+         A joint is still missing there, or one of them is misplaced.\n\
          1 warning\n"
     );
 

@@ -12,16 +12,26 @@
 //! A warning is something the user should know before wood is cut. It is
 //! not always a fault: a part ripped narrower than its stock is a real step
 //! in the shop, and the user is told so that it is not a surprise there.
-//! There are two kinds:
+//! The project is worked out by `kerf_joints::derive` first, and the
+//! warnings are, in this order:
 //!
-//! - What `kerf_core::size_notes` says about a part: ripped, planed, larger
-//!   than its stock gives, longer than the stock is sold. The words are
-//!   `SizeNote::describe`'s, the same the app shows, in the project's units.
-//! - Two parts that pass through each other. Until joints exist (milestone
-//!   2) every part is a plain box, so two that share space mean a joint is
-//!   still to be cut there or a part stands in the wrong place. The test is
-//!   `kerf_geom::overlaps`, on whole nanometres: parts that only touch are
-//!   not warned about, and parts one nanometre into each other are.
+//! - What `kerf_core::size_notes` says about a part's blank, the wood it is
+//!   cut from once its joints have grown it
+//!   (`docs/adr/0013-what-a-joint-does-to-a-part.md`): ripped, planed,
+//!   larger than its stock gives, longer than the stock is sold. The words
+//!   are `SizeNote::describe`'s, the same the app shows, in the project's
+//!   units.
+//! - Each joint that does not fit, in its own words (`Says::show`), with
+//!   its number, its kind and its two parts. It cuts nothing, so the
+//!   lengths to cut of its parts are missing what it would add.
+//! - Each warning a joint that fits gives, in its own words.
+//! - Finished parts that share space, by `kerf_joints::clashes`: two
+//!   tenons that meet inside a leg, or two parts standing in one place.
+//!   Where no joint is between the two, the report adds that a joint is
+//!   missing there or a part is misplaced. Parts that only touch are not
+//!   warned about, and parts one nanometre into each other are.
+//! - A pair of parts the kernel could not measure against each other. It
+//!   may clash, and the user should know that before cutting.
 //!
 //! A note is something this check did not look at, said so that a report
 //! with no warnings is not read as more than it is. A note is not counted
@@ -43,9 +53,9 @@
 
 use std::path::Path;
 
-use kerf_core::units::show;
-use kerf_core::{Axis, Document, Length, Part, Stock, Units, Visibility, size_notes};
-use kerf_geom::{Extent, extent, overlaps};
+use kerf_core::{Document, Part, PartId, Stock, Units, Visibility, size_notes};
+use kerf_geom::Stance;
+use kerf_joints::{JointState, Level, Registry, clashes, derive};
 
 use crate::Done;
 use crate::error::CliError;
@@ -202,8 +212,9 @@ fn cut_from(document: &Document, stock: &Stock) -> usize {
 ///
 /// The notes: each stock that parts are cut from and that lists no lengths,
 /// in the project's order, then the parts that were not tested for passing
-/// through another. The warnings: the size notes part by part, then the
-/// pairs that pass through each other.
+/// through another. The warnings: the size notes part by part, then each
+/// joint that does not fit or warns, then the pairs that run into each
+/// other, then the pairs that could not be measured.
 fn findings(document: &Document) -> (Vec<String>, Vec<String>) {
     let units = document.units();
     let mut notes = Vec::new();
@@ -228,47 +239,81 @@ fn findings(document: &Document) -> (Vec<String>, Vec<String>) {
         }
     }
 
-    // A square part with its exact box, and the parts that have none.
-    let mut boxes: Vec<(&Part, Extent)> = Vec::new();
+    let registry = Registry::builtin();
+    let derived = derive(document, &registry);
+
+    // What each part's blank comes to, judged on the blank: a part housed
+    // into another is not ripped for the width its joint adds.
     let mut not_tested: Vec<&Part> = Vec::new();
     for part in document.parts() {
         let Some(stock) = document.stock(&part.stock) else {
             // A document always holds the stock its parts name.
             continue;
         };
-        for note in size_notes(part, stock) {
+        let notes = derived
+            .parts
+            .get(&part.id)
+            .map_or_else(|| size_notes(part, stock), |shaped| shaped.notes.clone());
+        for note in notes {
             warnings.push(format!("{} is {}", label(part), note.describe(units)));
         }
-        match extent(part.size(stock), &part.placement) {
-            Some(found) => boxes.push((part, found)),
-            None => not_tested.push(part),
+        if Stance::of(&part.placement).is_none() {
+            not_tested.push(part);
         }
     }
 
-    for (index, (one, one_box)) in boxes.iter().enumerate() {
-        for (other, other_box) in &boxes[index + 1..] {
-            if overlaps(*one_box, *other_box) {
-                let shown = |length| show(length, units).to_string();
-                let space = shared(*one_box, *other_box).map_or_else(String::new, |[x, y, z]| {
-                    format!(
-                        ", sharing a space {} by {} by {}",
-                        shown(x),
-                        shown(y),
-                        shown(z)
-                    )
-                });
-                warnings.push(format!(
-                    "{} and {} pass through each other{space}: a joint is still missing there, \
-                     or one of them is misplaced",
-                    label(one),
-                    label(other)
-                ));
+    // Each joint that does not fit, and each warning of one that does, in
+    // the joint's own words.
+    for joint in document.joints() {
+        let Some(worked) = derived.joints.get(&joint.id) else {
+            continue;
+        };
+        let [one, other] = joint.meeting.parts();
+        let named = format!(
+            "{} ({}) between {} and {}",
+            joint.id,
+            joint.kind,
+            part_label(document, one),
+            part_label(document, other)
+        );
+        match &worked.state {
+            JointState::DoesNotFit(why) => {
+                warnings.push(format!("{named} does not fit: {}", why.show(document)));
+            }
+            JointState::Fits => {
+                for finding in &worked.findings {
+                    if finding.level == Level::Warning {
+                        warnings.push(format!("{named}: {}", finding.says.show(document)));
+                    }
+                }
             }
         }
     }
 
-    if !not_tested.is_empty() {
-        let (stand, they_pass) = if not_tested.len() == 1 {
+    // Finished parts that share space: two tenons that meet inside a leg,
+    // or two parts standing in one place with no joint between them.
+    let found = clashes(document, &derived);
+    for clash in &found.found {
+        let [one, other] = clash.parts;
+        let hint = if clash.inside.is_none() && document.joint_between(one, other).is_none() {
+            " A joint is still missing there, or one of them is misplaced."
+        } else {
+            ""
+        };
+        warnings.push(format!(
+            "{} and {}: {}{hint}",
+            part_label(document, one),
+            part_label(document, other),
+            clash.says().show(document)
+        ));
+    }
+    for (pair, why) in &found.unmeasured {
+        warnings.push(unmeasured(document, *pair, why));
+    }
+    // The clash check counts the parts it left out for standing at a free
+    // angle, and the count is its; the parts are named here.
+    if found.left_out > 0 {
+        let (stand, they_pass) = if found.left_out == 1 {
             ("stands", "it passes")
         } else {
             ("stand", "they pass")
@@ -280,24 +325,31 @@ fn findings(document: &Document) -> (Vec<String>, Vec<String>) {
         notes.push(format!(
             "{} {stand} at a free angle, and this check cannot say whether {they_pass} through \
              anything: {}",
-            count(not_tested.len(), "part"),
+            count(found.left_out, "part"),
             named.join(", ")
         ));
     }
     (notes, warnings)
 }
 
-/// The size of the space two boxes share, along the world's X, Y and Z.
-/// `None` if a difference does not fit, which the limits of a document rule
-/// out.
-fn shared(one: Extent, other: Extent) -> Option<[Length; 3]> {
-    let mut sizes = [Length::ZERO; 3];
-    for (size, axis) in sizes.iter_mut().zip(Axis::ALL) {
-        let from = one.min.along(axis).max(other.min.along(axis));
-        let to = one.max.along(axis).min(other.max.along(axis));
-        *size = to.checked_sub(from)?;
-    }
-    Some(sizes)
+/// The warning for two parts whose shared space the kernel could not
+/// measure, `why` being what it said. A warning and not a note: they may
+/// run into each other, and wood should not be cut until that is known.
+fn unmeasured(document: &Document, [one, other]: [PartId; 2], why: &str) -> String {
+    format!(
+        "{} and {} could not be measured against each other, so they may run into each other: \
+         {}",
+        part_label(document, one),
+        part_label(document, other),
+        crate::one_line(why)
+    )
+}
+
+/// A part of `document` as a warning names it, by its number: as
+/// [`label`] for a part the document holds, and by the number alone for
+/// one it does not, which a document's rules leave no room for.
+fn part_label(document: &Document, part: PartId) -> String {
+    document.part(part).map_or_else(|| part.to_string(), label)
 }
 
 #[cfg(test)]
@@ -307,8 +359,8 @@ mod tests {
     //! sizes live in `kerf-catalog`'s data files, each with its source.
 
     use kerf_core::{
-        Angle, Category, Colour, Command, Dimension, Grain, Layer, LayerId, PartId, Placement,
-        Point3, Side, Sizing, Species, SpeciesId, SpeciesKind, Stock, StockId,
+        Angle, Axis, Category, Colour, Command, Dimension, Grain, Layer, LayerId, Length, PartId,
+        Placement, Point3, Side, Sizing, Species, SpeciesId, SpeciesKind, Stock, StockId,
     };
 
     use super::*;
@@ -581,6 +633,12 @@ mod tests {
     /// - The third stands 90 mm back along X: X from -135 to -45. Its face
     ///   at -45 lies against the first plank's, which is touching and not
     ///   passing through. From the second it is 10 mm clear.
+    ///
+    /// The words are the clash check's own (`kerf_joints::Clash::says`),
+    /// and since no joint is between the two, the report adds what that
+    /// means. Until milestone 2 the line gave the size of the box the two
+    /// shared; the clash check measures a volume, which is not a size a
+    /// woodworker reads, and the line no longer gives it.
     #[test]
     fn two_parts_that_pass_through_each_other_are_warned_about_once() {
         let mut document = empty(Units::Millimetres);
@@ -591,16 +649,15 @@ mod tests {
         assert_eq!(
             report(&document).warnings,
             [
-                "part 1 \"Leg\" and part 2 \"Brace\" pass through each other, sharing a space \
-                 80 mm by 30 mm by 500 mm: a joint is still missing there, or one of them is \
-                 misplaced"
+                "part 1 \"Leg\" and part 2 \"Brace\": Leg and Brace run into each other. A joint \
+                 is still missing there, or one of them is misplaced."
             ]
         );
     }
 
-    /// One nanometre into each other is passing through, and the report
-    /// says the size as nearly as the units write it: 0.000001 mm is shown
-    /// as `~0 mm`.
+    /// One nanometre into each other is running into each other: the two
+    /// share 1 nm x 30 mm x 600 mm, 0.018 mm3, more than the 1e-6 mm3 that
+    /// ADR 0014 counts as nothing.
     #[test]
     fn one_nanometre_into_each_other_is_passing_through() {
         let mut document = empty(Units::Millimetres);
@@ -619,9 +676,8 @@ mod tests {
         assert_eq!(
             report(&document).warnings,
             [
-                "part 1 \"Leg\" and part 2 \"Leg\" pass through each other, sharing a space ~0 \
-                 mm by 30 mm by 600 mm: a joint is still missing there, or one of them is \
-                 misplaced"
+                "part 1 \"Leg\" and part 2 \"Leg\": Leg and Leg run into each other. A joint is \
+                 still missing there, or one of them is misplaced."
             ]
         );
     }
@@ -809,21 +865,197 @@ mod tests {
         assert_eq!(
             report(&document).warnings,
             [
-                "part 1 \"Leg\" and part 2 \"Leg\" pass through each other, sharing a space 80 \
-                 mm by 30 mm by 600 mm: a joint is still missing there, or one of them is \
-                 misplaced"
+                "part 1 \"Leg\" and part 2 \"Leg\": Leg and Leg run into each other. A joint is \
+                 still missing there, or one of them is misplaced."
             ]
         );
     }
 
+    // -----------------------------------------------------------------------
+    // Joints
+    // -----------------------------------------------------------------------
+    //
+    // The projects below are `kerf_joints::made_up`'s: a rail 3 1/2 in wide
+    // and 1 1/2 in thick into a post 3 1/2 in square, both made up and on
+    // the 1/64 in grid. The kind is the mortise and tenon, found through the
+    // registry by the key a file names it by. Its defaults for this rail,
+    // from its own module: 1/2 in thick (a third of 1 1/2), 1 3/4 in wide
+    // (half of 3 1/2) and 2 1/2 in long (five times 1/2).
+
+    use kerf_joints::made_up::{self, inches_64, plus};
+
+    const KIND: &str = "mortise-and-tenon";
+
+    fn rail() -> Stock {
+        made_up::stock("rail", inches_64(224), inches_64(96))
+    }
+
+    fn square_post() -> Stock {
+        made_up::stock("post", inches_64(224), inches_64(224))
+    }
+
+    /// A rail along +X into a post 30 in tall, its upper edge 26 in up, with
+    /// a mortise and tenon between them, and `settings` set on it.
+    fn rail_into_post(settings: Vec<kerf_core::Setting>) -> Document {
+        let registry = Registry::builtin();
+        let kind = registry.kind(KIND).unwrap();
+        made_up::joined(
+            kind,
+            vec![rail(), square_post()],
+            made_up::rail_and_post(
+                &rail(),
+                &square_post(),
+                inches_64(1280),
+                inches_64(1920),
+                inches_64(1664),
+                false,
+            ),
+            settings,
+        )
+        .unwrap()
+    }
+
+    fn length_setting(key: &str, sixty_fourths: i64) -> kerf_core::Setting {
+        kerf_core::Setting::new(key, kerf_core::Value::Length(inches_64(sixty_fourths)))
+    }
+
+    /// A tenon set 4 in long into a post 3 1/2 in deep does not fit, and the
+    /// report says so in the joint's own words: 4 - 3 1/2 = 1/2 in too long.
+    /// Its parts do not run into each other, since a joint that does not fit
+    /// cuts nothing and grows nothing.
     #[test]
-    fn the_space_two_boxes_share_is_measured_along_each_axis() {
-        let a_box = |min: [i64; 3], max: [i64; 3]| Extent {
-            min: Point3::from_nm(min[0], min[1], min[2]),
-            max: Point3::from_nm(max[0], max[1], max[2]),
-        };
-        // 4 to 10 is 6, 5 to 6 is 1, and 0 to 3 is 3.
-        let sizes = shared(a_box([0, 0, 0], [10, 6, 3]), a_box([4, 5, -2], [20, 9, 8])).unwrap();
-        assert_eq!(sizes.map(Length::nm), [6, 1, 3]);
+    fn a_joint_that_does_not_fit_is_a_warning_in_its_own_words() {
+        let document = rail_into_post(vec![length_setting("length", 256)]);
+        let report = report(&document);
+        assert_eq!(
+            report.warnings,
+            [
+                "joint 1 (mortise-and-tenon) between part 1 \"Rail\" and part 2 \"Post\" does \
+                 not fit: The tenon is 1/2\" longer than Post is deep. Make it shorter, or make \
+                 it a through tenon."
+            ]
+        );
+        assert!(
+            report.text().ends_with(
+                "\nwarning: joint 1 (mortise-and-tenon) between part 1 \"Rail\" and part 2 \
+                 \"Post\" does not fit: The tenon is 1/2\" longer than Post is deep. Make it \
+                 shorter, or make it a through tenon.\n1 warning"
+            ),
+            "{}",
+            report.text()
+        );
+    }
+
+    /// Every refusal of every kind in the registry is one warning, which
+    /// names the joint, its kind and its two parts, and ends in the words
+    /// the kind gives for it.
+    #[test]
+    fn every_refusal_of_every_kind_is_a_warning() {
+        let registry = Registry::builtin();
+        for kind in registry.kinds() {
+            for refusal in kind.refusals() {
+                let document = &refusal.case.document;
+                let joint = &document.joints()[0];
+                let [one, other] = joint.meeting.parts();
+                let expected = format!(
+                    "{} ({}) between {} and {} does not fit: {}",
+                    joint.id,
+                    kind.key(),
+                    part_label(document, one),
+                    part_label(document, other),
+                    refusal.says
+                );
+                // A refusal may also stand its parts in each other, as a
+                // butt does whose rail was pushed into its post; that is
+                // the clash check's to say, after the joints.
+                let warnings = report(document).warnings;
+                assert_eq!(warnings.first(), Some(&expected), "{}", refusal.case.name);
+                for clash in &warnings[1..] {
+                    assert!(clash.ends_with("run into each other."), "{clash}");
+                }
+            }
+        }
+    }
+
+    /// A tenon set 1 in long holds less than five times its thickness of
+    /// 1/2 in, 2 1/2 in: the joint fits, and its warning is the report's.
+    #[test]
+    fn a_warning_of_a_joint_that_fits_is_a_warning() {
+        let document = rail_into_post(vec![length_setting("length", 64)]);
+        assert_eq!(
+            report(&document).warnings,
+            [
+                "joint 1 (mortise-and-tenon) between part 1 \"Rail\" and part 2 \"Post\": The \
+                 tenon goes 1\" into Post, less than five times its thickness (2 1/2\"). A \
+                 longer tenon holds better."
+            ]
+        );
+        // With its defaults the same joint has nothing to say.
+        assert!(report(&rail_into_post(Vec::new())).warnings.is_empty());
+    }
+
+    /// Two rails into one post from two of its sides, at the same height and
+    /// both centred. Each tenon is 2 1/2 in long from a face 1 3/4 in from
+    /// the post's middle, so each reaches 3/4 in past the middle, and each is
+    /// centred across the other's way in: they meet inside the post.
+    ///
+    /// The second rail runs along +Y from the post's back face, at Y = 1 3/4
+    /// in; its middle is in line with the post's, at X = 0, and its origin
+    /// is half its width, 1 3/4 in, below its upper edge at 26 in.
+    #[test]
+    fn two_tenons_that_meet_inside_a_post_are_a_warning() {
+        let registry = Registry::builtin();
+        let kind = registry.kind(KIND).unwrap();
+        let mut parts = made_up::rail_and_post(
+            &rail(),
+            &square_post(),
+            inches_64(1280),
+            inches_64(1920),
+            inches_64(1664),
+            false,
+        );
+        let along_y = made_up::lying(plus(kerf_core::Axis::Z), plus(kerf_core::Axis::Y)).unwrap();
+        parts.push(made_up::part(
+            3,
+            "Side rail",
+            &rail(),
+            inches_64(1280),
+            along_y,
+            Point3::new(Length::ZERO, inches_64(112), inches_64(1664 - 112)),
+        ));
+        let mut document =
+            made_up::document(vec![rail(), square_post()], parts, Vec::new()).unwrap();
+        for one in [PartId::new(1), PartId::new(3)] {
+            let meeting = kerf_joints::detect(&document, one, PartId::new(2)).unwrap();
+            let joint = kerf_joints::new_joint(&document, kind, meeting);
+            document
+                .apply(Command::add_joint(&document, joint))
+                .unwrap();
+        }
+        assert_eq!(
+            report(&document).warnings,
+            [
+                "part 1 \"Rail\" and part 3 \"Side rail\": Rail and Side rail run into each other \
+                 inside Post."
+            ]
+        );
+    }
+
+    /// A pair the kernel could not measure is a warning, since it may clash,
+    /// and names both parts and what the kernel said, on one line.
+    #[test]
+    fn a_pair_that_could_not_be_measured_is_a_warning() {
+        let mut document = empty(Units::Millimetres);
+        place(&mut document, "Leg", &plank(), [0, 0, 0]);
+        place(&mut document, "Brace", &plank(), [0, 1000, 0]);
+        assert_eq!(
+            unmeasured(
+                &document,
+                [PartId::new(1), PartId::new(2)],
+                "the kernel\ngave up"
+            ),
+            "part 1 \"Leg\" and part 2 \"Brace\" could not be measured against each other, so \
+             they may run into each other: the kernel gave up"
+        );
     }
 }

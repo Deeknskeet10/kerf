@@ -90,9 +90,11 @@ enum Command {
     /// Prints the project's units, its layers and how many parts are cut
     /// from each stock, then one line for each note, one for each warning,
     /// and a last line that counts the warnings. There is a warning for a
-    /// part that is ripped, planed, or larger than its stock gives, and for
-    /// two parts that pass through each other, which means a joint is still
-    /// missing there or a part is misplaced.
+    /// part that is ripped, planed, or larger than its stock gives once its
+    /// joints have grown it; for a joint that does not fit, and for each
+    /// warning of one that does, in the joint's own words; and for two
+    /// finished parts that run into each other, such as two tenons that
+    /// meet inside a leg, or a pair that could not be measured.
     ///
     /// A note says what was not checked: the lengths of parts cut from
     /// stock that lists no stocked lengths, and the parts that stand at a
