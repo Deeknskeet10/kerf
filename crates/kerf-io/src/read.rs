@@ -44,7 +44,7 @@ use toml::de::{DeTable, DeValue, Deserializer};
 use toml::{Spanned, Table, Value};
 
 use crate::spelling::{
-    DIRECTIONS, FACES, MEETINGS, axis, category, grain, key as written_key, read_colour,
+    DIRECTIONS, ENDS, FACES, MEETINGS, axis, category, grain, key as written_key, read_colour,
     read_degrees, read_direction, species_kind, units, visibility,
 };
 use crate::{FORMAT, Fault, Place, ProjectError};
@@ -155,8 +155,8 @@ fn joints_came_with_format_2<'text>(
 
 /// The file's tables in the newest format, given the format they were
 /// written in. `steps` is [`STEPS`]. It is passed in so that the tests can
-/// run made-up steps through this function before the first real one
-/// exists.
+/// run made-up steps through this function: steps that move a value, which
+/// the one real step so far does not do.
 fn up_to_date<'text>(
     file: Spanned<DeTable<'text>>,
     written_in: u32,
@@ -572,10 +572,13 @@ fn joint(raw: Spanned<RawJoint>, source: &Source<'_>) -> Result<Joint, Fault> {
     // There is no catch-all arm for a way of meeting: one that is added to
     // `kerf-core` does not compile until it is read here.
     let meeting = match (arrangement, raw.end) {
+        // Any face's word reads here, and the document then refuses a side
+        // as it refuses any face that does not suit its meeting. A word
+        // that is no face is answered with the two that can stand here.
         (Arrangement::Corner, Some(end)) => Meeting::Corner {
             meets: one,
             receives: other,
-            end: entry.word("end", Some(end), Face::from_word, FACES)?,
+            end: entry.word("end", Some(end), Face::from_word, ENDS)?,
         },
         (Arrangement::Corner, None) => {
             return Err(Fault::CornerWithoutEnd {

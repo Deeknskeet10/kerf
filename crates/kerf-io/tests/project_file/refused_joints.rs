@@ -22,7 +22,8 @@
 //! Nobody refuses a kind of joint. A kind this Kerf does not know is kept.
 
 use kerf_core::{
-    Arrangement, JointFault, JointId, ModelError, ParseLengthError, PartId, TextFault,
+    Arrangement, Face, JointFault, JointId, Meeting, ModelError, ParseLengthError, PartId,
+    TextFault,
 };
 use kerf_io::{Fault, from_text};
 
@@ -324,21 +325,42 @@ fn a_face_kerf_does_not_know_is_refused_with_the_words_it_takes() {
             message(&text)
         );
     }
-    // The end of a corner is a face by the same names.
+    // The end of a corner is a face by the same names, and a corner is at
+    // one of a part's two ends. So a word that is no face is answered with
+    // those two, which are the two that can stand there.
     let up = joined_with("end = \"top\"\n", "end = \"up\"\n");
     assert_eq!(
         fault(&up),
         Fault::NotOneOf {
             place: in_a("joint", 68, "end"),
             found: "up".to_owned(),
-            allowed: faces,
+            allowed: &["top", "bottom"],
         }
     );
     assert_eq!(
         message(&up),
         "cannot open the project: line 68: `end` of a [[joint]] is \"up\", which Kerf does not \
-         know: write \"right\", \"left\", \"front\", \"back\", \"top\" or \"bottom\""
+         know: write \"top\" or \"bottom\""
     );
+    // A side is a face, so it reads, and it is the document that refuses
+    // it as the end of a corner
+    // (`a_joint_that_breaks_a_rule_of_the_document_is_refused_with_that_rule`).
+    assert_eq!(
+        rule_broken(&joined_with("end = \"top\"\n", "end = \"left\"\n")),
+        ModelError::BadJoint {
+            joint: JointId::new(1),
+            fault: JointFault::WrongFace,
+        }
+    );
+    // The other end reads.
+    let bottom = from_text(&joined_with("end = \"top\"\n", "end = \"bottom\"\n")).unwrap();
+    assert!(matches!(
+        bottom.joint(JointId::new(1)).unwrap().meeting,
+        Meeting::Corner {
+            end: Face::Bottom,
+            ..
+        }
+    ));
 }
 
 /// A joint is between two parts, each with one face.

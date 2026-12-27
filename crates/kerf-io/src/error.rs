@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use kerf_core::{Arrangement, ModelError, ParseLengthError};
 
 use crate::FORMAT;
+use crate::spelling::ENDS;
 
 /// Why a project could not be opened, saved, or kept as a copy.
 #[derive(Debug, thiserror::Error)]
@@ -314,8 +315,9 @@ pub enum Fault {
     /// part that receives is at the joint.
     #[error(
         "line {}: this [[joint]] has no `end`: its `meeting` is \"corner\", and a corner says \
-         which end of its second part is at the joint, \"top\" or \"bottom\"",
-        .place.line
+         which end of its second part is at the joint, {}",
+        .place.line,
+        one_of(ENDS)
     )]
     CornerWithoutEnd {
         /// The key that is missing, and the joint it is missing from.

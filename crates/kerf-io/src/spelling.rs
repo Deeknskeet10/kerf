@@ -150,6 +150,24 @@ pub(crate) const FACES: &[&str] = &{
     words
 };
 
+/// The words for the two ends of a part: those of [`FACES`] that
+/// `kerf-core` calls an end ([`Face::is_end`]). A corner is at one of
+/// them, so these are the words a message gives for a corner's `end`. A
+/// third end, or one fewer, does not compile here.
+pub(crate) const ENDS: &[&str] = &{
+    let mut words = [""; 2];
+    let (mut at, mut found) = (0, 0);
+    while at < Face::ALL.len() {
+        if Face::ALL[at].is_end() {
+            words[found] = Face::ALL[at].word();
+            found += 1;
+        }
+        at += 1;
+    }
+    assert!(found == words.len(), "a part has two ends");
+    words
+};
+
 /// The words for the five ways two parts can meet, in the order a message
 /// lists them. They are `kerf-core`'s own too: [`Arrangement::word`] and
 /// [`Arrangement::from_word`].
@@ -373,6 +391,7 @@ mod tests {
     #[test]
     fn the_words_for_faces_and_meetings_are_the_ones_the_format_fixes() {
         assert_eq!(FACES, ["right", "left", "front", "back", "top", "bottom"]);
+        assert_eq!(ENDS, ["top", "bottom"]);
         assert_eq!(
             MEETINGS,
             ["butt", "corner", "cross", "splice", "edge-to-edge"]
