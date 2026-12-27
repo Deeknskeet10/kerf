@@ -2,18 +2,42 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The wood of a part, looked for by name in the library.
+//! The wood of a part: set once for the project, chosen for a selection or
+//! for the parts of a layer, and looked for by name in the library.
 //!
 //! Which woods a stock is sold in is read from the catalogue or from the
 //! project and never written here: a wood the test names is checked against
 //! those lists first.
 
-use kerf_core::Stock;
+use eframe::egui;
+use egui_kittest::kittest::Queryable as _;
+use kerf_core::{Species, SpeciesId, Stock};
 
 use super::Bench;
 use super::sheet::picture;
-use super::turning::{part, stock};
-use crate::panels::library;
+use super::turning::{CTRL, part, stock, with_one_selected};
+use crate::panels::{library, properties};
+
+/// A wood the library holds, by its key.
+fn wood(bench: &Bench, key: &str) -> Species {
+    bench
+        .session()
+        .wood(&SpeciesId::new(key))
+        .unwrap_or_else(|| panic!("the library has {key}"))
+        .clone()
+}
+
+/// Where a widget with exactly these words is, from the top of the window.
+/// The lowest one, where the same words stand in two places: a choice shows
+/// the wood in use at its head and again in its list.
+fn top_of(bench: &Bench, words: &str) -> f32 {
+    bench
+        .harness
+        .query_all_by_label(words)
+        .map(|node| node.rect().top())
+        .reduce(f32::max)
+        .unwrap_or_else(|| panic!("\u{201c}{words}\u{201d} is in the window"))
+}
 
 /// The search field's own hint offers "oak". Typed there, it lists the
 /// stock that is sold in an oak, says under the field which woods it took
@@ -89,4 +113,49 @@ fn a_search_for_a_wood_lists_the_stock_that_is_sold_in_it() {
     let added = bench.parts();
     assert_eq!(added.len(), 1);
     assert_eq!(part(&bench, added[0]).stock, board.id);
+}
+
+/// The choice of a part's wood offers the woods its stock is sold in first
+/// and every other wood under a heading, so a 1x4 can be red oak.
+///
+/// By hand, from the catalogue's lists: a 1x4 does not list red oak, so red
+/// oak stands under the heading and the woods a 1x4 does list stand over
+/// it. Choosing red oak is one step.
+#[test]
+fn a_part_is_made_of_a_wood_its_stock_is_not_sold_in_from_the_other_woods() {
+    let (mut bench, id) = with_one_selected("woods-other", &["1x4"]);
+    let board = stock(&bench, "1x4");
+    let red_oak = wood(&bench, "red-oak");
+    assert!(!board.species.contains(&red_oak.id));
+    let began = part(&bench, id).species;
+    let before = bench.session().document().clone();
+    assert!(!bench.says(properties::OTHER_WOODS), "the choice is shut");
+
+    bench.harness.get_by_label(properties::WOOD).click();
+    bench.harness.run();
+    assert!(bench.says(properties::OTHER_WOODS));
+    let heading = top_of(&bench, properties::OTHER_WOODS);
+    for usual in &board.species {
+        let name = &bench.session().wood(usual).expect("a wood").name;
+        assert!(
+            top_of(&bench, name) < heading,
+            "{name}, which a 1x4 is sold in, stands over the heading"
+        );
+    }
+    assert!(
+        top_of(&bench, &red_oak.name) > heading,
+        "red oak stands under it"
+    );
+    picture(&mut bench, "5-the-wood-choice-open-with-other-woods");
+
+    bench.click_in_list(&red_oak.name);
+    assert_eq!(part(&bench, id).species, red_oak.id);
+    assert_eq!(bench.status(), "Changed the wood.");
+    assert_eq!(bench.session().undo_label(), Some("Change wood"));
+    assert!(!bench.says(properties::OTHER_WOODS), "the choice shut");
+    picture(&mut bench, "5b-a-1x4-in-red-oak");
+
+    bench.press_with(CTRL, egui::Key::Z);
+    assert_eq!(part(&bench, id).species, began);
+    assert_eq!(*bench.session().document(), before, "one step");
 }

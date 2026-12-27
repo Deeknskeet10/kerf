@@ -29,8 +29,8 @@
 use eframe::egui;
 use kerf_core::units::read_angle;
 use kerf_core::{
-    Axis, Dimension, Document, LayerId, Part, PartId, Side, Sizing, SpeciesId, Stock, Units,
-    size_notes,
+    Axis, Dimension, Document, LayerId, Part, PartId, Side, Sizing, Species, SpeciesId, Stock,
+    Units, size_notes,
 };
 
 use crate::action::{Action, Actions};
@@ -500,12 +500,26 @@ fn shared<T: PartialEq>(mut items: impl Iterator<Item = T>) -> Option<T> {
     items.all(|item| item == first).then_some(first)
 }
 
-/// What the choice of wood says when no wood suits every selected part.
+/// What the choice of wood says when no wood is usually sold for every
+/// selected part.
 pub const NO_WOOD_FOR_ALL: &str = "No wood is sold for all of these parts.";
+/// The heading over the woods the selected parts' stock is not usually sold
+/// in, which can be chosen all the same.
+pub const OTHER_WOODS: &str = "Other woods";
+/// What that heading says when the pointer rests on it.
+const OTHER_WOODS_HINT: &str = "Woods this stock is not usually sold in. Choose one if that is \
+                                what you will build with.";
+
+/// How tall the list of woods may be before it scrolls, in points: room for
+/// the woods a stock is sold in and for the heading over the others.
+const WOODS_HEIGHT: f32 = 300.0;
 
 /// The choice of wood for the selected parts. `now` is the wood they all
-/// have, if they have one. The woods offered are the ones the session says
-/// every selected part's stock is sold in.
+/// have, if they have one.
+///
+/// The woods the session says every selected part's stock is sold in come
+/// first. Every other wood follows under a heading: what a stock is usually
+/// sold in is a help, and the choice is the user's.
 fn wood_choice(
     ui: &mut egui::Ui,
     session: &Session,
@@ -519,15 +533,27 @@ fn wood_choice(
     egui::ComboBox::from_id_salt("kerf wood choice")
         .selected_text(shown)
         .width(CHOICE)
+        .height(WOODS_HEIGHT)
         .show_ui(ui, |ui| {
-            let woods = session.woods_for_selection();
-            if woods.is_empty() {
-                ui.weak(NO_WOOD_FOR_ALL);
-            }
-            for species in woods {
+            let mut offer = |ui: &mut egui::Ui, species: &Species| {
                 let chosen = now == Some(&species.id);
                 if ui.selectable_label(chosen, &species.name).clicked() {
                     actions.push(Action::SetSpecies(species.id.clone()));
+                }
+            };
+            let usual = session.woods_for_selection();
+            if usual.is_empty() {
+                ui.weak(NO_WOOD_FOR_ALL);
+            }
+            for species in usual {
+                offer(ui, species);
+            }
+            let others = session.other_woods_for_selection();
+            if !others.is_empty() {
+                ui.separator();
+                ui.weak(OTHER_WOODS).on_hover_text(OTHER_WOODS_HINT);
+                for species in others {
+                    offer(ui, species);
                 }
             }
         })

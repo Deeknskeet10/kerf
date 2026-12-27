@@ -344,6 +344,22 @@ impl Session {
         listed.chain(own).collect()
     }
 
+    /// The other woods the selected parts can be made of: every wood there
+    /// is ([`Session::all_woods`]) that [`Session::woods_for_selection`]
+    /// does not already offer. A stock lists the woods it is usually sold
+    /// in, and the choice of a part's wood is still the user's: a 1x4 can
+    /// be red oak. Empty if nothing is selected.
+    #[must_use]
+    pub fn other_woods_for_selection(&self) -> Vec<&Species> {
+        if self.selection.is_empty() {
+            return Vec::new();
+        }
+        let usual = self.woods_for_selection();
+        let mut others = self.all_woods();
+        others.retain(|wood| !usual.iter().any(|offered| offered.id == wood.id));
+        others
+    }
+
     /// Where a part is, as the properties panel shows it, and which point
     /// of the part that is.
     #[must_use]

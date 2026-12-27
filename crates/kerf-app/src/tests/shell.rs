@@ -1128,8 +1128,11 @@ fn several_parts_are_changed_and_deleted_as_one_step() {
     let woods: Vec<_> = parts.iter().map(|id| part(&bench, *id).species).collect();
 
     // A wood that all three stocks are sold in and none of the parts has
-    // yet. The choice offers it, and offers no wood that one of the stocks
-    // is not sold in: a hardwood, say.
+    // yet. The choice offers it first. A wood that one of the stocks is not
+    // sold in, a hardwood, say, is offered too, further down under "Other
+    // woods": the spec lets the user override what a stock is sold in.
+    // (Until the review of milestone 1 this test asserted that no such
+    // wood was offered at all.)
     let other = (*bench
         .session()
         .woods_for_selection()
@@ -1147,9 +1150,15 @@ fn several_parts_are_changed_and_deleted_as_one_step() {
     bench.harness.get_by_label(properties::WOOD).click();
     bench.harness.run();
     assert!(bench.says(&other.name));
+    let top_of = |words: &str| bench.harness.get_by_label(words).rect().top();
+    let heading = top_of(properties::OTHER_WOODS);
     assert!(
-        !bench.says(&hardwood),
-        "{hardwood} is offered for softwood stock"
+        top_of(&other.name) < heading,
+        "a wood all three are sold in stands over the heading"
+    );
+    assert!(
+        top_of(&hardwood) > heading,
+        "{hardwood} is offered for softwood stock only among the other woods"
     );
     bench.click(&other.name);
     for id in &parts {

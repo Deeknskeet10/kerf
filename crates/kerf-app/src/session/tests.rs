@@ -23,6 +23,7 @@ use kerf_io::Autosave;
 mod arranging;
 mod keeping;
 mod sizing;
+mod woods;
 
 use super::place::{gap, lying_flat};
 use super::*;
