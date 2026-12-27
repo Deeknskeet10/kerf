@@ -186,13 +186,15 @@ fn a_flat_frame_of_equal_rails_is_cut_at_45_degrees() {
             travel: Length::ZERO,
         }]
     );
-    // And the warning every miter carries.
+    // And the note every miter carries: true of every glued miter, so it
+    // is a note, not a warning, and it asks for nothing Kerf cannot draw.
     assert_eq!(joint.findings.len(), 1);
-    assert_eq!(joint.findings[0].level, Level::Warning);
+    assert_eq!(joint.findings[0].level, Level::Note);
     assert_eq!(
         joint.findings[0].says.show(&document),
-        "The miter glues the end grain of Rail to the end grain of Stile, which holds almost \
-         no glue: add splines, keys or screws, or choose a stronger joint."
+        "Glue alone holds a miter poorly: the end grain of Rail meets the end grain of Stile, \
+         which takes almost no glue. Kerf does not draw splines yet: plan splines or keys, or \
+         nails for a picture frame."
     );
 }
 
@@ -217,6 +219,21 @@ fn a_wider_rail_is_cut_from_corner_to_corner() {
     assert_eq!(rail.features[0].piece.solid, Solid::Prism(wedge));
     assert_eq!(rail.growth, [(Face::Bottom, inches_64(192))]);
     both_lose(&derived, 4.5);
+    // Not 45 degrees, so the note says how to mark it by lengths: the
+    // cut on the rail crosses its own 4 in while it runs the stile's 3 in
+    // along it, and the cut on the stile crosses its 3 in while it runs
+    // 4 in along it.
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.findings.len(), 1);
+    assert_eq!(joint.findings[0].level, Level::Note);
+    assert_eq!(
+        joint.findings[0].says.show(&document),
+        "Glue alone holds a miter poorly: the end grain of Rail meets the end grain of Stile, \
+         which takes almost no glue. Kerf does not draw splines yet: plan splines or keys, or \
+         nails for a picture frame. The two are not as wide as each other, so the cut is not \
+         at 45 degrees: mark it by lengths. On Rail it crosses its 4\" while it runs 3\" along \
+         it; on Stile it crosses its 3\" while it runs 4\" along it."
+    );
 }
 
 #[test]

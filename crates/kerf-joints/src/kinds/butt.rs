@@ -11,10 +11,26 @@
 //! Kumiki's plain butt (`kumiki/joints/workshop/butt/plain_butt_joint.py`)
 //! trims the butting part to the receiving face; here the parts already
 //! stand against each other, so there is nothing to trim. What it adds is
-//! the warning a woodworker needs: end grain does not hold glue.
+//! what a woodworker would say: end grain does not hold glue. That is true
+//! of every butt of an end, so it is a note, not a warning
+//! (`docs/adr/0013-what-a-joint-does-to-a-part.md`).
+//!
+//! Where the end of one part meets more than 3 in of another part's solid
+//! wood across its grain, the note says to fix it at the middle only, so
+//! that the wide part can move. Of joints of end grain to side grain the
+//! Wood Handbook says "Because wood swells so much more across the grain
+//! than along the grain, moisture changes in these joints produce large
+//! internal stresses." (FPL-GTR-282, chapter 10, pp. 10-16 and 10-17, at
+//! <https://research.fs.usda.gov/download/treesearch/62250.pdf>). The 3 in
+//! is American Woodworker's width past which a tenon is better cut as
+//! several, for the same movement ("Q & A: Mortise and Tenon Dimensions",
+//! at <https://popularwoodworking.com/projects/q-a-mortise-and-tenon-dimensions>);
+//! taking it for a butt is Kerf's own. A sheet does not move so, and is
+//! not told.
 
-use kerf_core::{Axis, Grain, Joint, Length, Meeting, Point3, Stock};
+use kerf_core::{Axis, Category, Grain, Joint, Length, Meeting, Point3, Stock};
 
+use crate::boxes::size;
 use crate::made_up::{self, inches_64, lying, part, plus, rail_and_post, stock};
 use crate::{
     Case, Finding, JointKind, JointResult, Level, Param, PartCut, Refusal, Says, Site, Step,
@@ -26,6 +42,10 @@ use super::{WHOLE, case, refusal};
 /// The butt joint.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Butt;
+
+/// How much solid wood across its grain an end may meet before the wood
+/// is told to be fixed at the middle only: 3 in.
+const MOVES: Length = Length::from_nm(3 * 25_400_000);
 
 impl JointKind for Butt {
     fn key(&self) -> &'static str {
@@ -72,28 +92,58 @@ impl JointKind for Butt {
     fn check(&self, site: &Site, _values: &Values) -> Vec<Finding> {
         let [one, other] = [site.parts[0], site.parts[1]];
         let end_grain = |seen: &crate::Seen| seen.face.is_end() && seen.grain == Grain::AlongLength;
-        let warning = |says| Finding {
-            level: Level::Warning,
+        // True of every such butt: notes, not warnings.
+        let note = |says| Finding {
+            level: Level::Note,
             says,
             about: WHOLE,
         };
         match site.meeting {
-            Meeting::Splice { .. } if end_grain(&one) && end_grain(&other) => vec![warning(says![
+            Meeting::Splice { .. } if end_grain(&one) && end_grain(&other) => vec![note(says![
                 one.part,
                 " and ",
                 other.part,
                 " meet end to end. Glue will not hold end grain to end grain: join them with a \
-                 splice, or fix a plate across the joint."
+                 half-lap splice, or fix a plate across the joint."
             ])],
             Meeting::Butt { .. } | Meeting::Corner { .. } if end_grain(&one) => {
-                vec![warning(says![
+                let mut bits = says![
                     "The end of ",
                     one.part,
                     " is glued to the side of ",
                     other.part,
                     ". End grain holds glue poorly: add screws or dowels, or choose a stronger \
                      joint."
-                ])]
+                ]
+                .bits()
+                .to_vec();
+                // How far the end runs across the other part's grain, in
+                // the face it meets.
+                let across = [Axis::X, Axis::Y]
+                    .into_iter()
+                    .find(|axis| *axis != other.face.axis())
+                    .map_or(Length::ZERO, |axis| size(site.shared(1), axis));
+                if other.category != Category::Sheet
+                    && other.grain == Grain::AlongLength
+                    && across > MOVES
+                {
+                    bits.extend(
+                        says![
+                            " ",
+                            other.part,
+                            " is solid wood, and the end meets ",
+                            across,
+                            " of it across its grain, which swells and shrinks: fix it at the \
+                             middle only, so that ",
+                            other.part,
+                            " can move."
+                        ]
+                        .bits()
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                vec![note(Says::of(bits))]
             }
             _ => Vec::new(),
         }

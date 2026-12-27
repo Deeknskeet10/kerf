@@ -61,10 +61,16 @@
 //! joint offers almost no strength on its own" ("Build Strong Miter
 //! Joints with Splines", Rockler Learning Center, 2 May 2020, read on 27
 //! December 2026 at
-//! <https://rockler.com/learn/build-strong-miter-joints-splines>). Every
-//! miter is warned about so: splines, keys and fasteners are milestone 4
-//! joints. A miter has nothing to set, and nothing holds it as it is
-//! drawn: it comes apart at once.
+//! <https://rockler.com/learn/build-strong-miter-joints-splines>). That is
+//! true of every glued miter, so it is a note on every miter, not a
+//! warning (`docs/adr/0013-what-a-joint-does-to-a-part.md`), and it asks
+//! for nothing Kerf cannot draw: Kerf does not draw splines yet (they are
+//! milestone 4 joints), so the note says to plan splines or keys, or nails
+//! for a picture frame. Where the two parts are not as wide as each other
+//! the cut is not at 45 degrees, and the note says how to mark it by
+//! lengths: each cut crosses its own part while it runs the other part's
+//! width along it. A miter has nothing to set, and nothing holds it as it
+//! is drawn: it comes apart at once.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Point3};
 use kerf_geom::{Cuboid, Extent, Prism, Solid};
@@ -314,16 +320,51 @@ impl JointKind for Miter {
     }
 
     fn check(&self, site: &Site, _values: &Values) -> Vec<Finding> {
+        let (one, other) = (site.parts[0].part, site.parts[1].part);
+        let mut bits = says![
+            "Glue alone holds a miter poorly: the end grain of ",
+            one,
+            " meets the end grain of ",
+            other,
+            ", which takes almost no glue. Kerf does not draw splines yet: plan splines or \
+             keys, or nails for a picture frame."
+        ]
+        .bits()
+        .to_vec();
+        // Where the two are not as wide across the corner the cut is not
+        // at 45 degrees. Each cut crosses its own part while it runs the
+        // other part's width along it, from the inside corner to the
+        // outside: lengths a woodworker can mark without an angle.
+        if let Ok(layout) = layout(site) {
+            let mine = Length::from_nm((layout.outer.nm() - layout.inner.nm()).abs());
+            let theirs = Length::from_nm((layout.far.nm() - layout.shoulder.nm()).abs());
+            if mine != theirs {
+                bits.extend(
+                    says![
+                        " The two are not as wide as each other, so the cut is not at 45 \
+                         degrees: mark it by lengths. On ",
+                        one,
+                        " it crosses its ",
+                        mine,
+                        " while it runs ",
+                        theirs,
+                        " along it; on ",
+                        other,
+                        " it crosses its ",
+                        theirs,
+                        " while it runs ",
+                        mine,
+                        " along it."
+                    ]
+                    .bits()
+                    .iter()
+                    .cloned(),
+                );
+            }
+        }
         vec![Finding {
-            level: Level::Warning,
-            says: says![
-                "The miter glues the end grain of ",
-                site.parts[0].part,
-                " to the end grain of ",
-                site.parts[1].part,
-                ", which holds almost no glue: add splines, keys or screws, or choose a \
-                 stronger joint."
-            ],
+            level: Level::Note,
+            says: Says::of(bits),
             about: WHOLE,
         }]
     }

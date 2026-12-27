@@ -66,7 +66,7 @@
 use kerf_core::{Axis, Document, Face, Length, PartId, Point3, Setting, Stock, Value};
 use kerf_geom::{Cuboid, Solid, Volume, box_volume, measure, part_blank};
 use kerf_joints::made_up::{self, inches_64, lying, part_at, plus, stock};
-use kerf_joints::{Deed, Derived, HalfLap, JointState, Registry, Step, derive};
+use kerf_joints::{Deed, Derived, HalfLap, JointState, Level, Registry, Step, derive};
 
 const ONE: PartId = PartId::new(1);
 const OTHER: PartId = PartId::new(2);
@@ -327,6 +327,14 @@ fn a_splice_lap_grows_the_first_rail_along_the_second() {
     );
     loses_three_and_three_eighths(&derived, ONE);
     loses_three_and_three_eighths(&derived, OTHER);
+    // A splice, and only a splice, carries a note: the Wood Handbook's
+    // warning that it is weak in bending. The corner lap above has none.
+    assert_eq!(joint.findings.len(), 1);
+    assert_eq!(joint.findings[0].level, Level::Note);
+    assert_eq!(
+        joint.findings[0].says.show(&document),
+        "A half-lap splice is weak in bending: set it over a support, or bolt or peg it through."
+    );
 }
 
 /// Half of a 13/64 in board is 6 1/2 sixty-fourths, nearer 8/64 than

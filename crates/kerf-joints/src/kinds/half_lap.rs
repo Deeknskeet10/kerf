@@ -76,6 +76,15 @@
 //! wide, rounded down to a whole 1/16 in: the square the corner lap of
 //! the same stock glues. No source read gives a length for a splice, so
 //! this is Kerf's own.
+//!
+//! A splice lap, and only a splice, carries a note: it is weak in bending,
+//! so it is set over a support, or bolted or pegged. The Wood Handbook
+//! (FPL-GTR-282, chapter 10, pp. 10-16 and 10-17, at
+//! <https://research.fs.usda.gov/download/treesearch/62250.pdf>) asks of a
+//! glued end joint, a scarf, "a surface area at least 10 times greater
+//! than the cross-sectional area"; a half lap as long as the parts are
+//! wide glues far less than that. Turning that into this advice is Kerf's
+//! own.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Value};
 use kerf_geom::Extent;
@@ -476,6 +485,15 @@ impl JointKind for HalfLap {
                     ],
                 );
             }
+            // True of every splice lap: a note.
+            return vec![Finding {
+                level: Level::Note,
+                says: says![
+                    "A half-lap splice is weak in bending: set it over a support, or bolt or peg \
+                     it through."
+                ],
+                about: super::WHOLE,
+            }];
         }
         Vec::new()
     }
