@@ -950,6 +950,13 @@ impl KerfApp {
                             egui::ScrollArea::vertical()
                                 .id_salt("kerf notices")
                                 .max_height(NOTICES_MOST)
+                                // A strip starts one line high, and a list
+                                // that scrolls takes what room it is given
+                                // or egui's least, 64 points, so the strip
+                                // stayed three lines high with room to
+                                // spare above it. Its least is its most:
+                                // the list still shrinks to fit less.
+                                .min_scrolled_height(NOTICES_MOST)
                                 .show(ui, |ui| notices::show(ui, &said));
                         });
                 }

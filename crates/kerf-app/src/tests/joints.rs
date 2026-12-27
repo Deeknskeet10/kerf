@@ -902,6 +902,26 @@ fn a_fault_in_the_worker_is_said() {
         1,
         "said once"
     );
+    // It is the first of the notices and wholly in sight: the strip grows
+    // to hold what it says, as far as its limit, and what is under the
+    // strip's lower edge is not read by anyone.
+    let stopped = bench
+        .harness
+        .get_by_label(crate::shaper::WORKER_STOPPED)
+        .rect();
+    let heading = bench
+        .harness
+        .get_by_label(crate::panels::notices::HEADING)
+        .rect();
+    let layers = bench.harness.get_by_label("Layers").rect();
+    assert!(
+        heading.bottom() <= stopped.top() && stopped.top() - heading.bottom() < 8.0,
+        "first under the heading: {heading:?}, {stopped:?}"
+    );
+    assert!(
+        stopped.bottom() <= layers.top(),
+        "in sight above the layers: {stopped:?}, {layers:?}"
+    );
     for _ in 0..5 {
         bench.harness.step();
     }

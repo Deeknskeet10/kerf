@@ -33,9 +33,16 @@ pub const CLASH: &str = "Clash:";
 /// and what could not be looked at.
 #[must_use]
 pub fn sentences(session: &Session, shaper: &Shaper) -> Vec<String> {
+    // That the worker has stopped comes first: it is about everything the
+    // view shows, and it is the one notice that asks the user to act, so
+    // it is not left under a list of parts where it may not be in sight.
+    let mut said: Vec<String> = Vec::new();
+    if shaper.gone() {
+        said.push(WORKER_STOPPED.to_owned());
+    }
     // A part whose finished shape the kernel could not work out is drawn
     // as its box, with the trouble mark: say why.
-    let mut said: Vec<String> = session
+    let no_shape = session
         .derived()
         .parts
         .iter()
@@ -50,11 +57,8 @@ pub fn sentences(session: &Session, shaper: &Shaper) -> Vec<String> {
                 "{name} is drawn as its plain box, because its shape with its joints could not \
                  be worked out: {why}"
             ))
-        })
-        .collect();
-    if shaper.gone() {
-        said.push(WORKER_STOPPED.to_owned());
-    }
+        });
+    said.extend(no_shape);
     if let Some(why) = shaper.clash_fault() {
         said.push(format!(
             "Parts could not be checked for running into each other: {why}."
