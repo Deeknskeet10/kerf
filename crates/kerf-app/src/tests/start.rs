@@ -55,6 +55,46 @@ fn the_sample_workbench_opens_with_its_15_parts() {
     }
 }
 
+/// The line a counted run says counts the parts as a person would: `1 part`
+/// for a project with one, and `N parts` for any other number, none
+/// included.
+#[test]
+fn a_counted_run_says_1_part_for_one_and_parts_for_any_other_number() {
+    let folder = TestFolder::new("start-one-part");
+    let copies = || kerf_io::Autosave::in_folder(folder.path().join("copies"));
+    let mut session = super::session_in(&folder);
+    let mut said = Vec::new();
+    for (name, add) in [
+        ("none.kerf", None),
+        ("one.kerf", Some("2x4")),
+        ("two.kerf", Some("1x6")),
+    ] {
+        if let Some(key) = add {
+            session
+                .add_from_library(&kerf_core::StockId::new(key))
+                .expect("a part is added");
+        }
+        let file = folder.path().join(name);
+        session.save_as(&file).expect("the project is saved");
+        let (opened, not_opened) =
+            crate::open_session(Some(&file), Some(copies())).expect("the app's session");
+        assert_eq!(not_opened, None);
+        said.push(
+            crate::opened_line(Some(&file), true, &opened, None)
+                .expect("the file opened")
+                .expect("a line"),
+        );
+    }
+    assert_eq!(
+        said,
+        [
+            "kerf: opened none.kerf, 0 parts",
+            "kerf: opened one.kerf, 1 part",
+            "kerf: opened two.kerf, 2 parts"
+        ]
+    );
+}
+
 /// A run that counts its frames and was given a file that cannot be opened
 /// ends before any window with status 1 and the reader's message on one
 /// line of standard error: a check that reads only the status must not

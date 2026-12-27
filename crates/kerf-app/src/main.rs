@@ -160,9 +160,20 @@ fn opened_line(
         .file_name()
         .map_or_else(|| file.to_string_lossy(), |name| name.to_string_lossy());
     Ok(Some(error::one_line(&format_args!(
-        "kerf: opened {name}, {} parts",
-        session.document().parts().len()
+        "kerf: opened {name}, {}",
+        parts_counted(session.document().parts().len())
     ))))
+}
+
+/// A count of parts as that line says it: `1 part` for one, and `N parts`
+/// for any other number, none included. A script reads the number, and a
+/// person reads the line.
+fn parts_counted(count: usize) -> String {
+    if count == 1 {
+        "1 part".to_owned()
+    } else {
+        format!("{count} parts")
+    }
 }
 
 /// Opens the project and the window and stays until the window closes.
