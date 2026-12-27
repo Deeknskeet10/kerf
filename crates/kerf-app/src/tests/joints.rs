@@ -10,17 +10,19 @@
 //! declaration. Each flow ends with a picture of the window, kept if
 //! `KERF_TEST_IMAGE_DIR` names a folder, to be looked at by eye.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use kerf_core::{Document, JointId, PartId};
+use kerf_core::{Document, JointId, Length, PartId};
 use kerf_joints::{JointState, ParamKind, Registry};
 
 use super::{Bench, Setup, keep};
 use crate::app::Dialog;
 use crate::chooser::{self, DOES_NOT_FIT};
+use crate::files::in_app::NAME_FIELD;
 use crate::panels::{joint, menu, properties};
 use crate::shaper::ShaperFault;
 use crate::test_folder::TestFolder;
@@ -600,6 +602,11 @@ fn parts_that_run_into_each_other_are_said() {
         bench.app().shaper().clashes().is_some()
     });
     assert!(!bench.says(crate::panels::notices::HEADING));
+    // The rail is selected, so that the properties have a field to watch.
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    assert_eq!(bench.selected(), [rail.get()]);
+    let length_field = bench.field(properties::LENGTH).rect();
     // The rail pushed an inch into the post.
     let x = bench.session().position_of(rail).expect("a place").0.x;
     let into = kerf_core::Length::from_nm(x.nm() - 25_400_000);
@@ -618,6 +625,11 @@ fn parts_that_run_into_each_other_are_said() {
     });
     assert!(bench.says(crate::panels::notices::HEADING));
     assert!(bench.says("Clash: Rail and Post run into each other."));
+    // A notice comes when the worker answers, whenever that is. It must
+    // move no control of the properties: a click on its way to a button
+    // would land on another. (It once stood above them, and did.)
+    assert_eq!(bench.field(properties::LENGTH).rect(), length_field);
+    picture(&mut bench, "15-a-clash-notice-under-the-properties");
     let _ = post;
 }
 
@@ -1088,4 +1100,172 @@ fn a_part_at_a_free_angle_is_said_to_be_left_out() {
     });
     assert_eq!(bench.app().shaper().clashes().expect("checked").left_out, 1);
     assert!(bench.says("One part turned to a free angle was not checked for clashes."));
+}
+
+/// The plan's flow for a leg. Joined, the post is made 6 in longer by its
+/// Length field. The joint is worked out again from the post as it now is:
+/// it still fits, its sizes are the ones it had (the rail meets the post
+/// away from its ends, and 6 in more of post changes nothing about that),
+/// the post's blank is 6 in longer, and the view draws a new mesh for it.
+/// Then the project is saved and opened again through the dialog, and the
+/// document, joint and all, is the one that was saved.
+#[test]
+fn a_leg_is_made_longer_and_the_joined_project_is_saved_and_opened() {
+    let (mut bench, [rail, post]) = bench_on(
+        "joints-leg-longer",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    let joint = join_with(&mut bench, "Mortise and tenon");
+    wait_for(&mut bench, "the cut parts", |bench| {
+        drawn_cut(bench, rail) && drawn_cut(bench, post)
+    });
+    let before = bench.session().worked(joint).expect("worked out").clone();
+    assert_eq!(before.state, JointState::Fits);
+    let first_mesh = bench.app().view().shapes_shown().meshes[&post].clone();
+    let (was, units) = {
+        let document = bench.session().document();
+        (
+            document.size_of(post).expect("a size").length,
+            document.units(),
+        )
+    };
+    let longer = Length::from_nm(was.nm() + 6 * Length::NM_PER_INCH);
+
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    bench.press(egui::Key::PageDown);
+    assert_eq!(bench.selected(), [post.get()]);
+    bench.enter(
+        properties::LENGTH,
+        &kerf_core::units::show(longer, units).to_string(),
+    );
+    assert_eq!(
+        bench
+            .session()
+            .document()
+            .size_of(post)
+            .expect("a size")
+            .length,
+        longer
+    );
+    let after = bench.session().worked(joint).expect("worked out");
+    assert_eq!(after.state, JointState::Fits);
+    assert_eq!(after.values, before.values);
+    assert_eq!(
+        bench
+            .session()
+            .shaped(post)
+            .expect("worked out")
+            .blank
+            .length,
+        longer
+    );
+    wait_for(&mut bench, "the longer post", |bench| {
+        bench
+            .app()
+            .view()
+            .shapes_shown()
+            .meshes
+            .get(&post)
+            .is_some_and(|mesh| !Arc::ptr_eq(mesh, &first_mesh))
+    });
+    assert!(bench.app().view().shapes_shown().troubled.is_empty());
+    picture(&mut bench, "14-a-leg-made-longer");
+
+    // Saved to the file the project was opened from, which asks nothing; a
+    // new project begun; and the file opened again through the dialog.
+    assert!(bench.session().is_changed());
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::S);
+    assert_eq!(bench.dialog(), &Dialog::None);
+    assert!(!bench.session().is_changed());
+    let file = bench
+        .session()
+        .path()
+        .expect("opened from a file")
+        .to_owned();
+    let name = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("a name")
+        .to_owned();
+    let saved = bench.session().document().clone();
+    assert_eq!(saved.joints().len(), 1);
+    assert_eq!(kerf_io::load(&file).expect("the saved file opens"), saved);
+
+    bench.choose("File", "New");
+    assert!(bench.session().document().joints().is_empty());
+    assert!(marks(&bench).is_empty());
+
+    bench.choose("File", "Open\u{2026}");
+    bench.click(&name);
+    assert_eq!(bench.shown_in(NAME_FIELD), name);
+    bench.click("Open");
+    assert_eq!(bench.dialog(), &Dialog::None);
+    assert_eq!(*bench.session().document(), saved);
+    assert_eq!(
+        bench.session().worked(joint).map(|worked| &worked.state),
+        Some(&JointState::Fits)
+    );
+    let shown = marks(&bench);
+    assert_eq!(shown.len(), 1);
+    assert_eq!((shown[0].0, shown[0].2), (joint, Fit::Fits));
+}
+
+/// A notice goes between the press and the release of a click on a button
+/// of the properties, and the click is not lost. The worker answers
+/// whenever it is done, and a hand holds a button down for several frames,
+/// so any click may meet this.
+///
+/// The answer that takes the notice away is handed to the app by hand,
+/// after the frame of the press and before the frame of the release. egui
+/// takes a click by the name of the widget that was pressed, and names a
+/// widget by how many came before it. When the notices were counted before
+/// the properties, the button had another name by the release, and the
+/// click went to nothing.
+#[test]
+fn a_click_is_not_lost_when_a_notice_goes_while_the_button_is_down() {
+    let (mut bench, rail) = clashing_bench("joints-click-as-a-notice-goes");
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    assert_eq!(bench.selected(), [rail.get()]);
+    assert!(bench.mentions(crate::panels::notices::CLASH));
+    assert_eq!(bench.parts().len(), 2);
+
+    let at = bench
+        .harness
+        .get_by_label(&properties::delete_button(1))
+        .rect()
+        .center();
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    bench.harness.hover_at(at);
+    bench.harness.step();
+    bench.harness.event(button(true));
+    bench.harness.step();
+    assert!(bench.mentions(crate::panels::notices::CLASH));
+
+    let round = bench.app().shaper().round();
+    bench
+        .harness
+        .state_mut()
+        .shaper_mut()
+        .take(crate::shaper::Answer::Clashes(
+            round,
+            kerf_joints::Clashes::default(),
+        ));
+    bench.harness.event(button(false));
+    bench.harness.step();
+    bench.harness.remove_cursor();
+    bench.harness.run();
+
+    assert!(
+        !bench.mentions(crate::panels::notices::CLASH),
+        "the notice went"
+    );
+    assert_eq!(bench.parts().len(), 1, "and the click was taken");
 }

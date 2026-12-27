@@ -97,15 +97,11 @@ pub fn sentences(session: &Session, shaper: &Shaper) -> Vec<String> {
 }
 
 /// Draws the notices, if there are any.
-pub fn show(ui: &mut egui::Ui, session: &Session, shaper: &Shaper) {
-    let said = sentences(session, shaper);
-    if said.is_empty() {
-        return;
-    }
+pub fn show(ui: &mut egui::Ui, said: &[String]) {
     ui.add_space(4.0);
     ui.strong(HEADING);
     for sentence in said {
-        ui.add(egui::Label::new(problem_text(ui, &sentence)).wrap());
+        ui.add(egui::Label::new(problem_text(ui, sentence)).wrap());
     }
-    ui.separator();
+    ui.add_space(4.0);
 }

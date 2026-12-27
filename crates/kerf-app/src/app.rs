@@ -71,6 +71,9 @@ const SIDE_WIDTH: f32 = 340.0;
 /// that the properties of a part, with its turns, fit above them in a
 /// window 800 points tall. More layers scroll, and the edge can be dragged.
 const LAYERS_HEIGHT: f32 = 220.0;
+/// The most room the notices take before they scroll: a few sentences, so
+/// that many notices do not push the properties out of the window.
+const NOTICES_MOST: f32 = 150.0;
 
 /// The longest the app sleeps while a copy of unsaved work is due, so that
 /// a clock that jumps cannot put the copy off for long.
@@ -934,12 +937,40 @@ impl KerfApp {
                     .show(ui, |ui| {
                         layers::show_panel(ui, session, fields, actions);
                     });
+                // The notices have a strip of their own, under the
+                // properties. They come and go with the worker's answers,
+                // whenever those arrive. When they stood above the
+                // properties, every control there moved as they did, and a
+                // click meant for one button could land on another.
+                let said = notices::sentences(session, shaper);
+                if !said.is_empty() {
+                    egui::Panel::bottom("kerf notices")
+                        .resizable(false)
+                        .show(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .id_salt("kerf notices")
+                                .max_height(NOTICES_MOST)
+                                .show(ui, |ui| notices::show(ui, &said));
+                        });
+                }
                 egui::ScrollArea::vertical()
                     .id_salt("kerf properties")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        notices::show(ui, session, shaper);
-                        *joint_change = properties::show_panel(ui, session, fields, turn, actions);
+                        // egui names a widget by how many came before it in
+                        // its region and in the regions around it, and takes
+                        // a click by that name. The notices come and go
+                        // above, so without a name of their own the
+                        // properties' buttons were renamed in the frame a
+                        // notice went, and a click in that frame was lost.
+                        ui.scope_builder(
+                            egui::UiBuilder::new()
+                                .scope_id(egui::Id::unique("kerf properties held")),
+                            |ui| {
+                                *joint_change =
+                                    properties::show_panel(ui, session, fields, turn, actions);
+                            },
+                        );
                     });
             });
         if let Some(hint) = hint {
