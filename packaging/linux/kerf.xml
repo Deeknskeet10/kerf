@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-->
+<!--
+  The type of a Kerf project file, installed as share/mime/packages/kerf.xml.
+
+  A desktop reads this to learn that a file whose name ends in .kerf is a
+  Kerf project. It reads the MimeType line of kerf.desktop to learn that
+  Kerf opens one. The type and the ending are MIME_TYPE and EXTENSION in
+  crates/kerf-io/src/lib.rs (docs/adr/0010-the-project-file.md). The flake's
+  `desktop-entry` check fails if this file, the desktop entry and those two
+  stop agreeing.
+
+  A project is a TOML file. Saying so here makes the type a kind of plain
+  text as well, so a desktop also offers a text editor for it.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-kerf">
+    <comment>Kerf woodworking project</comment>
+    <sub-class-of type="application/toml"/>
+    <glob pattern="*.kerf"/>
+  </mime-type>
+</mime-info>

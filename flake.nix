@@ -158,11 +158,14 @@
           # The tests run in their own check.
           doCheck = false;
 
-          # The desktop entry and the icon, for menus and launchers. The
-          # `desktop-entry` check validates what lands here.
+          # The desktop entry and the icon, for menus and launchers, and the
+          # description of the project file's type, so that a file manager
+          # opens a project in Kerf. The `desktop-entry` check validates
+          # what lands here.
           postInstall = ''
             install -D -m 644 ${./packaging/linux/kerf.desktop} "$out/share/applications/kerf.desktop"
             install -D -m 644 ${./packaging/linux/kerf.svg} "$out/share/icons/hicolor/scalable/apps/kerf.svg"
+            install -D -m 644 ${./packaging/linux/kerf.xml} "$out/share/mime/packages/kerf.xml"
             install -D -m 644 ${./LICENSE} "$out/share/licenses/kerf/LICENSE"
           '';
 
@@ -846,6 +849,17 @@
         # the window: a desktop finds the entry of a window through the
         # window's app id, on Wayland by the entry's file name and on X11
         # by StartupWMClass.
+        #
+        # Since milestone 1 the entry also says that Kerf opens project
+        # files, and the package describes that type to the desktop
+        # (docs/adr/0010-the-project-file.md). Four things must then agree:
+        # the type and the ending kerf-io names, the description in
+        # share/mime/packages, the entry's MimeType, and what the app takes
+        # on its command line. The description is held the way a desktop
+        # reads it: `update-mime-database` builds a database from it, and
+        # GLib, which GTK programs and most file managers ask, must find
+        # the type of a project file in that database beside the standard
+        # one.
         desktop-entry =
           pkgs.runCommand "kerf-check-desktop-entry"
             {
@@ -855,6 +869,14 @@
               ];
               package = kerf;
               appSource = ./crates/kerf-app/src/main.rs;
+              ioSource = ./crates/kerf-io/src/lib.rs;
+              # A real project, to be given the name `x.kerf`.
+              project = ./samples/workbench.kerf;
+              # Both are started with `env -i`, so by their full paths.
+              updateMimeDatabase = "${pkgs.shared-mime-info}/bin/update-mime-database";
+              gio = "${pkgs.glib.bin}/bin/gio";
+              # The types every desktop knows before Kerf is installed.
+              standardData = "${pkgs.shared-mime-info}/share";
             }
             ''
               entry="$package/share/applications/kerf.desktop"
@@ -911,6 +933,24 @@
               fi
               echo "Exec: $program -> $file"
 
+              # A desktop that opens a project puts the file's path where
+              # Exec says %f. The app takes one file, named last with no
+              # option before it, and its own help must still say so.
+              arguments="$(value Exec | cut -s -d ' ' -f 2-)"
+              if [ "$arguments" != "%f" ]; then
+                echo "error: Exec must hand the app one file, as \"$program %f\". It is \"$(value Exec)\"" >&2
+                exit 1
+              fi
+              usage="$(env -i "$file" --help | sed -n 's/^Usage: //p')"
+              case "$usage" in
+                *" [FILE]") echo "Exec: %f -> $usage" ;;
+                *)
+                  echo "error: Exec hands the app a file, and the app's help does not end its usage line" >&2
+                  echo "with [FILE]: \"$usage\"" >&2
+                  exit 1
+                  ;;
+              esac
+
               # An icon name is looked up in the icon theme's folders, with
               # one of the three endings a theme may use.
               icon="$(value Icon)"
@@ -946,8 +986,137 @@
                 exit 1
               fi
               echo "the window's app id, the entry's name and StartupWMClass: $appId"
+
+              # --- The project file's type.
+              #
+              # What kerf-io names. Everything below is held against these
+              # two, so a change on either side fails here.
+              mimeType="$(sed -n -E 's/^pub const MIME_TYPE: &str = "([^"]+)";$/\1/p' "$ioSource")"
+              extension="$(sed -n -E 's/^pub const EXTENSION: &str = "([^"]+)";$/\1/p' "$ioSource")"
+              if [ -z "$mimeType" ] || [ -z "$extension" ]; then
+                echo "error: cannot read MIME_TYPE and EXTENSION from crates/kerf-io/src/lib.rs" >&2
+                exit 1
+              fi
+              echo "kerf-io: a project file ends in .$extension and has the type $mimeType"
+
+              # The entry opens that type and no other.
+              if [ "$(value MimeType)" != "$mimeType;" ]; then
+                echo "error: the entry's MimeType must be \"$mimeType;\". It is \"$(value MimeType)\"" >&2
+                exit 1
+              fi
+              echo "MimeType: $(value MimeType)"
+
+              description="$package/share/mime/packages/kerf.xml"
+              if [ ! -f "$description" ]; then
+                echo "error: the package has no share/mime/packages/kerf.xml" >&2
+                exit 1
+              fi
+              # As with the entry: nothing else that would pass unseen. A
+              # package also must not install a database of its own, which
+              # would collide with every other package's.
+              others="$(find "$package/share/mime" -mindepth 1 \
+                ! -path "$package/share/mime/packages" ! -path "$description" | sort)"
+              if [ -n "$others" ]; then
+                echo "error: the package installs more under share/mime than packages/kerf.xml," >&2
+                echo "and this check looks at nothing else there:" >&2
+                echo "$others" >&2
+                exit 1
+              fi
+
+              if ! xmllint --noout "$description"; then
+                echo "error: $description is not well-formed XML" >&2
+                exit 1
+              fi
+              # `update-mime-database` skips an element it does not know
+              # without a word, a misspelt one too. So every element must
+              # be one of the five this check goes on to judge, and one of
+              # them must be the name a desktop shows for the type.
+              inDescription() {
+                xmllint --xpath "$1" "$description"
+              }
+              known="namespace-uri()='http://www.freedesktop.org/standards/shared-mime-info' and (local-name()='mime-info' or local-name()='mime-type' or local-name()='comment' or local-name()='sub-class-of' or local-name()='glob')"
+              unknown="$(inDescription "count(//*[not($known)])")"
+              if [ "$unknown" != 0 ]; then
+                echo "error: the description holds an element that is not mime-info, mime-type, comment," >&2
+                echo "sub-class-of or glob ($unknown in all), and this check judges only those five" >&2
+                exit 1
+              fi
+              comment="$(inDescription "normalize-space(//*[local-name()='comment'][not(@*)])")"
+              if [ -z "$comment" ]; then
+                echo "error: the description has no <comment> in plain English for a desktop to show" >&2
+                exit 1
+              fi
+              echo "the type's name on a desktop: $comment"
+
+              # The database a desktop builds when the package is installed.
+              # The tool leaves with status 0 whatever it found, so it must
+              # also have nothing to say. Its own folder is on its search
+              # path, or it would say that it is not.
+              mkdir -p data/mime/packages no-data
+              cp "$description" data/mime/packages/kerf.xml
+              status=0
+              env -i XDG_DATA_HOME="$PWD/no-data" XDG_DATA_DIRS="$PWD/data" \
+                "$updateMimeDatabase" "$PWD/data/mime" > updater.txt 2>&1 || status=$?
+              cat updater.txt
+              if [ "$status" -ne 0 ] || [ -s updater.txt ]; then
+                echo "error: update-mime-database (exit $status) has something to say about the description" >&2
+                exit 1
+              fi
+              echo "update-mime-database: exit 0, nothing to say"
+
+              # Exactly the type kerf-io names, found by exactly its ending.
+              # A line of globs2 is a weight, a type and a pattern.
+              types="$(cat data/mime/types)"
+              if [ "$types" != "$mimeType" ]; then
+                echo "error: the description must name the one type $mimeType. It names:" >&2
+                echo "$types" >&2
+                exit 1
+              fi
+              patterns="$(grep -v '^#' data/mime/globs2 | cut -d : -f 2- || true)"
+              if [ "$patterns" != "$mimeType:*.$extension" ]; then
+                echo "error: the description must give $mimeType the one pattern *.$extension. It gives:" >&2
+                echo "$patterns" >&2
+                exit 1
+              fi
+              echo "the database: $mimeType for *.$extension"
+
+              # What the type says it is a kind of must be a type that the
+              # standard database has. The tool does not look.
+              while read -r _ parent; do
+                if ! grep -q -x -F "$parent" "$standardData/mime/types"; then
+                  echo "error: the description makes $mimeType a kind of $parent, which is no standard type" >&2
+                  exit 1
+                fi
+                echo "the database: $mimeType is a kind of $parent"
+              done < data/mime/subclasses
+
+              # A real project under the name x.kerf, asked about the way a
+              # file manager asks: through GLib, with Kerf's database beside
+              # the standard one. The same bytes under another name are the
+              # control: they must not come out as a Kerf project.
+              typeOf() {
+                env -i XDG_DATA_HOME="$PWD/no-data" XDG_DATA_DIRS="$PWD/data:$standardData" GIO_USE_VFS=local \
+                  "$gio" info --attributes=standard::content-type "$1" \
+                  | sed -n 's/^ *standard::content-type: //p'
+              }
+              cp "$project" "x.$extension"
+              cp "$project" x.toml
+              found="$(typeOf "x.$extension")"
+              control="$(typeOf x.toml)"
+              echo "x.$extension: $found"
+              echo "x.toml: $control"
+              if [ "$found" != "$mimeType" ]; then
+                echo "error: a file named x.$extension has the type \"$found\" on a desktop, and it must be $mimeType" >&2
+                exit 1
+              fi
+              if [ -z "$control" ] || [ "$control" = "$mimeType" ]; then
+                echo "error: the same file named x.toml has the type \"$control\": the type is not found by the name" >&2
+                exit 1
+              fi
+
               mkdir -p "$out"
               cp "$entry" "$out/kerf.desktop"
+              cp "$description" "$out/kerf.xml"
             '';
       };
     in

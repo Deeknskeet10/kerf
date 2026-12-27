@@ -9,8 +9,11 @@
 # file's name, on X11 through StartupWMClass. The flake's `desktop-entry`
 # check fails if the three stop agreeing.
 #
-# There is no MimeType line yet: the project file's type arrives with the
-# file format in milestone 1.
+# MimeType says that Kerf opens project files. The type itself, and the
+# ".kerf" ending that marks a file as one, are described in kerf.xml beside
+# this file. A desktop that opens a project puts the file's path where the
+# Exec line says %f: one path, because the app takes one project file. The
+# same check holds the type against the one kerf-io names.
 
 [Desktop Entry]
 Type=Application
@@ -18,10 +21,11 @@ Version=1.5
 Name=Kerf
 GenericName=Woodworking Design
 Comment=Design woodworking projects by drag and drop
-Exec=kerf
+Exec=kerf %f
 Icon=kerf
 Terminal=false
 Categories=Graphics;3DGraphics;Engineering;
 Keywords=woodworking;joinery;furniture;carpentry;CAD;
+MimeType=application/x-kerf;
 StartupNotify=true
 StartupWMClass=kerf
