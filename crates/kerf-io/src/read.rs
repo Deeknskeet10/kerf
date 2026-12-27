@@ -349,6 +349,9 @@ fn contents(raw: RawFile, source: &Source<'_>) -> Result<Contents, Fault> {
             .into_iter()
             .map(|raw| part(raw, source))
             .collect::<Result<_, _>>()?,
+        // Joints come into the file with format 2 (ADR 0012). Until this
+        // reader and the writer hold them, a file has none.
+        joints: Vec::new(),
     })
 }
 

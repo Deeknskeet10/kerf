@@ -15,6 +15,8 @@
 //!   catalogue offers them, and a project keeps a copy of the ones it uses.
 //! - [`Placement`]: where a part stands, exactly.
 //! - [`Part`] and [`Layer`], held by a [`Document`], which is always sound.
+//! - [`Joint`]: which two parts are joined, how they meet and what the user
+//!   set. What a joint cuts is worked out by `kerf-joints` and never kept.
 //! - [`Command`]: the only way a document changes. An [`Editor`] keeps the
 //!   history, for undo and redo.
 
@@ -22,8 +24,10 @@ mod command;
 pub mod demo;
 mod document;
 mod editor;
+mod face;
 pub mod frame;
 mod ids;
+mod joint;
 mod layer;
 mod length;
 mod part;
@@ -37,11 +41,13 @@ mod tests;
 
 pub use command::Command;
 pub use document::{
-    Contents, Document, MAX_NAME_CHARS, MAX_REACH, MAX_SIZE, ModelError, TextFault,
+    Contents, Document, JointFault, MAX_NAME_CHARS, MAX_REACH, MAX_SIZE, ModelError, TextFault,
 };
 pub use editor::{Editor, StateId};
+pub use face::Face;
 pub use frame::{Axis, Point3};
-pub use ids::{LayerId, PartId, SpeciesId, StockId};
+pub use ids::{JointId, LayerId, PartId, SpeciesId, StockId};
+pub use joint::{Arrangement, Joint, Meeting, Member, Setting, Value};
 pub use layer::{Layer, Visibility};
 pub use length::{Length, ParseLengthError};
 pub use part::{Part, PartSize, SizeNote, Sizing, size_notes};

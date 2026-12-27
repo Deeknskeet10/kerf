@@ -422,6 +422,7 @@ pub(crate) fn merge(files: Vec<File>) -> Result<Catalog, CatalogError> {
         species: species.clone(),
         layers: vec![Layer::new(LayerId::new(1), "Layer 1")],
         parts: Vec::new(),
+        joints: Vec::new(),
     })
     .map_err(CatalogError::Model)?;
 

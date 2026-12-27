@@ -20,13 +20,19 @@
 //! layer first. Commands on the layer itself are not held back by its lock.
 //! A part's size is partly its stock's, so [`Command::ReplaceStock`] is
 //! refused too where it would change the size of a part in a locked layer.
+//! A joint cuts its parts, so adding, removing or replacing one is refused
+//! when either of its parts is in a locked layer.
+//!
+//! A part that a joint names cannot be removed. [`Command::remove_parts`]
+//! removes parts together with their joints, as one step.
 
 use crate::document::{
-    check_layer, check_size, check_sizing, check_species, check_stock, check_text,
+    already_joined, check_layer, check_size, check_sizing, check_species, check_stock, check_text,
+    same_parts,
 };
 use crate::{
-    Document, Layer, LayerId, Length, ModelError, Part, PartId, Placement, Side, Sizing, Species,
-    SpeciesId, Stock, StockId, Units, Visibility,
+    Document, Joint, JointId, Layer, LayerId, Length, ModelError, Part, PartId, Placement, Side,
+    Sizing, Species, SpeciesId, Stock, StockId, Units, Visibility,
 };
 
 /// One change to a document.
@@ -44,7 +50,7 @@ pub enum Command {
         /// Its place in the list of parts.
         at: usize,
     },
-    /// Remove a part.
+    /// Remove a part. No joint may name it: see [`Command::remove_parts`].
     RemovePart(PartId),
     /// Give a part another name.
     SetPartName {
@@ -157,6 +163,20 @@ pub enum Command {
     SetUnits(Units),
     /// Set the species a new part gets. Parts that exist keep theirs.
     SetDefaultSpecies(SpeciesId),
+    /// Add a joint. Its number must be free, its two parts must be in the
+    /// document, and no other joint may join the same two.
+    AddJoint {
+        /// The joint.
+        joint: Joint,
+        /// Its place in the list of joints.
+        at: usize,
+    },
+    /// Remove a joint. Its parts go back to their stored sizes.
+    RemoveJoint(JointId),
+    /// Replace the joint that has this joint's number: to set or clear one
+    /// of its values, to change which part does what, or to make it a joint
+    /// of another kind.
+    ReplaceJoint(Joint),
     /// Several commands as one: all of them, in order, or none.
     All(Vec<Command>),
 }
@@ -178,6 +198,29 @@ impl Command {
             layer,
             at: document.layers().len(),
         }
+    }
+
+    /// Adds `joint` at the end of the list of joints.
+    #[must_use]
+    pub fn add_joint(document: &Document, joint: Joint) -> Self {
+        Self::AddJoint {
+            joint,
+            at: document.joints().len(),
+        }
+    }
+
+    /// Removes `parts`, and first every joint that names one of them, as
+    /// one step. Undoing it brings the parts back and then their joints.
+    #[must_use]
+    pub fn remove_parts(document: &Document, parts: &[PartId]) -> Self {
+        let mut commands: Vec<Self> = document
+            .joints()
+            .iter()
+            .filter(|joint| parts.iter().any(|part| joint.meeting.joins(*part)))
+            .map(|joint| Self::RemoveJoint(joint.id))
+            .collect();
+        commands.extend(parts.iter().copied().map(Self::RemovePart));
+        Self::All(commands)
     }
 
     /// Adds a part of a stock that a catalogue offers, bringing the stock
@@ -234,6 +277,12 @@ impl Document {
             }
             Command::RemovePart(id) => {
                 let at = self.changeable_part(id)?;
+                if let Some(joint) = self.joints_of(id).next() {
+                    return Err(ModelError::PartJoined {
+                        part: id,
+                        joint: joint.id,
+                    });
+                }
                 let part = self.held.parts.remove(at);
                 Ok(Command::AddPart { part, at })
             }
@@ -417,6 +466,49 @@ impl Document {
                 let species = std::mem::replace(&mut self.held.default_species, species);
                 Ok(Command::SetDefaultSpecies(species))
             }
+            Command::AddJoint { joint, at } => {
+                check_place(at, self.held.joints.len())?;
+                if self.joint(joint.id).is_some() {
+                    return Err(ModelError::DuplicateJoint(joint.id));
+                }
+                self.check_joint(&joint)?;
+                if let Some(earlier) = self
+                    .held
+                    .joints
+                    .iter()
+                    .find(|earlier| same_parts(earlier, &joint))
+                {
+                    return Err(already_joined(&joint, earlier));
+                }
+                self.joint_unlocked(&joint)?;
+                let id = joint.id;
+                self.held.joints.insert(at, joint);
+                Ok(Command::RemoveJoint(id))
+            }
+            Command::RemoveJoint(id) => {
+                let at = self.joint_place(id)?;
+                self.joint_unlocked(&self.held.joints[at])?;
+                let joint = self.held.joints.remove(at);
+                Ok(Command::AddJoint { joint, at })
+            }
+            Command::ReplaceJoint(joint) => {
+                let at = self.joint_place(joint.id)?;
+                self.check_joint(&joint)?;
+                if let Some(earlier) = self
+                    .held
+                    .joints
+                    .iter()
+                    .find(|earlier| earlier.id != joint.id && same_parts(earlier, &joint))
+                {
+                    return Err(already_joined(&joint, earlier));
+                }
+                // The parts it had lose its cut and the parts it gets take
+                // one, so none of them may be locked.
+                self.joint_unlocked(&self.held.joints[at])?;
+                self.joint_unlocked(&joint)?;
+                let joint = std::mem::replace(&mut self.held.joints[at], joint);
+                Ok(Command::ReplaceJoint(joint))
+            }
             Command::All(commands) => {
                 let before = self.clone();
                 let mut undo = Vec::with_capacity(commands.len());
@@ -457,6 +549,24 @@ impl Document {
             }),
             _ => Ok(()),
         }
+    }
+
+    /// Refuses if either part of `joint` is in a locked layer.
+    fn joint_unlocked(&self, joint: &Joint) -> Result<(), ModelError> {
+        for part in joint.meeting.parts() {
+            if let Some(part) = self.part(part) {
+                self.unlocked(part.layer)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn joint_place(&self, id: JointId) -> Result<usize, ModelError> {
+        self.held
+            .joints
+            .iter()
+            .position(|joint| joint.id == id)
+            .ok_or(ModelError::NoSuchJoint(id))
     }
 
     fn layer_place(&self, id: LayerId) -> Result<usize, ModelError> {

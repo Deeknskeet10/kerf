@@ -1204,6 +1204,7 @@ impl Dice {
             species,
             layers,
             parts,
+            joints: Vec::new(),
         })
         .expect("the document made by chance is in order")
     }

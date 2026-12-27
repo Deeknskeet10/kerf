@@ -5,11 +5,11 @@
 //! The names by which a document's parts, layers, stock and species are
 //! referred to.
 //!
-//! A part and a layer have a number. It is given once, never changes while
-//! the part or layer exists, and is what a file, a joint and a selection
-//! hold. Stock and species have a key: a short text such as `2x4` or
-//! `red-oak`, which comes from the catalogue and is the same in every
-//! project that uses that entry.
+//! A part, a layer and a joint have a number. It is given once, never
+//! changes while the part, layer or joint exists, and is what a file, a
+//! joint and a selection hold. Stock and species have a key: a short text
+//! such as `2x4` or `red-oak`, which comes from the catalogue and is the
+//! same in every project that uses that entry.
 
 use std::fmt;
 
@@ -58,6 +58,30 @@ impl LayerId {
 impl fmt::Display for LayerId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "layer {}", self.0)
+    }
+}
+
+/// The number of a joint within its document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct JointId(u64);
+
+impl JointId {
+    /// The joint with this number.
+    #[must_use]
+    pub const fn new(number: u64) -> Self {
+        Self(number)
+    }
+
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for JointId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "joint {}", self.0)
     }
 }
 

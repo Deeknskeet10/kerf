@@ -18,8 +18,8 @@ use std::fmt;
 use std::hash::Hash;
 
 use crate::{
-    Dimension, Layer, LayerId, Length, Part, PartId, PartSize, Side, Sizing, Species, SpeciesId,
-    Stock, StockId, Units,
+    Dimension, Joint, JointId, Layer, LayerId, Length, Meeting, Part, PartId, PartSize, Side,
+    Sizing, Species, SpeciesId, Stock, StockId, Units, Value,
 };
 
 /// The largest size a part or a stock may have on any side: 2^36 nm, a
@@ -139,6 +139,74 @@ pub enum ModelError {
         /// How many the list holds.
         len: usize,
     },
+    /// Two joints would share a number.
+    #[error("{0} is already in the project")]
+    DuplicateJoint(JointId),
+    /// A joint is named that the project does not hold.
+    #[error("{0} is not in the project")]
+    NoSuchJoint(JointId),
+    /// A joint is not in order in itself.
+    #[error("{joint} is not in order: {fault}")]
+    BadJoint {
+        /// The joint.
+        joint: JointId,
+        /// What is wrong with it.
+        fault: JointFault,
+    },
+    /// Two joints would join the same two parts.
+    #[error("{one} and {other} are already joined, by {by}")]
+    AlreadyJoined {
+        /// One of the two parts.
+        one: PartId,
+        /// The other.
+        other: PartId,
+        /// The joint that joins them.
+        by: JointId,
+    },
+    /// A part that a joint names would be removed.
+    #[error("{part} cannot be removed while {joint} joins it")]
+    PartJoined {
+        /// The part.
+        part: PartId,
+        /// A joint that names it.
+        joint: JointId,
+    },
+}
+
+/// What is wrong with a joint in itself, whatever its parts look like.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum JointFault {
+    /// It joins a part to itself.
+    OnePart,
+    /// A face it names does not suit the way it says the parts meet: an
+    /// end where a side is needed, or a side where an end is.
+    WrongFace,
+    /// It sets one parameter twice.
+    SetTwice(String),
+    /// A length it sets is beyond [`MAX_SIZE`] either way.
+    LengthOutOfRange(String),
+    /// A slope it sets has no rise or no run.
+    NoSlope(String),
+}
+
+impl fmt::Display for JointFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OnePart => formatter.write_str("a joint needs two different parts"),
+            Self::WrongFace => {
+                formatter.write_str("a face it names does not suit the way it says the parts meet")
+            }
+            Self::SetTwice(key) => write!(formatter, "it sets \"{key}\" twice"),
+            Self::LengthOutOfRange(key) => write!(
+                formatter,
+                "its \"{key}\" is a length beyond what a project can hold"
+            ),
+            Self::NoSlope(key) => write!(
+                formatter,
+                "its \"{key}\" is a slope, which needs a rise and a run of more than nothing"
+            ),
+        }
+    }
 }
 
 /// What is wrong with a name or a key.
@@ -191,6 +259,17 @@ impl fmt::Display for Side {
 ///   origin is within [`MAX_REACH`].
 /// - Names and keys are not empty, have no space at either end, no control
 ///   character, and at most [`MAX_NAME_CHARS`] characters.
+/// - No two joints share a number. A joint names two different parts that
+///   are in the list, and no two joints join the same two parts. The faces
+///   a joint names suit the way it says its parts meet: an end where the
+///   meeting needs an end, a side where it needs a side. A joint sets each
+///   parameter at most once, every length it sets is within [`MAX_SIZE`]
+///   either way, and every slope has a rise and a run.
+///
+/// What a document cannot know, it does not check: whether the kind of a
+/// joint exists, whether its settings mean anything, and whether its parts
+/// stand the way it says. `kerf-joints` says so each time the project is
+/// worked out (`docs/adr/0012-joints-in-the-document.md`).
 ///
 /// The order of each list is kept and is the order a file is written in.
 /// The order of the layers is also the order the user sees them in.
@@ -208,6 +287,8 @@ pub struct Contents {
     pub layers: Vec<Layer>,
     /// The parts.
     pub parts: Vec<Part>,
+    /// The joints.
+    pub joints: Vec<Joint>,
 }
 
 /// A project: its parts, layers, stock, species and settings.
@@ -238,6 +319,9 @@ impl Document {
         if let Some(id) = first_repeat(contents.parts.iter().map(|part| part.id)) {
             return Err(ModelError::DuplicatePart(id));
         }
+        if let Some(id) = first_repeat(contents.joints.iter().map(|joint| joint.id)) {
+            return Err(ModelError::DuplicateJoint(id));
+        }
         contents.layers.iter().try_for_each(check_layer)?;
         contents.stock.iter().try_for_each(check_stock)?;
         contents.species.iter().try_for_each(check_species)?;
@@ -252,6 +336,17 @@ impl Document {
             .parts
             .iter()
             .try_for_each(|part| document.check_part(part))?;
+        for (place, joint) in document.held.joints.iter().enumerate() {
+            document.check_joint(joint)?;
+            // Each joint is held against the ones before it, so the later of
+            // two that join the same parts is the one refused.
+            if let Some(earlier) = document.held.joints[..place]
+                .iter()
+                .find(|earlier| same_parts(earlier, joint))
+            {
+                return Err(already_joined(joint, earlier));
+            }
+        }
         Ok(document)
     }
 
@@ -269,6 +364,7 @@ impl Document {
             species: vec![species],
             layers: vec![Layer::new(LayerId::new(1), layer_name)],
             parts: Vec::new(),
+            joints: Vec::new(),
         })
     }
 
@@ -389,6 +485,92 @@ impl Document {
         ))
     }
 
+    /// The joints, in the order a file holds them.
+    #[must_use]
+    pub fn joints(&self) -> &[Joint] {
+        &self.held.joints
+    }
+
+    /// The joint with this number.
+    #[must_use]
+    pub fn joint(&self, id: JointId) -> Option<&Joint> {
+        self.held.joints.iter().find(|joint| joint.id == id)
+    }
+
+    /// The joints that name `part`.
+    pub fn joints_of(&self, part: PartId) -> impl Iterator<Item = &Joint> {
+        self.held
+            .joints
+            .iter()
+            .filter(move |joint| joint.meeting.joins(part))
+    }
+
+    /// The joint between these two parts, if they are joined. The order of
+    /// the two does not matter.
+    #[must_use]
+    pub fn joint_between(&self, one: PartId, other: PartId) -> Option<&Joint> {
+        self.held
+            .joints
+            .iter()
+            .find(|joint| one != other && joint.meeting.joins(one) && joint.meeting.joins(other))
+    }
+
+    /// A number no joint has, found as [`Self::next_part_id`] finds one.
+    #[must_use]
+    pub fn next_joint_id(&self) -> JointId {
+        JointId::new(free_number(
+            self.held.joints.iter().map(|joint| joint.id.get()),
+        ))
+    }
+
+    /// Whether `joint` may be in this document, as far as a document can
+    /// tell: its parts are here and differ, its faces suit its meeting, and
+    /// its settings are in order. It does not ask whether its number is
+    /// taken or whether its parts are joined already.
+    pub(crate) fn check_joint(&self, joint: &Joint) -> Result<(), ModelError> {
+        let bad = |fault| ModelError::BadJoint {
+            joint: joint.id,
+            fault,
+        };
+        check_text("a joint's kind", &joint.kind)?;
+        let [one, other] = joint.meeting.parts();
+        for part in [one, other] {
+            if self.part(part).is_none() {
+                return Err(ModelError::NoSuchPart(part));
+            }
+        }
+        if one == other {
+            return Err(bad(JointFault::OnePart));
+        }
+        if !faces_suit(&joint.meeting) {
+            return Err(bad(JointFault::WrongFace));
+        }
+        for (place, setting) in joint.settings.iter().enumerate() {
+            check_text("a setting's key", &setting.key)?;
+            if joint.settings[..place]
+                .iter()
+                .any(|earlier| earlier.key == setting.key)
+            {
+                return Err(bad(JointFault::SetTwice(setting.key.clone())));
+            }
+            match &setting.value {
+                Value::Length(length) => {
+                    if length.nm().unsigned_abs() > MAX_SIZE.nm().unsigned_abs() {
+                        return Err(bad(JointFault::LengthOutOfRange(setting.key.clone())));
+                    }
+                }
+                Value::Slope { rise, run } => {
+                    if *rise == 0 || *run == 0 {
+                        return Err(bad(JointFault::NoSlope(setting.key.clone())));
+                    }
+                }
+                Value::Choice(choice) => check_text("a setting's choice", choice)?,
+                Value::Count(_) | Value::Toggle(_) => {}
+            }
+        }
+        Ok(())
+    }
+
     /// A number no layer has, found as [`Self::next_part_id`] finds one.
     #[must_use]
     pub fn next_layer_id(&self) -> LayerId {
@@ -422,6 +604,38 @@ impl Document {
             return Err(ModelError::OutOfReach(part.id));
         }
         Ok(())
+    }
+}
+
+/// Whether two joints join the same two parts, in either order.
+pub(crate) fn same_parts(one: &Joint, other: &Joint) -> bool {
+    let [first, second] = one.meeting.parts();
+    other.meeting.joins(first) && other.meeting.joins(second)
+}
+
+/// The refusal of `joint` because `earlier` joins its two parts already.
+pub(crate) fn already_joined(joint: &Joint, earlier: &Joint) -> ModelError {
+    let [one, other] = joint.meeting.parts();
+    ModelError::AlreadyJoined {
+        one,
+        other,
+        by: earlier.id,
+    }
+}
+
+/// Whether the faces a meeting names are of the sort it needs. A part
+/// meets with an end or with a side and is met on a side: were it met on
+/// an end, it would be the part that meets. A corner is at an end of the
+/// part that receives. A share of a crossing is cut from a side, a splice
+/// is between two ends, and parts side by side meet on their sides.
+const fn faces_suit(meeting: &Meeting) -> bool {
+    match *meeting {
+        Meeting::Butt { receives, .. } => !receives.face.is_end(),
+        Meeting::Corner { receives, end, .. } => !receives.face.is_end() && end.is_end(),
+        Meeting::Cross { one, other } | Meeting::EdgeToEdge { one, other } => {
+            !one.face.is_end() && !other.face.is_end()
+        }
+        Meeting::Splice { one, other } => one.face.is_end() && other.face.is_end(),
     }
 }
 

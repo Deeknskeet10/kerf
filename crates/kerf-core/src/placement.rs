@@ -20,7 +20,7 @@
 //! An [`Orientation`] is kept in one form: quarter turns are folded into the
 //! square part, and no two turns next to each other share an axis.
 
-use crate::{Axis, Length, Point3};
+use crate::{Axis, Face, Length, Point3};
 
 /// One of the six directions along the axes of a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -47,6 +47,15 @@ impl Direction {
         Self {
             axis,
             positive: false,
+        }
+    }
+
+    /// The opposite direction.
+    #[must_use]
+    pub const fn reversed(self) -> Self {
+        Self {
+            axis: self.axis,
+            positive: !self.positive,
         }
     }
 
@@ -155,6 +164,68 @@ impl Square {
             Axis::X => self.x,
             Axis::Y => self.y,
             Axis::Z => self.z,
+        }
+    }
+
+    /// The world direction of a direction given in the part's own frame.
+    #[must_use]
+    pub const fn carry(self, own: Direction) -> Direction {
+        let along = self.direction_of(own.axis);
+        if own.positive {
+            along
+        } else {
+            along.reversed()
+        }
+    }
+
+    /// The direction in the part's own frame that runs along the world
+    /// direction `world`: the opposite of [`Square::carry`].
+    #[must_use]
+    pub fn carry_back(self, world: Direction) -> Direction {
+        // The part's three axes run along three different world axes, so
+        // one of them runs along this one. The fallback is never taken.
+        let own = Axis::ALL
+            .into_iter()
+            .find(|axis| self.direction_of(*axis).axis == world.axis)
+            .unwrap_or(Axis::X);
+        Direction {
+            axis: own,
+            positive: self.direction_of(own).positive == world.positive,
+        }
+    }
+
+    /// The world direction that a face of the part looks in.
+    #[must_use]
+    pub const fn facing(self, face: Face) -> Direction {
+        self.carry(face.outward())
+    }
+
+    /// The face of the part that looks in the world direction `world`.
+    #[must_use]
+    pub fn face_towards(self, world: Direction) -> Face {
+        Face::looking(self.carry_back(world))
+    }
+
+    /// The facing that undoes this one.
+    #[must_use]
+    pub fn inverse(self) -> Self {
+        Self {
+            x: self.carry_back(Direction::plus(Axis::X)),
+            y: self.carry_back(Direction::plus(Axis::Y)),
+            z: self.carry_back(Direction::plus(Axis::Z)),
+        }
+    }
+
+    /// This facing as a part that faces `from` sees it: the directions of
+    /// this part's axes in that part's own frame. A joint works with this,
+    /// so that it never sees where its parts stand in the world
+    /// (`docs/adr/0013-what-a-joint-does-to-a-part.md`).
+    #[must_use]
+    pub fn seen_from(self, from: Self) -> Self {
+        Self {
+            x: from.carry_back(self.x),
+            y: from.carry_back(self.y),
+            z: from.carry_back(self.z),
         }
     }
 
@@ -679,5 +750,53 @@ mod tests {
             Placement::at(Point3::from_nm(i64::MAX, 0, 0)).moved_by(Point3::from_nm(1, 0, 0)),
             None
         );
+    }
+
+    /// One facing seen from another is what turning into the world by the
+    /// first and back out by the second does to a step. A step of
+    /// (1, 20, 300) tells every axis and every sign apart.
+    #[test]
+    fn a_facing_seen_from_another_carries_a_step_from_one_frame_to_the_other() {
+        let step = Point3::from_nm(1, 20, 300);
+        for this in Square::all() {
+            assert_eq!(this.inverse().apply(this.apply(step)), step);
+            assert_eq!(this.apply(this.inverse().apply(step)), step);
+            assert_eq!(this.inverse().apply(step), this.unapply(step));
+            assert_eq!(this.seen_from(this), Square::IDENTITY);
+            assert_eq!(this.seen_from(Square::IDENTITY), this);
+            for from in Square::all() {
+                assert_eq!(
+                    this.seen_from(from).apply(step),
+                    from.unapply(this.apply(step))
+                );
+            }
+        }
+        assert_eq!(Square::all().len(), 24);
+    }
+
+    /// A part turned a quarter about the world Z has its own +X along the
+    /// world +Y. Its right side looks along +Y, and the side of it that
+    /// looks along the world +X is the one at its own -Y: its back.
+    #[test]
+    fn a_face_looks_where_its_part_is_turned_to() {
+        let turned = Square::IDENTITY.turned(Z, 1);
+        assert_eq!(turned.facing(Face::Right), Direction::plus(Y));
+        assert_eq!(turned.facing(Face::Top), Direction::plus(Z));
+        assert_eq!(turned.face_towards(Direction::plus(X)), Face::Back);
+        assert_eq!(turned.face_towards(Direction::minus(Y)), Face::Left);
+        assert_eq!(turned.carry(Direction::minus(X)), Direction::minus(Y));
+        assert_eq!(Direction::plus(X).reversed(), Direction::minus(X));
+        for square in Square::all() {
+            let mut seen = HashSet::new();
+            for face in Face::ALL {
+                assert_eq!(square.face_towards(square.facing(face)), face);
+                assert_eq!(
+                    square.carry_back(square.carry(face.outward())),
+                    face.outward()
+                );
+                seen.insert(square.facing(face));
+            }
+            assert_eq!(seen.len(), 6);
+        }
     }
 }

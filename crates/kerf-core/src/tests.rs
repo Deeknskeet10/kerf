@@ -109,6 +109,7 @@ fn document() -> Document {
         species: vec![pine(), oak()],
         layers: vec![Layer::new(FRAME, "Frame"), Layer::new(TOP, "Top")],
         parts: vec![part(1, &plank())],
+        joints: Vec::new(),
     })
     .unwrap()
 }
@@ -1684,3 +1685,5 @@ fn a_state_keeps_its_number_through_undo_and_redo() {
     editor.undo().unwrap();
     assert!(editor.is_changed());
 }
+
+mod joints;
