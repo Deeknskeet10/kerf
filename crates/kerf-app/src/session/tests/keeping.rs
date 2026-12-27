@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Where a project lives on the disk.
+//! Where a project lives on the disk, and how the copy of unsaved work
+//! keeps in step with it.
 //!
 //! No test here writes outside its own folder. A test that names a file
 //! from the folder the tests run in either only reads it, or names its own
@@ -24,6 +25,13 @@ fn copy_files(folder: &TestFolder) -> Vec<PathBuf> {
                 .collect()
         },
     )
+}
+
+/// The one copy under a test's folder, read as a project.
+fn the_copy(folder: &TestFolder) -> Document {
+    let copies = copy_files(folder);
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    kerf_io::load(&copies[0]).expect("the copy reads as a project")
 }
 
 /// `kerf bench.kerf` in a terminal names the file from the folder the
@@ -195,4 +203,103 @@ fn a_copy_that_names_its_project_from_an_unknown_folder_opens_with_no_file() {
         "a name from an unknown folder is no place to save to"
     );
     assert_eq!(session.name(), "Untitled");
+}
+
+/// Undoing back to the saved project leaves nothing unsaved, and the copy
+/// of the undone changes goes: the next start is offered nothing. Work done
+/// again afterwards is copied when the next copy is due.
+///
+/// By hand: the first copy is written at 1 s. The change is undone and the
+/// copy removed at 2 s. Done again at 3 s, the next copy is due a minute
+/// after the last, at 61 s, which is 58 s away.
+#[test]
+fn undoing_back_to_what_was_saved_removes_the_copy_of_the_undone_changes() {
+    let folder = TestFolder::new("session-undo-to-saved");
+    let at = Duration::from_secs;
+    let mut session = session_in(&folder);
+    add(&mut session, "2x4");
+    session
+        .save_as(&folder.path().join("bench.kerf"))
+        .expect("saved");
+    assert!(copy_files(&folder).is_empty());
+
+    add(&mut session, "1x6");
+    assert!(session.autosave_if_due(at(1)).expect("the copy is written"));
+    assert_eq!(the_copy(&folder).parts().len(), 2);
+
+    session.undo().expect("undo");
+    assert!(!session.is_changed(), "the project is as it was saved");
+    assert!(!session.autosave_if_due(at(2)).expect("nothing to write"));
+    assert!(
+        copy_files(&folder).is_empty(),
+        "the copy still holds the changes that were undone"
+    );
+    assert_eq!(session.next_copy_due_in(at(2)), None);
+
+    // Done again: unsaved once more, and copied when a minute is up.
+    session.redo().expect("redo");
+    assert!(session.is_changed());
+    assert_eq!(session.next_copy_due_in(at(3)), Some(at(58)));
+    assert!(!session.autosave_if_due(at(3)).expect("not yet"));
+    assert!(copy_files(&folder).is_empty());
+    assert!(
+        session
+            .autosave_if_due(at(61))
+            .expect("the copy is written")
+    );
+    assert_eq!(&the_copy(&folder), session.document());
+
+    // Undone again and the run ends: a later start finds nothing.
+    session.undo().expect("undo");
+    assert!(!session.autosave_if_due(at(62)).expect("nothing to write"));
+    drop(session);
+    let later = session_in(&folder);
+    assert!(
+        later
+            .left_behind()
+            .expect("the folder is listed")
+            .is_empty()
+    );
+}
+
+/// When the app stops for a fault it asks for a copy at once. One is
+/// written however lately the last was, if there is anything the last does
+/// not hold.
+#[test]
+fn a_copy_is_written_at_once_when_asked_for_whatever_the_minute_says() {
+    let folder = TestFolder::new("session-copy-now");
+    let at = Duration::from_secs;
+    let mut session = session_in(&folder);
+    assert!(!session.copy_now(at(1)).expect("nothing is unsaved"));
+    assert!(copy_files(&folder).is_empty());
+
+    let part = add(&mut session, "2x4");
+    assert!(session.autosave_if_due(at(10)).expect("the first copy"));
+    session
+        .set_length(part, Length::from_nm(30 * INCH))
+        .expect("a length");
+    assert!(!session.autosave_if_due(at(11)).expect("not for a minute"));
+    assert_ne!(
+        &the_copy(&folder),
+        session.document(),
+        "the copy is behind the project"
+    );
+
+    assert!(session.copy_now(at(11)).expect("the last copy"));
+    assert_eq!(&the_copy(&folder), session.document());
+    assert!(
+        !session.copy_now(at(12)).expect("nothing new"),
+        "the copy holds the project as it is"
+    );
+
+    session
+        .save_as(&folder.path().join("bench.kerf"))
+        .expect("saved");
+    assert!(!session.copy_now(at(13)).expect("nothing is unsaved"));
+    assert!(copy_files(&folder).is_empty());
+
+    // With nowhere to keep copies there is none to write.
+    let mut without = Session::new(catalog(), None).expect("an empty project");
+    add(&mut without, "2x4");
+    assert!(!without.copy_now(at(1)).expect("no copies are kept"));
 }

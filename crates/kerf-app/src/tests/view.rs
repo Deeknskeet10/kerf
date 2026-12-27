@@ -1156,7 +1156,7 @@ fn closing_the_window_by_hand_before_a_picture_is_saved_is_an_error() {
 
 /// Makes the device report an error that nothing is waiting for: a texture
 /// with no size is refused.
-fn ask_for_a_texture_the_device_refuses(bench: &Bench) {
+pub(super) fn ask_for_a_texture_the_device_refuses(bench: &Bench) {
     let _refused = bench.gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("kerf-app test texture with no size"),
         size: wgpu::Extent3d {

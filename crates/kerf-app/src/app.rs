@@ -696,14 +696,21 @@ impl KerfApp {
 
     // ----- Each frame ---------------------------------------------------
 
-    /// Writes a copy of unsaved work if one is due, and asks to be woken
-    /// when the next will be.
+    /// Writes a copy of unsaved work if one is due, removes the copy once
+    /// nothing is unsaved, and asks to be woken when the next will be due.
     fn keep_a_copy(&mut self, ctx: &egui::Context) {
         let now = self.started.elapsed();
         if let Err(error) = self.session.autosave_if_due(now) {
-            self.status = Status::refused(format_args!(
-                "a copy of your unsaved work could not be kept: {error}"
-            ));
+            self.status = if self.session.is_changed() {
+                Status::refused(format_args!(
+                    "a copy of your unsaved work could not be kept: {error}"
+                ))
+            } else {
+                Status::refused(format_args!(
+                    "the copy of the changes you undid could not be removed, and Kerf will \
+                     offer it when it next starts: {error}"
+                ))
+            };
         }
         if let Some(wait) = self.session.next_copy_due_in(now) {
             ctx.request_repaint_after(wait.min(LONGEST_NAP));
@@ -799,7 +806,19 @@ impl KerfApp {
 
     /// Records why the app is stopping and asks the window to close.
     /// `main` prints the reason once the window has gone.
-    fn stop(&self, ctx: &egui::Context, error: AppError) {
+    ///
+    /// Work that is not saved is copied first, at once, whatever the minute
+    /// between copies says: nobody is asked about unsaved changes on this
+    /// way out, and the next start offers the copy. If even that cannot be
+    /// written, the reason says so too.
+    fn stop(&mut self, ctx: &egui::Context, error: AppError) {
+        let error = match self.session.copy_now(self.started.elapsed()) {
+            Ok(_) => error,
+            Err(no_copy) => AppError::NoLastCopy {
+                reason: Box::new(error),
+                copy: no_copy.to_string(),
+            },
+        };
         self.outcome.fail(error);
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
@@ -885,7 +904,8 @@ impl eframe::App for KerfApp {
         }
         // A lost device draws nothing and says nothing more. Without this
         // the window would stay open with the last picture in it.
-        if let Some(error) = self.device_report.lock().take() {
+        let reported = self.device_report.lock().take();
+        if let Some(error) = reported {
             self.stop(ctx, error);
             return;
         }

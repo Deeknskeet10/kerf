@@ -1034,24 +1034,67 @@ impl Session {
 
     // ----- Copies of unsaved work ---------------------------------------
 
-    /// Writes a copy of the project if one is due: there are unsaved
-    /// changes that the last copy does not hold, and a minute has passed
-    /// since the last one. `now` is the time since the app started. Returns
-    /// whether a copy was written.
+    /// Keeps the copy of unsaved work in step with the project. `now` is
+    /// the time since the app started. Returns whether a copy was written.
+    ///
+    /// - **A copy is written if one is due**: there are unsaved changes
+    ///   that the last copy does not hold, and a minute has passed since
+    ///   the last one.
+    /// - **A copy is removed once nothing is unsaved**, as when every
+    ///   change since the last save has been undone. Left where it is, it
+    ///   would hold the changes that were undone, and the next start would
+    ///   offer them as unsaved work. Work that is done again after that is
+    ///   copied when the next copy is due.
     ///
     /// # Errors
     ///
     /// [`SessionError::Project`] if the copy cannot be written, or if the
-    /// copy this project was recovered from cannot be removed afterwards.
+    /// copy this project was recovered from cannot be removed afterwards,
+    /// or if a copy that is no longer wanted cannot be removed. The last is
+    /// said once and not tried again until the project is next saved.
     pub fn autosave_if_due(&mut self, now: Duration) -> Result<bool, SessionError> {
         let revision = self.revision();
         let changed = self.editor.is_changed();
-        let Some(autosave) = &mut self.autosave else {
+        if !changed {
+            if self.copied.take().is_some() {
+                self.forget_copies()?;
+            }
+            return Ok(false);
+        }
+        let Some(autosave) = &self.autosave else {
             return Ok(false);
         };
         if self.copied == Some(revision) || !autosave.is_due(changed, revision.state, now) {
             return Ok(false);
         }
+        self.write_copy(now)
+    }
+
+    /// Writes a copy of unsaved work now, however lately the last one was
+    /// written: the app is about to stop for a fault, and what the copy
+    /// does not hold is lost. Returns whether a copy was written. None is
+    /// where nothing is unsaved, where the copy already holds the project
+    /// as it is, or where no copies are kept.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Session::autosave_if_due`].
+    pub fn copy_now(&mut self, now: Duration) -> Result<bool, SessionError> {
+        if !self.editor.is_changed()
+            || self.copied == Some(self.revision())
+            || self.autosave.is_none()
+        {
+            return Ok(false);
+        }
+        self.write_copy(now)
+    }
+
+    /// Writes this run's copy of the project as it is.
+    fn write_copy(&mut self, now: Duration) -> Result<bool, SessionError> {
+        let revision = self.revision();
+        let Some(autosave) = &mut self.autosave else {
+            return Ok(false);
+        };
         self.copy_tried = Some(now);
         autosave.write(
             self.editor.document(),

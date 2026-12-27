@@ -98,6 +98,15 @@ pub enum AppError {
     /// The line that says what was shown could not be printed.
     #[error("what the window showed could not be written to standard output: {0}")]
     ReportNotWritten(String),
+    /// The app stopped for `reason` with work that was not saved, and the
+    /// last copy of that work could not be written either.
+    #[error("{reason}; and the last copy of the unsaved work could not be written: {copy}")]
+    NoLastCopy {
+        /// Why the app stopped.
+        reason: Box<Self>,
+        /// Why the copy was not written, in the writer's own words.
+        copy: String,
+    },
     /// The project file named on the command line could not be opened, in
     /// a run that counts its frames and so has nobody at the window to read
     /// why. The words are the reader's own.
