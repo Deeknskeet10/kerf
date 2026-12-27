@@ -45,12 +45,14 @@
 //!   [`Solid::moved`] carries a solid from one part's frame to another's in
 //!   whole nanometres: a tenon in one part is the mortise in the other.
 //! - [`solid_mesh`] is the mesh of any solid by the default kernel. A
-//!   [`Solid`] can be hashed, so a mesh can be kept under its solid.
+//!   [`Solid`] can be hashed, so a mesh can be kept under its solid, and
+//!   [`Meshes`] keeps them: equal solids are worked out once.
 //! - [`measure`] gives a solid's [`Volume`] as the kernel sees it, with the
 //!   contract's two judgements, nothing and equal. [`box_volume`] gives the
 //!   volume of a tree of boxes exactly, in cubic nanometres, and
 //!   [`Solid::bounds`] a box the solid lies within.
 
+mod kept;
 mod kernel;
 mod manifold;
 mod measure;
@@ -65,6 +67,7 @@ mod stance;
 mod touch;
 mod world_box;
 
+pub use kept::{Meshed, Meshes};
 pub use kernel::{Kernel, KernelError};
 pub use manifold::ManifoldKernel;
 pub use measure::{Measured, Volume, box_volume, measure, solid_mesh};
