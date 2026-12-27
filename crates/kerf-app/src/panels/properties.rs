@@ -27,15 +27,16 @@
 //! measures, and to measure the piece before a cut depends on it.
 
 use eframe::egui;
-use kerf_core::units::read_angle;
+use kerf_core::units::{read_angle, show};
 use kerf_core::{
-    Axis, Dimension, Document, LayerId, Part, PartId, Side, Sizing, Species, SpeciesId, Stock,
-    Units, size_notes,
+    Axis, Command, Dimension, Document, LayerId, Part, PartId, Side, Sizing, Species, SpeciesId,
+    Stock, Units, size_notes,
 };
+use kerf_joints::JointState;
 
 use crate::action::{Action, Actions};
 use crate::fields::{FieldKey, Fields, NOT_CHANGED, Named, problem_text, select_all, show_problem};
-use crate::panels::{library, row};
+use crate::panels::{joint, library, row};
 use crate::session::{Anchor, Session, SideSource, axis_name, side_source};
 use crate::shortcuts;
 
@@ -51,6 +52,22 @@ pub const LENGTH: &str = "Length";
 pub const WIDTH: &str = "Width";
 /// The name of the field that holds a part's thickness.
 pub const THICKNESS: &str = "Thickness";
+/// What stands beside a length that a joint adds to: it is the length
+/// between the shoulders, which is the one that is typed.
+pub const BETWEEN_SHOULDERS: &str = "between shoulders";
+/// What that says when the pointer rests on it.
+const BETWEEN_SHOULDERS_HINT: &str = "The length you give, from shoulder to shoulder. Its joints \
+                                      add wood past its ends, so the piece to cut is longer.";
+/// The row that shows how long a part is to be cut, with what its joints
+/// add.
+pub const LENGTH_TO_CUT: &str = "Length to cut";
+/// What a length to cut says when the pointer rests on it.
+const TO_CUT_HINT: &str = "The piece of wood to cut the part from, with what its joints add. \
+                           The cut list uses this.";
+/// What the length to cut says while a joint of the part does not fit.
+pub const NOT_KNOWN: &str = "Not known while a joint of this part does not fit.";
+/// The heading over a part's joints.
+pub const JOINTS: &str = "Joints";
 /// The names of the three fields that hold where a part is.
 pub const POSITION: [(Axis, &str); 3] = [
     (Axis::X, "Position X"),
@@ -143,14 +160,15 @@ pub fn delete_button(count: usize) -> String {
     }
 }
 
-/// Draws the panel.
+/// Draws the panel. Returns the change a value typed in the joint's panel
+/// would make, which the view shows before it is made.
 pub fn show_panel(
     ui: &mut egui::Ui,
     session: &Session,
     fields: &mut Fields,
     turn: &mut TurnEntry,
     actions: &mut Actions,
-) {
+) -> Option<Command> {
     ui.add_space(4.0);
     ui.heading("Properties");
     ui.add_space(2.0);
@@ -159,11 +177,12 @@ pub fn show_panel(
     let first = selected.next();
     if first.is_none() {
         ui.add(egui::Label::new(egui::RichText::new(NOTHING_SELECTED).weak()).wrap());
-        return;
+        return None;
     }
     // A part in a locked layer cannot be changed, and the document refuses
     // a change to several parts if one of them cannot be. The fields are
     // shown, so that the sizes can be read, and take nothing.
+    let mut joint_change = None;
     let locked = selection.iter().any(|part| session.is_locked(*part));
     if locked {
         let why = if selection.len() == 1 {
@@ -175,6 +194,10 @@ pub fn show_panel(
         ui.add_space(2.0);
     }
     ui.add_enabled_ui(!locked, |ui| {
+        if session.current_joint().is_some() {
+            joint_change = joint::show_panel(ui, session, fields, actions);
+            ui.separator();
+        }
         match (first, selection.len()) {
             (None, _) => {}
             (Some(part), 1) => one_part(ui, session, part, fields, actions),
@@ -184,9 +207,10 @@ pub fn show_panel(
         turn_section(ui, session, turn, actions);
         ui.separator();
         if ui.button(delete_button(selection.len())).clicked() {
-            actions.push(Action::DeleteSelected);
+            actions.push(Action::DeleteParts);
         }
     });
+    joint_change
 }
 
 /// The Turn section: quarter turns about each world axis and back, a turn
@@ -328,16 +352,34 @@ fn one_part(
     });
 
     ui.separator();
+    let shaped = session.shaped(id);
+    let joined = document.joints_of(id).next().is_some();
+    let unsure = shaped.is_some_and(|shaped| shaped.unsure);
+    let blank = shaped.map_or(size, |shaped| shaped.blank);
     let key = FieldKey::Length(id);
     row(ui, LENGTH, |ui, label| {
         if let Some(length) = fields.length(ui, key, size.length, units, Named::By(label), FIELD) {
             actions.push_from(key, Action::SetLength(id, length));
         }
+        if blank.length != size.length || (unsure && joined) {
+            ui.weak(BETWEEN_SHOULDERS)
+                .on_hover_text(BETWEEN_SHOULDERS_HINT);
+        }
     });
     show_problem(ui, fields, key);
-    for (side, name, now) in [
-        (Side::Width, WIDTH, size.width),
-        (Side::Thickness, THICKNESS, size.thickness),
+    if unsure {
+        row(ui, LENGTH_TO_CUT, |ui, _| {
+            ui.add(egui::Label::new(problem_text(ui, NOT_KNOWN)).wrap());
+        });
+    } else if blank.length != size.length {
+        row(ui, LENGTH_TO_CUT, |ui, _| {
+            ui.label(show(blank.length, units).to_string())
+                .on_hover_text(TO_CUT_HINT);
+        });
+    }
+    for (side, name, now, to_cut) in [
+        (Side::Width, WIDTH, size.width, blank.width),
+        (Side::Thickness, THICKNESS, size.thickness, blank.thickness),
     ] {
         let key = FieldKey::Side(id, side);
         row(ui, name, |ui, label| {
@@ -347,13 +389,24 @@ fn one_part(
             side_note(ui, part, stock, side, actions);
         });
         show_problem(ui, fields, key);
+        if to_cut != now && !unsure {
+            let name = to_cut_name(side);
+            row(ui, &name, |ui, _| {
+                ui.label(show(to_cut, units).to_string())
+                    .on_hover_text(TO_CUT_HINT);
+            });
+        }
         if let Some(note) = range_note(part, stock, side, units) {
             ui.add(egui::Label::new(note).wrap());
         }
     }
-    for note in size_notes(part, stock) {
+    // Judged on the blank (ADR 0013): a shelf typed narrower than its
+    // board and housed in its sides is not ripped.
+    let notes = shaped.map_or_else(|| size_notes(part, stock), |shaped| shaped.notes.clone());
+    for note in notes {
         ui.add(egui::Label::new(note.describe(units)).wrap());
     }
+    part_joints(ui, session, id, actions);
 
     ui.separator();
     if let Some((position, anchor)) = session.position_of(id) {
@@ -461,6 +514,62 @@ pub fn range_note(part: &Part, stock: &Stock, side: Side, units: Units) -> Optio
         Sizing::Own(_) => format!("This {side} is the one you typed."),
     };
     Some(format!("{which} {advice}"))
+}
+
+/// The joints of one part, each a button that makes it the current one.
+fn part_joints(ui: &mut egui::Ui, session: &Session, id: PartId, actions: &mut Actions) {
+    let document = session.document();
+    let joints: Vec<_> = document.joints_of(id).collect();
+    if joints.is_empty() {
+        return;
+    }
+    ui.separator();
+    ui.strong(JOINTS);
+    for joint in joints {
+        let [one, other] = joint.meeting.parts();
+        let with = if one == id { other } else { one };
+        let fits = session
+            .worked(joint.id)
+            .is_none_or(|worked| worked.state == JointState::Fits);
+        let text = joint_entry(
+            &session.kind_name(&joint.kind),
+            &document
+                .part(with)
+                .map_or_else(|| with.to_string(), |part| part.name.clone()),
+            fits,
+        );
+        let button = ui
+            .button(&text)
+            .on_hover_text("Shows the joint, and selects both its parts.");
+        if button.clicked() {
+            actions.push(Action::SelectJoint(joint.id));
+        }
+    }
+}
+
+/// The button for one of a part's joints: its kind and the part it joins,
+/// and whether it does not fit, in words.
+#[must_use]
+pub fn joint_entry(kind: &str, with: &str, fits: bool) -> String {
+    if fits {
+        format!("{kind} with {with}")
+    } else {
+        format!("{kind} with {with} (does not fit)")
+    }
+}
+
+/// The name of the row that shows how wide or thick a part is to be cut.
+#[must_use]
+pub fn to_cut_name(side: Side) -> String {
+    format!("{} to cut", capitalise(&side.to_string()))
+}
+
+/// Words with their first letter in upper case.
+fn capitalise(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 /// What several selected parts have in common, and what can be done to

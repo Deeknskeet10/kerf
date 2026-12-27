@@ -1,0 +1,608 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Joints in the window: the chooser, the marks in the view, the joint's
+//! panel, a part's two lengths, and the worker that meshes joined parts.
+//!
+//! The parts are those of a kind's own made-up cases, with the joint taken
+//! away. Which parameter a flow types into is read from the kind's
+//! declaration. Each flow ends with a picture of the window, kept if
+//! `KERF_TEST_IMAGE_DIR` names a folder, to be looked at by eye.
+
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use kerf_core::{Document, JointId, PartId};
+use kerf_joints::{JointState, ParamKind, Registry};
+
+use super::{Bench, Setup, keep};
+use crate::app::Dialog;
+use crate::chooser::{self, DOES_NOT_FIT};
+use crate::panels::{joint, menu, properties};
+use crate::shaper::ShaperFault;
+use crate::test_folder::TestFolder;
+use crate::test_kinds::{
+    NEVER, SIZES, TOO_MANY_PINS, made_up_registry, session_on, unjoined_case, unjoined_case_where,
+};
+use crate::viewport::Fit;
+
+const MORTISE: &str = "mortise-and-tenon";
+
+/// The app on `document`, with these kinds of joint.
+fn bench_on(test: &str, document: &Document, registry: Registry) -> (Bench, [PartId; 2]) {
+    let folder = TestFolder::new(test);
+    let (session, parts) = session_on(&folder, document, registry);
+    let mut bench = Bench::start(folder, session, Setup::default());
+    bench.harness.run();
+    (bench, parts)
+}
+
+/// Keeps a picture of the whole window as it now is.
+fn picture(bench: &mut Bench, name: &str) {
+    bench.harness.run();
+    let window = bench.window();
+    if let Some(path) = keep(&format!("joints-{name}"), &window) {
+        println!("kerf-app picture: {}", path.display());
+    }
+}
+
+/// Runs frames until `done` says so, giving the worker time between them,
+/// for at most a minute.
+fn wait_for(bench: &mut Bench, what: &str, done: impl Fn(&Bench) -> bool) {
+    let started = Instant::now();
+    while !done(bench) {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "waited a minute for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        bench.harness.step();
+    }
+    bench.harness.run();
+}
+
+/// Selects both parts by the keyboard's way round them.
+fn select_both(bench: &mut Bench) {
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    bench.press_with(egui::Modifiers::SHIFT, egui::Key::PageDown);
+    assert_eq!(bench.session().selection().len(), 2);
+}
+
+/// Joins the two parts through the chooser, with the kind called `name`.
+fn join_with(bench: &mut Bench, name: &str) -> JointId {
+    select_both(bench);
+    bench.press(egui::Key::J);
+    assert!(matches!(bench.dialog(), Dialog::Join { .. }));
+    bench.click(&chooser::kind_button(name));
+    assert_eq!(bench.dialog(), &Dialog::None);
+    bench
+        .session()
+        .current_joint()
+        .expect("the new joint is current")
+}
+
+/// The label of the first length the kind `key` declares.
+fn first_length_label(bench: &Bench, key: &str) -> &'static str {
+    bench
+        .session()
+        .registry()
+        .kind(key)
+        .expect("the kind")
+        .params()
+        .iter()
+        .find(|param| param.kind == ParamKind::Length)
+        .expect("a length to set")
+        .label
+}
+
+/// The marks of the joints as last painted.
+fn marks(bench: &Bench) -> Vec<(JointId, egui::Pos2, Fit)> {
+    bench
+        .app()
+        .view()
+        .marks_shown()
+        .iter()
+        .map(|(joint, at, fit)| (*joint, egui::pos2(at[0], at[1]), *fit))
+        .collect()
+}
+
+/// Whether the view draws `part` with a mesh the worker made.
+fn drawn_cut(bench: &Bench, part: PartId) -> bool {
+    bench.app().view().shapes_shown().meshes.contains_key(&part)
+}
+
+/// Two parts are joined through the chooser by the keyboard's J, as one
+/// step named for them, the joint is current and its mark is shown, the
+/// worker's mesh comes and is drawn, and Undo takes it all away.
+#[test]
+fn two_parts_are_joined_through_the_chooser_and_undone() {
+    let (mut bench, [rail, post]) =
+        bench_on("joints-join", &unjoined_case(MORTISE), Registry::builtin());
+    assert!(marks(&bench).is_empty());
+    let joint = join_with(&mut bench, "Mortise and tenon");
+    assert_eq!(
+        bench.session().undo_label(),
+        Some("Join Rail and Post: mortise and tenon")
+    );
+    assert!(
+        bench
+            .status()
+            .starts_with("Joined Rail and Post with a mortise and tenon.")
+    );
+    assert!(bench.says(&joint::heading("Mortise and tenon")));
+    let shown = marks(&bench);
+    assert_eq!(shown.len(), 1);
+    assert_eq!((shown[0].0, shown[0].2), (joint, Fit::Fits));
+
+    // A late answer is kept and shown: the cut parts come from the worker.
+    wait_for(&mut bench, "the cut parts", |bench| {
+        drawn_cut(bench, rail) && drawn_cut(bench, post)
+    });
+    assert!(bench.app().view().shapes_shown().troubled.is_empty());
+    let cut = &bench.app().view().shapes_shown().meshes[&rail];
+    assert!(cut.triangles.len() > 12, "the rail is drawn with its tenon");
+    picture(&mut bench, "1-mortise-and-tenon-joined");
+
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert!(bench.session().document().joints().is_empty());
+    assert!(marks(&bench).is_empty());
+    assert!(
+        !drawn_cut(&bench, rail),
+        "a part with no joint is drawn as its box"
+    );
+    bench.press_with(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::Z,
+    );
+    assert_eq!(bench.session().document().joints().len(), 1);
+}
+
+/// With the late answers dropped, the flow above would never see its cut
+/// parts: the planted fault the worker's test is shown to catch.
+#[test]
+fn a_late_answer_that_is_dropped_is_caught() {
+    let (mut bench, [rail, _]) = bench_on(
+        "joints-late-dropped",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    bench.harness.state_mut().shaper_mut().fault = ShaperFault::DropLate;
+    join_with(&mut bench, "Mortise and tenon");
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(20));
+        bench.harness.step();
+    }
+    assert!(
+        !drawn_cut(&bench, rail),
+        "the dropped answer is never drawn"
+    );
+}
+
+/// The chooser lists every kind in the registry's order: one that fits can
+/// be chosen, one that does not is greyed out with its reason. A kind that
+/// is not built in gets its line from its declaration alone.
+#[test]
+fn the_chooser_offers_what_fits_and_says_why_the_rest_do_not() {
+    let (mut bench, _) = bench_on(
+        "joints-chooser-made-up",
+        &unjoined_case(MORTISE),
+        made_up_registry(),
+    );
+    select_both(&mut bench);
+    bench.choose("Edit", menu::JOIN);
+    assert!(bench.says(&chooser::heading(
+        bench.session(),
+        [PartId::new(1), PartId::new(2)]
+    )));
+    let enabled = |bench: &Bench, name: &str| {
+        !bench
+            .harness
+            .get_by_label(&chooser::kind_button(name))
+            .accesskit_node()
+            .is_disabled()
+    };
+    assert!(enabled(&bench, "Made-up anything"));
+    assert!(!enabled(&bench, "Made-up never"));
+    assert!(bench.says(&format!("{DOES_NOT_FIT} {NEVER}")));
+    assert!(bench.says("A made-up joint for the tests, which fits anything and cuts nothing."));
+    // Escape closes it with nothing done.
+    bench.press(egui::Key::Escape);
+    assert_eq!(bench.dialog(), &Dialog::None);
+    assert!(bench.session().document().joints().is_empty());
+}
+
+/// With the built-in kinds and two boards edge to edge, a butt fits and a
+/// mortise and tenon does not; the chooser says so, with each kind's
+/// picture once it is drawn.
+#[test]
+fn the_chooser_shows_the_kinds_with_their_pictures() {
+    let edge_to_edge = unjoined_case_where("butt", |name| name.contains("edge to edge"));
+    let (mut bench, _) = bench_on("joints-chooser", &edge_to_edge, Registry::builtin());
+    select_both(&mut bench);
+    bench.press(egui::Key::J);
+    assert!(bench.mentions("lie side by side, edge to edge"));
+    let disabled = |bench: &Bench, name: &str| {
+        bench
+            .harness
+            .get_by_label(&chooser::kind_button(name))
+            .accesskit_node()
+            .is_disabled()
+    };
+    assert!(!disabled(&bench, "Butt"));
+    assert!(disabled(&bench, "Mortise and tenon"));
+    assert!(bench.mentions(DOES_NOT_FIT));
+    let keys: Vec<&'static str> = bench
+        .session()
+        .registry()
+        .kinds()
+        .map(|kind| kind.key())
+        .collect();
+    wait_for(&mut bench, "the pictures of the kinds", |bench| {
+        keys.iter().all(|key| bench.app().has_joint_picture(key))
+    });
+    picture(&mut bench, "2-the-chooser");
+}
+
+/// A kind that is not built in gets its whole panel from its declaration:
+/// a control for each of the five sorts of value, under its heading, with
+/// worked-out values, a hint of its range, one that does not apply, and a
+/// finding beside the value it is about, shown before Enter.
+#[test]
+fn a_kind_that_is_not_built_in_gets_its_whole_panel() {
+    let (mut bench, _) = bench_on(
+        "joints-panel-made-up",
+        &unjoined_case(MORTISE),
+        made_up_registry(),
+    );
+    let joint = join_with(&mut bench, "Made-up anything");
+    for label in [
+        "Made-up gap",
+        "Made-up pins",
+        "Made-up glue",
+        "Made-up finish",
+        "Made-up lean",
+    ] {
+        assert!(bench.mentions(label), "{label} has its row");
+    }
+    assert!(bench.says(SIZES));
+    assert!(bench.says(joint::WORKED_OUT));
+    assert!(
+        bench.says(joint::DOES_NOT_APPLY),
+        "the lean means nothing unglued"
+    );
+    assert!(bench.says("From 1 to 9."));
+    assert_eq!(bench.shown_in("Made-up pins"), "2");
+    assert_eq!(bench.shown_in("Made-up lean"), "1 in 6");
+
+    // Five pins, typed and not entered: the warning is shown first.
+    bench.type_into("Made-up pins", "5");
+    assert!(bench.says(joint::SHOWN_FIRST));
+    assert!(bench.mentions(TOO_MANY_PINS));
+    assert!(bench.app().joint_change().is_some());
+    assert!(
+        bench
+            .session()
+            .document()
+            .joint(joint)
+            .expect("joint")
+            .settings
+            .is_empty()
+    );
+    bench.press(egui::Key::Enter);
+    assert_eq!(bench.session().undo_label(), Some("Change made-up pins"));
+    assert!(bench.says(joint::SET_BY_YOU));
+    assert!(bench.mentions(TOO_MANY_PINS));
+    picture(&mut bench, "3-a-made-up-kinds-panel");
+
+    // Back to worked out, as one step.
+    bench.click(&joint::work_out_button("Made-up pins"));
+    assert_eq!(
+        bench.session().undo_label(),
+        Some("Work out made-up pins again")
+    );
+    assert!(!bench.mentions(TOO_MANY_PINS));
+
+    // A yes or no is ticked, and the lean then applies.
+    bench.click("Made-up glue");
+    assert_eq!(bench.session().undo_label(), Some("Change made-up glue"));
+    assert!(!bench.says(joint::DOES_NOT_APPLY));
+    // A slope is typed as a rise in a run; one that cannot be read is said
+    // beside its field and changes nothing.
+    bench.enter("Made-up lean", "1 in");
+    assert!(bench.mentions("type a slope as a rise in a run"));
+    bench.enter("Made-up lean", "1:8");
+    assert_eq!(bench.shown_in("Made-up lean"), "1 in 8");
+    assert_eq!(bench.session().undo_label(), Some("Change made-up lean"));
+}
+
+/// A typed value is shown before it is made: the view shows the parts cut
+/// as it says, the document is as it was, Escape drops it, and Enter makes
+/// it as one step.
+#[test]
+fn a_typed_value_is_shown_before_it_is_made() {
+    let (mut bench, [rail, _]) = bench_on(
+        "joints-preview",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    let joint = join_with(&mut bench, "Mortise and tenon");
+    wait_for(&mut bench, "the cut rail", |bench| drawn_cut(bench, rail));
+    let before = bench.session().document().clone();
+    let first_mesh = std::sync::Arc::clone(&bench.app().view().shapes_shown().meshes[&rail]);
+    let label = first_length_label(&bench, MORTISE);
+    let shown = bench.shown_in(label);
+    // An eighth of an inch less than worked out, typed and not entered.
+    let was = kerf_core::units::read(&shown, kerf_core::Units::FractionalInches)
+        .expect("the field shows a length")
+        .length;
+    let less = kerf_core::Length::from_nm(was.nm() - 3_175_000);
+    let typed = kerf_core::units::show(less, kerf_core::Units::FractionalInches).to_string();
+    bench.type_into(label, &typed);
+    assert!(bench.says(joint::SHOWN_FIRST));
+    assert_eq!(bench.session().document(), &before, "nothing is made yet");
+    wait_for(&mut bench, "the rail cut as typed", |bench| {
+        bench
+            .app()
+            .view()
+            .shapes_shown()
+            .meshes
+            .get(&rail)
+            .is_some_and(|mesh| !std::sync::Arc::ptr_eq(mesh, &first_mesh))
+    });
+    picture(&mut bench, "4-a-typed-value-shown-before-it-is-made");
+
+    bench.press(egui::Key::Escape);
+    assert!(!bench.says(joint::SHOWN_FIRST));
+    assert_eq!(bench.session().document(), &before);
+    assert!(bench.app().joint_change().is_none());
+
+    bench.type_into(label, &typed);
+    bench.press(egui::Key::Enter);
+    let lower = crate::session::joints::lower_first(label);
+    assert_eq!(
+        bench.session().undo_label(),
+        Some(format!("Change {lower}").as_str())
+    );
+    let set = bench.session().document().joint(joint).expect("joint");
+    assert_eq!(set.settings.len(), 1);
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert_eq!(bench.session().document(), &before);
+}
+
+/// A click on a joint's mark selects both its parts and makes it current;
+/// a click on a part selects only that part. With the joint current,
+/// Delete removes the joint and leaves the parts.
+#[test]
+fn a_click_on_a_mark_picks_the_joint_and_delete_removes_it() {
+    let (mut bench, [rail, post]) =
+        bench_on("joints-mark", &unjoined_case(MORTISE), Registry::builtin());
+    let joint = join_with(&mut bench, "Mortise and tenon");
+    bench.press(egui::Key::Escape);
+    assert!(bench.session().selection().is_empty());
+    assert_eq!(bench.session().current_joint(), None);
+
+    let at = marks(&bench)[0].1;
+    bench.harness.hover_at(at);
+    bench.harness.run();
+    let words = bench
+        .app()
+        .view()
+        .hot_mark_words()
+        .expect("the pointer is on the mark");
+    assert_eq!(words, "Mortise and tenon: Rail and Post.");
+    bench.click_at(at, egui::Modifiers::NONE);
+    assert_eq!(bench.selected(), [rail.get(), post.get()]);
+    assert_eq!(bench.session().current_joint(), Some(joint));
+
+    bench.click_at(bench.place_of(post), egui::Modifiers::NONE);
+    assert_eq!(bench.selected(), [post.get()]);
+    assert_eq!(bench.session().current_joint(), None);
+
+    // Back to the joint, and Delete.
+    bench.click_at(at, egui::Modifiers::NONE);
+    assert_eq!(bench.session().current_joint(), Some(joint));
+    bench.click("Edit");
+    assert_eq!(bench.entry_is_offered(menu::DELETE_JOINT), Some(true));
+    bench.close_menu();
+    bench.click_at(at, egui::Modifiers::NONE);
+    bench.press(egui::Key::Delete);
+    assert!(bench.session().document().joints().is_empty());
+    assert_eq!(bench.session().document().parts().len(), 2);
+    assert_eq!(
+        bench.status(),
+        "Removed the joint. Its parts are as they were."
+    );
+    assert!(marks(&bench).is_empty());
+}
+
+/// "Remove joint" in the panel and the menu, and "Select everything
+/// joined" by its key.
+#[test]
+fn a_joint_is_removed_from_the_panel_and_the_menu() {
+    let (mut bench, [rail, post]) = bench_on(
+        "joints-remove",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    join_with(&mut bench, "Mortise and tenon");
+    bench.click(joint::REMOVE);
+    assert!(bench.session().document().joints().is_empty());
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert_eq!(bench.session().document().joints().len(), 1);
+
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    assert_eq!(bench.selected(), [rail.get()]);
+    bench.press_with(egui::Modifiers::SHIFT, egui::Key::J);
+    assert_eq!(bench.selected(), [rail.get(), post.get()]);
+
+    // Picked from the part's list of joints, and removed from the menu.
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    bench.click(&properties::joint_entry("Mortise and tenon", "Post", true));
+    assert!(bench.session().current_joint().is_some());
+    bench.choose("Edit", menu::REMOVE_JOINT);
+    assert!(bench.session().document().joints().is_empty());
+}
+
+/// A joint whose parts no longer meet the way it says is marked so, by its
+/// shape; the panel and the mark say why; its parts are troubled; and Fit
+/// again fits it to how they now meet.
+#[test]
+fn a_joint_that_does_not_fit_says_why_and_is_fitted_again() {
+    let (mut bench, [rail, post]) = bench_on(
+        "joints-does-not-fit",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    let joint = join_with(&mut bench, "Mortise and tenon");
+    // The post turned a quarter turn where it stands, by its key.
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    bench.press(egui::Key::PageDown);
+    assert_eq!(bench.selected(), [post.get()]);
+    bench.press(egui::Key::Z);
+    let worked = bench.session().worked(joint).expect("worked out");
+    let JointState::DoesNotFit(why) = &worked.state else {
+        panic!("the joint no longer fits");
+    };
+    let why = bench.session().show_says(why);
+    assert_eq!(marks(&bench)[0].2, Fit::Fails);
+    assert!(bench.app().view().shapes_shown().troubled.contains(&rail));
+
+    bench.harness.hover_at(marks(&bench)[0].1);
+    bench.harness.run();
+    let words = bench
+        .app()
+        .view()
+        .hot_mark_words()
+        .expect("on the mark")
+        .to_owned();
+    assert_eq!(
+        words,
+        format!("Mortise and tenon: Rail and Post. Does not fit: {why}")
+    );
+    bench.click_at(marks(&bench)[0].1, egui::Modifiers::NONE);
+    assert!(bench.says(&format!("Does not fit: {why}")));
+    picture(&mut bench, "5-a-joint-that-does-not-fit");
+
+    // The rail's length to cut is not known while it does not fit.
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    assert!(bench.says(properties::NOT_KNOWN));
+    bench.click(&properties::joint_entry("Mortise and tenon", "Post", false));
+    bench.click(joint::FIT_AGAIN);
+    assert_eq!(
+        bench.session().worked(joint).expect("again").state,
+        JointState::Fits
+    );
+    assert_eq!(marks(&bench)[0].2, Fit::Fits);
+}
+
+/// A part a joint grows shows the length between its shoulders, which is
+/// typed, and the length to cut, each by name.
+#[test]
+fn a_joined_part_shows_both_its_lengths() {
+    let (mut bench, [rail, _]) = bench_on(
+        "joints-two-lengths",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    join_with(&mut bench, "Mortise and tenon");
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    assert_eq!(bench.selected(), [rail.get()]);
+    assert!(bench.says(properties::BETWEEN_SHOULDERS));
+    assert!(bench.says(properties::LENGTH_TO_CUT));
+    let document = bench.session().document();
+    let stored = document.size_of(rail).expect("a size").length;
+    let blank = bench
+        .session()
+        .shaped(rail)
+        .expect("worked out")
+        .blank
+        .length;
+    assert!(blank > stored);
+    assert_eq!(
+        bench.shown_in(properties::LENGTH),
+        kerf_core::units::show(stored, document.units()).to_string()
+    );
+    assert!(bench.says(&kerf_core::units::show(blank, document.units()).to_string()));
+    assert!(bench.says(&properties::joint_entry("Mortise and tenon", "Post", true)));
+    picture(&mut bench, "6-a-parts-two-lengths");
+}
+
+/// Joined parts are copied with their joint, in one step.
+#[test]
+fn joined_parts_are_duplicated_with_their_joint() {
+    let (mut bench, _) = bench_on(
+        "joints-duplicate",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    join_with(&mut bench, "Mortise and tenon");
+    select_both(&mut bench);
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::D);
+    assert_eq!(bench.session().document().joints().len(), 2);
+    assert_eq!(marks(&bench).len(), 2);
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert_eq!(bench.session().document().joints().len(), 1);
+}
+
+/// The window closes with the worker in the middle of its work, and the
+/// worker stops.
+#[test]
+fn the_app_closes_with_work_outstanding() {
+    let (mut bench, _) = bench_on("joints-close", &unjoined_case(MORTISE), Registry::builtin());
+    join_with(&mut bench, "Mortise and tenon");
+    let running = bench.app().shaper().running();
+    assert!(running.load(Ordering::SeqCst));
+    let started = Instant::now();
+    drop(bench);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "closing waits for nothing"
+    );
+    while running.load(Ordering::SeqCst) {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the worker stops"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Parts that run into each other are said in plain sentences, once the
+/// worker has checked; parts that do not are not.
+#[test]
+fn parts_that_run_into_each_other_are_said() {
+    let (mut bench, [rail, post]) =
+        bench_on("joints-clash", &unjoined_case(MORTISE), Registry::builtin());
+    wait_for(&mut bench, "the first check", |bench| {
+        bench.app().shaper().clashes().is_some()
+    });
+    assert!(!bench.says(crate::panels::notices::HEADING));
+    // The rail pushed an inch into the post.
+    let x = bench.session().position_of(rail).expect("a place").0.x;
+    let into = kerf_core::Length::from_nm(x.nm() - 25_400_000);
+    bench
+        .harness
+        .state_mut()
+        .session_mut()
+        .set_position(rail, kerf_core::Axis::X, into)
+        .expect("moved");
+    wait_for(&mut bench, "the clash", |bench| {
+        bench
+            .app()
+            .shaper()
+            .clashes()
+            .is_some_and(|found| !found.found.is_empty())
+    });
+    assert!(bench.says(crate::panels::notices::HEADING));
+    assert!(bench.says("Clash: Rail and Post run into each other."));
+    let _ = post;
+}

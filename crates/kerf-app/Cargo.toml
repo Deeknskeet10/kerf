@@ -21,6 +21,7 @@ kerf-catalog.workspace = true
 kerf-core.workspace = true
 kerf-geom.workspace = true
 kerf-io.workspace = true
+kerf-joints.workspace = true
 kerf-render.workspace = true
 png.workspace = true
 thiserror.workspace = true

@@ -32,7 +32,7 @@ use std::collections::{HashMap, HashSet};
 
 use eframe::egui;
 use kerf_core::units::{read, show};
-use kerf_core::{Axis, LayerId, Length, PartId, Side, Units};
+use kerf_core::{Axis, JointId, LayerId, Length, PartId, Side, Units};
 
 /// Which field of the project a draft belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -47,6 +47,8 @@ pub enum FieldKey {
     Position(PartId, Axis),
     /// A layer's name.
     LayerName(LayerId),
+    /// One parameter of a joint, by the key its kind declares.
+    JointValue(JointId, &'static str),
 }
 
 impl FieldKey {
@@ -189,6 +191,13 @@ impl Fields {
                 None
             }
         }
+    }
+
+    /// What is typed in this field and not yet entered, if anything: what
+    /// the joint's panel shows before it is made.
+    #[must_use]
+    pub fn draft(&self, key: FieldKey) -> Option<&str> {
+        self.drafts.get(&key).map(|draft| draft.text.as_str())
     }
 
     /// Why the entry in this field was refused, if it was.

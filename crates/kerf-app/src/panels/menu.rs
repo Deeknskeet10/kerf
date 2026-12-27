@@ -22,6 +22,14 @@ pub const UNDO: &str = "Undo";
 pub const REDO: &str = "Redo";
 /// The entry that copies the selected parts.
 pub const DUPLICATE: &str = "Duplicate";
+/// The entry that opens the chooser of joints for the two selected parts.
+pub const JOIN: &str = "Join\u{2026}";
+/// The entry that removes the current joint and leaves its parts.
+pub const REMOVE_JOINT: &str = "Remove joint";
+/// What the Delete entry says while a joint is current.
+pub const DELETE_JOINT: &str = "Delete the joint";
+/// The entry that grows the selection through joints.
+pub const SELECT_JOINED: &str = "Select everything joined";
 
 /// The Undo entry for a step with this label.
 #[must_use]
@@ -204,9 +212,16 @@ pub fn show_bar(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
                 Action::Duplicate,
                 actions,
             );
+            // With a joint current, Delete takes the joint and leaves its
+            // parts: the entry says which it will do.
+            let delete = if session.current_joint().is_some() {
+                DELETE_JOINT
+            } else {
+                "Delete"
+            };
             entry(
                 ui,
-                "Delete",
+                delete,
                 Some(&shortcuts::DELETE),
                 some_selected,
                 Action::DeleteSelected,
@@ -220,6 +235,38 @@ pub fn show_bar(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
                 Action::SelectAll,
                 actions,
             );
+            ui.separator();
+            entry(
+                ui,
+                JOIN,
+                Some(&shortcuts::JOIN),
+                session.selection().len() == 2,
+                Action::OpenJoin,
+                actions,
+            );
+            match session.current_joint() {
+                Some(joint) => entry(
+                    ui,
+                    REMOVE_JOINT,
+                    None,
+                    true,
+                    Action::RemoveJoint(joint),
+                    actions,
+                ),
+                None => {
+                    ui.add_enabled(false, egui::Button::new(REMOVE_JOINT))
+                        .on_disabled_hover_text("Click a joint's mark first.");
+                }
+            }
+            entry(
+                ui,
+                SELECT_JOINED,
+                Some(&shortcuts::SELECT_JOINED),
+                some_selected && !session.document().joints().is_empty(),
+                Action::SelectJoined,
+                actions,
+            );
+            ui.separator();
             // The keyboard's way to pick parts: one at a time, and one more.
             for (text, shortcut, forward, adding) in [
                 ("Select the next part", &shortcuts::SELECT_NEXT, true, false),

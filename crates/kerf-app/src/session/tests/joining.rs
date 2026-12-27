@@ -1,0 +1,473 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Joining two parts, changing the joint, taking it away and picking it.
+//!
+//! The parts are those of a kind's own first case
+//! (`kerf_joints::JointKind::cases`), with its joint taken away: made-up
+//! stock that meets the way that kind wants. Which parameter a test
+//! changes is read from the kind's declaration, never named here.
+
+use kerf_core::{Document, JointId, Value};
+use kerf_joints::{JointState, ParamKind, Registry};
+
+use super::*;
+use crate::session::joints::Deleted;
+use crate::test_kinds::{NEVER, made_up_registry, session_on, unjoined_case};
+
+const MORTISE: &str = "mortise-and-tenon";
+
+/// A session on two parts that a mortise and tenon fits, with both
+/// selected.
+fn two_parts(test: &str) -> (TestFolder, Session, [PartId; 2]) {
+    let folder = TestFolder::new(test);
+    let (mut session, parts) = session_on(&folder, &unjoined_case(MORTISE), Registry::builtin());
+    session.select_only(parts[0]);
+    session.toggle(parts[1]);
+    (folder, session, parts)
+}
+
+fn name(session: &Session, part: PartId) -> String {
+    session
+        .document()
+        .part(part)
+        .expect("the part")
+        .name
+        .clone()
+}
+
+/// The project's joints, by number.
+fn joints(session: &Session) -> Vec<JointId> {
+    session
+        .document()
+        .joints()
+        .iter()
+        .map(|joint| joint.id)
+        .collect()
+}
+
+/// The kind's first length, by its declaration.
+fn first_length(session: &Session) -> &'static str {
+    session
+        .registry()
+        .kind(MORTISE)
+        .expect("the kind")
+        .params()
+        .iter()
+        .find(|param| param.kind == ParamKind::Length)
+        .expect("a mortise and tenon has a length to set")
+        .key
+}
+
+/// What the session works out follows the document: nothing joined, then
+/// the joint fits and the part that meets grows past its stored end, then
+/// back to nothing after Undo.
+#[test]
+fn the_project_is_worked_out_again_after_every_change() {
+    let (_folder, mut session, [rail, post]) = two_parts("joining-worked-out");
+    assert!(session.derived().joints.is_empty());
+    let stored = session.document().size_of(rail).expect("a size");
+    assert_eq!(session.shaped(rail).expect("worked out").blank, stored);
+
+    let joint = session.join(MORTISE).expect("the joint is made");
+    let worked = session.worked(joint).expect("worked out");
+    assert_eq!(worked.state, JointState::Fits);
+    let blank = session.shaped(rail).expect("worked out").blank;
+    assert!(
+        blank.length > stored.length,
+        "the rail's length to cut, {:?}, is longer than between its shoulders, {:?}",
+        blank.length,
+        stored.length
+    );
+    assert_eq!(
+        session.document().size_of(rail),
+        Some(stored),
+        "no stored size changes"
+    );
+    assert!(
+        !session
+            .shaped(post)
+            .expect("worked out")
+            .features
+            .is_empty()
+    );
+
+    session.undo().expect("undo");
+    assert!(session.derived().joints.is_empty());
+    assert_eq!(session.shaped(rail).expect("worked out").blank, stored);
+    session.redo().expect("redo");
+    assert_eq!(
+        session.worked(joint).expect("again").state,
+        JointState::Fits
+    );
+}
+
+/// Joining is one step, named for the parts and the kind, and the new joint
+/// is the current one. Undo takes it away and Redo brings it back.
+#[test]
+fn joining_two_parts_is_one_step_that_names_them() {
+    let (_folder, mut session, [rail, post]) = two_parts("joining-one-step");
+    let joint = session.join(MORTISE).expect("the joint is made");
+    let label = format!(
+        "Join {} and {}: mortise and tenon",
+        name(&session, rail),
+        name(&session, post)
+    );
+    assert_eq!(session.undo_label(), Some(label.as_str()));
+    assert_eq!(session.current_joint(), Some(joint));
+    assert_eq!(joints(&session), [joint]);
+    assert_eq!(session.undo().expect("undo"), Some(label.clone()));
+    assert!(joints(&session).is_empty());
+    assert_eq!(session.current_joint(), None);
+    assert_eq!(session.redo().expect("redo"), Some(label));
+    assert_eq!(joints(&session), [joint]);
+}
+
+/// A join that cannot be made leaves the project as it was: not two parts
+/// selected, a kind Kerf does not know, parts joined already, a part in a
+/// locked layer.
+#[test]
+fn a_join_that_is_refused_changes_nothing() {
+    let (_folder, mut session, [rail, post]) = two_parts("joining-refused");
+    let before = session.document().clone();
+
+    session.select_only(rail);
+    assert!(matches!(
+        session.join(MORTISE),
+        Err(SessionError::NotTwoParts)
+    ));
+    session.toggle(post);
+    assert!(matches!(
+        session.join("no-such-joint"),
+        Err(SessionError::UnknownKind(_))
+    ));
+    assert_eq!(session.document(), &before);
+
+    let layer = session.document().layers()[0].id;
+    session.set_locked(layer, true).expect("the layer locks");
+    let locked = session.document().clone();
+    let refused = session
+        .join(MORTISE)
+        .expect_err("a locked layer holds its parts");
+    assert!(
+        matches!(refused, SessionError::Model(ModelError::LayerLocked { .. })),
+        "{refused}"
+    );
+    assert_eq!(session.document(), &locked);
+    assert_eq!(session.undo_label(), Some("Lock layer"));
+
+    session.set_locked(layer, false).expect("the layer unlocks");
+    session.join(MORTISE).expect("joined");
+    let joined = session.document().clone();
+    let again = session.join(MORTISE).expect_err("joined already");
+    assert_eq!(
+        again.to_string(),
+        format!(
+            "{} and {} are joined already, by a mortise and tenon joint. Change that joint, or \
+             remove it first",
+            name(&session, rail),
+            name(&session, post)
+        )
+    );
+    assert_eq!(session.document(), &joined);
+}
+
+/// A kind that does not fit is refused with its own reason, and the
+/// project is left as it was.
+#[test]
+fn a_kind_that_does_not_fit_says_why_and_changes_nothing() {
+    let folder = TestFolder::new("joining-does-not-fit");
+    let (mut session, [one, other]) =
+        session_on(&folder, &unjoined_case(MORTISE), made_up_registry());
+    session.select_only(one);
+    session.toggle(other);
+    let before = session.document().clone();
+    let refused = session.join("made-up-never").expect_err("it fits nothing");
+    assert_eq!(
+        refused.to_string(),
+        format!("Made-up never does not fit here: {NEVER}")
+    );
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.undo_label(), None);
+}
+
+/// With a joint current, Delete removes the joint and leaves its parts,
+/// as one step. With none, it removes the selected parts as before.
+#[test]
+fn delete_with_a_joint_current_removes_only_the_joint() {
+    let (_folder, mut session, [rail, post]) = two_parts("joining-delete");
+    let joint = session.join(MORTISE).expect("joined");
+    assert_eq!(session.delete().expect("deleted"), Deleted::Joint);
+    assert!(joints(&session).is_empty());
+    assert_eq!(session.document().parts().len(), 2);
+    let label = format!(
+        "Remove the mortise and tenon between {} and {}",
+        name(&session, rail),
+        name(&session, post)
+    );
+    assert_eq!(session.undo_label(), Some(label.as_str()));
+    assert_eq!(session.current_joint(), None);
+    assert_eq!(selected(&session), [rail.get(), post.get()]);
+
+    session.undo().expect("undo");
+    assert_eq!(joints(&session), [joint]);
+    // The joint is back, and is not current: Delete now removes the parts
+    // and their joint together.
+    assert_eq!(session.delete().expect("deleted"), Deleted::Parts(2));
+    assert!(session.document().parts().is_empty());
+    assert!(joints(&session).is_empty());
+    session.undo().expect("undo");
+    assert_eq!(joints(&session), [joint]);
+    assert_eq!(session.document().parts().len(), 2);
+}
+
+/// Picking a joint selects both its parts and makes it current; picking a
+/// part selects only that part, and no joint is current.
+#[test]
+fn picking_a_joint_selects_both_parts_and_picking_a_part_one() {
+    let (_folder, mut session, [rail, post]) = two_parts("joining-picking");
+    let joint = session.join(MORTISE).expect("joined");
+    session.select_only(post);
+    assert_eq!(session.current_joint(), None);
+    assert_eq!(selected(&session), [post.get()]);
+
+    session.select_joint(joint).expect("picked");
+    assert_eq!(session.current_joint(), Some(joint));
+    assert_eq!(selected(&session), [rail.get(), post.get()]);
+    session.clear_selection();
+    assert_eq!(session.current_joint(), None);
+
+    // A joint whose part is in a ghosted layer cannot be picked.
+    let layer = session.document().layers()[0].id;
+    session
+        .set_visibility(layer, Visibility::Ghosted)
+        .expect("ghosted");
+    assert!(matches!(
+        session.select_joint(joint),
+        Err(SessionError::CannotPick(_))
+    ));
+    assert!(session.selection().is_empty());
+    assert!(matches!(
+        session.select_joint(JointId::new(99)),
+        Err(SessionError::NoSuchJoint(_))
+    ));
+}
+
+/// "Select everything joined" grows the selection through joints, and only
+/// through joints.
+#[test]
+fn select_everything_joined_follows_the_joints() {
+    let (_folder, mut session, [rail, post]) = two_parts("joining-everything-joined");
+    session.join(MORTISE).expect("joined");
+    // A copy of the rail on its own, joined to nothing.
+    session.select_only(rail);
+    session.duplicate_selected().expect("copied");
+    let loose = *session.selection().first().expect("the copy");
+    session.select_only(post);
+    assert_eq!(session.select_joined(), 2);
+    assert_eq!(selected(&session), [rail.get(), post.get()]);
+    session.select_only(loose);
+    assert_eq!(session.select_joined(), 1);
+    assert_eq!(selected(&session), [loose.get()]);
+}
+
+/// A value is set as one step named for its parameter, shows as set, and
+/// is put back to worked out as another.
+#[test]
+fn a_value_is_set_and_put_back_to_worked_out() {
+    let (_folder, mut session, _) = two_parts("joining-value");
+    let joint = session.join(MORTISE).expect("joined");
+    let key = first_length(&session);
+    let label = session
+        .registry()
+        .kind(MORTISE)
+        .and_then(|kind| kind.params().iter().find(|param| param.key == key))
+        .expect("the parameter")
+        .label
+        .to_lowercase();
+    let resolved = |session: &Session| {
+        session
+            .worked(joint)
+            .and_then(|worked| worked.values.as_ref())
+            .and_then(|values| values.get(key))
+            .cloned()
+            .expect("the value is worked out")
+    };
+    let worked_out = resolved(&session);
+    assert!(!worked_out.set);
+    let Value::Length(was) = worked_out.value else {
+        panic!("a length");
+    };
+    // A sixteenth of an inch less.
+    let less = Length::from_nm(was.nm() - INCH / 16);
+
+    // What the change would do is seen before it is made.
+    let change = session
+        .joint_value_change(joint, key, Some(Value::Length(less)))
+        .expect("the change");
+    assert_eq!(change.label, format!("Change {label}"));
+    let (_, would_be) = session.preview_derived(&change.command).expect("previewed");
+    let would = would_be.joints[&joint].values.as_ref().expect("values");
+    assert_eq!(would.length(key), Some(less));
+    assert_eq!(
+        resolved(&session).value,
+        Value::Length(was),
+        "nothing is made yet"
+    );
+
+    assert!(
+        session
+            .set_joint_value(joint, key, Some(Value::Length(less)))
+            .expect("set")
+    );
+    assert_eq!(
+        session.undo_label(),
+        Some(format!("Change {label}").as_str())
+    );
+    let set = resolved(&session);
+    assert!(set.set);
+    assert_eq!(set.value, Value::Length(less));
+
+    session
+        .set_joint_value(joint, key, None)
+        .expect("worked out again");
+    assert_eq!(
+        session.undo_label(),
+        Some(format!("Work out {label} again").as_str())
+    );
+    assert_eq!(resolved(&session), worked_out);
+    session.undo().expect("undo");
+    assert_eq!(resolved(&session).value, Value::Length(less));
+    session.undo().expect("undo");
+    assert_eq!(resolved(&session), worked_out);
+
+    assert!(matches!(
+        session.set_joint_value(joint, "no-such-setting", None),
+        Err(SessionError::NoSuchParam(_))
+    ));
+}
+
+/// A joint that does not fit because its parts were moved is fitted again
+/// to the way they now meet, keeping its kind and settings, as one step.
+/// Where they meet as it says, or do not meet at all, it is refused.
+#[test]
+fn a_joint_is_fitted_again_to_the_way_its_parts_now_meet() {
+    let (_folder, mut session, [rail, post]) = two_parts("joining-fit-again");
+    let joint = session.join(MORTISE).expect("joined");
+    assert!(matches!(
+        session.fit_again(joint),
+        Err(SessionError::MeetsAsItSays)
+    ));
+    assert!(
+        session.swap_of(joint).is_none(),
+        "an end on a side has one reading"
+    );
+    assert!(matches!(
+        session.swap_joint(joint),
+        Err(SessionError::NoSwap)
+    ));
+
+    // The post turned a quarter turn where it stands: the rail now meets
+    // another side of it, and the joint as stored no longer stands.
+    session.select_only(post);
+    session
+        .turn_selected(Axis::Z, kerf_core::Angle::from_degrees(90))
+        .expect("turned");
+    let worked = session.worked(joint).expect("worked out");
+    assert!(
+        matches!(worked.state, JointState::DoesNotFit(_)),
+        "{:?}",
+        worked.state
+    );
+    assert!(session.shaped(rail).expect("worked out").unsure);
+    let stored = session.document().joint(joint).expect("the joint").clone();
+
+    session.fit_again(joint).expect("fitted again");
+    let fitted = session.document().joint(joint).expect("the joint").clone();
+    assert_ne!(fitted.meeting, stored.meeting);
+    assert_eq!(
+        (&fitted.kind, &fitted.settings),
+        (&stored.kind, &stored.settings)
+    );
+    assert_eq!(
+        session.worked(joint).expect("worked out").state,
+        JointState::Fits
+    );
+    assert_eq!(
+        session.undo_label(),
+        Some(
+            format!(
+                "Fit the joint between {} and {} again",
+                name(&session, rail),
+                name(&session, post)
+            )
+            .as_str()
+        )
+    );
+    session.undo().expect("undo");
+    assert_eq!(session.document().joint(joint), Some(&stored));
+
+    // Moved well away, they do not meet at all.
+    session
+        .set_position(post, Axis::Y, Length::from_nm(40 * INCH))
+        .expect("moved");
+    let before = session.document().clone();
+    assert!(matches!(
+        session.fit_again(joint),
+        Err(SessionError::DoNotMeet(_))
+    ));
+    assert_eq!(session.document(), &before);
+}
+
+/// A copy of joined parts is joined the same way, with new numbers, in the
+/// same step. A part copied without the part it is joined to is copied
+/// with no joint.
+#[test]
+fn copying_joined_parts_copies_their_joint() {
+    let (_folder, mut session, [rail, post]) = two_parts("joining-copy");
+    let joint = session.join(MORTISE).expect("joined");
+    let original = session.document().joint(joint).expect("the joint").clone();
+    session.duplicate_selected().expect("copied");
+    let copies: Vec<PartId> = session.selection().iter().copied().collect();
+    assert_eq!(copies.len(), 2);
+    let all = session.document().joints().to_vec();
+    assert_eq!(all.len(), 2);
+    let copy = &all[1];
+    assert_ne!(copy.id, original.id);
+    assert_eq!(copy.meeting.parts(), [copies[0], copies[1]]);
+    assert_eq!(
+        (&copy.kind, copy.rules, &copy.settings),
+        (&original.kind, original.rules, &original.settings)
+    );
+    assert_eq!(copy.meeting.arrangement(), original.meeting.arrangement());
+    assert_eq!(
+        session.worked(copy.id).expect("worked out").state,
+        JointState::Fits
+    );
+    assert_eq!(session.undo_label(), Some("Duplicate 2 parts"));
+    session.undo().expect("undo");
+    assert_eq!(joints(&session), [joint]);
+    assert_eq!(session.document().parts().len(), 2);
+
+    // One part alone: no joint comes with it.
+    session.select_only(rail);
+    session.duplicate_selected().expect("copied");
+    assert_eq!(joints(&session), [joint]);
+    assert_eq!(session.document().parts().len(), 3);
+    let _ = post;
+}
+
+/// A project opened after another starts with nothing worked out from the
+/// old one, and with no joint current.
+#[test]
+fn another_project_is_worked_out_afresh() {
+    let (_folder, mut session, _) = two_parts("joining-another-project");
+    let joint = session.join(MORTISE).expect("joined");
+    assert!(session.worked(joint).is_some());
+    session.new_project().expect("a new project");
+    assert_eq!(session.current_joint(), None);
+    assert!(session.derived().joints.is_empty());
+    assert!(session.derived().parts.is_empty());
+    let _: &Document = session.document();
+}

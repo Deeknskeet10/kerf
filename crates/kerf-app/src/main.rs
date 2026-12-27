@@ -38,19 +38,24 @@
 
 mod action;
 mod app;
+mod chooser;
 mod cli;
 mod dialogs;
 mod error;
 mod fields;
 mod files;
+mod joint_pictures;
 mod orbit;
 mod outcome;
 mod panels;
 mod pictures;
 mod session;
+mod shaper;
 mod shortcuts;
 #[cfg(test)]
 mod test_folder;
+#[cfg(test)]
+mod test_kinds;
 #[cfg(test)]
 mod tests;
 mod tool;

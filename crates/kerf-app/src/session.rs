@@ -22,22 +22,25 @@
 //! - The current layer exists.
 
 mod arrange;
+pub mod joints;
 pub mod place;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use kerf_catalog::Catalog;
 use kerf_core::{
-    Angle, Axis, Command, Dimension, Document, Editor, Layer, LayerId, Length, ModelError,
+    Angle, Axis, Command, Dimension, Document, Editor, JointId, Layer, LayerId, Length, ModelError,
     Orientation, Part, PartId, Placement, Point3, Side, Sizing, Species, SpeciesId, StateId, Stock,
     StockId, Units, Visibility,
 };
 use kerf_geom::{extent, middle};
 use kerf_io::{AUTOSAVE_INTERVAL, Autosave, ProjectError, Recovered};
+use kerf_joints::{Derived, Registry, Shaped, Worked, derive};
 
 /// The name of the one layer a new project starts with.
 const FIRST_LAYER: &str = "Layer 1";
@@ -84,6 +87,50 @@ pub enum SessionError {
     /// has changed since.
     #[error("the project changed while that was under way, so it was left as it is")]
     Stale,
+    /// Something was to be done to two parts, and not exactly two are
+    /// selected.
+    #[error("select exactly two parts to join them")]
+    NotTwoParts,
+    /// A joint was named that the project does not hold.
+    #[error("{0} is not in the project")]
+    NoSuchJoint(JointId),
+    /// A kind of joint was named that this Kerf does not know.
+    #[error("Kerf does not know the joint \"{0}\"")]
+    UnknownKind(String),
+    /// A parameter was named that the joint's kind does not have.
+    #[error("the joint has no setting \"{0}\"")]
+    NoSuchParam(String),
+    /// The two parts are joined already.
+    #[error("{parts} are joined already, by a {kind} joint. Change that joint, or remove it first")]
+    AlreadyJoined {
+        /// The two parts, by name.
+        parts: String,
+        /// The kind of the joint that joins them, in lower case.
+        kind: String,
+    },
+    /// The parts do not meet, in the engine's words.
+    #[error("{0}")]
+    DoNotMeet(String),
+    /// The kind does not fit the way the parts meet, in the engine's words.
+    #[error("{kind} does not fit here: {why}")]
+    DoesNotFit {
+        /// The kind's name.
+        kind: String,
+        /// Why not.
+        why: String,
+    },
+    /// The parts of a joint can be read only the one way.
+    #[error("these parts meet only the one way round, so there is nothing to swap")]
+    NoSwap,
+    /// A joint was to be fitted again and its parts meet as it says.
+    #[error(
+        "the parts still meet the way the joint says, so fitting it again changes nothing: \
+         put right what its reason names"
+    )]
+    MeetsAsItSays,
+    /// A joint's part cannot be picked.
+    #[error("{0} is in a layer that is hidden or a ghost, so its joint cannot be picked")]
+    CannotPick(String),
 }
 
 /// One change to the project that has been worked out and can be shown
@@ -169,6 +216,14 @@ pub struct Session {
     /// The copy this project was opened from, if it was recovered. It is
     /// removed once the project is on the disk again some other way.
     recovered_from: Option<Recovered>,
+    /// The kinds of joint the project's joints are worked out by.
+    registry: Arc<Registry>,
+    /// The project as it is now, worked out: every joint's state and every
+    /// part's shape. Worked out again after every change: it is exact and
+    /// quick ([`kerf_joints::derive`]).
+    derived: Derived,
+    /// The joint the joint's panel shows and Delete removes. It exists.
+    current_joint: Option<JointId>,
 }
 
 impl Session {
@@ -180,8 +235,23 @@ impl Session {
     /// [`SessionError::Model`] if the library's usual wood cannot be in a
     /// document, which the library's own checks rule out.
     pub fn new(catalog: Catalog, autosave: Option<Autosave>) -> Result<Self, SessionError> {
+        Self::with_registry(catalog, autosave, Registry::builtin())
+    }
+
+    /// [`Session::new`] with these kinds of joint in place of Kerf's own.
+    /// A test gives it a kind that is not built in.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Session::new`].
+    pub fn with_registry(
+        catalog: Catalog,
+        autosave: Option<Autosave>,
+        registry: Registry,
+    ) -> Result<Self, SessionError> {
         let editor = empty_project(&catalog)?;
         let current_layer = first_layer(editor.document());
+        let derived = derive(editor.document(), &registry);
         Ok(Self {
             catalog,
             editor,
@@ -193,6 +263,9 @@ impl Session {
             copied: None,
             copy_tried: None,
             recovered_from: None,
+            registry: Arc::new(registry),
+            derived,
+            current_joint: None,
         })
     }
 
@@ -202,6 +275,54 @@ impl Session {
     #[must_use]
     pub const fn document(&self) -> &Document {
         self.editor.document()
+    }
+
+    /// The kinds of joint there are.
+    #[must_use]
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    /// The project as it is now, worked out.
+    #[must_use]
+    pub const fn derived(&self) -> &Derived {
+        &self.derived
+    }
+
+    /// One joint as it is now, worked out.
+    #[must_use]
+    pub fn worked(&self, joint: JointId) -> Option<&Worked> {
+        self.derived.joints.get(&joint)
+    }
+
+    /// One part as it is now, worked out: its blank and its finished shape.
+    #[must_use]
+    pub fn shaped(&self, part: PartId) -> Option<&Shaped> {
+        self.derived.parts.get(&part)
+    }
+
+    /// The joint the joint's panel shows, if one is current.
+    #[must_use]
+    pub const fn current_joint(&self) -> Option<JointId> {
+        self.current_joint
+    }
+
+    /// The project as it would be after `command`, and what it would come
+    /// to. The project itself is not touched.
+    ///
+    /// # Errors
+    ///
+    /// The document's refusal of the command.
+    pub fn preview_derived(&self, command: &Command) -> Result<(Document, Derived), SessionError> {
+        let document = self.preview(command)?;
+        let derived = self.derive(&document);
+        Ok((document, derived))
+    }
+
+    /// What `document` comes to, by this session's kinds of joint.
+    #[must_use]
+    pub fn derive(&self, document: &Document) -> Derived {
+        derive(document, &self.registry)
     }
 
     /// The stock library.
@@ -378,6 +499,7 @@ impl Session {
     /// Selects one part and nothing else. A part that cannot be picked
     /// leaves nothing selected.
     pub fn select_only(&mut self, part: PartId) {
+        self.current_joint = None;
         self.selection.clear();
         if self.can_select(part) {
             self.selection.insert(part);
@@ -386,6 +508,7 @@ impl Session {
 
     /// Adds a part to the selection, or takes it out if it is in.
     pub fn toggle(&mut self, part: PartId) {
+        self.current_joint = None;
         if !self.selection.remove(&part) && self.can_select(part) {
             self.selection.insert(part);
         }
@@ -393,11 +516,13 @@ impl Session {
 
     /// Selects nothing.
     pub fn clear_selection(&mut self) {
+        self.current_joint = None;
         self.selection.clear();
     }
 
     /// Selects every part that can be picked.
     pub fn select_all(&mut self) {
+        self.current_joint = None;
         self.selection = self
             .document()
             .parts()
@@ -412,6 +537,7 @@ impl Session {
     /// The parts of a layer that is hidden or a ghost cannot be picked, so
     /// such a layer leaves nothing selected.
     pub fn select_layer(&mut self, layer: LayerId) {
+        self.current_joint = None;
         self.selection = self
             .document()
             .parts_in(layer)
@@ -429,6 +555,7 @@ impl Session {
     /// Shift-click adds one, and the end of the list is the end: nothing is
     /// added past it.
     pub fn select_neighbour(&mut self, forward: bool, adding: bool) {
+        self.current_joint = None;
         let pickable: Vec<PartId> = self
             .document()
             .parts()
@@ -1316,9 +1443,11 @@ impl Session {
         Ok(changed)
     }
 
-    /// Keeps the selection to parts that can be picked, and the current
-    /// layer to one that exists.
+    /// Works the project out again, keeps the selection to parts that can be
+    /// picked, the current layer to one that exists, and the current joint
+    /// to one that exists and whose parts are both selected.
     fn settle(&mut self) {
+        self.rework();
         let document = self.editor.document();
         self.selection.retain(|part| {
             document
@@ -1328,6 +1457,22 @@ impl Session {
         if document.layer(self.current_layer).is_none() {
             self.current_layer = first_layer(document);
         }
+        let selection = &self.selection;
+        if !self.current_joint.is_some_and(|joint| {
+            document.joint(joint).is_some_and(|held| {
+                held.meeting
+                    .parts()
+                    .iter()
+                    .all(|part| selection.contains(part))
+            })
+        }) {
+            self.current_joint = None;
+        }
+    }
+
+    /// Works the project out again, as it is now.
+    fn rework(&mut self) {
+        self.derived = derive(self.editor.document(), &self.registry);
     }
 
     /// The selected parts, in order.
@@ -1350,7 +1495,9 @@ impl Session {
         self.project += 1;
         self.path = path;
         self.selection.clear();
+        self.current_joint = None;
         self.current_layer = first_layer(self.editor.document());
+        self.rework();
     }
 
     /// Removes this run's copy of unsaved work, and the copy the project

@@ -23,6 +23,7 @@
 //! while it counts frames for `--exit-after-frames` or waits to take a
 //! picture of the window.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -36,6 +37,7 @@ use kerf_io::Recovered;
 use kerf_render::AdapterReport;
 
 use crate::action::{Action, Actions, Asked};
+use crate::chooser::{self, Chosen};
 use crate::dialogs::{self, Answer, Intent, Recovery};
 use crate::error::{AppError, one_line};
 use crate::fields::Fields;
@@ -44,11 +46,13 @@ use crate::outcome::Outcome;
 use crate::panels::library::Library;
 use crate::panels::properties::TurnEntry;
 use crate::panels::status::Status;
-use crate::panels::{layers, library, menu, properties, status};
+use crate::panels::{layers, library, menu, notices, properties, status};
 use crate::pictures::{PicturePlan, Pictures};
+use crate::session::joints::{Deleted, lower_first};
 use crate::session::{Session, SessionError, UNTITLED, axis_name};
+use crate::shaper::Shaper;
 use crate::shortcuts;
-use crate::viewport::{KEY_ZOOM, Told, Viewport};
+use crate::viewport::{Extras, KEY_ZOOM, Told, Viewport};
 
 /// The app's name, which ends the window's title.
 pub const APP_NAME: &str = "Kerf";
@@ -112,12 +116,25 @@ pub enum Dialog {
     },
     /// The offer of copies of unsaved work that earlier runs left behind.
     Recovery,
+    /// The chooser of joints for these two parts.
+    Join {
+        /// The two parts, the lower number first.
+        parts: [kerf_core::PartId; 2],
+    },
 }
 
 /// The app.
 pub struct KerfApp {
     session: Session,
     view: Viewport,
+    /// The meshes of joined parts and the clashes, worked out on a thread
+    /// of their own.
+    shaper: Shaper,
+    /// The change a value typed in the joint's panel would make, shown in
+    /// the view before it is made.
+    joint_change: Option<kerf_core::Command>,
+    /// The pictures of the kinds of joint, by key, once they are drawn.
+    joint_pictures: HashMap<String, egui::TextureHandle>,
     fields: Fields,
     library: Library,
     /// The angle typed in the properties panel, and the axis chosen for it.
@@ -204,9 +221,13 @@ impl KerfApp {
         } else {
             Dialog::Recovery
         };
+        let wake = cc.egui_ctx.clone();
         Ok(Self {
             session,
             view: Viewport::new(gpu)?,
+            shaper: Shaper::new(Arc::new(move || wake.request_repaint())),
+            joint_change: None,
+            joint_pictures: HashMap::new(),
             fields: Fields::default(),
             library: Library::default(),
             turn: TurnEntry::default(),
@@ -310,10 +331,80 @@ impl KerfApp {
                 Some(label) => format!("Did again: {label}."),
                 None => "There is nothing to do again.".to_owned(),
             },
-            Action::DeleteSelected => match session.delete_selected()? {
+            Action::DeleteSelected => match session.delete()? {
+                Deleted::Joint => "Removed the joint. Its parts are as they were.".to_owned(),
+                Deleted::Parts(1) => "Deleted 1 part.".to_owned(),
+                Deleted::Parts(count) => format!("Deleted {count} parts."),
+            },
+            Action::DeleteParts => match session.delete_selected()? {
                 1 => "Deleted 1 part.".to_owned(),
                 count => format!("Deleted {count} parts."),
             },
+            Action::OpenJoin => {
+                let parts = session.selected_pair()?;
+                self.dialog = Dialog::Join { parts };
+                return Ok(None);
+            }
+            Action::Join(kind) => {
+                let joint = session.join(&kind)?;
+                self.dialog = Dialog::None;
+                let parts = session
+                    .document()
+                    .joint(joint)
+                    .map(|joint| joint.meeting.parts());
+                match parts {
+                    Some(parts) => format!(
+                        "Joined {} with a {}. Its sizes are in the panel on the right.",
+                        session.pair_names(parts),
+                        lower_first(&session.kind_name(&kind))
+                    ),
+                    None => "Joined the parts.".to_owned(),
+                }
+            }
+            Action::SelectJoint(joint) => {
+                session.select_joint(joint)?;
+                let name = session
+                    .document()
+                    .joint(joint)
+                    .map(|held| {
+                        format!(
+                            "{} between {}",
+                            lower_first(&session.kind_name(&held.kind)),
+                            session.pair_names(held.meeting.parts())
+                        )
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "Picked the {name}. Both parts are selected and move together; Delete \
+                     removes the joint."
+                )
+            }
+            Action::SelectJoined => {
+                let count = session.select_joined();
+                format!("Selected everything joined: {count} parts.")
+            }
+            Action::RemoveJoint(joint) => {
+                session.remove_joint(joint)?;
+                "Removed the joint. Its parts are as they were.".to_owned()
+            }
+            Action::SwapJoint(joint) => {
+                session.swap_joint(joint)?;
+                "Swapped which part does what in the joint.".to_owned()
+            }
+            Action::FitAgain(joint) => {
+                session.fit_again(joint)?;
+                "Fitted the joint again to the way its parts now meet.".to_owned()
+            }
+            Action::SetJointValue(joint, key, value) => {
+                let worked_out = value.is_none();
+                if !session.set_joint_value(joint, key, value)? {
+                    "Nothing was changed.".to_owned()
+                } else if worked_out {
+                    "The value is worked out again from the parts.".to_owned()
+                } else {
+                    "Changed the joint.".to_owned()
+                }
+            }
             Action::SelectAll => {
                 session.select_all();
                 selection_note(session)
@@ -640,6 +731,46 @@ impl KerfApp {
                 self.answer_recovery(answer);
                 ctx.request_repaint();
             }
+            Dialog::Join { parts } => {
+                self.keep_pictures(ctx);
+                let chosen = chooser::show(ctx, &self.session, parts, &self.joint_pictures);
+                match chosen {
+                    None => {}
+                    Some(Chosen::Cancel) => {
+                        self.dialog = Dialog::None;
+                        ctx.request_repaint();
+                    }
+                    Some(Chosen::Kind(key)) => self.carry_out(
+                        ctx,
+                        Asked {
+                            action: Action::Join(key),
+                            field: None,
+                        },
+                    ),
+                }
+            }
+        }
+    }
+
+    /// Asks for the picture of each kind of joint that has not been asked
+    /// for, and keeps each that has come as a texture the chooser shows.
+    fn keep_pictures(&mut self, ctx: &egui::Context) {
+        crate::joint_pictures::ask_all(&mut self.shaper, &self.session);
+        for kind in self.session.registry().kinds() {
+            let key = kind.key();
+            if self.joint_pictures.contains_key(key) {
+                continue;
+            }
+            if let Some(Ok(image)) = self.shaper.picture(key) {
+                let size = [image.size.width as usize, image.size.height as usize];
+                let picture = egui::ColorImage::from_rgba_unmultiplied(size, &image.rgba);
+                let texture = ctx.load_texture(
+                    format!("kerf joint picture {key}"),
+                    picture,
+                    egui::TextureOptions::LINEAR,
+                );
+                self.joint_pictures.insert(key.to_owned(), texture);
+            }
         }
     }
 
@@ -669,7 +800,9 @@ impl KerfApp {
                     None => Some(said),
                 }
             }),
-            Dialog::None | Dialog::Unsaved { .. } | Dialog::Recovery => Ok(None),
+            Dialog::None | Dialog::Unsaved { .. } | Dialog::Recovery | Dialog::Join { .. } => {
+                Ok(None)
+            }
         };
         match done {
             Ok(Some(said)) => self.status = Status::did(said),
@@ -765,6 +898,8 @@ impl KerfApp {
         let Self {
             session,
             view,
+            shaper,
+            joint_change,
             fields,
             library,
             turn,
@@ -803,14 +938,21 @@ impl KerfApp {
                     .id_salt("kerf properties")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        properties::show_panel(ui, session, fields, turn, actions);
+                        notices::show(ui, session, shaper);
+                        *joint_change = properties::show_panel(ui, session, fields, turn, actions);
                     });
             });
         if let Some(hint) = hint {
             *status = Status::did(hint);
         }
+        let extras = Extras {
+            shaper,
+            joint_change: joint_change.as_ref(),
+        };
         let drawn = egui::CentralPanel::no_frame()
-            .show(ui, |ui| view.show(ui, session, actions, nothing_open))
+            .show(ui, |ui| {
+                view.show(ui, session, extras, actions, nothing_open)
+            })
             .inner;
         if let Some(problem) = view.take_problem() {
             *status = Status::refused(problem);
@@ -901,6 +1043,26 @@ impl KerfApp {
     /// The 3D view.
     pub fn view(&self) -> &Viewport {
         &self.view
+    }
+
+    /// The worker for meshes and clashes, and what it has answered.
+    pub fn shaper(&self) -> &Shaper {
+        &self.shaper
+    }
+
+    /// The worker, for a test to plant a fault in.
+    pub fn shaper_mut(&mut self) -> &mut Shaper {
+        &mut self.shaper
+    }
+
+    /// The change the joint's panel shows before it is made, if any.
+    pub fn joint_change(&self) -> Option<&kerf_core::Command> {
+        self.joint_change.as_ref()
+    }
+
+    /// Whether the chooser has the picture of the kind `key`.
+    pub fn has_joint_picture(&self, key: &str) -> bool {
+        self.joint_pictures.contains_key(key)
     }
 
     /// What is open over the window.
@@ -994,6 +1156,14 @@ impl eframe::App for KerfApp {
             // What is typed now is the dialog's, not a size for a drag.
             self.view.give_up();
         }
+        // What the worker has finished since the last frame, and the check
+        // for clashes of the project as it now is.
+        self.shaper.take_answers();
+        self.shaper.ask_clashes(
+            self.session.revision(),
+            self.session.document(),
+            self.session.derived(),
+        );
 
         if let Err(error) = self.show_window(ui, &mut actions, nothing_open) {
             self.stop(&ctx, error);

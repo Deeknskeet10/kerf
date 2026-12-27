@@ -52,6 +52,10 @@ pub const ADD_NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, K
 pub const ADD_BEFORE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::PageUp);
 /// Edit, Duplicate.
 pub const DUPLICATE: KeyboardShortcut = KeyboardShortcut::new(CTRL, Key::D);
+/// Edit, Join: the chooser for the two selected parts.
+pub const JOIN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::J);
+/// Edit, Select everything joined.
+pub const SELECT_JOINED: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::J);
 /// A quarter turn of the selected parts about each world axis: the axis's
 /// own letter. With Shift it is the quarter turn back.
 pub const TURN: [(Axis, KeyboardShortcut, KeyboardShortcut); 3] = [
@@ -83,7 +87,7 @@ pub const ZOOM_OUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Ke
 ///
 /// egui matches a shortcut even when more modifiers are held than it names,
 /// so one that names Shift comes before the same key without it.
-const ALL: [(KeyboardShortcut, Action); 12] = [
+const ALL: [(KeyboardShortcut, Action); 14] = [
     (NEW, Action::New),
     (OPEN, Action::Open),
     (REDO, Action::Redo),
@@ -92,6 +96,8 @@ const ALL: [(KeyboardShortcut, Action); 12] = [
     (SELECT_ALL, Action::SelectAll),
     (DUPLICATE, Action::Duplicate),
     (DELETE, Action::DeleteSelected),
+    (SELECT_JOINED, Action::SelectJoined),
+    (JOIN, Action::OpenJoin),
     (
         ADD_NEXT,
         Action::SelectNeighbour {

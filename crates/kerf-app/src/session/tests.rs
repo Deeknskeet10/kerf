@@ -21,6 +21,7 @@ use kerf_geom::{Extent, extent, overlaps};
 use kerf_io::Autosave;
 
 mod arranging;
+mod joining;
 mod keeping;
 mod sizing;
 mod woods;

@@ -1768,6 +1768,7 @@ dependencies = [
  "kerf-core",
  "kerf-geom",
  "kerf-io",
+ "kerf-joints",
  "kerf-render",
  "png",
  "thiserror 2.0.24",

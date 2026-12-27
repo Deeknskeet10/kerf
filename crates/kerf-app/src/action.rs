@@ -12,7 +12,8 @@
 //! that do the same thing are the same action and cannot drift apart.
 
 use kerf_core::{
-    Angle, Axis, LayerId, Length, PartId, Side, SpeciesId, StockId, Units, Visibility,
+    Angle, Axis, JointId, LayerId, Length, PartId, Side, SpeciesId, StockId, Units, Value,
+    Visibility,
 };
 
 use crate::fields::FieldKey;
@@ -36,8 +37,12 @@ pub enum Action {
     Undo,
     /// Edit, Redo.
     Redo,
-    /// Edit, Delete: remove the selected parts.
+    /// Edit, Delete: remove the current joint if there is one, and the
+    /// selected parts if not.
     DeleteSelected,
+    /// Remove the selected parts, with their joints, whether or not a joint
+    /// is current.
+    DeleteParts,
     /// Edit, Select all.
     SelectAll,
     /// Select the next part, or the one before: the keyboard's way to pick.
@@ -111,6 +116,23 @@ pub enum Action {
     MoveLayer(LayerId, Shift),
     /// Make a layer the one new parts go to.
     MakeCurrent(LayerId),
+
+    /// Edit, Join: open the chooser for the two selected parts.
+    OpenJoin,
+    /// Join the two selected parts with the kind that has this key.
+    Join(String),
+    /// Make this joint the current one, and select both its parts.
+    SelectJoint(JointId),
+    /// Edit, Select everything joined.
+    SelectJoined,
+    /// Remove this joint, and leave its parts.
+    RemoveJoint(JointId),
+    /// Read how this joint's parts meet the other way round.
+    SwapJoint(JointId),
+    /// Fit this joint again to the way its parts now meet.
+    FitAgain(JointId),
+    /// Set a parameter of a joint, or leave it to be worked out.
+    SetJointValue(JointId, &'static str, Option<Value>),
 }
 
 /// An action, and the field it was typed into if it came from one. When

@@ -65,7 +65,9 @@ use eframe::egui;
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
-use kerf_core::{Axis, Command, PartId, StockId};
+use kerf_core::{Axis, Command, Document, JointId, PartId, StockId, Visibility};
+use kerf_geom::point_mm;
+use kerf_joints::{Derived, JointState, Level};
 use kerf_render::{Camera, Ground, RenderError, Scene, SceneBuilder, SceneRenderer, Showing};
 
 use crate::action::{Action, Actions};
@@ -73,6 +75,7 @@ use crate::error::AppError;
 use crate::orbit::Drag;
 use crate::panels::plate;
 use crate::session::{Revision, Session, axis_name};
+use crate::shaper::Shaper;
 use crate::tool::resizing::{self, End};
 use crate::tool::sight::{Pointer, Sight};
 use crate::tool::snaps::place_of;
@@ -195,12 +198,54 @@ pub enum Fault {
 #[derive(Debug, Clone, PartialEq)]
 struct Shows {
     revision: Revision,
-    /// The change a tool is showing before it is made, if one is: the scene
-    /// is then built from the project with this command run.
+    /// The change a tool, or the joint's panel, is showing before it is
+    /// made, if one is: the scene is then built from the project with this
+    /// command run.
     change: Option<Command>,
     showing: Showing,
     ground: Ground,
+    /// How many meshes the worker had answered with: a part may have one
+    /// it did not have.
+    kept: u64,
 }
+
+/// Whether a joint fits, as its mark in the view shows it: by its shape,
+/// and not by its colour alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    /// It is cut, with nothing to warn of: a ring.
+    Fits,
+    /// It is cut, with a warning: a triangle.
+    Warns,
+    /// It cuts nothing: a square with a cross in it.
+    Fails,
+}
+
+/// A joint's mark in the view.
+#[derive(Debug, Clone, PartialEq)]
+struct JointMark {
+    joint: JointId,
+    /// Where it is, in millimetres in the world.
+    at_mm: [f64; 3],
+    fit: Fit,
+    /// What the pointer resting on it says.
+    words: String,
+    /// Whether a click picks it: both its parts can be picked.
+    pickable: bool,
+}
+
+/// How far from the middle of a joint's mark a click still picks it, in
+/// points: a target 24 points across.
+pub const MARK_REACH: f32 = 12.0;
+
+/// The size of a joint's mark, in points, and of the ring round the
+/// current one.
+const JOINT_MARK: f32 = 8.0;
+const CURRENT_RING: f32 = 14.0;
+
+/// The colour of a mark of a joint that does not fit. The cross in it says
+/// so; the colour only draws the eye.
+const MARK_WRONG: egui::Color32 = egui::Color32::from_rgb(220, 60, 50);
 
 /// Everything a picture is drawn from, the panel's size apart.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -210,6 +255,15 @@ struct Drawn {
     scene: u64,
     /// How many pixels wide a line of width one is.
     line_scale: f32,
+}
+
+/// What the view is shown with besides the session.
+pub struct Extras<'a> {
+    /// The meshes of joined parts, and the worker that works them out.
+    pub shaper: &'a mut Shaper,
+    /// The change the joint's panel shows before it is made: a value that
+    /// is typed and not yet entered.
+    pub joint_change: Option<&'a Command>,
 }
 
 /// The texture that is on show.
@@ -274,6 +328,10 @@ pub struct Viewport {
     typing_problem: Option<String>,
     /// The handle the pointer is on.
     hot_handle: Option<End>,
+    /// The marks of the joints of what is on show.
+    marks: Vec<JointMark>,
+    /// The joint whose mark the pointer is on.
+    hot_mark: Option<JointId>,
     shown: Option<Shown>,
     /// How many frames in a row the view has been shown at the size it has
     /// now, not counting the first at that size.
@@ -300,6 +358,13 @@ pub struct Viewport {
     /// compass's middle.
     #[cfg(test)]
     compass_shown: Vec<(Axis, [f32; 2])>,
+    /// The marks of the joints as they were last painted: which joint,
+    /// where in the window, and the shape it was given.
+    #[cfg(test)]
+    marks_shown: Vec<(JointId, [f32; 2], Fit)>,
+    /// The shapes the last scene was built with.
+    #[cfg(test)]
+    shapes_shown: kerf_render::Shapes,
 }
 
 impl Viewport {
@@ -333,6 +398,8 @@ impl Viewport {
             typed: String::new(),
             typing_problem: None,
             hot_handle: None,
+            marks: Vec::new(),
+            hot_mark: None,
             shown: None,
             steady_frames: 0,
             #[cfg(test)]
@@ -349,6 +416,10 @@ impl Viewport {
             plumb_shown: None,
             #[cfg(test)]
             compass_shown: Vec::new(),
+            #[cfg(test)]
+            marks_shown: Vec::new(),
+            #[cfg(test)]
+            shapes_shown: kerf_render::Shapes::default(),
         })
     }
 
@@ -529,9 +600,14 @@ impl Viewport {
         &mut self,
         ui: &mut egui::Ui,
         session: &Session,
+        extras: Extras<'_>,
         actions: &mut Actions,
         keys: bool,
     ) -> Result<(), AppError> {
+        let Extras {
+            shaper,
+            joint_change,
+        } = extras;
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, VIEW_LABEL));
@@ -550,7 +626,7 @@ impl Viewport {
 
         // The scene the pointer is tried against is the project as it is
         // now, with the mark of the last frame's pointer.
-        self.sync_scene(session)?;
+        self.sync_scene(session, shaper, joint_change)?;
 
         // Escape comes first. egui ends a drag itself when Escape is pressed,
         // so in that frame the pointer reports the drag as over: the tool
@@ -572,7 +648,7 @@ impl Viewport {
         // another change to show. A change that was just handed over stays
         // on show as it is: the app makes it once the frame is drawn.
         if !self.handed_over {
-            self.sync_scene(session)?;
+            self.sync_scene(session, shaper, joint_change)?;
         }
         self.settle_camera(view_points);
 
@@ -764,10 +840,17 @@ impl Viewport {
             self.hot_handle = at
                 .and_then(|at| self.handle_at(at, rect, session))
                 .map(|(_, end)| end);
-            self.hovered = at.and_then(|at| self.part_at(at, rect));
+            self.hot_mark = at
+                .filter(|_| self.hot_handle.is_none())
+                .and_then(|at| self.mark_at(at, rect, false));
+            self.hovered = at
+                .filter(|_| self.hot_mark.is_none())
+                .and_then(|at| self.part_at(at, rect));
         }
         if self.hot_handle.is_some() && self.tool.is_idle() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        } else if self.hot_mark.is_some() && self.tool.is_idle() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         } else if self.tool.takes_a_size() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
@@ -782,9 +865,19 @@ impl Viewport {
             let at = response.interact_pointer_pos();
             // A click on a handle is a drag that did not happen.
             let on_a_handle = at.is_some_and(|at| self.handle_at(at, rect, session).is_some());
+            // A click on a joint's mark picks the joint: both its parts,
+            // to be moved together.
+            let mark = at
+                .filter(|_| !on_a_handle)
+                .and_then(|at| self.mark_at(at, rect, true));
             let part = at.and_then(|at| self.part_at(at, rect));
             match (part, adding) {
                 _ if on_a_handle => {}
+                _ if mark.is_some() => {
+                    if let Some(joint) = mark {
+                        actions.push(Action::SelectJoint(joint));
+                    }
+                }
                 (Some(part), true) => actions.push(Action::Toggle(part)),
                 (Some(part), false) => actions.push(Action::SelectOnly(part)),
                 // A click on nothing with Ctrl or Shift held was most
@@ -893,12 +986,125 @@ impl Viewport {
             .map(|(part, end, _)| (part, end))
     }
 
-    /// Paints what lies over the picture: a mark where each snap holds, the
-    /// handles on the ends of the selected part, and the length beside an
-    /// end that is being pulled.
+    /// The joint whose mark is within reach of a place in the window, the
+    /// nearest if several are. With `to_pick`, only a mark a click can
+    /// pick: one whose parts can both be picked.
+    fn mark_at(&self, at: egui::Pos2, rect: egui::Rect, to_pick: bool) -> Option<JointId> {
+        self.marks
+            .iter()
+            .filter(|mark| mark.pickable || !to_pick)
+            .filter_map(|mark| Some((mark.joint, self.seen_at(mark.at_mm, rect)?.distance(at))))
+            .filter(|(_, away)| *away <= MARK_REACH)
+            .min_by(|one, other| one.1.total_cmp(&other.1))
+            .map(|(joint, _)| joint)
+    }
+
+    /// Paints the mark of each joint: a ring for one that fits, a triangle
+    /// for one that fits with a warning, a square with a cross for one that
+    /// does not fit, and a ring round the current one. The words of the
+    /// one under the pointer are written beside it.
+    fn paint_marks(
+        &mut self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        session: &Session,
+    ) {
+        let outline = egui::Stroke::new(2.0, MARK_LINE);
+        let mut shown = Vec::new();
+        for mark in &self.marks {
+            let Some(at) = self.seen_at(mark.at_mm, rect) else {
+                continue;
+            };
+            let faded = |colour: egui::Color32| {
+                if mark.pickable {
+                    colour
+                } else {
+                    colour.gamma_multiply(0.45)
+                }
+            };
+            let size = if self.hot_mark == Some(mark.joint) {
+                JOINT_MARK + 2.0
+            } else {
+                JOINT_MARK
+            };
+            match mark.fit {
+                Fit::Fits => {
+                    painter.circle(at, size, faded(MARK_FILL), outline);
+                    painter.circle(at, size * 0.45, faded(MARK_LINE), egui::Stroke::NONE);
+                }
+                Fit::Warns => {
+                    let corners = vec![
+                        at + egui::vec2(0.0, -size * 1.2),
+                        at + egui::vec2(size * 1.1, size * 0.8),
+                        at + egui::vec2(-size * 1.1, size * 0.8),
+                    ];
+                    painter.add(egui::Shape::convex_polygon(
+                        corners,
+                        faded(MARK_HOT),
+                        outline,
+                    ));
+                    painter.line_segment(
+                        [
+                            at + egui::vec2(0.0, -size * 0.5),
+                            at + egui::vec2(0.0, size * 0.15),
+                        ],
+                        egui::Stroke::new(2.0, MARK_LINE),
+                    );
+                    painter.circle_filled(at + egui::vec2(0.0, size * 0.45), 1.5, MARK_LINE);
+                }
+                Fit::Fails => {
+                    let square = egui::Rect::from_center_size(at, egui::vec2(size, size) * 2.0);
+                    painter.rect(
+                        square,
+                        2.0,
+                        faded(MARK_WRONG),
+                        outline,
+                        egui::StrokeKind::Middle,
+                    );
+                    let arm = size * 0.6;
+                    let cross = egui::Stroke::new(2.5, MARK_FILL);
+                    painter.line_segment(
+                        [at + egui::vec2(-arm, -arm), at + egui::vec2(arm, arm)],
+                        cross,
+                    );
+                    painter.line_segment(
+                        [at + egui::vec2(-arm, arm), at + egui::vec2(arm, -arm)],
+                        cross,
+                    );
+                }
+            }
+            if session.current_joint() == Some(mark.joint) {
+                painter.circle_stroke(at, CURRENT_RING, egui::Stroke::new(4.0, MARK_LINE));
+                painter.circle_stroke(at, CURRENT_RING, egui::Stroke::new(2.0, MARK_FILL));
+            }
+            shown.push((mark.joint, at, mark.fit));
+        }
+        if self.tool.is_idle()
+            && let Some(mark) = self
+                .hot_mark
+                .and_then(|joint| self.marks.iter().find(|mark| mark.joint == joint))
+            && let Some(at) = self.seen_at(mark.at_mm, rect)
+        {
+            plate(ui, painter, at + egui::vec2(16.0, -30.0), &mark.words, rect);
+        }
+        #[cfg(test)]
+        {
+            self.marks_shown = shown
+                .iter()
+                .map(|(joint, at, fit)| (*joint, [at.x, at.y], *fit))
+                .collect();
+        }
+        let _ = shown;
+    }
+
+    /// Paints what lies over the picture: the joints' marks, a mark where
+    /// each snap holds, the handles on the ends of the selected part, and
+    /// the length beside an end that is being pulled.
     fn paint_over(&mut self, ui: &egui::Ui, rect: egui::Rect, session: &Session) {
         let painter = ui.painter_at(rect);
         let outline = egui::Stroke::new(2.0, MARK_LINE);
+        self.paint_marks(ui, &painter, rect, session);
 
         let preview = self.tool.preview();
         let marks: Vec<egui::Pos2> = preview
@@ -1109,12 +1315,33 @@ impl Viewport {
     ///
     /// While a tool has a change to show, the scene is the project with
     /// that change made, and the tool says which parts are marked.
-    fn sync_scene(&mut self, session: &Session) -> Result<(), AppError> {
+    fn sync_scene(
+        &mut self,
+        session: &Session,
+        shaper: &mut Shaper,
+        joint_change: Option<&Command>,
+    ) -> Result<(), AppError> {
         let preview = self.tool.preview();
-        let document = preview.map_or_else(|| session.document(), |preview| &preview.document);
+        // A tool's change is the one on show while it is in hand. A value
+        // typed in the joint's panel is shown otherwise, if the project
+        // takes it; one it refuses shows the project as it is.
+        let joint_change = joint_change.filter(|_| preview.is_none());
+        let joint_document = joint_change.and_then(|command| session.preview(command).ok());
+        let joint_change = joint_change.filter(|_| joint_document.is_some());
+        let document = preview.map_or_else(
+            || {
+                joint_document
+                    .as_ref()
+                    .unwrap_or_else(|| session.document())
+            },
+            |preview| &preview.document,
+        );
         let wanted = Shows {
             revision: session.revision(),
-            change: preview.map(|preview| preview.change.command.clone()),
+            kept: shaper.kept(),
+            change: preview
+                .map(|preview| preview.change.command.clone())
+                .or_else(|| joint_change.cloned()),
             showing: match preview {
                 Some(preview) => Showing {
                     selected: preview.selected.clone(),
@@ -1136,10 +1363,24 @@ impl Viewport {
         if on_show || self.refused.as_ref() == Some(&wanted) {
             return Ok(());
         }
-        let scene = match self
-            .builder
-            .build(document, &wanted.showing, Some(wanted.ground))
-        {
+        // What the project on show comes to: the session's own for the
+        // project as it is, and worked out here for a change on show.
+        let worked_here;
+        let derived = if wanted.change.is_some() {
+            worked_here = session.derive(document);
+            &worked_here
+        } else {
+            session.derived()
+        };
+        let shapes = shaper.shapes(document, derived);
+        shaper.let_go(session.document(), &[session.derived(), derived]);
+        let marks = joint_marks(session, document, derived, &wanted.showing.ghosted);
+        let scene = match self.builder.build_with_shapes(
+            document,
+            &wanted.showing,
+            &shapes,
+            Some(wanted.ground),
+        ) {
             Ok(scene) => scene,
             Err(no_shape) => {
                 self.problem = Some(no_shape.to_string());
@@ -1160,6 +1401,11 @@ impl Viewport {
                 self.scene = Some((wanted, scene));
                 self.scenes += 1;
                 self.refused = None;
+                self.marks = marks;
+                #[cfg(test)]
+                {
+                    self.shapes_shown = shapes;
+                }
                 Ok(())
             }
             // The renderer keeps the scene it had.
@@ -1341,6 +1587,26 @@ impl Viewport {
         &self.compass_shown
     }
 
+    /// The joints' marks as they were last painted: which joint, where in
+    /// the window, and the shape it was given.
+    pub fn marks_shown(&self) -> &[(JointId, [f32; 2], Fit)] {
+        &self.marks_shown
+    }
+
+    /// The words of the joint's mark the pointer is on, if it is on one.
+    pub fn hot_mark_words(&self) -> Option<&str> {
+        let joint = self.hot_mark?;
+        self.marks
+            .iter()
+            .find(|mark| mark.joint == joint)
+            .map(|mark| mark.words.as_str())
+    }
+
+    /// The shapes the last scene was built with.
+    pub fn shapes_shown(&self) -> &kerf_render::Shapes {
+        &self.shapes_shown
+    }
+
     /// What has been typed as a size in the middle of a drag.
     pub fn typed(&self) -> &str {
         &self.typed
@@ -1370,6 +1636,74 @@ impl Viewport {
     pub fn texture(&self) -> Option<&wgpu::Texture> {
         self.shown.as_ref().map(|shown| &shown.texture)
     }
+}
+
+/// The marks of the joints of `document`, which `derived` is worked out
+/// from. A joint with a part in a hidden layer has none; one with a part
+/// that is a ghost has one that cannot be picked.
+fn joint_marks(
+    session: &Session,
+    document: &Document,
+    derived: &Derived,
+    ghosted: &BTreeSet<PartId>,
+) -> Vec<JointMark> {
+    let shown_as = |part: &PartId| document.layer_of(*part).map(|layer| layer.visibility);
+    let name = |part: PartId| {
+        document
+            .part(part)
+            .map_or_else(|| part.to_string(), |held| held.name.clone())
+    };
+    let mut marks = Vec::new();
+    for joint in document.joints() {
+        let Some(worked) = derived.joints.get(&joint.id) else {
+            continue;
+        };
+        let parts = joint.meeting.parts();
+        if parts
+            .iter()
+            .any(|part| shown_as(part).is_none_or(|way| way == Visibility::Hidden))
+        {
+            continue;
+        }
+        let pickable = parts
+            .iter()
+            .all(|part| shown_as(part) == Some(Visibility::Shown) && !ghosted.contains(part));
+        let (fit, first) = match &worked.state {
+            JointState::DoesNotFit(why) => (
+                Fit::Fails,
+                Some(format!("Does not fit: {}", why.show(document))),
+            ),
+            JointState::Fits => match worked
+                .findings
+                .iter()
+                .find(|finding| finding.level == Level::Warning)
+            {
+                Some(warning) => (
+                    Fit::Warns,
+                    Some(format!("Warning: {}", warning.says.show(document))),
+                ),
+                None => (Fit::Fits, None),
+            },
+        };
+        let mut words = format!(
+            "{}: {} and {}.",
+            session.kind_name(&joint.kind),
+            name(parts[0]),
+            name(parts[1])
+        );
+        if let Some(first) = first {
+            words.push(' ');
+            words.push_str(&first);
+        }
+        marks.push(JointMark {
+            joint: joint.id,
+            at_mm: point_mm(worked.at),
+            fit,
+            words,
+            pickable,
+        });
+    }
+    marks
 }
 
 /// Where the pointer is, counted from the top left corner of the view, and

@@ -36,15 +36,22 @@
 //! any copy shares volume with any part of the project they move on along
 //! +Y to one gap beyond the farthest part they meet: the same rule as for a
 //! part added from the library (`place`).
+//!
+//! A joint between two copied parts is copied too, in the same step, with a
+//! number of its own and the copies' part numbers: its kind, how its parts
+//! meet and what was set are the original's. A joint to a part that is not
+//! copied is not.
 
 use std::collections::BTreeSet;
 
 use kerf_core::{
-    Angle, Axis, Command, Document, Length, Part, PartId, PartSize, Placement, Point3,
+    Angle, Axis, Command, Document, Joint, JointId, Length, Part, PartId, PartSize, Placement,
+    Point3,
 };
 use kerf_geom::{Extent, bounds_mm, extent, middle, overlaps, point_from_mm, turned_about};
 
 use super::SessionError;
+use super::joints::copied_meeting;
 use super::place::{gap, reach_of};
 
 /// The box a part of `size` fills at `placement`: exact if it stands
@@ -167,8 +174,9 @@ pub fn turned(
     ))
 }
 
-/// The command that adds a copy of each of `parts`, and the numbers of the
-/// copies. The module documentation has the rule for where they go.
+/// The command that adds a copy of each of `parts`, and of every joint
+/// between two of them, and the numbers of the part copies. The module
+/// documentation has the rule for where they go.
 ///
 /// # Errors
 ///
@@ -232,6 +240,7 @@ pub fn copies(
 
     let first = document.next_part_id().get();
     let mut numbers = BTreeSet::new();
+    let mut pairs = Vec::with_capacity(originals.len());
     let mut commands = Vec::with_capacity(originals.len());
     for (place, original) in originals.iter().enumerate() {
         let number = u64::try_from(place)
@@ -246,10 +255,43 @@ pub fn copies(
             .moved_by(shift)
             .ok_or(SessionError::TooFar)?;
         numbers.insert(number);
+        pairs.push((original.id, number));
         commands.push(Command::AddPart {
             part: copy,
             at: document.parts().len() + place,
         });
+    }
+
+    // Every joint whose two parts are both copied is copied with them, with
+    // a number of its own and the copies' numbers. A joint to a part that
+    // is not copied stays with the original.
+    let copy_of = |part: PartId| {
+        pairs
+            .iter()
+            .find(|(original, _)| *original == part)
+            .map(|(_, copy)| *copy)
+    };
+    let first_joint = document.next_joint_id().get();
+    let mut joined = 0_u64;
+    for joint in document.joints() {
+        let Some(meeting) = copied_meeting(&joint.meeting, copy_of) else {
+            continue;
+        };
+        let id = first_joint
+            .checked_add(joined)
+            .map(JointId::new)
+            .ok_or(SessionError::TooFar)?;
+        let at =
+            document.joints().len() + usize::try_from(joined).map_err(|_| SessionError::TooFar)?;
+        commands.push(Command::AddJoint {
+            joint: Joint {
+                id,
+                meeting,
+                ..joint.clone()
+            },
+            at,
+        });
+        joined += 1;
     }
     Ok((Command::All(commands), numbers))
 }

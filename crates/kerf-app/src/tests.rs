@@ -26,6 +26,7 @@
 //! look at, as PNG files.
 
 mod gallery;
+mod joints;
 mod keeping;
 mod measure;
 mod sheet;

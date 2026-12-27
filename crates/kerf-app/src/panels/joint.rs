@@ -1,0 +1,488 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The panel of the current joint, built from its kind's declaration.
+//!
+//! It shows the joint's kind, its two parts by name and how they meet,
+//! whether it fits and why not, what its kind has to say about it, and one
+//! control for each parameter its kind declares (`kerf_joints::Param`), in
+//! the kind's order, under the kind's headings. Nothing here knows a kind:
+//! a kind added to the registry gets its whole panel from its declaration
+//! (`AGENTS.md`: a new joint must not need UI changes).
+//!
+//! - A length is typed as any length in the app; a count and a slope are
+//!   typed too; a yes or no is a box to tick; a choice is a list.
+//! - A value that is worked out says so. One the user set can be put back
+//!   to worked out.
+//! - A value that means nothing as the others stand is greyed out and says
+//!   so; how far a value may go is a hint beside it; what the kind says
+//!   about a value is written under it.
+//! - **Shown before it is made.** While a typed value reads as a value, the
+//!   view shows the parts as it would cut them and the panel shows what the
+//!   engine would say. Enter makes it, as one step; Escape drops it.
+
+use eframe::egui;
+use kerf_core::units::{read, show};
+use kerf_core::{Command, Document, JointId, Units, Value};
+use kerf_joints::{
+    Derived, Finding, JointKind, JointState, Level, Limits, Param, ParamKind, Resolved, Worked,
+};
+
+use crate::action::{Action, Actions};
+use crate::chooser::meeting_words;
+use crate::fields::{FieldKey, Fields, Named, problem_text, show_problem};
+use crate::panels::row_with_help;
+use crate::session::Session;
+
+/// What is written beside a value that is worked out.
+pub const WORKED_OUT: &str = "worked out";
+/// What is written beside a value the user set.
+pub const SET_BY_YOU: &str = "set by you";
+/// What is written beside a value that means nothing as the others stand.
+pub const DOES_NOT_APPLY: &str = "does not apply";
+/// The button that reads how the parts meet the other way round.
+pub const SWAP: &str = "Swap the parts";
+/// The button that fits the joint again to how its parts now meet.
+pub const FIT_AGAIN: &str = "Fit again";
+/// The button that removes the joint.
+pub const REMOVE: &str = "Remove this joint";
+/// What the panel says while a typed value is on show and not made.
+pub const SHOWN_FIRST: &str =
+    "Shown before it is made: press Enter to make the change, or Esc to put it back.";
+
+/// How wide a field is, in points.
+const FIELD: f32 = 96.0;
+
+/// The name of the button that puts a value back to worked out.
+#[must_use]
+pub fn work_out_button(label: &str) -> String {
+    format!(
+        "Work out {} again",
+        crate::session::joints::lower_first(label)
+    )
+}
+
+/// The heading of the panel.
+#[must_use]
+pub fn heading(kind: &str) -> String {
+    format!("Joint: {kind}")
+}
+
+/// Draws the panel of the current joint, if there is one. Returns the
+/// change a typed value would make, which the view shows before it is
+/// made.
+pub fn show_panel(
+    ui: &mut egui::Ui,
+    session: &Session,
+    fields: &mut Fields,
+    actions: &mut Actions,
+) -> Option<Command> {
+    let id = session.current_joint()?;
+    let document = session.document();
+    let joint = document.joint(id)?;
+    let kind = session.registry().kind(&joint.kind);
+    let units = document.units();
+
+    // A value that is typed and reads is shown before it is made: the
+    // field with the keyboard first.
+    let preview = kind.and_then(|kind| typed_change(ui, session, fields, id, kind, units));
+    let worked: Option<&Worked> = match &preview {
+        Some((_, derived)) => derived.joints.get(&id),
+        None => session.worked(id),
+    };
+
+    ui.strong(heading(&session.kind_name(&joint.kind)));
+    ui.label(session.pair_names(joint.meeting.parts()));
+    ui.add(
+        egui::Label::new(egui::RichText::new(meeting_words(document, &joint.meeting)).weak())
+            .wrap(),
+    );
+    if preview.is_some() {
+        ui.add(egui::Label::new(egui::RichText::new(SHOWN_FIRST).italics()).wrap());
+    }
+    if let Some(worked) = worked {
+        state_lines(ui, document, worked, kind);
+    }
+
+    ui.horizontal_wrapped(|ui| {
+        if session.swap_of(id).is_some() {
+            let swap = ui.button(SWAP).on_hover_text(
+                "Reads how the parts meet the other way round: which part takes the cut \
+                 that adds wood, or which side of a cross is cut.",
+            );
+            if swap.clicked() {
+                actions.push(Action::SwapJoint(id));
+            }
+        }
+        let refits = worked.is_some_and(|worked| {
+            matches!(worked.state, JointState::DoesNotFit(_)) && worked.values.is_none()
+        });
+        if refits {
+            let again = ui.button(FIT_AGAIN).on_hover_text(
+                "Finds how the parts meet now, and fits the joint to that, keeping its kind and \
+                 its settings.",
+            );
+            if again.clicked() {
+                actions.push(Action::FitAgain(id));
+            }
+        }
+        if ui
+            .button(REMOVE)
+            .on_hover_text("Takes the joint away. The parts stay where they are, at their sizes.")
+            .clicked()
+        {
+            actions.push(Action::RemoveJoint(id));
+        }
+    });
+
+    let kind = kind?;
+    match worked.and_then(|worked| worked.values.as_ref().map(|values| (worked, values))) {
+        Some((worked, values)) => {
+            for group in groups(kind.params()) {
+                if !group.is_empty() {
+                    ui.add_space(4.0);
+                    ui.strong(group);
+                }
+                for param in kind.params().iter().filter(|param| param.group == group) {
+                    if let Some(resolved) = values.get(param.key) {
+                        param_row(ui, session, fields, actions, id, param, resolved, worked);
+                    }
+                }
+            }
+        }
+        None if !kind.params().is_empty() => {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(
+                        "Its sizes are shown again once the parts meet the way it says.",
+                    )
+                    .weak(),
+                )
+                .wrap(),
+            );
+        }
+        None => {}
+    }
+    preview.map(|(command, _)| command)
+}
+
+/// Whether the joint fits, and what its kind says of it as a whole.
+fn state_lines(
+    ui: &mut egui::Ui,
+    document: &Document,
+    worked: &Worked,
+    kind: Option<&dyn JointKind>,
+) {
+    match &worked.state {
+        JointState::Fits => {
+            ui.label("Fits.");
+        }
+        JointState::DoesNotFit(why) => {
+            ui.add(
+                egui::Label::new(problem_text(
+                    ui,
+                    &format!("Does not fit: {}", why.show(document)),
+                ))
+                .wrap(),
+            );
+        }
+    }
+    let declared =
+        |about: &str| kind.is_some_and(|kind| kind.params().iter().any(|param| param.key == about));
+    for finding in worked
+        .findings
+        .iter()
+        .filter(|finding| !declared(finding.about))
+    {
+        finding_line(ui, document, finding);
+    }
+}
+
+/// One thing the kind has to say, with how much it matters in words.
+fn finding_line(ui: &mut egui::Ui, document: &Document, finding: &Finding) {
+    let words = finding.says.show(document);
+    let text = match finding.level {
+        Level::Wrong => problem_text(ui, &format!("Wrong: {words}")),
+        Level::Warning => problem_text(ui, &format!("Warning: {words}")),
+    };
+    ui.add(egui::Label::new(text).wrap());
+}
+
+/// The headings of `params`, each once, in the order they first come.
+fn groups(params: &[Param]) -> Vec<&'static str> {
+    let mut found: Vec<&'static str> = Vec::new();
+    for param in params {
+        if !found.contains(&param.group) {
+            found.push(param.group);
+        }
+    }
+    found
+}
+
+/// One parameter: its control, whether it is worked out, its range, and
+/// what the kind says about it.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one row of the panel, all of it needed"
+)]
+fn param_row(
+    ui: &mut egui::Ui,
+    session: &Session,
+    fields: &mut Fields,
+    actions: &mut Actions,
+    joint: JointId,
+    param: &'static Param,
+    resolved: &Resolved,
+    worked: &Worked,
+) {
+    let units = session.document().units();
+    let key = FieldKey::JointValue(joint, param.key);
+    ui.add_enabled_ui(resolved.applies, |ui| {
+        row_with_help(ui, param.label, Some(param.help), |ui, label| {
+            control(ui, fields, actions, joint, param, resolved, units, label);
+            if !resolved.applies {
+                ui.weak(DOES_NOT_APPLY);
+            } else if resolved.set {
+                ui.weak(SET_BY_YOU);
+                let back = ui
+                    .small_button("Work out")
+                    .accessible_name(work_out_button(param.label))
+                    .on_hover_text(work_out_button(param.label));
+                if back.clicked() {
+                    actions.push(Action::SetJointValue(joint, param.key, None));
+                }
+            } else {
+                ui.weak(WORKED_OUT);
+            }
+        });
+        show_problem(ui, fields, key);
+        if let Some(hint) = limits_hint(resolved.limits, units) {
+            ui.weak(hint);
+        }
+    });
+    for finding in worked
+        .findings
+        .iter()
+        .filter(|finding| finding.about == param.key)
+    {
+        finding_line(ui, session.document(), finding);
+    }
+}
+
+/// The control for one value, by the sort of value it is.
+#[expect(clippy::too_many_arguments, reason = "one control, all of it needed")]
+fn control(
+    ui: &mut egui::Ui,
+    fields: &mut Fields,
+    actions: &mut Actions,
+    joint: JointId,
+    param: &'static Param,
+    resolved: &Resolved,
+    units: Units,
+    label: egui::Id,
+) {
+    let key = FieldKey::JointValue(joint, param.key);
+    match (param.kind, &resolved.value) {
+        (ParamKind::Toggle, Value::Toggle(on)) => {
+            let mut ticked = *on;
+            if ui
+                .checkbox(&mut ticked, if *on { "yes" } else { "no" })
+                .labelled_by(label)
+                .changed()
+            {
+                actions.push(Action::SetJointValue(
+                    joint,
+                    param.key,
+                    Some(Value::Toggle(ticked)),
+                ));
+            }
+        }
+        (ParamKind::Choice(choices), Value::Choice(now)) => {
+            let shown = choices
+                .iter()
+                .find(|choice| choice.key == now)
+                .map_or(now.as_str(), |choice| choice.label);
+            egui::ComboBox::from_id_salt(("kerf joint choice", joint, param.key))
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    for choice in choices {
+                        if ui
+                            .selectable_label(choice.key == now, choice.label)
+                            .clicked()
+                            && choice.key != now
+                        {
+                            actions.push(Action::SetJointValue(
+                                joint,
+                                param.key,
+                                Some(Value::Choice(choice.key.to_owned())),
+                            ));
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label);
+        }
+        (kind, value) => {
+            let shown = shown_value(value, units);
+            if let Some(entered) = fields.text(ui, key, &shown, Named::By(label), FIELD) {
+                match read_value(kind, &entered, units) {
+                    Ok(value) => {
+                        actions.push_from(key, Action::SetJointValue(joint, param.key, Some(value)))
+                    }
+                    Err(why) => fields.refuse(ui.ctx(), key, why),
+                }
+            }
+        }
+    }
+}
+
+/// The change the field with the keyboard would make, or failing that any
+/// other field of the joint whose typed value reads, with what the project
+/// would then come to.
+fn typed_change(
+    ui: &egui::Ui,
+    session: &Session,
+    fields: &Fields,
+    joint: JointId,
+    kind: &dyn JointKind,
+    units: Units,
+) -> Option<(Command, Derived)> {
+    let focused = |param: &&Param| {
+        ui.memory(|memory| memory.has_focus(FieldKey::JointValue(joint, param.key).id()))
+    };
+    let mut params: Vec<&Param> = kind.params().iter().collect();
+    params.sort_by_key(|param| !focused(param));
+    params.into_iter().find_map(|param| {
+        let text = fields.draft(FieldKey::JointValue(joint, param.key))?;
+        let value = read_value(param.kind, text, units).ok()?;
+        let change = session
+            .joint_value_change(joint, param.key, Some(value))
+            .ok()?;
+        let (_, derived) = session.preview_derived(&change.command).ok()?;
+        Some((change.command, derived))
+    })
+}
+
+/// A value as its field shows it.
+#[must_use]
+pub fn shown_value(value: &Value, units: Units) -> String {
+    match value {
+        Value::Length(length) => show(*length, units).to_string(),
+        Value::Count(count) => count.to_string(),
+        Value::Toggle(true) => "yes".to_owned(),
+        Value::Toggle(false) => "no".to_owned(),
+        Value::Choice(choice) => choice.clone(),
+        Value::Slope { rise, run } => format!("{rise} in {run}"),
+    }
+}
+
+/// What is typed for a value of `kind`, read.
+///
+/// # Errors
+///
+/// What is wrong with it, in words to show beside the field.
+pub fn read_value(kind: ParamKind, text: &str, units: Units) -> Result<Value, String> {
+    match kind {
+        ParamKind::Length => read(text, units)
+            .map(|read| Value::Length(read.length))
+            .map_err(|error| error.to_string()),
+        ParamKind::Count => text
+            .trim()
+            .parse::<u32>()
+            .map(Value::Count)
+            .map_err(|_| "type a whole number, such as 3".to_owned()),
+        ParamKind::Slope => read_slope(text),
+        ParamKind::Toggle => match text.trim().to_lowercase().as_str() {
+            "yes" | "y" | "on" => Ok(Value::Toggle(true)),
+            "no" | "n" | "off" => Ok(Value::Toggle(false)),
+            _ => Err("type yes or no".to_owned()),
+        },
+        ParamKind::Choice(choices) => choices
+            .iter()
+            .find(|choice| {
+                choice.key == text.trim() || choice.label.eq_ignore_ascii_case(text.trim())
+            })
+            .map(|choice| Value::Choice(choice.key.to_owned()))
+            .ok_or_else(|| "choose one of the list".to_owned()),
+    }
+}
+
+/// A slope as it is typed: "1 in 6", "1:6" or "1/6", a rise and a run of
+/// more than nothing.
+fn read_slope(text: &str) -> Result<Value, String> {
+    const HOW: &str = "type a slope as a rise in a run, such as 1 in 6";
+    let text = text.trim().to_lowercase();
+    let (rise, run) = text
+        .split_once(" in ")
+        .or_else(|| text.split_once(':'))
+        .or_else(|| text.split_once('/'))
+        .ok_or_else(|| HOW.to_owned())?;
+    let number = |part: &str| part.trim().parse::<u32>().ok().filter(|number| *number > 0);
+    match (number(rise), number(run)) {
+        (Some(rise), Some(run)) => Ok(Value::Slope { rise, run }),
+        _ => Err(HOW.to_owned()),
+    }
+}
+
+/// How far a value may go, as a hint, or `None` where it has no range.
+#[must_use]
+pub fn limits_hint(limits: Limits, units: Units) -> Option<String> {
+    match limits {
+        Limits::None => None,
+        Limits::Length { least, most } => Some(format!(
+            "From {} to {}.",
+            show(least, units),
+            show(most, units)
+        )),
+        Limits::Count { least, most } => Some(format!("From {least} to {most}.")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slope_is_read_as_a_rise_in_a_run() {
+        for typed in ["1 in 6", "1:6", " 1/6 ", "1 IN 6"] {
+            assert_eq!(
+                read_slope(typed),
+                Ok(Value::Slope { rise: 1, run: 6 }),
+                "{typed}"
+            );
+        }
+        for wrong in ["", "6", "0 in 6", "1 in 0", "one in six", "-1:6"] {
+            assert!(read_slope(wrong).is_err(), "{wrong}");
+        }
+        assert_eq!(
+            shown_value(&Value::Slope { rise: 1, run: 8 }, Units::Millimetres),
+            "1 in 8"
+        );
+    }
+
+    #[test]
+    fn a_count_is_a_whole_number() {
+        assert_eq!(
+            read_value(ParamKind::Count, " 4 ", Units::Millimetres),
+            Ok(Value::Count(4))
+        );
+        assert!(read_value(ParamKind::Count, "4.5", Units::Millimetres).is_err());
+        assert!(read_value(ParamKind::Count, "-1", Units::Millimetres).is_err());
+    }
+
+    #[test]
+    fn headings_come_once_each_in_the_order_they_first_come() {
+        let param = |group| Param {
+            key: "k",
+            label: "l",
+            help: "h",
+            group,
+            kind: ParamKind::Count,
+        };
+        assert_eq!(
+            groups(&[param(""), param("A"), param("B"), param("A"), param("")]),
+            ["", "A", "B"]
+        );
+    }
+}

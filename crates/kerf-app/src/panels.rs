@@ -10,9 +10,11 @@
 //! and knows no rule of woodworking. What a stock allows, what a size note
 //! says and whether a change is refused all come from the model.
 
+pub mod joint;
 pub mod layers;
 pub mod library;
 pub mod menu;
+pub mod notices;
 pub mod properties;
 pub mod status;
 
@@ -35,7 +37,9 @@ pub fn plate(
 ) {
     const MARGIN: egui::Vec2 = egui::vec2(7.0, 4.0);
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let galley = painter.layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE);
+    // A long plate is wrapped, so that it stays within the view.
+    let wrap = (within.width() - 2.0 * MARGIN.x).clamp(80.0, 420.0);
+    let galley = painter.layout(text.to_owned(), font, egui::Color32::WHITE, wrap);
     let size = galley.size() + 2.0 * MARGIN;
     let corner = egui::pos2(
         at.x.min(within.max.x - size.x).max(within.min.x),
@@ -59,9 +63,23 @@ pub fn row<R>(
     name: &str,
     contents: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
 ) -> R {
+    row_with_help(ui, name, None, contents)
+}
+
+/// [`row`], with a sentence of help that the name shows when the pointer
+/// rests on it.
+pub fn row_with_help<R>(
+    ui: &mut egui::Ui,
+    name: &str,
+    help: Option<&str>,
+    contents: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
+) -> R {
     ui.horizontal(|ui| {
         let starts_at = ui.cursor().left();
-        let label = ui.label(name);
+        let mut label = ui.label(name);
+        if let Some(help) = help {
+            label = label.on_hover_text(help);
+        }
         // Whatever the name's length, what follows starts one column on.
         let used = ui.cursor().left() - starts_at;
         if used < NAME_COLUMN {
