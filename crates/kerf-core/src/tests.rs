@@ -108,6 +108,22 @@ fn refused(change: impl FnOnce(&mut Contents)) -> ModelError {
     Document::new(contents).unwrap_err()
 }
 
+/// The refusal for a change to a part in the locked layer `layer`.
+fn locked_layer(layer: LayerId, name: &str) -> ModelError {
+    ModelError::LayerLocked {
+        layer,
+        name: name.to_owned(),
+    }
+}
+
+/// The refusal for removing the layer `layer` while it holds parts.
+fn in_use(layer: LayerId, name: &str) -> ModelError {
+    ModelError::LayerInUse {
+        layer,
+        name: name.to_owned(),
+    }
+}
+
 const ONE: PartId = PartId::new(1);
 
 #[test]
@@ -802,7 +818,7 @@ fn refusals() -> Vec<(Command, ModelError)> {
             ModelError::BadIndex { index: 3, len: 2 },
         ),
         // The frame holds part 1.
-        (Command::RemoveLayer(FRAME), ModelError::LayerInUse(FRAME)),
+        (Command::RemoveLayer(FRAME), in_use(FRAME, "Frame")),
         (
             Command::RemoveLayer(no_layer),
             ModelError::NoSuchLayer(no_layer),
@@ -988,14 +1004,18 @@ fn a_locked_layer_keeps_its_parts_as_they_are() {
     for command in on_the_part {
         assert_eq!(
             locked.apply(command.clone()),
-            Err(ModelError::LayerLocked(FRAME)),
+            Err(locked_layer(FRAME, "Frame")),
             "{command:?}"
         );
         assert_eq!(locked, before);
     }
     assert_eq!(
-        ModelError::LayerLocked(FRAME).to_string(),
-        "layer 1 is locked"
+        locked_layer(FRAME, "Frame").to_string(),
+        "the layer \"Frame\" is locked"
+    );
+    assert_eq!(
+        in_use(FRAME, "Frame").to_string(),
+        "the layer \"Frame\" still holds parts"
     );
 
     // A part in an unlocked layer cannot be moved into the locked one.
@@ -1007,7 +1027,7 @@ fn a_locked_layer_keeps_its_parts_as_they_are() {
             part: PartId::new(2),
             layer: FRAME
         }),
-        Err(ModelError::LayerLocked(FRAME))
+        Err(locked_layer(FRAME, "Frame"))
     );
 
     // The layer itself can still be renamed, hidden, moved and unlocked.

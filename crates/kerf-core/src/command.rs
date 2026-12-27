@@ -303,7 +303,10 @@ impl Document {
             Command::RemoveLayer(id) => {
                 let at = self.layer_place(id)?;
                 if self.parts_in(id).next().is_some() {
-                    return Err(ModelError::LayerInUse(id));
+                    return Err(ModelError::LayerInUse {
+                        layer: id,
+                        name: self.held.layers[at].name.clone(),
+                    });
                 }
                 if self.held.layers.len() == 1 {
                     return Err(ModelError::LastLayer);
@@ -437,7 +440,10 @@ impl Document {
 
     fn unlocked(&self, layer: LayerId) -> Result<(), ModelError> {
         match self.layer(layer) {
-            Some(layer) if layer.locked => Err(ModelError::LayerLocked(layer.id)),
+            Some(layer) if layer.locked => Err(ModelError::LayerLocked {
+                layer: layer.id,
+                name: layer.name.clone(),
+            }),
             _ => Ok(()),
         }
     }

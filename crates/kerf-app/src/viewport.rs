@@ -34,7 +34,7 @@ use eframe::egui;
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
-use kerf_core::{PartId, Units};
+use kerf_core::PartId;
 use kerf_render::{Camera, Ground, RenderError, Scene, SceneBuilder, SceneRenderer, Showing};
 
 use crate::action::{Action, Actions};
@@ -65,23 +65,6 @@ const WHEEL_POINTS_PER_E: f64 = 400.0;
 /// first part is put down, which lies along +X from the origin.
 const EMPTY_FROM_MM: [f64; 3] = [-150.0, -450.0, 0.0];
 const EMPTY_TO_MM: [f64; 3] = [1050.0, 750.0, 300.0];
-
-/// The ground grid for a project shown in `units`: a line every inch with
-/// every twelfth stronger, a foot, or a line every 10 mm with every tenth
-/// stronger, 100 mm. Not a length of any part: only where lines are drawn.
-#[must_use]
-pub const fn ground_for(units: Units) -> Ground {
-    match units {
-        Units::FractionalInches | Units::DecimalInches => Ground {
-            spacing_mm: 25.4,
-            major_every: 12,
-        },
-        Units::Millimetres => Ground {
-            spacing_mm: 10.0,
-            major_every: 10,
-        },
-    }
-}
 
 /// The arrow keys, each with the drag it stands for.
 const KEY_DRAGS: [(egui::Key, Drag); 4] = [
@@ -555,7 +538,7 @@ impl Viewport {
                 hovered: self.hovered,
                 ghosted: BTreeSet::new(),
             },
-            ground: ground_for(session.document().units()),
+            ground: Ground::for_units(session.document().units()),
         };
         let on_show = self
             .scene
@@ -949,24 +932,5 @@ mod tests {
                 start()
             );
         }
-    }
-
-    /// The grid has a line every inch and a strong one every foot in the
-    /// inch settings, and every 10 mm and 100 mm in millimetres.
-    #[test]
-    fn the_grid_follows_the_units() {
-        let inch = Ground {
-            spacing_mm: 25.4,
-            major_every: 12,
-        };
-        assert_eq!(ground_for(Units::FractionalInches), inch);
-        assert_eq!(ground_for(Units::DecimalInches), inch);
-        assert_eq!(
-            ground_for(Units::Millimetres),
-            Ground {
-                spacing_mm: 10.0,
-                major_every: 10
-            }
-        );
     }
 }

@@ -106,12 +106,23 @@ pub enum ModelError {
         /// The side with no size.
         side: Side,
     },
-    /// A part in a locked layer would be changed.
-    #[error("{0} is locked")]
-    LayerLocked(LayerId),
+    /// A part in a locked layer would be changed. The message names the
+    /// layer as the user knows it, by its name.
+    #[error("the layer \"{name}\" is locked")]
+    LayerLocked {
+        /// The layer.
+        layer: LayerId,
+        /// Its name.
+        name: String,
+    },
     /// A layer that still holds parts would be removed.
-    #[error("{0} still holds parts")]
-    LayerInUse(LayerId),
+    #[error("the layer \"{name}\" still holds parts")]
+    LayerInUse {
+        /// The layer.
+        layer: LayerId,
+        /// Its name.
+        name: String,
+    },
     /// A stock that parts are cut from would be removed.
     #[error("parts are still cut from the stock \"{0}\"")]
     StockInUse(StockId),

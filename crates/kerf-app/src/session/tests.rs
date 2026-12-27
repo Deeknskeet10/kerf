@@ -257,10 +257,10 @@ fn a_locked_current_layer_refuses_a_new_part_in_the_models_words() {
         .add_from_library(&StockId::new("2x4"))
         .expect_err("a locked layer takes no part");
     assert!(
-        matches!(refused, SessionError::Model(ModelError::LayerLocked(locked)) if locked == layer),
+        matches!(refused, SessionError::Model(ModelError::LayerLocked { layer: locked, .. }) if locked == layer),
         "{refused:?}"
     );
-    assert_eq!(refused.to_string(), "layer 1 is locked");
+    assert_eq!(refused.to_string(), "the layer \"Layer 1\" is locked");
     assert!(session.document().parts().is_empty());
     assert_eq!(session.revision(), before);
     assert!(session.selection().is_empty());
@@ -292,7 +292,7 @@ fn a_part_in_a_locked_layer_can_be_selected_and_cannot_be_changed() {
 
     let before = session.document().clone();
     let locked = |refused: SessionError| {
-        assert_eq!(refused.to_string(), "layer 1 is locked");
+        assert_eq!(refused.to_string(), "the layer \"Layer 1\" is locked");
     };
     locked(
         session
@@ -812,7 +812,7 @@ fn layers_are_added_named_moved_and_removed() {
             .remove_layer(second)
             .expect_err("it holds a part")
             .to_string(),
-        "layer 2 still holds parts"
+        "the layer \"Legs\" still holds parts"
     );
     // Removing the current layer leaves a current layer that exists.
     session

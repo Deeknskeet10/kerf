@@ -1199,7 +1199,11 @@ fn layers_are_added_named_locked_moved_and_removed_from_their_panel() {
     assert!(layer(&bench, 1).locked);
     bench.add("1x6");
     assert_eq!(bench.parts().len(), 1, "a locked layer takes no part");
-    let refusal = kerf_core::ModelError::LayerLocked(second.id).to_string();
+    let refusal = kerf_core::ModelError::LayerLocked {
+        layer: second.id,
+        name: second.name.clone(),
+    }
+    .to_string();
     assert_eq!(bench.status(), format!("{NOT_DONE} {refusal}"));
     bench.click(&layers::lock(&second));
     assert!(!layer(&bench, 1).locked);
@@ -1210,7 +1214,11 @@ fn layers_are_added_named_locked_moved_and_removed_from_their_panel() {
     // A layer that holds parts is not removed.
     bench.click(&layers::button(&second, "Remove"));
     assert_eq!(bench.session().document().layers().len(), 2);
-    let refusal = kerf_core::ModelError::LayerInUse(second.id).to_string();
+    let refusal = kerf_core::ModelError::LayerInUse {
+        layer: second.id,
+        name: second.name.clone(),
+    }
+    .to_string();
     assert_eq!(bench.status(), format!("{NOT_DONE} {refusal}"));
 
     // Up: the second layer is now the first.
