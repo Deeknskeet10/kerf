@@ -213,7 +213,8 @@ struct Shows {
 /// and not by its colour alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fit {
-    /// It is cut, with nothing to warn of: a ring.
+    /// It is cut, with nothing to warn of: a tick, the quietest of the
+    /// three, as this is the ordinary case.
     Fits,
     /// It is cut, with a warning: a triangle.
     Warns,
@@ -225,7 +226,10 @@ pub enum Fit {
 #[derive(Debug, Clone, PartialEq)]
 struct JointMark {
     joint: JointId,
-    /// Where it is, in millimetres in the world.
+    /// The joint's two parts.
+    parts: [PartId; 2],
+    /// Where the joint is, in millimetres in the world. The mark stands a
+    /// short way off it, on a leader.
     at_mm: [f64; 3],
     fit: Fit,
     /// What the pointer resting on it says.
@@ -242,6 +246,17 @@ pub const MARK_REACH: f32 = 12.0;
 /// current one.
 const JOINT_MARK: f32 = 8.0;
 const CURRENT_RING: f32 = 14.0;
+
+/// Where a joint's mark stands from the joint's point, in points: up and to
+/// the right, on a thin leader, so that it never covers a length handle at
+/// that point. Far enough that a handle and a mark do not touch, near
+/// enough that the leader reads as belonging to the point.
+const MARK_LEADER: egui::Vec2 = egui::vec2(16.0, -16.0);
+
+/// How much nearer than a joint's point a part may be met along the line
+/// of sight and still not count as standing in front of it, in
+/// millimetres: the point lies on the faces where the parts meet.
+const SEEN_SLACK_MM: f64 = 1.0;
 
 /// The colour of a mark of a joint that does not fit. The cross in it says
 /// so; the colour only draws the eye.
@@ -840,9 +855,11 @@ impl Viewport {
             self.hot_handle = at
                 .and_then(|at| self.handle_at(at, rect, session))
                 .map(|(_, end)| end);
+            // Only a mark a click would pick lights up: hover and click
+            // agree.
             self.hot_mark = at
                 .filter(|_| self.hot_handle.is_none())
-                .and_then(|at| self.mark_at(at, rect, false));
+                .and_then(|at| self.mark_at(at, rect));
             self.hovered = at
                 .filter(|_| self.hot_mark.is_none())
                 .and_then(|at| self.part_at(at, rect));
@@ -869,7 +886,7 @@ impl Viewport {
             // to be moved together.
             let mark = at
                 .filter(|_| !on_a_handle)
-                .and_then(|at| self.mark_at(at, rect, true));
+                .and_then(|at| self.mark_at(at, rect));
             let part = at.and_then(|at| self.part_at(at, rect));
             match (part, adding) {
                 _ if on_a_handle => {}
@@ -906,12 +923,73 @@ impl Viewport {
     /// passed through, and a hidden one is not in the scene.
     fn hit_at(&self, at: egui::Pos2, rect: egui::Rect) -> Option<kerf_render::Hit> {
         let (_, scene) = self.scene.as_ref()?;
+        scene.pick(&self.ray_at(at, rect)?)
+    }
+
+    /// The line of sight through a place in the window.
+    fn ray_at(&self, at: egui::Pos2, rect: egui::Rect) -> Option<kerf_render::Ray> {
         let at = at - rect.min;
-        let ray = self.camera.ray(
+        self.camera.ray(
             [f64::from(at.x), f64::from(at.y)],
             [f64::from(rect.width()), f64::from(rect.height())],
-        )?;
-        scene.pick(&ray)
+        )
+    }
+
+    /// Whether a joint's point is in sight, not behind another part: the
+    /// first part met along the line of sight to it is one of the joint's
+    /// own, or is no nearer than the point, or nothing is met.
+    fn in_sight(&self, mark: &JointMark, rect: egui::Rect) -> bool {
+        let Some(point) = self.seen_at(mark.at_mm, rect) else {
+            return false;
+        };
+        let (Some(ray), Some(hit)) = (self.ray_at(point, rect), self.hit_at(point, rect)) else {
+            return true;
+        };
+        if mark.parts.contains(&PartId::new(hit.id)) {
+            return true;
+        }
+        let length = ray.direction.iter().map(|d| d * d).sum::<f64>().sqrt();
+        if length == 0.0 {
+            return true;
+        }
+        let along: f64 = (0..3)
+            .map(|axis| (mark.at_mm[axis] - ray.origin_mm[axis]) * ray.direction[axis])
+            .sum::<f64>()
+            / length;
+        hit.distance_mm >= along - SEEN_SLACK_MM
+    }
+
+    /// Where each joint's mark is drawn, in points in the window, with the
+    /// joint's point its leader starts from: a short way off the point, up
+    /// and to the right. Where that would lie on a mark already placed,
+    /// such as at a leg with two rails, the leader turns to another corner
+    /// that is clear, so that two marks never sit one on the other.
+    fn mark_places(&self, rect: egui::Rect) -> Vec<(&JointMark, egui::Pos2, egui::Pos2)> {
+        let ways = [
+            MARK_LEADER,
+            egui::vec2(-MARK_LEADER.x, MARK_LEADER.y),
+            egui::vec2(MARK_LEADER.x, -MARK_LEADER.y),
+            -MARK_LEADER,
+        ];
+        // Far enough apart that their reaches do not meet.
+        let clear = 2.0 * MARK_REACH;
+        let mut placed: Vec<(&JointMark, egui::Pos2, egui::Pos2)> = Vec::new();
+        for mark in &self.marks {
+            let Some(point) = self.seen_at(mark.at_mm, rect) else {
+                continue;
+            };
+            let at = ways
+                .iter()
+                .map(|way| point + *way)
+                .find(|at| {
+                    placed
+                        .iter()
+                        .all(|(_, _, other)| other.distance(*at) >= clear)
+                })
+                .unwrap_or(point + MARK_LEADER);
+            placed.push((mark, point, at));
+        }
+        placed
     }
 
     /// The part seen at a place in the window.
@@ -987,22 +1065,27 @@ impl Viewport {
     }
 
     /// The joint whose mark is within reach of a place in the window, the
-    /// nearest if several are. With `to_pick`, only a mark a click can
-    /// pick: one whose parts can both be picked.
-    fn mark_at(&self, at: egui::Pos2, rect: egui::Rect, to_pick: bool) -> Option<JointId> {
-        self.marks
-            .iter()
-            .filter(|mark| mark.pickable || !to_pick)
-            .filter_map(|mark| Some((mark.joint, self.seen_at(mark.at_mm, rect)?.distance(at))))
+    /// nearest if several are. Only a mark a click can pick counts: one
+    /// whose parts can both be picked and whose point is in sight. The
+    /// pointer on any other passes through to the part under it, for the
+    /// hover and the click alike.
+    fn mark_at(&self, at: egui::Pos2, rect: egui::Rect) -> Option<JointId> {
+        self.mark_places(rect)
+            .into_iter()
+            .filter(|(mark, _, _)| mark.pickable)
+            .map(|(mark, _, place)| (mark, place.distance(at)))
             .filter(|(_, away)| *away <= MARK_REACH)
+            .filter(|(mark, _)| self.in_sight(mark, rect))
             .min_by(|one, other| one.1.total_cmp(&other.1))
-            .map(|(joint, _)| joint)
+            .map(|(mark, _)| mark.joint)
     }
 
-    /// Paints the mark of each joint: a ring for one that fits, a triangle
-    /// for one that fits with a warning, a square with a cross for one that
-    /// does not fit, and a ring round the current one. The words of the
-    /// one under the pointer are written beside it.
+    /// Paints the mark of each joint, a short way off its point on a thin
+    /// leader: a tick for one that fits, a triangle for one that fits with
+    /// a warning, a square with a cross for one that does not fit, and a
+    /// ring round the current one. A mark that cannot be picked, or whose
+    /// point is behind another part, is faded. The words of the one under
+    /// the pointer are written beside it.
     fn paint_marks(
         &mut self,
         ui: &egui::Ui,
@@ -1012,17 +1095,27 @@ impl Viewport {
     ) {
         let outline = egui::Stroke::new(2.0, MARK_LINE);
         let mut shown = Vec::new();
-        for mark in &self.marks {
-            let Some(at) = self.seen_at(mark.at_mm, rect) else {
-                continue;
-            };
+        let places = self.mark_places(rect);
+        for &(mark, point, at) in &places {
+            let lit = mark.pickable && self.in_sight(mark, rect);
             let faded = |colour: egui::Color32| {
-                if mark.pickable {
+                if lit {
                     colour
                 } else {
                     colour.gamma_multiply(0.45)
                 }
             };
+            // The leader, from a dot on the joint's point to the mark: dark
+            // under light, so that it shows on wood and on the floor.
+            let foot = at - (at - point).normalized() * JOINT_MARK;
+            painter.line_segment([point, foot], egui::Stroke::new(3.0, faded(MARK_LINE)));
+            painter.line_segment([point, foot], egui::Stroke::new(1.0, faded(MARK_FILL)));
+            painter.circle(
+                point,
+                2.0,
+                faded(MARK_FILL),
+                egui::Stroke::new(1.0, MARK_LINE),
+            );
             let size = if self.hot_mark == Some(mark.joint) {
                 JOINT_MARK + 2.0
             } else {
@@ -1030,8 +1123,21 @@ impl Viewport {
             };
             match mark.fit {
                 Fit::Fits => {
-                    painter.circle(at, size, faded(MARK_FILL), outline);
-                    painter.circle(at, size * 0.45, faded(MARK_LINE), egui::Stroke::NONE);
+                    // A tick, light on dark: no fill, so it is the quietest
+                    // of the three.
+                    let tick = [
+                        at + egui::vec2(-size * 0.8, 0.0),
+                        at + egui::vec2(-size * 0.2, size * 0.65),
+                        at + egui::vec2(size * 0.9, -size * 0.7),
+                    ];
+                    painter.add(egui::Shape::line(
+                        tick.to_vec(),
+                        egui::Stroke::new(5.0, faded(MARK_LINE)),
+                    ));
+                    painter.add(egui::Shape::line(
+                        tick.to_vec(),
+                        egui::Stroke::new(2.5, faded(MARK_FILL)),
+                    ));
                 }
                 Fit::Warns => {
                     let corners = vec![
@@ -1081,13 +1187,19 @@ impl Viewport {
             shown.push((mark.joint, at, mark.fit));
         }
         if self.tool.is_idle()
-            && let Some(mark) = self
-                .hot_mark
-                .and_then(|joint| self.marks.iter().find(|mark| mark.joint == joint))
-            && let Some(at) = self.seen_at(mark.at_mm, rect)
+            && let Some((mark, _, at)) = places
+                .iter()
+                .find(|(mark, _, _)| self.hot_mark == Some(mark.joint))
         {
-            plate(ui, painter, at + egui::vec2(16.0, -30.0), &mark.words, rect);
+            plate(
+                ui,
+                painter,
+                *at + egui::vec2(16.0, -14.0),
+                &mark.words,
+                rect,
+            );
         }
+        drop(places);
         #[cfg(test)]
         {
             self.marks_shown = shown
@@ -1593,6 +1705,11 @@ impl Viewport {
         &self.marks_shown
     }
 
+    /// The end whose handle the pointer is on, if it is on one.
+    pub fn hot_handle(&self) -> Option<End> {
+        self.hot_handle
+    }
+
     /// The words of the joint's mark the pointer is on, if it is on one.
     pub fn hot_mark_words(&self) -> Option<&str> {
         let joint = self.hot_mark?;
@@ -1697,6 +1814,7 @@ fn joint_marks(
         }
         marks.push(JointMark {
             joint: joint.id,
+            parts,
             at_mm: point_mm(worked.at),
             fit,
             words,

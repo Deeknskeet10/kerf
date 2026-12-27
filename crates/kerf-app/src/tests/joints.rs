@@ -609,6 +609,153 @@ fn parts_that_run_into_each_other_are_said() {
     let _ = post;
 }
 
+/// Puts a 4x4 between the eye and the joint's point, halfway along the
+/// line of sight, so that the point and the mark beside it are behind it.
+/// Returns the block. Nothing is selected afterwards.
+fn block_in_front(bench: &mut Bench, joint: JointId) -> PartId {
+    let at = bench.session().worked(joint).expect("worked").at;
+    let at_mm = [at.x, at.y, at.z].map(|length| length.nm() as f64 / 1e6);
+    let ray = bench.ray_at(bench.seen_at(at_mm));
+    let along: f64 = (0..3)
+        .map(|axis| (at_mm[axis] - ray.origin_mm[axis]) * ray.direction[axis])
+        .sum();
+    let middle: [f64; 3] =
+        std::array::from_fn(|axis| ray.origin_mm[axis] + ray.direction[axis] * along * 0.5);
+    let block = bench
+        .harness
+        .state_mut()
+        .session_mut()
+        .add_from_library(&kerf_core::StockId::new("4x4"))
+        .expect("a 4x4");
+    // Whichever way it lies, a 4x4 holds the cube three and a half inches
+    // on a side at its lowest corner: its middle is put on the line.
+    let half = 44_450_000.0;
+    for (axis, along) in [kerf_core::Axis::X, kerf_core::Axis::Y, kerf_core::Axis::Z]
+        .into_iter()
+        .zip(middle)
+    {
+        let corner = kerf_core::Length::from_nm((along * 1e6 - half).round() as i64);
+        bench
+            .harness
+            .state_mut()
+            .session_mut()
+            .set_position(block, axis, corner)
+            .expect("placed");
+    }
+    bench.press(egui::Key::Escape);
+    bench.harness.run();
+    block
+}
+
+/// A joint's mark behind a nearer part does not take the click or the
+/// hover: a click on the block where the mark falls selects the block.
+#[test]
+fn a_mark_behind_a_nearer_part_does_not_take_the_click() {
+    let (mut bench, _) = bench_on(
+        "joints-mark-behind",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    let joint = join_with(&mut bench, "Mortise and tenon");
+    let block = block_in_front(&mut bench, joint);
+    let at = marks(&bench)[0].1;
+    bench.harness.hover_at(at);
+    bench.harness.run();
+    assert_eq!(bench.app().view().hot_mark_words(), None);
+    assert_eq!(bench.app().view().hovered(), Some(block));
+    bench.click_at(at, egui::Modifiers::NONE);
+    assert_eq!(bench.selected(), [block.get()]);
+    assert_eq!(bench.session().current_joint(), None);
+    picture(&mut bench, "9-a-mark-behind-a-block");
+
+    // Taken away again, the mark takes the click.
+    bench.press(egui::Key::Delete);
+    bench.click_at(marks(&bench)[0].1, egui::Modifiers::NONE);
+    assert_eq!(bench.session().current_joint(), Some(joint));
+}
+
+/// A mark that cannot be picked, its joint's part a ghost, does not light
+/// up or show the hand: the pointer on it passes to the part under it, and
+/// the click selects what the hover lit.
+#[test]
+fn a_mark_that_cannot_be_picked_does_not_take_the_hover() {
+    let (mut bench, [rail, _]) = bench_on(
+        "joints-mark-ghost",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    join_with(&mut bench, "Mortise and tenon");
+    // The rail on a layer of its own, ghosted.
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    assert_eq!(bench.selected(), [rail.get()]);
+    let session = bench.harness.state_mut().session_mut();
+    let layer = session.add_layer().expect("a layer");
+    session.move_selected_to_layer(layer).expect("moved");
+    session
+        .set_visibility(layer, kerf_core::Visibility::Ghosted)
+        .expect("ghosted");
+    bench.press(egui::Key::Escape);
+    bench.harness.run();
+
+    let at = marks(&bench)[0].1;
+    bench.harness.hover_at(at);
+    bench.harness.run();
+    assert_eq!(bench.app().view().hot_mark_words(), None, "not lit");
+    let lit = bench.app().view().hovered();
+    bench.click_at(at, egui::Modifiers::NONE);
+    assert_eq!(bench.session().current_joint(), None);
+    assert_eq!(
+        bench.selected(),
+        lit.map(PartId::get).into_iter().collect::<Vec<_>>(),
+        "the click selects what the hover lit"
+    );
+}
+
+/// The mark of a joint that fits stands off the joint's point, so that it
+/// does not cover the length handle at the rail's joined end; and where
+/// the pointer is within reach of both, the handle wins the hover and the
+/// click.
+#[test]
+fn a_handle_wins_over_a_mark() {
+    let (mut bench, [rail, _]) = bench_on(
+        "joints-mark-handle",
+        &unjoined_case(MORTISE),
+        Registry::builtin(),
+    );
+    let joint = join_with(&mut bench, "Mortise and tenon");
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    assert_eq!(bench.selected(), [rail.get()]);
+    let mark = marks(&bench)[0].1;
+    let handle = bench
+        .app()
+        .view()
+        .handles_shown()
+        .iter()
+        .map(|(_, at)| egui::pos2(at[0], at[1]))
+        .min_by(|one, other| one.distance(mark).total_cmp(&other.distance(mark)))
+        .expect("the rail's handles");
+    assert!(
+        handle.distance(mark) > 15.0,
+        "the mark stands clear of the handle"
+    );
+    picture(&mut bench, "10-a-fitting-mark-beside-a-length-handle");
+    let between = handle + (mark - handle) * 0.5;
+    assert!(between.distance(handle) <= crate::viewport::HANDLE_REACH);
+    assert!(between.distance(mark) <= crate::viewport::MARK_REACH);
+    bench.harness.hover_at(between);
+    bench.harness.run();
+    assert!(bench.app().view().hot_handle().is_some());
+    assert_eq!(bench.app().view().hot_mark_words(), None);
+    bench.click_at(between, egui::Modifiers::NONE);
+    assert_eq!(bench.selected(), [rail.get()], "the click was the handle's");
+    assert_eq!(bench.session().current_joint(), None);
+    // On the mark itself, the joint.
+    bench.click_at(mark, egui::Modifiers::NONE);
+    assert_eq!(bench.session().current_joint(), Some(joint));
+}
+
 /// A bench whose rail is pushed an inch into its post, with the check's
 /// answer for that on show.
 fn clashing_bench(test: &str) -> (Bench, PartId) {
@@ -743,4 +890,23 @@ fn a_fault_in_the_worker_is_said() {
         "and only once, however many frames go by"
     );
     picture(&mut bench, "8-the-worker-has-stopped");
+}
+
+/// The sample workbench, with every joint's mark on its leader, its cut
+/// parts drawn, and no mark lying on another.
+#[test]
+fn the_workbench_shows_a_mark_for_each_joint() {
+    let mut bench = Bench::with_workbench("joints-workbench-marks");
+    let joints = bench.session().document().joints().len();
+    assert!(joints >= 2, "the sample is joined");
+    wait_for(&mut bench, "the cut parts", |bench| {
+        bench.app().shaper().waiting() == 0 && bench.app().view().shapes_shown().meshes.len() >= 2
+    });
+    let shown = marks(&bench);
+    assert!(!shown.is_empty());
+    assert!(
+        shown.iter().all(|(_, _, fit)| *fit == Fit::Fits),
+        "the sample's joints all fit"
+    );
+    picture(&mut bench, "11-the-workbench-with-its-marks");
 }
