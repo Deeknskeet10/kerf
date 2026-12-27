@@ -1062,7 +1062,42 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
                 vec![set(THROUGH, Value::Toggle(true)), set(PROUD, length(64))],
             ),
         ),
+        case(
+            "a rail on edge into the side of a rail on edge, level with it",
+            on_edge(kind, &rail),
+        ),
     ]
+}
+
+/// A cross rail on edge with its end on the back face of an apron on
+/// edge, both of `rail`, level with it top and bottom: the tenon stands
+/// upright and the mortise runs across the apron's grain.
+fn on_edge(kind: &MortiseAndTenon, rail: &kerf_core::Stock) -> Result<kerf_core::Document, String> {
+    let edge_up = |grain| made_up::lying(made_up::plus(Axis::Z), made_up::plus(grain));
+    let thickness = rail.thickness.starting();
+    made_up::joined(
+        kind,
+        vec![rail.clone()],
+        vec![
+            made_up::part_at(
+                1,
+                "Cross rail",
+                rail,
+                inches_64(1152),
+                edge_up(Axis::Y).ok_or("no facing")?,
+                kerf_core::Point3::new(inches_64(640), thickness, Length::ZERO),
+            ),
+            made_up::part_at(
+                2,
+                "Apron",
+                rail,
+                inches_64(1920),
+                edge_up(Axis::X).ok_or("no facing")?,
+                kerf_core::Point3::default(),
+            ),
+        ],
+        Vec::new(),
+    )
 }
 
 /// The made-up joints of this kind that must not fit.
