@@ -25,7 +25,8 @@ use crate::panels::{joint, menu, properties};
 use crate::shaper::ShaperFault;
 use crate::test_folder::TestFolder;
 use crate::test_kinds::{
-    NEVER, SIZES, TOO_MANY_PINS, made_up_registry, session_on, unjoined_case, unjoined_case_where,
+    GLUE_SETS_FAST, NEVER, SIZES, TOO_MANY_PINS, made_up_registry, session_on, unjoined_case,
+    unjoined_case_where,
 };
 use crate::viewport::Fit;
 
@@ -312,6 +313,17 @@ fn a_kind_that_is_not_built_in_gets_its_whole_panel() {
     bench.click("Made-up glue");
     assert_eq!(bench.session().undo_label(), Some("Change made-up glue"));
     assert!(!bench.says(joint::DOES_NOT_APPLY));
+    // Glued, the kind has a note for it. A note is advice and no fault: it
+    // is shown as a note, and the joint is still marked as one that fits.
+    assert!(bench.says(&format!("Note: {GLUE_SETS_FAST}")));
+    assert!(!bench.mentions("Warning:"));
+    assert_eq!(
+        marks(&bench)
+            .iter()
+            .map(|(_, _, fit)| *fit)
+            .collect::<Vec<_>>(),
+        [Fit::Fits]
+    );
     // A slope is typed as a rise in a run; one that cannot be read is said
     // beside its field and changes nothing.
     bench.enter("Made-up lean", "1 in");

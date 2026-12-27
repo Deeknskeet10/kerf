@@ -79,6 +79,10 @@ const PARAMS: &[Param] = &[
 /// four.
 pub const TOO_MANY_PINS: &str = "More than four made-up pins is a warning.";
 
+/// What the made-up kind says about its glue, which is advice and no
+/// fault.
+pub const GLUE_SETS_FAST: &str = "Made-up glue sets fast: have the clamps ready.";
+
 /// A kind that fits any two parts that meet, cuts nothing, and declares
 /// one parameter of each sort.
 pub struct Anything;
@@ -159,6 +163,13 @@ impl JointKind for Anything {
                 level: Level::Warning,
                 says: says![TOO_MANY_PINS],
                 about: "pins",
+            });
+        }
+        if values.toggle("glued") == Some(true) {
+            findings.push(Finding {
+                level: Level::Note,
+                says: says![GLUE_SETS_FAST],
+                about: "glued",
             });
         }
         if values
