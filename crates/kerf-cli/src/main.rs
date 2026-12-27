@@ -77,12 +77,16 @@ enum Command {
     /// cutting.
     ///
     /// Prints the project's units, its layers and how many parts are cut
-    /// from each stock, then one line for each warning and a last line that
-    /// counts them. There is a warning for a part that is ripped, planed,
-    /// or larger than its stock gives; for two parts that pass through each
-    /// other, which means a joint is still missing there or a part is
-    /// misplaced; and for the parts that stand at a free angle, which
-    /// cannot be tested for that.
+    /// from each stock, then one line for each note, one for each warning,
+    /// and a last line that counts the warnings. There is a warning for a
+    /// part that is ripped, planed, or larger than its stock gives, and for
+    /// two parts that pass through each other, which means a joint is still
+    /// missing there or a part is misplaced.
+    ///
+    /// A note says what was not checked: the lengths of parts cut from
+    /// stock that lists no stocked lengths, and the parts that stand at a
+    /// free angle, which cannot be tested for passing through another. A
+    /// note is not a warning.
     ///
     /// The status is 0 if the file opens, with warnings or without. A file
     /// that does not open is a failure, and the message names the line.

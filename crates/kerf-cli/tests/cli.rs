@@ -26,8 +26,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use kerf_core::{
-    Category, Colour, Dimension, Document, Grain, Length, Part, PartId, Placement, Point3, Side,
-    Sizing, Species, SpeciesId, SpeciesKind, Stock, StockId, Units,
+    Angle, Axis, Category, Colour, Dimension, Document, Grain, Length, Part, PartId, Placement,
+    Point3, Side, Sizing, Species, SpeciesId, SpeciesKind, Stock, StockId, Units,
 };
 
 /// 25 December 2026, 00:00:00 UTC, in seconds since 1970.
@@ -814,6 +814,12 @@ fn a_picture_is_never_written_over_a_project() {
 /// design in `tests/workbench.rs`: four legs of 4x4, four aprons and four
 /// stretchers of 2x4, which is 12 parts in the layer "Base", and one top of
 /// 3/4 plywood in the layer "Top". Nothing about it needs a warning.
+///
+/// One thing was not checked, and the report says so in a note: the
+/// catalogue lists no stocked lengths for a 4x4, because no source that was
+/// read gives any, so the four legs' length was held against nothing. The
+/// 2x4 and the plywood list theirs. A note is not a warning: the last line
+/// is still "no warnings".
 #[test]
 fn validate_says_what_the_workbench_holds() {
     let bench = workbench();
@@ -828,6 +834,8 @@ fn validate_says_what_the_workbench_holds() {
              stock \"4x4\": 4 parts\n\
              stock \"2x4\": 8 parts\n\
              stock \"3/4 plywood\" (plywood-3/4): 1 part\n\
+             note: no stocked lengths are listed for stock \"4x4\": the lengths of the 4 parts \
+             cut from it were not checked against what is sold\n\
              no warnings\n",
             bench.display()
         )
@@ -848,6 +856,11 @@ fn validate_says_what_the_workbench_holds() {
 /// `--strict` gives the same report and then fails. With the second plank
 /// moved clear, to X from 155 to 245, there is nothing to warn about and
 /// `--strict` passes.
+///
+/// The made-up plank lists no stocked lengths, so each report also has the
+/// note that the three planks' lengths were held against nothing. The note
+/// comes before the warnings, is not counted, and does not fail `--strict`:
+/// the last report has the note and passes.
 #[test]
 fn validate_warns_about_parts_that_pass_through_each_other_and_strict_fails_them() {
     let scratch = Scratch::new("validate-overlap");
@@ -860,7 +873,9 @@ fn validate_warns_about_parts_that_pass_through_each_other_and_strict_fails_them
         "{}: 3 parts in 1 layer\n\
          units: millimetres\n\
          layer \"Frame\": 3 parts\n\
-         stock \"plank\": 3 parts\n",
+         stock \"plank\": 3 parts\n\
+         note: no stocked lengths are listed for stock \"plank\": the lengths of the 3 parts \
+         cut from it were not checked against what is sold\n",
         file.display()
     );
     let report = format!(
@@ -929,6 +944,8 @@ fn validate_warns_about_a_part_ripped_narrower_than_its_stock() {
     assert!(
         printed.ends_with(
             "\nstock \"plank\": 1 part\n\
+             note: no stocked lengths are listed for stock \"plank\": the length of the 1 part \
+             cut from it was not checked against what is sold\n\
              warning: part 1 \"Rail\" is ripped from 90 mm to 70 mm wide\n\
              1 warning\n"
         ),
@@ -943,6 +960,56 @@ fn validate_warns_about_a_part_ripped_narrower_than_its_stock() {
         "{}",
         text(&output.stderr)
     );
+}
+
+/// A part at a free angle has no exact box, so it cannot be tested for
+/// passing through another. The report says so in a note and names the
+/// part. That is not a warning: `--strict` passes the project, where it
+/// could never pass one with such a part while the line was counted.
+///
+/// The brace stands 1,000 mm from the leg along Y and is turned 30 degrees
+/// about Z. The made-up plank lists no stocked lengths, so that note is
+/// there too, first. Two notes, no warnings, and status 0 with `--strict`
+/// and without.
+#[test]
+fn validate_notes_a_part_at_a_free_angle_and_strict_still_passes() {
+    let scratch = Scratch::new("validate-free-angle");
+    let mut document = empty_project();
+    stand(&mut document, "Leg", [0, 0, 0]);
+    let brace = stand(&mut document, "Brace", [0, 1000, 0]);
+    let mut placement = document.part(brace).unwrap().placement.clone();
+    placement.orientation = placement
+        .orientation
+        .turned(Axis::Z, Angle::from_degrees(30));
+    document
+        .apply(kerf_core::Command::SetPlacement {
+            part: brace,
+            placement,
+        })
+        .unwrap();
+    let file = saved(&scratch, "brace.kerf", &document);
+    let report = format!(
+        "{}: 2 parts in 1 layer\n\
+         units: millimetres\n\
+         layer \"Frame\": 2 parts\n\
+         stock \"plank\": 2 parts\n\
+         note: no stocked lengths are listed for stock \"plank\": the lengths of the 2 parts \
+         cut from it were not checked against what is sold\n\
+         note: 1 part stands at a free angle, and this check cannot say whether it passes \
+         through anything: part 2 \"Brace\"\n\
+         no warnings\n",
+        file.display()
+    );
+
+    for arguments in [
+        vec![word("validate"), word(&file)],
+        vec![word("validate"), word("--strict"), word(&file)],
+    ] {
+        let output = kerf_cli(&arguments);
+        assert_eq!(text(&output.stderr), "");
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(text(&output.stdout), report);
+    }
 }
 
 /// A file that does not open is a failure with or without `--strict`, and

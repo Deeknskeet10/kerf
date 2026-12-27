@@ -6,12 +6,13 @@
 //!
 //! The report is lines of plain words, each whole by itself so that it can
 //! be searched for: the project, its units, each layer, each kind of stock,
-//! then one line for each warning and a last line that counts them.
+//! then one line for each note, one for each warning, and a last line that
+//! counts the warnings.
 //!
 //! A warning is something the user should know before wood is cut. It is
 //! not always a fault: a part ripped narrower than its stock is a real step
 //! in the shop, and the user is told so that it is not a surprise there.
-//! There are three kinds:
+//! There are two kinds:
 //!
 //! - What `kerf_core::size_notes` says about a part: ripped, planed, larger
 //!   than its stock gives, longer than the stock is sold. The words are
@@ -21,9 +22,21 @@
 //!   still to be cut there or a part stands in the wrong place. The test is
 //!   `kerf_geom::overlaps`, on whole nanometres: parts that only touch are
 //!   not warned about, and parts one nanometre into each other are.
+//!
+//! A note is something this check did not look at, said so that a report
+//! with no warnings is not read as more than it is. A note is not counted
+//! as a warning and `--strict` does not fail for one: nothing is known to
+//! be wrong, only not known to be right. There are two kinds:
+//!
+//! - Stock with no stocked lengths listed. A part is only called "longer
+//!   than the longest length listed" where its stock lists lengths, and the
+//!   catalogue lists none where no source gives them (a 4x4, a hardwood
+//!   board). So for each such stock that a part is cut from, once, the
+//!   report says that the lengths of its parts were not held against what
+//!   is sold.
 //! - Parts at a free angle. Such a part has no exact box
-//!   (`docs/adr/0009-placement.md`), so it cannot be tested this way, and
-//!   the report says how many were left out and which.
+//!   (`docs/adr/0009-placement.md`), so it cannot be tested for passing
+//!   through another, and the report says how many were left out and which.
 //!
 //! Layers do not come into it: a part in a hidden layer is cut from wood
 //! like any other.
@@ -31,14 +44,15 @@
 use std::path::Path;
 
 use kerf_core::units::show;
-use kerf_core::{Axis, Document, Length, Part, Units, Visibility, size_notes};
+use kerf_core::{Axis, Document, Length, Part, Stock, Units, Visibility, size_notes};
 use kerf_geom::{Extent, extent, overlaps};
 
 use crate::Done;
 use crate::error::CliError;
 
 /// Opens the project file `project` and reports on it. With `strict`, a
-/// project with any warning is a failure, after the report is given.
+/// project with any warning is a failure, after the report is given. A
+/// note is not a warning and fails nothing.
 ///
 /// # Errors
 ///
@@ -63,6 +77,10 @@ pub struct Report {
     /// What the project holds: a line for the project, one for its units,
     /// one for each layer and one for each kind of stock.
     pub holds: Vec<String>,
+    /// What this check did not look at, a line each, without the word
+    /// "note" in front. A note is not a warning: it is not counted as one,
+    /// and `--strict` does not fail for it.
+    pub notes: Vec<String>,
     /// What the user should look at before cutting, a line each, without
     /// the word "warning" in front.
     pub warnings: Vec<String>,
@@ -104,31 +122,27 @@ impl Report {
             ));
         }
         for stock in document.all_stock() {
-            // The key is what a part names its stock by in the file. It is
-            // said only where the name does not already say it.
-            let key = if stock.id.as_str() == stock.name {
-                String::new()
-            } else {
-                format!(" ({})", stock.id)
-            };
-            let cut_from_it = parts.iter().filter(|part| part.stock == stock.id).count();
             holds.push(format!(
-                "stock {:?}{key}: {}",
-                stock.name,
-                count(cut_from_it, "part")
+                "{}: {}",
+                stock_label(stock),
+                count(cut_from(document, stock), "part")
             ));
         }
+        let (notes, warnings) = findings(document);
         Self {
             holds,
-            warnings: warnings(document),
+            notes,
+            warnings,
         }
     }
 
-    /// The report as lines of text: what the project holds, each warning
-    /// with `warning: ` before it, and a last line that counts them.
+    /// The report as lines of text: what the project holds, each note with
+    /// `note: ` before it, each warning with `warning: ` before it, and a
+    /// last line that counts the warnings. The notes are not counted.
     #[must_use]
     pub fn text(&self) -> String {
         let mut lines = self.holds.clone();
+        lines.extend(self.notes.iter().map(|note| format!("note: {note}")));
         lines.extend(
             self.warnings
                 .iter()
@@ -163,11 +177,56 @@ fn label(part: &Part) -> String {
     format!("{} {:?}", part.id, part.name)
 }
 
-/// Every warning about `document`: the size notes part by part, then the
-/// pairs that pass through each other, then the parts that were not tested.
-fn warnings(document: &Document) -> Vec<String> {
+/// A stock as the report names it: by its name in quotation marks, and its
+/// key where the name does not already say it. The key is what a part names
+/// its stock by in the file.
+fn stock_label(stock: &Stock) -> String {
+    let key = if stock.id.as_str() == stock.name {
+        String::new()
+    } else {
+        format!(" ({})", stock.id)
+    };
+    format!("stock {:?}{key}", stock.name)
+}
+
+/// How many parts of `document` are cut from `stock`.
+fn cut_from(document: &Document, stock: &Stock) -> usize {
+    document
+        .parts()
+        .iter()
+        .filter(|part| part.stock == stock.id)
+        .count()
+}
+
+/// The notes and the warnings about `document`, in that order.
+///
+/// The notes: each stock that parts are cut from and that lists no lengths,
+/// in the project's order, then the parts that were not tested for passing
+/// through another. The warnings: the size notes part by part, then the
+/// pairs that pass through each other.
+fn findings(document: &Document) -> (Vec<String>, Vec<String>) {
     let units = document.units();
+    let mut notes = Vec::new();
     let mut warnings = Vec::new();
+
+    // `size_notes` can only call a part too long where its stock says how
+    // long it is sold. Where it does not, nothing was held against anything
+    // and the report must not read as if it had been.
+    for stock in document.all_stock() {
+        let parts = cut_from(document, stock);
+        if stock.lengths.is_empty() && parts > 0 {
+            let not_checked = if parts == 1 {
+                "the length of the 1 part cut from it was".to_owned()
+            } else {
+                format!("the lengths of the {parts} parts cut from it were")
+            };
+            notes.push(format!(
+                "no stocked lengths are listed for {}: {not_checked} not checked against what is \
+                 sold",
+                stock_label(stock)
+            ));
+        }
+    }
 
     // A square part with its exact box, and the parts that have none.
     let mut boxes: Vec<(&Part, Extent)> = Vec::new();
@@ -215,14 +274,17 @@ fn warnings(document: &Document) -> Vec<String> {
             ("stand", "they pass")
         };
         let named: Vec<String> = not_tested.iter().map(|part| label(part)).collect();
-        warnings.push(format!(
+        // A note and not a warning: nothing is known to be wrong with such
+        // a part, and a project that has one must be able to pass
+        // `--strict`.
+        notes.push(format!(
             "{} {stand} at a free angle, and this check cannot say whether {they_pass} through \
              anything: {}",
             count(not_tested.len(), "part"),
             named.join(", ")
         ));
     }
-    warnings
+    (notes, warnings)
 }
 
 /// The size of the space two boxes share, along the world's X, Y and Z.
@@ -567,8 +629,12 @@ mod tests {
     /// A part at a free angle has no exact box. It is not tested, even
     /// where it plainly stands inside another part, and the report says so
     /// and names it.
+    ///
+    /// That is a note and not a warning. Nothing is known to be wrong with
+    /// the part, so it is not counted, the last line still says "no
+    /// warnings", and a project with such a part can pass `--strict`.
     #[test]
-    fn parts_at_a_free_angle_are_counted_and_not_tested() {
+    fn parts_at_a_free_angle_are_noted_and_are_not_warnings() {
         let mut document = empty(Units::Millimetres);
         place(&mut document, "Leg", &plank(), [0, 0, 0]);
         let brace = place(&mut document, "Brace", &plank(), [0, 0, 0]);
@@ -582,23 +648,149 @@ mod tests {
                 .unwrap();
         };
         turn(&mut document, brace);
+        let one = report(&document);
         assert_eq!(
-            report(&document).warnings,
+            one.notes,
             [
                 "1 part stands at a free angle, and this check cannot say whether it passes \
                  through anything: part 2 \"Brace\""
             ]
         );
+        assert!(one.warnings.is_empty(), "{:?}", one.warnings);
+        assert_eq!(
+            one.text(),
+            "bench.kerf: 2 parts in 1 layer\n\
+             units: millimetres\n\
+             layer \"Frame\": 2 parts\n\
+             stock \"plank\": 2 parts\n\
+             note: 1 part stands at a free angle, and this check cannot say whether it passes \
+             through anything: part 2 \"Brace\"\n\
+             no warnings"
+        );
 
         let other = place(&mut document, "Strut", &plank(), [0, 1000, 0]);
         turn(&mut document, other);
+        let two = report(&document);
         assert_eq!(
-            report(&document).warnings,
+            two.notes,
             [
                 "2 parts stand at a free angle, and this check cannot say whether they pass \
                  through anything: part 2 \"Brace\", part 3 \"Strut\""
             ]
         );
+        assert!(two.warnings.is_empty(), "{:?}", two.warnings);
+    }
+
+    /// A made-up post that no yard's lengths are listed for: 90 mm square.
+    fn post() -> Stock {
+        Stock {
+            id: StockId::new("post"),
+            name: "post".to_owned(),
+            width: Dimension::Fixed(mm(90)),
+            thickness: Dimension::Fixed(mm(90)),
+            lengths: Vec::new(),
+            ..plank()
+        }
+    }
+
+    /// A part is called too long only where its stock says how long it is
+    /// sold. Where the stock lists no lengths, nothing was held against
+    /// anything, and the report says so: once for each such stock that a
+    /// part is cut from, with how many parts that is.
+    ///
+    /// - Two posts, one 600 mm long and one 6,000 mm. No post is 6 m long in
+    ///   any yard, but the made-up post lists no lengths, so there is no
+    ///   warning about it. There is one note for the two parts.
+    /// - One offcut, of a stock whose key is not its name. One note, in the
+    ///   singular, with the key.
+    /// - A plank 3,200 mm long, where planks are sold up to 3,000 mm: the
+    ///   warning there always was, and no note, because the plank lists its
+    ///   lengths.
+    /// - A third kind of stock with no lengths and no part cut from it: no
+    ///   note, because no part's length went unchecked.
+    ///
+    /// The parts stand 1,000 mm apart along Y, so none passes through
+    /// another. The notes come before the warnings, in the project's order
+    /// of stock, and the last line counts the one warning and no note.
+    #[test]
+    fn stock_with_no_listed_lengths_is_noted_once_for_each_stock_in_use() {
+        let mut document = empty(Units::Millimetres);
+        place(&mut document, "Post", &post(), [0, 0, 0]);
+        let tall = place(&mut document, "Tall post", &post(), [0, 1000, 0]);
+        let offcuts = Stock {
+            id: StockId::new("offcuts"),
+            name: "Offcut bin".to_owned(),
+            lengths: Vec::new(),
+            ..plank()
+        };
+        place(&mut document, "Cleat", &offcuts, [0, 2000, 0]);
+        let beam = place(&mut document, "Beam", &plank(), [0, 3000, 0]);
+        for command in [
+            Command::SetLength {
+                part: tall,
+                length: mm(6000),
+            },
+            Command::SetLength {
+                part: beam,
+                length: mm(3200),
+            },
+            Command::AddStock {
+                stock: Stock {
+                    id: StockId::new("unused"),
+                    name: "unused".to_owned(),
+                    lengths: Vec::new(),
+                    ..plank()
+                },
+                at: 3,
+            },
+        ] {
+            document.apply(command).unwrap();
+        }
+
+        let report = report(&document);
+        assert_eq!(
+            report.notes,
+            [
+                "no stocked lengths are listed for stock \"post\": the lengths of the 2 parts cut \
+                 from it were not checked against what is sold",
+                "no stocked lengths are listed for stock \"Offcut bin\" (offcuts): the length of \
+                 the 1 part cut from it was not checked against what is sold",
+            ]
+        );
+        assert_eq!(
+            report.warnings,
+            ["part 4 \"Beam\" is longer than the longest length listed: 3200 mm against 3000 mm"]
+        );
+        assert_eq!(
+            report.text(),
+            "bench.kerf: 4 parts in 1 layer\n\
+             units: millimetres\n\
+             layer \"Frame\": 4 parts\n\
+             stock \"post\": 2 parts\n\
+             stock \"Offcut bin\" (offcuts): 1 part\n\
+             stock \"plank\": 1 part\n\
+             stock \"unused\": no parts\n\
+             note: no stocked lengths are listed for stock \"post\": the lengths of the 2 parts \
+             cut from it were not checked against what is sold\n\
+             note: no stocked lengths are listed for stock \"Offcut bin\" (offcuts): the length \
+             of the 1 part cut from it was not checked against what is sold\n\
+             warning: part 4 \"Beam\" is longer than the longest length listed: 3200 mm against \
+             3000 mm\n\
+             1 warning"
+        );
+    }
+
+    /// A project where every stock in use lists its lengths has no such
+    /// note, and neither has one with no parts.
+    #[test]
+    fn stock_that_lists_its_lengths_has_no_note() {
+        let mut document = empty(Units::Millimetres);
+        assert!(report(&document).notes.is_empty());
+        place(&mut document, "Leg", &plank(), [0, 0, 0]);
+        place(&mut document, "Panel", &sheet(), [0, 1000, 0]);
+        let report = report(&document);
+        assert!(report.notes.is_empty(), "{:?}", report.notes);
+        assert!(!report.text().contains("note: "));
     }
 
     /// A part in a hidden layer is still a part: it is counted and tested.

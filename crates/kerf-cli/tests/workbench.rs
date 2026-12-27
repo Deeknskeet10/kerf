@@ -885,6 +885,11 @@ fn the_saved_sample_is_the_bench_built_here() {
 
 /// `validate` finds nothing to warn about in the saved file, so `--strict`
 /// passes it.
+///
+/// It does say, once, what it could not check: the catalogue lists no
+/// stocked lengths for a 4x4, so the four legs' length was held against
+/// nothing. The 2x4 and the plywood list theirs and have no such line. That
+/// is a note, not a warning, and the last line is still "no warnings".
 #[test]
 fn validate_finds_nothing_to_warn_about_in_the_sample() {
     let output = kerf_cli(&["validate".as_ref(), "--strict".as_ref(), sample().as_ref()]);
@@ -893,6 +898,22 @@ fn validate_finds_nothing_to_warn_about_in_the_sample() {
     assert_eq!(complained, "");
     assert!(!printed.contains("warning: "), "{printed}");
     assert_eq!(printed.lines().last(), Some("no warnings"), "{printed}");
+
+    let wood = wood();
+    assert!(wood.post.lengths.is_empty());
+    assert!(!wood.board.lengths.is_empty() && !wood.sheet.lengths.is_empty());
+    let notes: Vec<&str> = printed
+        .lines()
+        .filter(|line| line.starts_with("note: "))
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            "note: no stocked lengths are listed for stock \"4x4\": the lengths of the 4 parts \
+             cut from it were not checked against what is sold"
+        ],
+        "{printed}"
+    );
 }
 
 /// `shot` draws the saved file with all 13 parts in the picture.
