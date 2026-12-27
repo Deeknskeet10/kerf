@@ -32,10 +32,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use kerf_core::{
-    Angle, Axis, Category, Colour, Command, Contents, Dimension, Direction, Document, Editor,
-    Grain, Layer, LayerId, Length, MAX_REACH, MAX_SIZE, Orientation, Part, PartId, Placement,
-    Point3, Side, Sizing, Species, SpeciesId, SpeciesKind, Square, Stock, StockId, Turn, Units,
-    Visibility,
+    Angle, Arrangement, Axis, Category, Colour, Command, Contents, Dimension, Direction, Document,
+    Editor, Face, Grain, Joint, JointId, Layer, LayerId, Length, MAX_REACH, MAX_SIZE, Meeting,
+    Member, Orientation, Part, PartId, Placement, Point3, Setting, Side, Sizing, Species,
+    SpeciesId, SpeciesKind, Square, Stock, StockId, Turn, Units, Value, Visibility,
 };
 use kerf_io::{EXTENSION, FORMAT, MIME_TYPE, from_text, load, save, to_text};
 
@@ -1053,7 +1053,7 @@ impl Dice {
         name
     }
 
-    /// A number for a part or a layer that `taken` does not hold yet: small,
+    /// A number for a part, a layer or a joint that `taken` does not hold yet: small,
     /// anything, or at the very top of what 64 bits hold.
     fn number(&mut self, taken: &mut Vec<u64>) -> u64 {
         loop {
@@ -1105,6 +1105,113 @@ impl Dice {
             })
             .collect();
         Orientation::new(square, turns)
+    }
+
+    /// A count: small, anything, or at the very top of what 32 bits hold.
+    fn count(&mut self) -> u32 {
+        match self.below(3) {
+            0 => u32::try_from(self.below(10)).unwrap(),
+            1 => u32::try_from(self.roll() % (1 << 32)).unwrap(),
+            _ => u32::MAX - u32::try_from(self.below(3)).unwrap(),
+        }
+    }
+
+    /// What a joint sets a parameter to: one of the five kinds of value. A
+    /// length is nothing, or a size on either side of nothing. A slope
+    /// rises and runs by at least 1, as a document asks.
+    fn value(&mut self) -> Value {
+        match self.below(5) {
+            0 => {
+                let size = self.size().nm();
+                Value::Length(Length::from_nm(match self.below(3) {
+                    0 => 0,
+                    1 => -size,
+                    _ => size,
+                }))
+            }
+            1 => Value::Count(self.count()),
+            2 => Value::Toggle(self.flip()),
+            3 => Value::Choice(self.name()),
+            _ => Value::Slope {
+                rise: self.count().max(1),
+                run: self.count().max(1),
+            },
+        }
+    }
+
+    /// A way for `one` and `other` to meet, with faces of the sort it
+    /// needs: a part is met on a side, a corner is at an end of the part
+    /// that receives, a crossing and parts side by side are side to side,
+    /// and a splice is end to end.
+    fn meeting(&mut self, one: PartId, other: PartId) -> Meeting {
+        let ends: Vec<Face> = Face::ALL.into_iter().filter(|face| face.is_end()).collect();
+        let sides: Vec<Face> = Face::ALL
+            .into_iter()
+            .filter(|face| !face.is_end())
+            .collect();
+        match self.pick(&Arrangement::ALL) {
+            Arrangement::Butt => Meeting::Butt {
+                meets: Member::new(one, self.pick(&Face::ALL)),
+                receives: Member::new(other, self.pick(&sides)),
+            },
+            Arrangement::Corner => Meeting::Corner {
+                meets: Member::new(one, self.pick(&Face::ALL)),
+                receives: Member::new(other, self.pick(&sides)),
+                end: self.pick(&ends),
+            },
+            Arrangement::Cross => Meeting::Cross {
+                one: Member::new(one, self.pick(&sides)),
+                other: Member::new(other, self.pick(&sides)),
+            },
+            Arrangement::Splice => Meeting::Splice {
+                one: Member::new(one, self.pick(&ends)),
+                other: Member::new(other, self.pick(&ends)),
+            },
+            Arrangement::EdgeToEdge => Meeting::EdgeToEdge {
+                one: Member::new(one, self.pick(&sides)),
+                other: Member::new(other, self.pick(&sides)),
+            },
+        }
+    }
+
+    /// Up to three joints between `parts`, no two between the same two
+    /// parts, as a document asks. A joint's kind and the keys of what it
+    /// sets are names made by chance: no Kerf knows them, and the file
+    /// keeps them all the same.
+    fn joints(&mut self, parts: &[PartId]) -> Vec<Joint> {
+        let mut joints: Vec<Joint> = Vec::new();
+        let mut numbers = Vec::new();
+        if parts.len() < 2 {
+            return joints;
+        }
+        for _ in 0..self.below(4) {
+            let first = self.below(parts.len());
+            let second = (first + 1 + self.below(parts.len() - 1)) % parts.len();
+            let (one, other) = (parts[first], parts[second]);
+            let joined_already = joints.iter().any(|joint| {
+                let pair = joint.meeting.parts();
+                pair == [one, other] || pair == [other, one]
+            });
+            if joined_already {
+                continue;
+            }
+            let mut settings: Vec<Setting> = Vec::new();
+            for _ in 0..self.below(6) {
+                let key = self.name();
+                // A joint sets a parameter once.
+                if settings.iter().all(|earlier| earlier.key != key) {
+                    settings.push(Setting::new(key, self.value()));
+                }
+            }
+            joints.push(Joint {
+                id: JointId::new(self.number(&mut numbers)),
+                kind: self.name(),
+                rules: self.count(),
+                meeting: self.meeting(one, other),
+                settings,
+            });
+        }
+        joints
     }
 
     /// A document with up to three of each thing, every value made by
@@ -1216,14 +1323,20 @@ impl Dice {
             })
             .collect();
 
+        let units = self.pick(&Units::ALL);
+        let default_species = self.pick(&species_keys);
+        // The joints are made last, so that everything else in the document
+        // of a seed is what it was before a document held joints.
+        let joints = self.joints(&part_ids);
+
         Document::new(Contents {
-            units: self.pick(&Units::ALL),
-            default_species: self.pick(&species_keys),
+            units,
+            default_species,
             stock,
             species,
             layers,
             parts,
-            joints: Vec::new(),
+            joints,
         })
         .expect("the document made by chance is in order")
     }
@@ -1286,6 +1399,93 @@ fn documents_made_by_chance_are_saved_and_opened_as_themselves() {
         taken_as_it_comes > 50,
         "{taken_as_it_comes} parts that take a range as it comes"
     );
+}
+
+/// The same five hundred documents, for their joints: each joint that is
+/// written is read back, with its two members, and what it sets in the
+/// order it was set.
+///
+/// How many joints the dice should make, by hand, so that the counts below
+/// are not taken from a run. One document in four has no stock and so no
+/// parts. The rest have 0 to 5 parts, and four of those six counts are two
+/// or more: 500 x 3/4 x 4/6 = 250 documents can hold a joint. Each tries 0
+/// to 3, so 1.5 on average, 375 tries in all, and some fall on two parts
+/// that are joined already: of two parts there is one pair, of three there
+/// are three. Rather more than 250 joints are left. A joint sets 0 to 5
+/// values, 2.5 on average, so there are some 600 settings, a fifth of them
+/// of each kind of value, and a fifth of the joints are of each way of
+/// meeting. The counts asked for below are well under those.
+#[test]
+fn joints_made_by_chance_are_saved_and_opened_as_they_were() {
+    let (mut joints, mut settings, mut large_numbers) = (0, 0, 0);
+    let (mut below_zero, mut bare_keys, mut quoted_keys) = (0, 0, 0);
+    let mut meetings = [0; 5];
+    let mut values = [0; 5];
+    for seed in 0..500 {
+        let document = Dice(seed).document();
+        let text = to_text(&document);
+        let opened = match from_text(&text) {
+            Ok(opened) => opened,
+            Err(error) => panic!("seed {seed}: {error}\n{text}"),
+        };
+        assert_eq!(opened.joints(), document.joints(), "seed {seed}:\n{text}");
+        // One `[[joint]]` line for each joint, and no joint lost or made.
+        assert_eq!(
+            text.lines().filter(|line| *line == "[[joint]]").count(),
+            document.joints().len(),
+            "seed {seed}:\n{text}"
+        );
+
+        for joint in document.joints() {
+            joints += 1;
+            large_numbers += usize::from(i64::try_from(joint.id.get()).is_err());
+            let arrangement = joint.meeting.arrangement();
+            meetings[Arrangement::ALL
+                .iter()
+                .position(|one| *one == arrangement)
+                .unwrap()] += 1;
+            for setting in &joint.settings {
+                settings += 1;
+                let bare = setting
+                    .key
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+                if bare {
+                    bare_keys += 1;
+                } else {
+                    quoted_keys += 1;
+                }
+                values[match setting.value {
+                    Value::Length(length) => {
+                        below_zero += usize::from(length.nm() < 0);
+                        0
+                    }
+                    Value::Count(_) => 1,
+                    Value::Toggle(_) => 2,
+                    Value::Choice(_) => 3,
+                    Value::Slope { .. } => 4,
+                }] += 1;
+            }
+        }
+    }
+    // The dice did reach the cases this test is for.
+    assert!(joints > 200, "{joints} joints");
+    assert!(settings > 400, "{settings} settings");
+    assert!(
+        meetings.iter().all(|count| *count > 25),
+        "joints by their way of meeting: {meetings:?}"
+    );
+    assert!(
+        values.iter().all(|count| *count > 80),
+        "settings by their kind of value: {values:?}"
+    );
+    assert!(below_zero > 15, "{below_zero} lengths below zero");
+    assert!(
+        large_numbers > 40,
+        "{large_numbers} joints with a number past 63 bits"
+    );
+    assert!(bare_keys > 3, "{bare_keys} keys that stand bare");
+    assert!(quoted_keys > 300, "{quoted_keys} keys in double quotes");
 }
 
 /// A part's number may be anything 64 bits hold. 18,446,744,073,709,551,615
