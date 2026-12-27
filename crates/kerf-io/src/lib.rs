@@ -82,7 +82,7 @@ mod write;
 mod test_folder;
 
 pub use autosave::{AUTOSAVE_INTERVAL, Autosave, Recovered};
-pub use error::{Fault, Place, ProjectError};
+pub use error::{Fault, JointRule, Place, ProjectError};
 pub use files::{Beside, load, save, write_beside, write_in_one_step};
 pub use read::from_text;
 pub use write::to_text;

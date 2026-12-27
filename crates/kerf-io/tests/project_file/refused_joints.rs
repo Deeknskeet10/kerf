@@ -18,6 +18,8 @@
 //!   and settings in one of the five forms.
 //! - The document, for the rest, in its own words: parts that are not
 //!   there, a face that does not suit the meeting, a slope with no run.
+//!   This crate adds the line of the joint, and of the setting where the
+//!   fault is in one.
 //!
 //! Nobody refuses a kind of joint. A kind this Kerf does not know is kept.
 
@@ -25,10 +27,10 @@ use kerf_core::{
     Arrangement, Face, JointFault, JointId, Meeting, ModelError, ParseLengthError, PartId,
     TextFault,
 };
-use kerf_io::{Fault, from_text};
+use kerf_io::{Fault, JointRule, Place, from_text};
 
 use super::joints::{joined_document, joined_text, joined_with};
-use super::refused::{fault, in_a, message, rule_broken, toml_fault};
+use super::refused::{fault, in_a, message, toml_fault};
 
 /// What a message says belongs where a joint sets a value.
 const SETTING: &str = "a length in double quotes such as \"2 1/2 in\", a whole number, true or \
@@ -346,7 +348,7 @@ fn a_face_kerf_does_not_know_is_refused_with_the_words_it_takes() {
     // it as the end of a corner
     // (`a_joint_that_breaks_a_rule_of_the_document_is_refused_with_that_rule`).
     assert_eq!(
-        rule_broken(&joined_with("end = \"top\"\n", "end = \"left\"\n")),
+        joint_rule(&joined_with("end = \"top\"\n", "end = \"left\"\n")).rule,
         ModelError::BadJoint {
             joint: JointId::new(1),
             fault: JointFault::WrongFace,
@@ -818,7 +820,7 @@ fn very_long_numbers_in_a_joint_are_refused_and_do_not_panic() {
                 JointId::new(9_223_372_036_854_775_808)
             );
             assert_eq!(
-                rule_broken(&as_part),
+                joint_rule(&as_part).rule,
                 ModelError::NoSuchPart(PartId::new(9_223_372_036_854_775_808))
             );
         } else {
@@ -957,28 +959,57 @@ fn bad_joint(number: u64, fault: JointFault) -> ModelError {
     }
 }
 
+/// The rule of the document that a joint in `text` breaks, with the joint's
+/// line and number and, where the fault is in what it sets, the setting's
+/// place.
+pub(super) fn joint_rule(text: &str) -> JointRule {
+    match fault(text) {
+        Fault::JointRule(rule) => *rule,
+        other => panic!("expected a joint to break a rule of the document, and got {other:?}"),
+    }
+}
+
+/// A joint's rule, as the test expects it to be refused.
+fn broken(line: usize, joint: u64, setting: Option<Place>, rule: ModelError) -> JointRule {
+    JointRule {
+        line,
+        joint: JointId::new(joint),
+        setting,
+        rule,
+    }
+}
+
 /// A joint whose every value reads may still break a rule of the document.
-/// It is refused by `Document::new`, in the document's own words, as a part
-/// is.
+/// It is refused by `Document::new`, in the document's own words, and the
+/// message says which joint it is and on which line it starts: the
+/// document's words name the joint by its number or not at all, and the
+/// number alone does not say where in the file to look.
+///
+/// Joint 1 starts on line 61, joint 2 on line 77 and joint 7 on line 85.
 #[test]
-fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_that_rule() {
+fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
     // A part the file does not hold.
     let no_part = joined_with("parts = [2, 1]\n", "parts = [2, 9]\n");
     assert_eq!(
-        rule_broken(&no_part),
-        ModelError::NoSuchPart(PartId::new(9))
+        joint_rule(&no_part),
+        broken(77, 2, None, ModelError::NoSuchPart(PartId::new(9)))
     );
     assert_eq!(
         message(&no_part),
-        "cannot open the project: part 9 is not in the project"
+        "cannot open the project: line 77: in this [[joint]], joint 2: part 9 is not in the \
+         project"
     );
 
     // One part, twice.
     let one_part = joined_with("parts = [2, 1]\n", "parts = [2, 2]\n");
-    assert_eq!(rule_broken(&one_part), bad_joint(2, JointFault::OnePart));
+    assert_eq!(
+        joint_rule(&one_part),
+        broken(77, 2, None, bad_joint(2, JointFault::OnePart))
+    );
     assert_eq!(
         message(&one_part),
-        "cannot open the project: joint 2 is not in order: a joint needs two different parts"
+        "cannot open the project: line 77: in this [[joint]], joint 2: joint 2 is not in order: \
+         a joint needs two different parts"
     );
 
     // A share of a crossing is cut from a side, and `top` is an end.
@@ -987,80 +1018,100 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_that_rule() {
         "faces = [\"front\", \"top\"]\n",
     );
     assert_eq!(
-        rule_broken(&wrong_face),
-        bad_joint(2, JointFault::WrongFace)
+        joint_rule(&wrong_face),
+        broken(77, 2, None, bad_joint(2, JointFault::WrongFace))
     );
     assert_eq!(
         message(&wrong_face),
-        "cannot open the project: joint 2 is not in order: a face it names does not suit the \
-         way it says the parts meet"
+        "cannot open the project: line 77: in this [[joint]], joint 2: joint 2 is not in order: \
+         a face it names does not suit the way it says the parts meet"
     );
     // The end of a corner is an end, and `left` is a side.
     assert_eq!(
-        rule_broken(&joined_with("end = \"top\"\n", "end = \"left\"\n")),
-        bad_joint(1, JointFault::WrongFace)
+        joint_rule(&joined_with("end = \"top\"\n", "end = \"left\"\n")),
+        broken(61, 1, None, bad_joint(1, JointFault::WrongFace))
     );
     // A splice is between two ends, and joint 2 names two sides.
     assert_eq!(
-        rule_broken(&joined_with(
+        joint_rule(&joined_with(
             "meeting = \"cross\"\n",
             "meeting = \"splice\"\n"
         )),
-        bad_joint(2, JointFault::WrongFace)
+        broken(77, 2, None, bad_joint(2, JointFault::WrongFace))
     );
 
     // Joint 7 between the Leg and the Rail, which joint 2 joins already.
+    // It is the later of the two that is refused.
     let twice = joined_with("parts = [2, 5]\n", "parts = [1, 2]\n");
     assert_eq!(
-        rule_broken(&twice),
-        ModelError::AlreadyJoined {
-            one: PartId::new(1),
-            other: PartId::new(2),
-            by: JointId::new(2),
-        }
+        joint_rule(&twice),
+        broken(
+            85,
+            7,
+            None,
+            ModelError::AlreadyJoined {
+                one: PartId::new(1),
+                other: PartId::new(2),
+                by: JointId::new(2),
+            }
+        )
     );
     assert_eq!(
         message(&twice),
-        "cannot open the project: part 1 and part 2 are already joined, by joint 2"
+        "cannot open the project: line 85: in this [[joint]], joint 7: part 1 and part 2 are \
+         already joined, by joint 2"
     );
 
-    // Two joints with one number.
+    // Two joints with one number: the second of them, on line 85, is the
+    // one refused.
     let same_number = joined_with("id = 7\n", "id = 1\n");
     assert_eq!(
-        rule_broken(&same_number),
-        ModelError::DuplicateJoint(JointId::new(1))
+        joint_rule(&same_number),
+        broken(85, 1, None, ModelError::DuplicateJoint(JointId::new(1)))
     );
     assert_eq!(
         message(&same_number),
-        "cannot open the project: joint 1 is already in the project"
+        "cannot open the project: line 85: in this [[joint]], joint 1: joint 1 is already in the \
+         project"
     );
 
-    // A slope with no run.
+    // A slope with no run, on line 75: the setting is named, with its line.
     let flat = joined_with(
         "slope = { rise = 1, run = 6 }\n",
         "slope = { rise = 1, run = 0 }\n",
     );
     assert_eq!(
-        rule_broken(&flat),
-        bad_joint(1, JointFault::NoSlope("slope".to_owned()))
+        joint_rule(&flat),
+        broken(
+            61,
+            1,
+            Some(in_a("joint", 75, "set.slope")),
+            bad_joint(1, JointFault::NoSlope("slope".to_owned()))
+        )
     );
     assert_eq!(
         message(&flat),
-        "cannot open the project: joint 1 is not in order: its \"slope\" is a slope, which \
-         needs a rise and a run of more than nothing"
+        "cannot open the project: line 75: `set.slope` of the [[joint]] on line 61, joint 1: \
+         joint 1 is not in order: its \"slope\" is a slope, which needs a rise and a run of more \
+         than nothing"
     );
 
     // A length one nanometre past the furthest a document takes, either
     // way: 2^36 nm is 68,719,476,736 nm, so 68,719,476,737 nm, which is
-    // 68,719.476737 mm.
+    // 68,719.476737 mm. `length` is on line 71.
     for written in ["68719.476737 mm", "-68719.476737 mm"] {
         let far = joined_with(
             "length = \"2 1/2 in\"\n",
             &format!("length = \"{written}\"\n"),
         );
         assert_eq!(
-            rule_broken(&far),
-            bad_joint(1, JointFault::LengthOutOfRange("length".to_owned())),
+            joint_rule(&far),
+            broken(
+                61,
+                1,
+                Some(in_a("joint", 71, "set.length")),
+                bad_joint(1, JointFault::LengthOutOfRange("length".to_owned()))
+            ),
             "{written}"
         );
     }
@@ -1069,59 +1120,127 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_that_rule() {
             "length = \"2 1/2 in\"\n",
             "length = \"68719.476737 mm\"\n"
         )),
-        "cannot open the project: joint 1 is not in order: its \"length\" is a length beyond \
-         what a project can hold"
+        "cannot open the project: line 71: `set.length` of the [[joint]] on line 61, joint 1: \
+         joint 1 is not in order: its \"length\" is a length beyond what a project can hold"
     );
+    // A parameter set twice cannot come from a file: TOML refuses a key
+    // written twice in one table before the document sees it.
+}
 
-    // A kind, a key and a choice are sound text: not empty, and with no
-    // space at either end.
-    for (from, to, what, fault) in [
-        (
-            "kind = \"half-lap\"\n",
-            "kind = \"\"\n",
-            "a joint's kind",
-            TextFault::Empty,
-        ),
-        (
-            "kind = \"half-lap\"\n",
-            "kind = \" half-lap\"\n",
-            "a joint's kind",
-            TextFault::SpaceAtAnEnd,
-        ),
-        (
-            "\"shoulder offset\" = ",
-            "\"shoulder offset \" = ",
-            "a setting's key",
-            TextFault::SpaceAtAnEnd,
-        ),
-        (
-            "\"shoulder offset\" = ",
-            "\"\" = ",
-            "a setting's key",
-            TextFault::Empty,
-        ),
-        (
-            "\"shoulder offset\" = ",
-            "\"shoulder\\noffset\" = ",
-            "a setting's key",
-            TextFault::ControlCharacter,
-        ),
-        (
-            "{ choice = \"upper\" }",
-            "{ choice = \"\" }",
-            "a setting's choice",
-            TextFault::Empty,
-        ),
+/// A kind, a key and a choice are sound text: not empty, and with no space
+/// at either end. The document's words say which text is at fault and not
+/// where, so the message names the joint and, for a key or a choice, the
+/// setting with its line.
+#[test]
+fn unsound_text_in_a_joint_is_refused_with_its_line() {
+    // Joint 2's `kind` is on line 79, so joint 2 is named.
+    for (to, fault) in [
+        ("kind = \"\"\n", TextFault::Empty),
+        ("kind = \" half-lap\"\n", TextFault::SpaceAtAnEnd),
     ] {
         assert_eq!(
-            rule_broken(&joined_with(from, to)),
-            ModelError::BadText { what, fault },
+            joint_rule(&joined_with("kind = \"half-lap\"\n", to)),
+            broken(
+                77,
+                2,
+                None,
+                ModelError::BadText {
+                    what: "a joint's kind",
+                    fault
+                }
+            ),
             "{to}"
         );
     }
     assert_eq!(
         message(&joined_with("kind = \"half-lap\"\n", "kind = \"\"\n")),
-        "cannot open the project: a joint's kind cannot be empty"
+        "cannot open the project: line 77: in this [[joint]], joint 2: a joint's kind cannot be \
+         empty"
+    );
+
+    // Joint 7's first setting is on line 94, and its key is the file's own
+    // text, so it is named as the file writes it.
+    for (to, key, fault) in [
+        (
+            "\"shoulder offset \" = ",
+            "set.\"shoulder offset \"",
+            TextFault::SpaceAtAnEnd,
+        ),
+        ("\"\" = ", "set.\"\"", TextFault::Empty),
+        (
+            "\"shoulder\\noffset\" = ",
+            // As the writer writes a line break in a key.
+            "set.\"shoulder\\u000Aoffset\"",
+            TextFault::ControlCharacter,
+        ),
+    ] {
+        assert_eq!(
+            joint_rule(&joined_with("\"shoulder offset\" = ", to)),
+            broken(
+                85,
+                7,
+                Some(in_a("joint", 94, key)),
+                ModelError::BadText {
+                    what: "a setting's key",
+                    fault
+                }
+            ),
+            "{to}"
+        );
+    }
+    assert_eq!(
+        message(&joined_with("\"shoulder offset\" = ", "\"\" = ")),
+        "cannot open the project: line 94: `set.\"\"` of the [[joint]] on line 85, joint 7: a \
+         setting's key cannot be empty"
+    );
+
+    // Joint 1's `side` is on line 74.
+    let empty_choice = joined_with("{ choice = \"upper\" }", "{ choice = \"\" }");
+    assert_eq!(
+        joint_rule(&empty_choice),
+        broken(
+            61,
+            1,
+            Some(in_a("joint", 74, "set.side")),
+            ModelError::BadText {
+                what: "a setting's choice",
+                fault: TextFault::Empty
+            }
+        )
+    );
+    assert_eq!(
+        message(&empty_choice),
+        "cannot open the project: line 74: `set.side` of the [[joint]] on line 61, joint 1: a \
+         setting's choice cannot be empty"
+    );
+}
+
+/// Of two joints that break a rule, the one that comes first in the file is
+/// named, whichever rule the document checks first.
+#[test]
+fn of_two_joints_at_fault_the_first_in_the_file_is_named() {
+    // Joint 2 names a part that is not there, and joint 7 takes joint 1's
+    // number. The document checks the numbers of all its joints before it
+    // looks at any one joint's parts, and the file is read from the top.
+    let text = joined_with("parts = [2, 1]\n", "parts = [2, 9]\n").replace("id = 7\n", "id = 1\n");
+    assert_eq!(
+        joint_rule(&text),
+        broken(77, 2, None, ModelError::NoSuchPart(PartId::new(9)))
+    );
+}
+
+/// A rule of the document that no joint breaks is told as before, in the
+/// document's words alone: a part named twice is not a joint's fault, even
+/// in a file with joints.
+#[test]
+fn a_rule_no_joint_breaks_is_told_without_a_joint() {
+    let text = joined_with(
+        "name = \"Apron\"\nstock = \"plank\"\n",
+        "name = \"Apron\"\nstock = \"beam\"\n",
+    );
+    assert_eq!(
+        fault(&text),
+        Fault::Model(ModelError::NoSuchStock(kerf_core::StockId::new("beam")))
     );
 }
 

@@ -14,7 +14,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use kerf_core::{Arrangement, ModelError, ParseLengthError};
+use kerf_core::{Arrangement, JointId, ModelError, ParseLengthError};
 
 use crate::FORMAT;
 use crate::spelling::ENDS;
@@ -373,6 +373,48 @@ pub enum Fault {
     /// a number.
     #[error("{0}")]
     Model(#[from] ModelError),
+
+    /// Every value reads, and a joint breaks one of the document's rules:
+    /// it names a part the file does not hold, takes the number of a joint
+    /// before it, or sets a key that is empty. The document's words name
+    /// the joint by its number at most, so the line is said here. It is
+    /// boxed so that a fault stays as small as it was before joints came.
+    #[error("{0}")]
+    JointRule(Box<JointRule>),
+}
+
+/// A rule of the document that one joint of the file breaks, and where
+/// that joint is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JointRule {
+    /// The line the joint's `[[joint]]` is on, counted from 1.
+    pub line: usize,
+    /// The joint's number, as the file gives it.
+    pub joint: JointId,
+    /// The setting at fault, with the line its key is on, when the fault is
+    /// in one of the joint's settings and not in the joint as a whole.
+    pub setting: Option<Place>,
+    /// The rule, in the document's words.
+    pub rule: ModelError,
+}
+
+impl fmt::Display for JointRule {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            line,
+            joint,
+            setting,
+            rule,
+        } = self;
+        match setting {
+            None => write!(formatter, "line {line}: in this [[joint]], {joint}: {rule}"),
+            Some(setting) => write!(
+                formatter,
+                "line {}: `{}` of the [[joint]] on line {line}, {joint}: {rule}",
+                setting.line, setting.key
+            ),
+        }
+    }
 }
 
 /// The message for a value that is not there.

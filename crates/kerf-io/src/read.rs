@@ -23,7 +23,9 @@
 //!    read.
 //! 4. `Document::new` checks the document's own rules, so a file that names
 //!    a stock it does not hold is refused with the same words as a command
-//!    that would do so.
+//!    that would do so. Where it is a joint that breaks the rule, the
+//!    message also names the joint's line, and the setting's where the
+//!    fault is in one ([`joint_at_fault`]).
 //!
 //! One table takes any key: what a joint sets (`[joint.set]`). Its keys are
 //! chosen by the kind of joint, and this crate knows no kind. A joint of a
@@ -47,7 +49,7 @@ use crate::spelling::{
     DIRECTIONS, ENDS, FACES, MEETINGS, axis, category, grain, key as written_key, read_colour,
     read_degrees, read_direction, species_kind, units, visibility,
 };
-use crate::{FORMAT, Fault, Place, ProjectError};
+use crate::{FORMAT, Fault, JointRule, Place, ProjectError};
 
 /// The document that the text of a project file holds.
 ///
@@ -72,7 +74,92 @@ fn document(text: &str) -> Result<Document, Fault> {
     let file = up_to_date(file, written_in, &STEPS, &source)?;
     let raw =
         RawFile::deserialize(Deserializer::from(file)).map_err(|error| source.toml(&error, 0))?;
-    Ok(Document::new(contents(raw, &source)?)?)
+    let (contents, joints) = contents(raw, &source)?;
+    // The contents are kept for the case where the document refuses them,
+    // so that a joint at fault can be found and named with its line.
+    Document::new(contents.clone())
+        .map_err(|rule| joint_at_fault(&contents, &joints).unwrap_or(Fault::Model(rule)))
+}
+
+/// Where a joint is in the text: the line of its `[[joint]]`, and the
+/// place of each of its settings, at the line of the setting's key.
+struct JointAt {
+    line: usize,
+    settings: Vec<Place>,
+}
+
+/// The first joint of the file that breaks a rule of the document, with the
+/// rule and the joint's place, or `None` if the contents break a rule with
+/// no joint in them at all.
+///
+/// The document says what rule is broken and names a joint by its number
+/// at most: an empty key does not say whose it is, and a number taken twice
+/// does not say which of the two is the later. So the joint is found by
+/// asking the document itself, rather than by reading its words: the
+/// contents with only the first so many joints, and a joint with only its
+/// first so many settings. The document checks its joints in their order,
+/// each against the ones before it, and a joint's settings in theirs, so a
+/// first part that breaks a rule breaks it with anything after it as well.
+/// That lets the first joint at fault be found by halving.
+fn joint_at_fault(contents: &Contents, places: &[JointAt]) -> Option<Fault> {
+    let refused = |joints: &[Joint]| {
+        Document::new(Contents {
+            joints: joints.to_vec(),
+            ..contents.clone()
+        })
+        .err()
+    };
+    let joints = &contents.joints;
+    if refused(&[]).is_some() {
+        return None;
+    }
+    // The fewest first joints that are refused: `fine` of them are not, and
+    // `faulty` of them are.
+    let (mut fine, mut faulty) = (0, joints.len());
+    refused(joints)?;
+    while faulty - fine > 1 {
+        let half = fine + (faulty - fine) / 2;
+        if refused(&joints[..half]).is_some() {
+            faulty = half;
+        } else {
+            fine = half;
+        }
+    }
+    let at = faulty - 1;
+    let joint = &joints[at];
+    let place = places.get(at)?;
+    // The joint with only its first `count` settings, after the joints
+    // before it.
+    let refused_with = |count: usize| {
+        let mut first = joints[..at].to_vec();
+        let mut cut = joint.clone();
+        cut.settings.truncate(count);
+        first.push(cut);
+        refused(&first)
+    };
+    let (setting, rule) = match refused_with(0) {
+        Some(rule) => (None, rule),
+        None => {
+            let (mut fine, mut faulty) = (0, joint.settings.len());
+            let rule = refused_with(faulty)?;
+            while faulty - fine > 1 {
+                let half = fine + (faulty - fine) / 2;
+                if refused_with(half).is_some() {
+                    faulty = half;
+                } else {
+                    fine = half;
+                }
+            }
+            let rule = refused_with(faulty).unwrap_or(rule);
+            (place.settings.get(faulty - 1).cloned(), rule)
+        }
+    };
+    Some(Fault::JointRule(Box::new(JointRule {
+        line: place.line,
+        joint: joint.id,
+        setting,
+        rule,
+    })))
 }
 
 // ---------------------------------------------------------------------------
@@ -424,13 +511,14 @@ const THICKNESS: SideKeys = SideKeys {
     most: "thickness.most",
 };
 
-fn contents(raw: RawFile, source: &Source<'_>) -> Result<Contents, Fault> {
+/// The contents of the file, and where each of its joints is.
+fn contents(raw: RawFile, source: &Source<'_>) -> Result<(Contents, Vec<JointAt>), Fault> {
     let top = Entry {
         source,
         list: None,
         starts: 0,
     };
-    Ok(Contents {
+    let mut contents = Contents {
         units: top.word("units", raw.units, units::read, units::WORDS)?,
         default_species: SpeciesId::new(top.text("default_species", raw.default_species, TEXT)?.0),
         species: raw
@@ -453,12 +541,17 @@ fn contents(raw: RawFile, source: &Source<'_>) -> Result<Contents, Fault> {
             .into_iter()
             .map(|raw| part(raw, source))
             .collect::<Result<_, _>>()?,
-        joints: raw
-            .joint
-            .into_iter()
-            .map(|raw| joint(raw, source))
-            .collect::<Result<_, _>>()?,
-    })
+        joints: Vec::new(),
+    };
+    // The joints are read last, as they come last in the file, so that the
+    // first fault in the text is the one the user is told.
+    let mut places = Vec::with_capacity(raw.joint.len());
+    for raw in raw.joint {
+        let (joint, place) = joint(raw, source)?;
+        contents.joints.push(joint);
+        places.push(place);
+    }
+    Ok((contents, places))
 }
 
 fn species(raw: Spanned<RawSpecies>, source: &Source<'_>) -> Result<Species, Fault> {
@@ -551,7 +644,7 @@ fn part(raw: Spanned<RawPart>, source: &Source<'_>) -> Result<Part, Fault> {
 /// within bounds is the document's to say (`Document::new`), in its own
 /// words. Whether the kind exists and its settings mean anything is nobody's
 /// to say here: a joint of a kind this Kerf does not know is kept as it is.
-fn joint(raw: Spanned<RawJoint>, source: &Source<'_>) -> Result<Joint, Fault> {
+fn joint(raw: Spanned<RawJoint>, source: &Source<'_>) -> Result<(Joint, JointAt), Fault> {
     let entry = Entry::of(source, "joint", &raw);
     let raw = raw.into_inner();
     let id = JointId::new(entry.number("id", raw.id)?);
@@ -606,13 +699,19 @@ fn joint(raw: Spanned<RawJoint>, source: &Source<'_>) -> Result<Joint, Fault> {
         (Arrangement::EdgeToEdge, None) => Meeting::EdgeToEdge { one, other },
     };
 
-    Ok(Joint {
+    let (settings, places) = entry.settings(raw.set)?.into_iter().unzip();
+    let joint = Joint {
         id,
         kind,
         rules,
         meeting,
-        settings: entry.settings(raw.set)?,
-    })
+        settings,
+    };
+    let at = JointAt {
+        line: source.line(entry.starts),
+        settings: places,
+    };
+    Ok((joint, at))
 }
 
 /// One table of the file, for reading its values and saying where a fault
@@ -915,11 +1014,13 @@ impl<'a> Entry<'a> {
 
     /// What a joint sets, in the file's order. A joint with no `set` table
     /// sets nothing. A setting's place is named with a dot, as the key of
-    /// any small table is: `set.length`.
-    fn settings(&self, set: Option<RawSettings>) -> Result<Vec<Setting>, Fault> {
+    /// any small table is: `set.length`. Each setting comes with its place
+    /// at the line of its key, for a rule of the document it breaks.
+    fn settings(&self, set: Option<RawSettings>) -> Result<Vec<(Setting, Place)>, Fault> {
         set.map_or_else(Vec::new, |RawSettings(settings)| settings)
             .into_iter()
             .map(|(key, leaf)| {
+                let key_starts = key.span().start;
                 let key = key.into_inner();
                 // The key is the file's own text and may be of any length,
                 // so it is cut short for a message, and then written as the
@@ -928,10 +1029,15 @@ impl<'a> Entry<'a> {
                     format!("set.{}", written_key(&short(&key))),
                     leaf.span().start,
                 );
-                Ok(Setting {
+                let at_key = Place {
+                    line: self.source.line(key_starts),
+                    ..place.clone()
+                };
+                let setting = Setting {
                     key,
                     value: set_value(leaf.into_inner(), place)?,
-                })
+                };
+                Ok((setting, at_key))
             })
             .collect()
     }
