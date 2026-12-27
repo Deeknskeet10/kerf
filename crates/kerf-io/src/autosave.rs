@@ -440,11 +440,15 @@ fn noted_project(copy: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use kerf_core::{Colour, Command, Editor, Species, SpeciesId, SpeciesKind, Units};
+    use kerf_core::{
+        Category, Colour, Command, Dimension, Editor, Face, Grain, Joint, JointId, Length, Meeting,
+        Member, Part, PartId, Placement, Point3, Setting, Species, SpeciesId, SpeciesKind, Stock,
+        StockId, Units, Value,
+    };
 
     use super::*;
-    use crate::load;
     use crate::test_folder::{TestFolder, names_in};
+    use crate::{load, save};
 
     fn document() -> Document {
         Document::empty(
@@ -583,6 +587,207 @@ mod tests {
         assert_eq!(found[0].project, Some(project));
         assert!(found[0].written.is_some());
         assert_eq!(load(&found[0].copy).unwrap(), *editor.document());
+    }
+
+    const fn mm(millimetres: i64) -> Length {
+        Length::from_nm(millimetres * Length::NM_PER_MM)
+    }
+
+    /// The first joint of [`joined`]: a corner, with a setting of each of
+    /// the five kinds of value and a length below zero, in an order that
+    /// is not the alphabet's. 2 1/2 in is 5/2 x 25,400,000 = 63,500,000 nm,
+    /// and -1/8 in is -(25,400,000 / 8) = -3,175,000 nm.
+    fn tenon() -> Joint {
+        Joint {
+            id: JointId::new(1),
+            kind: "mortise-and-tenon".to_owned(),
+            rules: 1,
+            meeting: Meeting::Corner {
+                meets: Member::new(PartId::new(2), Face::Top),
+                receives: Member::new(PartId::new(1), Face::Right),
+                end: Face::Top,
+            },
+            settings: vec![
+                Setting::new("length", Value::Length(Length::from_nm(63_500_000))),
+                Setting::new(
+                    "shoulder offset",
+                    Value::Length(Length::from_nm(-3_175_000)),
+                ),
+                Setting::new("through", Value::Toggle(true)),
+                Setting::new("pins", Value::Count(3)),
+                Setting::new("side", Value::Choice("upper".to_owned())),
+                Setting::new("slope", Value::Slope { rise: 1, run: 6 }),
+            ],
+        }
+    }
+
+    /// The second joint of [`joined`]: of a kind no Kerf knows, and with
+    /// nothing set.
+    fn made_up() -> Joint {
+        Joint {
+            id: JointId::new(2),
+            kind: "made-up/v9".to_owned(),
+            rules: 7,
+            meeting: Meeting::Cross {
+                one: Member::new(PartId::new(3), Face::Front),
+                other: Member::new(PartId::new(1), Face::Back),
+            },
+            settings: Vec::new(),
+        }
+    }
+
+    /// An editor on a project with joints: three sticks, and [`tenon`] and
+    /// [`made_up`] between them, each added by a command as the app adds
+    /// one. The stick is made up for this test, 50 mm by 30 mm, and is no
+    /// size anything is sold in.
+    fn joined() -> Editor {
+        let mut editor = Editor::new(document());
+        let stick = Stock {
+            id: StockId::new("stick"),
+            name: "Stick".to_owned(),
+            category: Category::Other,
+            width: Dimension::Fixed(mm(50)),
+            thickness: Dimension::Fixed(mm(30)),
+            suggested_length: mm(600),
+            lengths: vec![mm(2400)],
+            grain: Grain::AlongLength,
+            species: vec![SpeciesId::new("pine")],
+            source: "made up for the tests".to_owned(),
+        };
+        let add = Command::AddStock {
+            stock: stick.clone(),
+            at: 0,
+        };
+        assert!(editor.run("Stock", add).unwrap());
+        let layer = editor.document().layers()[0].id;
+        for (number, name, x) in [(1, "Leg", 0), (2, "Rail", 100), (3, "Stretcher", 200)] {
+            let part = Part::of_stock(
+                PartId::new(number),
+                name,
+                &stick,
+                SpeciesId::new("pine"),
+                layer,
+                Placement::at(Point3::new(mm(x), Length::ZERO, Length::ZERO)),
+            );
+            let add = Command::add_part(editor.document(), part);
+            assert!(editor.run("Part", add).unwrap());
+        }
+        for joint in [tenon(), made_up()] {
+            let add = Command::add_joint(editor.document(), joint);
+            assert!(editor.run("Joint", add).unwrap());
+        }
+        editor
+    }
+
+    /// The last lines of a copy of [`joined`], set down by hand: the two
+    /// joints as the project file writes them
+    /// (`docs/adr/0012-joints-in-the-document.md`).
+    const JOINTS_OF_THE_COPY: &str = r#"
+[[joint]]
+id = 1
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [2, 1]
+faces = ["top", "right"]
+end = "top"
+
+[joint.set]
+length = "2 1/2 in"
+"shoulder offset" = "-1/8 in"
+through = true
+pins = 3
+side = { choice = "upper" }
+slope = { rise = 1, run = 6 }
+
+[[joint]]
+id = 2
+kind = "made-up/v9"
+rules = 7
+meeting = "cross"
+parts = [3, 1]
+faces = ["front", "back"]
+"#;
+
+    /// A copy is the project file with a note in front, and since format 2
+    /// the project file holds joints. So joints that were never saved come
+    /// back from a copy: each with its two members the right way round and
+    /// what it sets in the order it was set, a joint of a kind this Kerf
+    /// does not know among them. A later copy holds the joints as they
+    /// were then. And what is recovered, saved as a project and opened
+    /// again, still has them.
+    #[test]
+    fn a_recovered_copy_keeps_its_joints() {
+        let folder = TestFolder::new("autosave-joints");
+        let recovery = folder.path().join("recovery");
+        let mut editor = joined();
+        let mut killed = Autosave::in_folder(recovery.clone());
+
+        // The first copy, at 10 s: both joints.
+        killed
+            .write(editor.document(), None, editor.state(), seconds(10))
+            .unwrap();
+        let copy = recovery.join(own_names(0).0);
+        let text = fs::read_to_string(&copy).unwrap();
+        assert!(text.ends_with(JOINTS_OF_THE_COPY), "{text}");
+        let first = load(&copy).unwrap();
+        assert_eq!(first, *editor.document());
+        assert_eq!(first.joints(), [tenon(), made_up()]);
+
+        // Then the work goes on: the joint of the made-up kind is taken
+        // out, and the tenon is no longer through and has 4 pins. The next
+        // copy is due at 10 + 60 = 70 s, and Kerf is killed after it.
+        let changed = Joint {
+            settings: vec![
+                Setting::new("length", Value::Length(Length::from_nm(63_500_000))),
+                Setting::new(
+                    "shoulder offset",
+                    Value::Length(Length::from_nm(-3_175_000)),
+                ),
+                Setting::new("through", Value::Toggle(false)),
+                Setting::new("pins", Value::Count(4)),
+                Setting::new("side", Value::Choice("upper".to_owned())),
+                Setting::new("slope", Value::Slope { rise: 1, run: 6 }),
+            ],
+            ..tenon()
+        };
+        assert!(
+            editor
+                .run("Remove", Command::RemoveJoint(JointId::new(2)))
+                .unwrap()
+        );
+        assert!(
+            editor
+                .run("Set", Command::ReplaceJoint(changed.clone()))
+                .unwrap()
+        );
+        assert!(killed.is_due(true, editor.state(), seconds(70)));
+        killed
+            .write(editor.document(), None, editor.state(), seconds(70))
+            .unwrap();
+        killed.end_badly();
+
+        // The next run is offered the copy, and it opens as the document
+        // was when the copy was written.
+        let found = Autosave::in_folder(recovery).left_behind().unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].copy, copy);
+        let recovered = load(&found[0].copy).unwrap();
+        assert_eq!(recovered, *editor.document());
+        assert_eq!(recovered.joints(), [changed]);
+        assert_ne!(recovered, first);
+
+        // Saved as a project, what was recovered still has its joint.
+        let project = folder.path().join("bench.kerf");
+        save(&project, &recovered).unwrap();
+        let saved = load(&project).unwrap();
+        assert_eq!(saved, recovered);
+        assert_eq!(saved.joints().len(), 1);
+        assert_eq!(saved.joints()[0].setting("pins"), Some(&Value::Count(4)));
+        assert_eq!(
+            saved.joints()[0].setting("shoulder offset"),
+            Some(&Value::Length(Length::from_nm(-3_175_000)))
+        );
     }
 
     #[test]
