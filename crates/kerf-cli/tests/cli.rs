@@ -1090,11 +1090,12 @@ fn validate_warns_about_parts_that_pass_through_each_other_and_strict_fails_them
          cut from it were not checked against what is sold\n",
         file.display()
     );
-    // In the clash check's own words since milestone 2, which no longer
-    // give the size of the box the two share (`src/validate.rs`).
+    // The pair once, by number and name, then what the clash check found:
+    // since milestone 2 the line no longer gives the size of the box the two
+    // share (`src/validate.rs`).
     let report = format!(
-        "{holds}warning: part 1 \"Leg\" and part 2 \"Rail\": Leg and Rail run into each other. \
-         A joint is still missing there, or one of them is misplaced.\n\
+        "{holds}warning: part 1 \"Leg\" and part 2 \"Rail\" run into each other. A joint is \
+         still missing there, or one of them is misplaced.\n\
          1 warning\n"
     );
 

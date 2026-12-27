@@ -306,11 +306,15 @@ fn findings(document: &Document) -> (Vec<String>, Vec<String>) {
         } else {
             ""
         };
+        // The pair is said once, by number and name, so the clash's own
+        // sentence, which names them again by name alone, is not used.
+        let inside = clash.inside.map_or_else(String::new, |inside| {
+            format!(" inside {}", part_label(document, inside))
+        });
         warnings.push(format!(
-            "{} and {}: {}{hint}",
+            "{} and {} run into each other{inside}.{hint}",
             part_label(document, one),
             part_label(document, other),
-            clash.says().show(document)
         ));
     }
     for (pair, why) in &found.unmeasured {
@@ -655,8 +659,8 @@ mod tests {
         assert_eq!(
             report(&document).warnings,
             [
-                "part 1 \"Leg\" and part 2 \"Brace\": Leg and Brace run into each other. A joint \
-                 is still missing there, or one of them is misplaced."
+                "part 1 \"Leg\" and part 2 \"Brace\" run into each other. A joint is still \
+                 missing there, or one of them is misplaced."
             ]
         );
     }
@@ -682,8 +686,8 @@ mod tests {
         assert_eq!(
             report(&document).warnings,
             [
-                "part 1 \"Leg\" and part 2 \"Leg\": Leg and Leg run into each other. A joint is \
-                 still missing there, or one of them is misplaced."
+                "part 1 \"Leg\" and part 2 \"Leg\" run into each other. A joint is still missing \
+                 there, or one of them is misplaced."
             ]
         );
     }
@@ -871,8 +875,8 @@ mod tests {
         assert_eq!(
             report(&document).warnings,
             [
-                "part 1 \"Leg\" and part 2 \"Leg\": Leg and Leg run into each other. A joint is \
-                 still missing there, or one of them is misplaced."
+                "part 1 \"Leg\" and part 2 \"Leg\" run into each other. A joint is still missing \
+                 there, or one of them is misplaced."
             ]
         );
     }
@@ -1045,8 +1049,8 @@ mod tests {
         assert_eq!(
             report(&document).warnings,
             [
-                "part 1 \"Rail\" and part 3 \"Side rail\": Rail and Side rail run into each other \
-                 inside Post."
+                "part 1 \"Rail\" and part 3 \"Side rail\" run into each other inside part 2 \
+                 \"Post\"."
             ]
         );
     }
