@@ -59,7 +59,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kerf_core::{Document, Face, Length, PartId, Point3, Setting, Stock, Value};
+use kerf_core::{Axis, Document, Face, Length, PartId, Point3, Setting, Stock, Value};
 use kerf_geom::{Cuboid, Solid, Volume, box_volume, measure};
 use kerf_joints::made_up::{self, inches_64, rail_and_post, stock};
 use kerf_joints::{Deed, Derived, JointState, Level, MortiseAndTenon, Registry, Step, derive};
@@ -465,4 +465,183 @@ fn an_apron_between_two_posts_is_cut_long_by_both_tenons() {
     let apron = &again.parts[&RAIL];
     assert!(apron.unsure);
     assert_eq!(apron.blank.length, inches_64(53 * 64 + 160));
+}
+
+/// A cross rail on edge into the side of an apron on edge, level with it
+/// top and bottom, both the made-up 3 1/2 in by 1 1/2 in rail.
+fn on_edge(settings: Vec<Setting>) -> Document {
+    let rail = rail();
+    made_up::joined(
+        &MortiseAndTenon,
+        vec![rail.clone()],
+        vec![
+            made_up::part_at(
+                1,
+                "Cross rail",
+                &rail,
+                inches_64(1152),
+                made_up::lying(made_up::plus(Axis::Z), made_up::plus(Axis::Y)).unwrap(),
+                Point3::new(inches_64(640), inches_64(96), Length::ZERO),
+            ),
+            made_up::part_at(
+                2,
+                "Apron",
+                &rail,
+                inches_64(1920),
+                made_up::lying(made_up::plus(Axis::Z), made_up::plus(Axis::X)).unwrap(),
+                Point3::default(),
+            ),
+        ],
+        settings,
+    )
+    .unwrap()
+}
+
+/// A rail on edge into the side of another rail on edge, level with it,
+/// as a bench's cross rail meets its apron.
+///
+/// The apron lies along the world's +X from the origin, on edge: its box
+/// is x from 0 to 30 in, y from 0 to 1 1/2 in, z from 0 to 3 1/2 in. The
+/// cross rail lies along +Y with its bottom end on the apron's back face
+/// (y = 1 1/2 in), x from 10 to 11 1/2 in, z from 0 to 3 1/2 in. Its own
+/// X is the world's +Z (its width upright), its Y the world's +X and its
+/// Z the world's +Y; its origin is at (10 3/4 in, 1 1/2 in, 1 3/4 in).
+/// The apron's own X is the world's +Z, its Y the world's -Y and its Z
+/// the world's +X; its origin is at (0, 3/4 in, 1 3/4 in).
+///
+/// The tenon follows the rail: its width runs along the rail's 3 1/2 in,
+/// upright, across the apron's grain; its thickness across the rail's
+/// 1 1/2 in.
+///
+/// - Thickness: a third of the smaller of the rail's 1 1/2 in and the
+///   apron's 30 in along the world's X: 1/2 in.
+/// - Width: half of 3 1/2 in, 1 3/4 in; centred, 7/8 in from the rail's
+///   top and bottom.
+/// - Length: five times 1/2 in is 2 1/2 in; three quarters of the apron's
+///   1 1/2 in is 1 1/8 in, on the grid; the smaller, 1 1/8 in. It leaves
+///   3/8 in behind it, a quarter of 1 1/2 in, so no warning; and as it is
+///   the longest blind tenon the kind works out there, it is not called
+///   short.
+///
+/// In the rail's frame the tenon is x from -7/8 to 7/8 in, y from -1/4 to
+/// 1/4 in, z from -1 1/8 in to 0. In the world it is x from 10 1/2 to 11
+/// in, y from 3/8 in to 1 1/2 in, z from 7/8 to 2 5/8 in. In the apron's
+/// frame: x from 7/8 - 1 3/4 = -7/8 in to 7/8 in; y from -(1 1/2 - 3/4)
+/// = -3/4 in, reached out 1/64 in, to -(3/8 - 3/4) = 3/8 in; z from
+/// 10 1/2 to 11 in.
+///
+/// Volumes: the tenon 1/2 x 1 3/4 x 1 1/8 = 0.984375 in3. The rail's
+/// blank grows 1 1/8 in, 3 1/2 x 1 1/2 x 1 1/8 = 5.90625 in3, of which the
+/// tenon is kept: 4.921875 in3 is cut away. The apron loses the mortise,
+/// 0.984375 in3.
+#[test]
+fn a_rail_on_edge_into_a_rail_on_edge_takes_an_upright_tenon() {
+    let document = on_edge(Vec::new());
+    let derived = worked(&document);
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits);
+    assert!(joint.findings.is_empty(), "{:?}", joint.findings);
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.length("thickness"), Some(inches_64(32)));
+    assert_eq!(values.length("width"), Some(inches_64(112)));
+    assert_eq!(values.length("length"), Some(inches_64(72)));
+    assert_eq!(values.length("set-back"), Some(inches_64(56)));
+
+    let cross = &derived.parts[&RAIL];
+    assert_eq!(cross.growth, [(Face::Bottom, inches_64(72))]);
+    assert_eq!(
+        cross.features[0].piece.solid,
+        cuboid(
+            [-22_225_000, -6_350_000, -28_575_000],
+            [22_225_000, 6_350_000, 0]
+        )
+    );
+    let apron = &derived.parts[&POST];
+    assert_eq!(
+        apron.features[0].piece.solid,
+        cuboid(
+            [-22_225_000, -19_050_000 - 396_875, 266_700_000],
+            [22_225_000, 9_525_000, 279_400_000]
+        )
+    );
+    assert_eq!(
+        removed(&document, &derived, RAIL) * 1_000_000,
+        4_921_875 * CUBIC_INCH
+    );
+    assert_eq!(
+        removed(&document, &derived, POST) * 1_000_000,
+        984_375 * CUBIC_INCH
+    );
+}
+
+/// The made-up rail laid flat, level with the top of the post. The tenon
+/// follows the rail, so it lies flat too: 1 3/4 in wide across the post's
+/// grain (half the rail's 3 1/2 in), 1/2 in thick upright (a third of the
+/// rail's 1 1/2 in, the smaller beside the post's 30 in), 2 1/2 in long
+/// (five times 1/2 in, less than three quarters of 3 1/2 in, 2 5/8 in),
+/// set back 7/8 in, centred. Before the tenon followed the rail it stood
+/// upright along the post's grain, 3/4 in wide (half of 1 1/2 in) and
+/// 3/4 in thick (a third of 3 1/2 in is 1 1/8 in, held to the width),
+/// 2 5/8 in long. The rail's blank grows 2 1/2 in and loses
+/// 3 1/2 x 1 1/2 x 2 1/2 - 1 3/4 x 1/2 x 2 1/2 = 13.125 - 2.1875 =
+/// 10.9375 in3, as the upright rail does.
+#[test]
+fn a_rail_laid_flat_takes_a_flat_tenon() {
+    let document = made_up::joined(
+        &MortiseAndTenon,
+        vec![rail(), post()],
+        rail_and_post(
+            &rail(),
+            &post(),
+            inches_64(1280),
+            inches_64(1920),
+            inches_64(1920),
+            true,
+        ),
+        Vec::new(),
+    )
+    .unwrap();
+    let derived = worked(&document);
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits);
+    assert!(joint.findings.is_empty(), "{:?}", joint.findings);
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.length("thickness"), Some(inches_64(32)));
+    assert_eq!(values.length("width"), Some(inches_64(112)));
+    assert_eq!(values.length("length"), Some(inches_64(160)));
+    assert_eq!(values.length("set-back"), Some(inches_64(56)));
+    assert_eq!(
+        removed(&document, &derived, RAIL) * 10_000,
+        109_375 * CUBIC_INCH
+    );
+    assert_eq!(
+        removed(&document, &derived, POST) * 10_000,
+        21_875 * CUBIC_INCH
+    );
+}
+
+/// A stub tenon in thin stock is ordinary work: a tenon set shorter than
+/// the kind would make it is called short, one as long as it makes it is
+/// not, and a through tenon never is. The rail on edge into the apron
+/// takes 1 1/8 in; set to 1 in it is short of both 2 1/2 in and 1 1/8 in.
+#[test]
+fn a_tenon_is_called_short_only_where_a_longer_one_would_fit() {
+    let said = |document: &Document| -> Vec<String> {
+        let derived = worked(document);
+        derived.joints[&document.joints()[0].id]
+            .findings
+            .iter()
+            .map(|finding| finding.says.show(document))
+            .collect()
+    };
+    let short = on_edge(vec![Setting::new("length", Value::Length(inches_64(64)))]);
+    assert_eq!(
+        said(&short),
+        [
+            "The tenon goes 1\" into Apron, less than five times its thickness (2 1/2\"). A \
+          longer tenon holds better."
+        ]
+    );
+    let through = on_edge(vec![Setting::new("through", Value::Toggle(true))]);
+    assert!(said(&through).is_empty(), "{:?}", said(&through));
 }

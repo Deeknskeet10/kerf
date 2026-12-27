@@ -16,16 +16,23 @@
 //! (`docs/adr/0001-frames-and-the-grid.md`). Its end at the joint looks
 //! along `n`, which is +Z for its top end and -Z for its bottom; the
 //! stored end is the shoulder, and the tenon reaches past it, into the
-//! post, by its length. The post's grain runs along one of the rail's
-//! other two axes, the *width axis*: the mortise's long side runs along
-//! the post's grain, so that the walls beside it are long grain and do not
-//! split. The third axis is the *thickness axis*.
+//! post, by its length. The tenon follows the rail, as a shop cuts it: its
+//! cheeks are the rail's broad faces. Its width runs along the rail's
+//! wider cross size, the *width axis*, and its thickness across the
+//! thinner, the *thickness axis*. Only a square rail leaves the choice to
+//! the post: then the width runs along the post's grain, so that the walls
+//! beside the mortise are long grain. So a rail into a leg with its width
+//! along the leg's grain has its mortise along that grain, and a rail on
+//! edge into the side of another rail on edge has an upright tenon and a
+//! mortise across the other's grain.
 //!
 //! - Across the thickness axis the tenon is centred on the rail.
 //! - Along the width axis it stands back by the *set-back* from the
-//!   rail's side nearer the end of the post (at a corner, the end that is
-//!   level with the rail): that is the wood left between the mortise and
-//!   that end. By default it is centred.
+//!   rail's side nearer the end of the post where the width runs along the
+//!   post's grain (at a corner, the end that is level with the rail), and
+//!   nearer the side of the post where it runs across (the side along the
+//!   rail's own positive axis on a tie): that is the wood left between the
+//!   mortise and that end or side. By default it is centred.
 //! - The mortise is the tenon's own box carried into the post's frame
 //!   (`kerf_geom::Stance`), so tenon and mortise are complementary to the
 //!   nanometre. Where it runs out through a face of the post, through the
@@ -60,16 +67,19 @@
 //! share Kumiki's basic tenon holds back ("Reserve a quarter of the
 //! available insertion depth beyond the tenon's tip",
 //! `kumiki/joints/workshop/basic_joints.py`). The tenon is also never
-//! thicker than it is wide, so the mortise's long side always runs along
-//! the post's grain. Every default is rounded down to a whole 1/16 in, so
-//! that it stays inside the limit it was worked out for, and none depends
-//! on the project's units.
+//! thicker than it is wide. Every default is rounded down to a whole 1/16
+//! in, so that it stays inside the limit it was worked out for, and none
+//! depends on the project's units.
 //!
-//! Two rules are Kerf's own and have no source: the wood left at the end
-//! of the post beside the mortise is short grain, and a warning is given
-//! when it is less than the tenon's thickness; and the wood left behind a
-//! blind mortise is warned about when it is less than a quarter of the
-//! post's depth, the share the default keeps.
+//! Three rules are Kerf's own and have no source: the wood left at the end
+//! of the post beside a mortise along its grain is short grain, and a
+//! warning is given when it is less than the tenon's thickness; the wood
+//! left behind a blind mortise is warned about when it is less than a
+//! quarter of the post's depth, the share the default keeps; and a tenon
+//! shorter than five times its thickness is warned about only where a
+//! longer blind tenon would fit, that is when it is shorter than the
+//! length worked out for that post, and never for a through tenon. A stub
+//! tenon in thin stock is ordinary work, not a mistake.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Value};
 use kerf_geom::Extent;
@@ -163,17 +173,22 @@ struct Layout {
     rail: Extent,
     /// The post's box.
     post: Extent,
-    /// The axis the post's grain runs along.
+    /// The axis the tenon's width runs along: the rail's wider cross
+    /// size, or the post's grain for a square rail.
     width_axis: Axis,
-    /// The third axis.
+    /// The third axis, the tenon's thickness.
     thickness_axis: Axis,
-    /// The way to the end of the post the set-back is measured towards,
-    /// along `width_axis`.
+    /// The way to the end or side of the post the set-back is measured
+    /// towards, along `width_axis`.
     towards_end: Direction,
     /// How deep the post is along `n`.
     depth: Length,
-    /// Whether the post ends level with the rail there, at a corner.
+    /// Whether the post ends level with the rail along `width_axis`, at a
+    /// corner.
     corner: bool,
+    /// Whether `width_axis` runs along the post's grain, so that the faces
+    /// of the post along it are its ends; across it, they are its sides.
+    along_grain: bool,
 }
 
 impl Layout {
@@ -240,15 +255,30 @@ fn layout(site: &Site) -> Result<Layout, Says> {
     let n = meets.face.outward();
     let rail_box = site.own_box(0);
     let post_box = site.box_in(1, 0);
-    let width_axis = site.grain_in(1, 0);
+    // The tenon follows the rail: its width along the rail's wider cross
+    // size, its thickness across the thinner. The rail meets with its end,
+    // so its cross sizes are along its own X and Y. Only a square rail
+    // leaves it to the post, whose grain then runs along the width.
+    let grain = site.grain_in(1, 0);
+    let (across_x, across_y) = (
+        crate::boxes::size(rail_box, Axis::X),
+        crate::boxes::size(rail_box, Axis::Y),
+    );
+    let width_axis = match across_x.cmp(&across_y) {
+        std::cmp::Ordering::Greater => Axis::X,
+        std::cmp::Ordering::Less => Axis::Y,
+        std::cmp::Ordering::Equal => grain,
+    };
     let thickness_axis = Axis::ALL
         .into_iter()
         .find(|axis| *axis != n.axis && *axis != width_axis)
         .unwrap_or(Axis::Y);
+    let along_grain = width_axis == grain;
     let towards = |end: Face| site.face_in(1, end, 0);
-    let towards_end = match end {
+    let corner_end = end.filter(|end| towards(*end).axis == width_axis);
+    let towards_end = match corner_end {
         Some(end) => towards(end),
-        None => {
+        None if along_grain => {
             // The end of the post nearer the rail; the top on a tie.
             let [from_bottom, from_top] = site.from_ends(1);
             towards(if from_bottom < from_top {
@@ -256,6 +286,16 @@ fn layout(site: &Site) -> Result<Layout, Says> {
             } else {
                 Face::Top
             })
+        }
+        None => {
+            // Across the post's grain: the side of the post nearer the
+            // rail, along the width axis; the one along the rail's own
+            // positive axis on a tie.
+            let (plus, minus) = (Direction::plus(width_axis), Direction::minus(width_axis));
+            let gap = |outward: Direction| {
+                crate::boxes::beyond(face(post_box, outward), face(rail_box, outward), outward)
+            };
+            if gap(minus) < gap(plus) { minus } else { plus }
         }
     };
     Ok(Layout {
@@ -267,8 +307,21 @@ fn layout(site: &Site) -> Result<Layout, Says> {
         thickness_axis,
         towards_end,
         depth: crate::boxes::size(post_box, n.axis),
-        corner: end.is_some(),
+        corner: corner_end.is_some(),
+        along_grain,
     })
+}
+
+/// The length of a blind tenon `thickness` thick into a post `depth`
+/// deep, as the kind works it out: Schwarz's five times the thickness,
+/// but no more than the three quarters of the depth that Kumiki's quarter
+/// held back leaves, rounded down to a whole 1/16 in, and never less than
+/// 1/16 in.
+fn worked_length(thickness: Length, depth: Length) -> Length {
+    let five = Length::from_nm(thickness.nm().saturating_mul(5));
+    // A depth is at most 2^41 nm, so three times it fits in 64 bits.
+    let three_quarters = down_to_sixteenth(Length::from_nm(depth.nm() * 3 / 4));
+    five.min(three_quarters).max(SIXTEENTH)
 }
 
 /// The values of one joint, read back from its [`Values`].
@@ -401,13 +454,7 @@ impl JointKind for MortiseAndTenon {
             .max(SIXTEENTH)
             .min(width.max(SIXTEENTH));
         let thickness = set_length(joint, THICKNESS).unwrap_or(thickness_default);
-        // Schwarz: at least five times the thickness; Kumiki's quarter held
-        // back behind a blind tenon.
-        let five = Length::from_nm(thickness.nm().saturating_mul(5));
-        // A depth is at most 2^41 nm, so three times it fits in 64 bits.
-        let three_quarters = down_to_sixteenth(Length::from_nm(depth.nm() * 3 / 4));
-        let length_default = five.min(three_quarters).max(SIXTEENTH);
-        let length = set_length(joint, LENGTH).unwrap_or(length_default);
+        let length = set_length(joint, LENGTH).unwrap_or_else(|| worked_length(thickness, depth));
         // Centred: the half nanometre of an odd difference goes to the
         // side away from the end.
         // A tenon set wider than the rail is wrong of itself; its set-back
@@ -677,7 +724,14 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
         return findings;
     }
 
-    // Along the post's grain: the wood left at each end of the mortise.
+    // Along the width axis: the wood left at each end of the mortise,
+    // towards the post's ends where the width runs along its grain and
+    // towards its sides where it runs across.
+    let (side, long) = if layout.along_grain {
+        ("end", "long")
+    } else {
+        ("side", "wide")
+    };
     let towards = layout.towards_end;
     let end_wood = crate::boxes::beyond(face(layout.post, towards), face(foot, towards), towards);
     let other_way = towards.reversed();
@@ -695,10 +749,14 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
                     post,
                     " in two: the tenon is as wide as ",
                     post,
-                    " is long."
+                    " is ",
+                    long,
+                    "."
                 ]
-            } else {
+            } else if layout.along_grain {
                 says!["The mortise would run the whole length of ", post, "."]
+            } else {
+                says!["The mortise would run the whole width of ", post, "."]
             },
         );
         return findings;
@@ -710,7 +768,9 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
                 says![
                     "The tenon comes ",
                     Length::from_nm(-wood.nm()),
-                    " out past the end of ",
+                    " out past the ",
+                    side,
+                    " of ",
                     post,
                     "."
                 ],
@@ -782,8 +842,10 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
     } else {
         sizes.reach
     };
+    // Only where a longer blind tenon would fit: a stub tenon in thin
+    // stock is ordinary work, and a through tenon is as long as it can be.
     let five = Length::from_nm(sizes.thickness.nm().saturating_mul(5));
-    if glued < five {
+    if !sizes.through && glued < worked_length(sizes.thickness, layout.depth).min(five) {
         warn(
             LENGTH,
             says![
@@ -807,7 +869,20 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
         );
     }
     for wood in [end_wood, other_wood] {
-        if wood == Length::ZERO {
+        if !layout.along_grain {
+            // Beside a mortise across the grain the wood is long grain:
+            // only a mortise open at the side is worth a word.
+            if wood == Length::ZERO {
+                warn(
+                    SET_BACK,
+                    says![
+                        "The mortise is open at the side of ",
+                        post,
+                        ": set the tenon back from it."
+                    ],
+                );
+            }
+        } else if wood == Length::ZERO {
             warn(
                 SET_BACK,
                 says![
