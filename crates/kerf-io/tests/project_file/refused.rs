@@ -23,7 +23,7 @@ use kerf_io::{Fault, Place, ProjectError, from_text, to_text};
 use super::{GOLDEN, golden_document};
 
 /// The fault in a text that must not open.
-fn fault(text: &str) -> Fault {
+pub(super) fn fault(text: &str) -> Fault {
     match from_text(text) {
         Err(ProjectError::Unreadable { file: None, fault }) => fault,
         other => panic!("expected a fault in the text, and got {other:?}"),
@@ -31,7 +31,7 @@ fn fault(text: &str) -> Fault {
 }
 
 /// What the user is told about a text that must not open.
-fn message(text: &str) -> String {
+pub(super) fn message(text: &str) -> String {
     from_text(text).unwrap_err().to_string()
 }
 
@@ -66,7 +66,7 @@ fn at_the_top(line: usize, key: &'static str) -> Place {
     }
 }
 
-fn in_a(list: &'static str, line: usize, key: &'static str) -> Place {
+pub(super) fn in_a(list: &'static str, line: usize, key: &'static str) -> Place {
     Place {
         line,
         list: Some(list),
@@ -81,7 +81,7 @@ fn the_lines_of_the_golden_text_are_where_the_tests_say() {
     let lines: Vec<&str> = GOLDEN.lines().collect();
     // Line n of the file is at place n - 1 of the list.
     let line = |number: usize| lines[number - 1];
-    assert_eq!(line(1), "kerf = 1");
+    assert_eq!(line(1), "kerf = 2");
     assert_eq!(line(2), "units = \"fractional-inches\"");
     assert_eq!(line(5), "[[species]]");
     assert_eq!(line(8), "kind = \"softwood\"");
@@ -133,19 +133,19 @@ fn a_file_with_no_kerf_line_is_not_a_project() {
     assert_eq!(
         message("title = \"notes\"\n"),
         "cannot open the project: there is no `kerf` line, so this is not a Kerf project: a \
-         project file starts with `kerf = 1`"
+         project file starts with `kerf = 2`"
     );
 }
 
 #[test]
 fn a_kerf_line_that_is_not_a_whole_number_is_refused() {
     assert_eq!(
-        message(&golden_with("kerf = 1\n", "kerf = \"1\"\n")),
+        message(&golden_with("kerf = 2\n", "kerf = \"2\"\n")),
         "cannot open the project: line 1: `kerf` is text, where the number of the file's \
-         format belongs, as in `kerf = 1`"
+         format belongs, as in `kerf = 2`"
     );
     assert_eq!(
-        fault(&golden_with("kerf = 1\n", "kerf = 1.0\n")),
+        fault(&golden_with("kerf = 2\n", "kerf = 2.0\n")),
         Fault::FormatNotANumber {
             line: 1,
             found: "a number with a decimal point".to_owned(),
@@ -162,18 +162,19 @@ fn a_kerf_line_that_is_not_a_whole_number_is_refused() {
 
 /// A file from a newer Kerf is refused for being newer, and that is said
 /// before anything about the keys this Kerf does not know: the second text
-/// has two, either of which would otherwise be the fault.
+/// has two, either of which would otherwise be the fault. This Kerf reads
+/// up to format 2, so the first number it does not know is 3.
 #[test]
 fn a_file_from_a_newer_kerf_is_refused_as_newer() {
     assert_eq!(
-        message(&golden_with("kerf = 1\n", "kerf = 2\n")),
-        "cannot open the project: a newer Kerf wrote this file: it says `kerf = 2`, and this \
-         Kerf reads project files up to `kerf = 1`. Open it with a newer Kerf"
+        message(&golden_with("kerf = 2\n", "kerf = 3\n")),
+        "cannot open the project: a newer Kerf wrote this file: it says `kerf = 3`, and this \
+         Kerf reads project files up to `kerf = 2`. Open it with a newer Kerf"
     );
     assert_eq!(
-        fault("kerf = 2\nclearance = \"0 in\"\n[[joint]]\nkind = \"dado\"\n"),
+        fault("kerf = 3\nclearance = \"0 in\"\n[[panel]]\nkind = \"raised\"\n"),
         Fault::Newer {
-            found: "2".to_owned()
+            found: "3".to_owned()
         }
     );
     // One past what 32 bits hold, and a number too long for any number
@@ -199,7 +200,7 @@ fn a_file_from_a_newer_kerf_is_refused_as_newer() {
 #[test]
 fn a_file_of_a_format_no_kerf_wrote_is_refused() {
     assert_eq!(
-        message(&golden_with("kerf = 1\n", "kerf = 0\n")),
+        message(&golden_with("kerf = 2\n", "kerf = 0\n")),
         "cannot open the project: the file says `kerf = 0`, and no Kerf writes such a file: \
          the first format is `kerf = 1`"
     );
@@ -222,7 +223,7 @@ fn a_file_of_a_format_no_kerf_wrote_is_refused() {
 // ---------------------------------------------------------------------------
 
 /// The line and the words of a fault that the TOML reader found.
-fn toml_fault(text: &str) -> (usize, String) {
+pub(super) fn toml_fault(text: &str) -> (usize, String) {
     match fault(text) {
         Fault::Toml { line, message, .. } => (line, message),
         other => panic!("expected the TOML reader to refuse the text, and got {other:?}"),
@@ -274,7 +275,7 @@ fn a_key_written_twice_is_refused() {
     );
     // The format's own line too.
     assert_eq!(
-        toml_fault(&golden_with("kerf = 1\n", "kerf = 1\nkerf = 1\n")),
+        toml_fault(&golden_with("kerf = 2\n", "kerf = 2\nkerf = 2\n")),
         (2, "duplicate key".to_owned())
     );
 }
@@ -1152,7 +1153,7 @@ fn a_facing_along_one_axis_twice_is_refused() {
 // ---------------------------------------------------------------------------
 
 /// The rule of the document that a text breaks.
-fn rule_broken(text: &str) -> ModelError {
+pub(super) fn rule_broken(text: &str) -> ModelError {
     match fault(text) {
         Fault::Model(rule) => {
             // The user is told the rule in the document's own words.
@@ -1213,7 +1214,7 @@ fn a_file_that_breaks_a_rule_of_the_document_is_refused_with_that_rule() {
     // No layer at all.
     assert_eq!(
         rule_broken(concat!(
-            "kerf = 1\n",
+            "kerf = 2\n",
             "units = \"millimetres\"\n",
             "default_species = \"pine\"\n",
             "\n",
@@ -1290,7 +1291,7 @@ fn a_file_written_by_hand_in_another_form_reads_and_is_written_in_kerfs() {
     let by_hand = concat!(
         "\u{feff}# My bench.\r\n",
         "units = \"fractional-inches\"   # as the tape reads\r\n",
-        "kerf = 1\r\n",
+        "kerf = 2\r\n",
         "default_species = 'pine'\r\n",
         "\r\n",
         "layer = [{ locked = false, visibility = \"shown\", name = \"Frame\", id = 1 }]\r\n",

@@ -24,22 +24,28 @@
 //! 4. `Document::new` checks the document's own rules, so a file that names
 //!    a stock it does not hold is refused with the same words as a command
 //!    that would do so.
+//!
+//! One table takes any key: what a joint sets (`[joint.set]`). Its keys are
+//! chosen by the kind of joint, and this crate knows no kind. A joint of a
+//! kind this Kerf has never heard of is read, kept and written back as it
+//! was (`docs/adr/0012-joints-in-the-document.md`).
 
 use std::borrow::Cow;
 use std::fmt;
 
 use kerf_core::{
-    Colour, Contents, Dimension, Document, Layer, LayerId, Length, Orientation, ParseLengthError,
-    Part, PartId, Placement, Point3, Sizing, Species, SpeciesId, Square, Stock, StockId, Turn,
+    Arrangement, Colour, Contents, Dimension, Document, Face, Joint, JointId, Layer, LayerId,
+    Length, Meeting, Member, Orientation, ParseLengthError, Part, PartId, Placement, Point3,
+    Setting, Sizing, Species, SpeciesId, Square, Stock, StockId, Turn,
 };
 use serde::Deserialize;
-use serde::de::{self, IgnoredAny, Visitor};
+use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use toml::de::{DeTable, DeValue, Deserializer};
-use toml::{Spanned, Value};
+use toml::{Spanned, Table, Value};
 
 use crate::spelling::{
-    DIRECTIONS, axis, category, grain, read_colour, read_degrees, read_direction, species_kind,
-    units, visibility,
+    DIRECTIONS, FACES, MEETINGS, axis, category, grain, key as written_key, read_colour,
+    read_degrees, read_direction, species_kind, units, visibility,
 };
 use crate::{FORMAT, Fault, Place, ProjectError};
 
@@ -110,15 +116,42 @@ type Step = for<'text> fn(DeTable<'text>, &Source<'_>) -> Result<DeTable<'text>,
 /// the layout below reads anything, so the layout only ever knows the
 /// newest format (`docs/adr/0010-the-project-file.md`).
 ///
-/// Format 1 is the first, so there is no step yet. The list's length is
-/// tied to [`FORMAT`]: raising the number without adding the step here does
-/// not compile. A new step comes with a file of the old format kept under
-/// `tests/files/` and a test that opens it.
+/// The list's length is tied to [`FORMAT`]: raising the number without
+/// adding the step here does not compile. A new step comes with a file of
+/// the old format kept under `tests/files/` and a test that opens it.
 ///
 /// A step that adds or moves a value should keep the places the reader
 /// gave the values it leaves alone, so that a fault found later still names
 /// the right line.
-const STEPS: [Step; (FORMAT - 1) as usize] = [];
+const STEPS: [Step; (FORMAT - 1) as usize] = [joints_came_with_format_2];
+
+/// The step from format 1 to format 2.
+///
+/// Format 2 added joints, one `[[joint]]` table each, and changed nothing
+/// that format 1 holds (`docs/adr/0012-joints-in-the-document.md`). So a
+/// file of format 1 is already a file of format 2 that has no joints, and
+/// what this step changes is the number alone: the tables go on as they
+/// came, and the layout below reads them as format 2. The `kerf` line is
+/// not written over, because [`format_of`] has read it and nothing reads it
+/// again.
+///
+/// What the step does do is hold a file of format 1 to format 1. No Kerf
+/// wrote a file of that format with a joint in it, so such a file was put
+/// together by hand or by a merge, and its first line does not say
+/// truthfully how the rest is to be read. It is refused with a message that
+/// says joints came with format 2, and is not opened as if it had said
+/// `kerf = 2`.
+fn joints_came_with_format_2<'text>(
+    tables: DeTable<'text>,
+    source: &Source<'_>,
+) -> Result<DeTable<'text>, Fault> {
+    match tables.get_key_value("joint") {
+        Some((key, _)) => Err(Fault::JointInFormat1 {
+            line: source.line(key.span().start),
+        }),
+        None => Ok(tables),
+    }
+}
 
 /// The file's tables in the newest format, given the format they were
 /// written in. `steps` is [`STEPS`]. It is passed in so that the tests can
@@ -174,6 +207,8 @@ struct RawFile {
     layer: Vec<Spanned<RawLayer>>,
     #[serde(default)]
     part: Vec<Spanned<RawPart>>,
+    #[serde(default)]
+    joint: Vec<Spanned<RawJoint>>,
 }
 
 #[derive(Deserialize)]
@@ -246,7 +281,62 @@ struct RawTurn {
     degrees: Option<Leaf>,
 }
 
-/// The number of a part or a layer: a whole number, 0 or more.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawJoint {
+    id: Option<Spanned<Number>>,
+    kind: Option<Leaf>,
+    rules: Option<Spanned<Number>>,
+    meeting: Option<Leaf>,
+    /// The numbers of the two parts. How many there are is counted by
+    /// [`joint`], so that a list of one or of three is refused in Kerf's
+    /// words.
+    parts: Option<Spanned<Vec<Number>>>,
+    faces: Option<Leaf>,
+    end: Option<Leaf>,
+    set: Option<RawSettings>,
+}
+
+/// What a joint sets: the keys and the values of its `set` table, in the
+/// order the file has them.
+///
+/// The keys are not Kerf's to name. A kind of joint chooses them, and a
+/// file may hold a joint of a kind this Kerf does not know, so any key is
+/// taken here and none is refused as unknown.
+struct RawSettings(Vec<(Spanned<String>, Leaf)>);
+
+impl<'de> Deserialize<'de> for RawSettings {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Settings;
+
+        impl<'de> Visitor<'de> for Settings {
+            type Value = RawSettings;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a table of settings")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut table: A) -> Result<RawSettings, A::Error> {
+                let mut settings = Vec::new();
+                while let Some(setting) = table.next_entry::<Spanned<String>, Leaf>()? {
+                    settings.push(setting);
+                }
+                // The TOML reader hands a table's keys over in the order of
+                // the alphabet. A document keeps a joint's settings in the
+                // order they were made, and the file is written in that
+                // order, so they are put back in the order of their places
+                // in the text.
+                settings.sort_by_key(|(key, _)| key.span().start);
+                Ok(RawSettings(settings))
+            }
+        }
+
+        deserializer.deserialize_map(Settings)
+    }
+}
+
+/// The number of a part, a layer or a joint, or of a kind's rules: a whole
+/// number, 0 or more.
 ///
 /// It has a reader of its own because a part's number may be anything 64
 /// bits hold, and the TOML reader's own value type stops at half of that.
@@ -302,6 +392,13 @@ const SIDE: &str = "a length in double quotes, or a table such as \
                     { suggested = \"24 in\", most = \"48 in\" } or \
                     { least = \"17 mm\", most = \"19 mm\" }";
 
+/// What a message says belongs where a joint sets a value: the five forms,
+/// one for each kind of value. The values in it show the spelling and are
+/// no joint's own.
+const SETTING: &str = "a length in double quotes such as \"2 1/2 in\", a whole number, true or \
+                       false, a choice such as { choice = \"upper\" } or a slope such as { rise \
+                       = 1, run = 6 }";
+
 /// The keys of one side of a stock's section.
 struct SideKeys {
     side: &'static str,
@@ -353,9 +450,11 @@ fn contents(raw: RawFile, source: &Source<'_>) -> Result<Contents, Fault> {
             .into_iter()
             .map(|raw| part(raw, source))
             .collect::<Result<_, _>>()?,
-        // Joints come into the file with format 2 (ADR 0012). Until this
-        // reader and the writer hold them, a file has none.
-        joints: Vec::new(),
+        joints: raw
+            .joint
+            .into_iter()
+            .map(|raw| joint(raw, source))
+            .collect::<Result<_, _>>()?,
     })
 }
 
@@ -437,6 +536,76 @@ fn part(raw: Spanned<RawPart>, source: &Source<'_>) -> Result<Part, Fault> {
             // not in the one form the writer uses still reads.
             orientation: Orientation::new(entry.facing(raw.facing)?, entry.turns(raw.turns)?),
         },
+    })
+}
+
+/// One joint, as `docs/adr/0012-joints-in-the-document.md` stores it.
+///
+/// What is checked here is what the file must hold for there to be a joint
+/// at all: its keys, two parts, two faces by their names, an `end` for a
+/// corner and for nothing else, and settings in one of the five forms.
+/// Whether the parts exist, the faces suit the meeting and the settings are
+/// within bounds is the document's to say (`Document::new`), in its own
+/// words. Whether the kind exists and its settings mean anything is nobody's
+/// to say here: a joint of a kind this Kerf does not know is kept as it is.
+fn joint(raw: Spanned<RawJoint>, source: &Source<'_>) -> Result<Joint, Fault> {
+    let entry = Entry::of(source, "joint", &raw);
+    let raw = raw.into_inner();
+    let id = JointId::new(entry.number("id", raw.id)?);
+    let kind = entry.text("kind", raw.kind, TEXT)?.0;
+    let rules = entry.count("rules", raw.rules)?;
+    let arrangement = entry.word("meeting", raw.meeting, Arrangement::from_word, MEETINGS)?;
+
+    let (parts, place) = entry.required("parts", raw.parts)?;
+    let [first, second] = <[Number; 2]>::try_from(parts).map_err(|parts| Fault::WrongCount {
+        place,
+        things: "parts",
+        found: parts.len(),
+        wanted: 2,
+    })?;
+    let [first_face, second_face] = entry.faces(raw.faces)?;
+    // The two members, in the order `Meeting::members` gives them and the
+    // writer writes them.
+    let one = Member::new(PartId::new(first.0), first_face);
+    let other = Member::new(PartId::new(second.0), second_face);
+
+    // There is no catch-all arm for a way of meeting: one that is added to
+    // `kerf-core` does not compile until it is read here.
+    let meeting = match (arrangement, raw.end) {
+        (Arrangement::Corner, Some(end)) => Meeting::Corner {
+            meets: one,
+            receives: other,
+            end: entry.word("end", Some(end), Face::from_word, FACES)?,
+        },
+        (Arrangement::Corner, None) => {
+            return Err(Fault::CornerWithoutEnd {
+                place: entry.place("end", entry.starts),
+            });
+        }
+        (
+            Arrangement::Butt | Arrangement::Cross | Arrangement::Splice | Arrangement::EdgeToEdge,
+            Some(end),
+        ) => {
+            return Err(Fault::EndWithoutCorner {
+                place: entry.place("end", end.span().start),
+                meeting: arrangement,
+            });
+        }
+        (Arrangement::Butt, None) => Meeting::Butt {
+            meets: one,
+            receives: other,
+        },
+        (Arrangement::Cross, None) => Meeting::Cross { one, other },
+        (Arrangement::Splice, None) => Meeting::Splice { one, other },
+        (Arrangement::EdgeToEdge, None) => Meeting::EdgeToEdge { one, other },
+    };
+
+    Ok(Joint {
+        id,
+        kind,
+        rules,
+        meeting,
+        settings: entry.settings(raw.set)?,
     })
 }
 
@@ -707,12 +876,137 @@ impl<'a> Entry<'a> {
             })
             .collect()
     }
+
+    /// A count: a whole number that 32 bits hold, as the number of a
+    /// kind's rules is.
+    fn count(&self, key: &'static str, number: Option<Spanned<Number>>) -> Result<u32, Fault> {
+        let (Number(number), place) = self.required(key, number)?;
+        u32::try_from(number).map_err(|_| Fault::BadCount {
+            place,
+            found: number.to_string(),
+        })
+    }
+
+    /// The faces of a joint's two members, by their names.
+    fn faces(&self, leaf: Option<Leaf>) -> Result<[Face; 2], Fault> {
+        let (words, place) = self.texts("faces", leaf, "a list of two faces in double quotes")?;
+        let [first, second] =
+            <[String; 2]>::try_from(words).map_err(|words| Fault::WrongCount {
+                place: place.clone(),
+                things: "faces",
+                found: words.len(),
+                wanted: 2,
+            })?;
+        let face = |word: &str| {
+            Face::from_word(word).ok_or_else(|| Fault::NotOneOf {
+                place: place.clone(),
+                found: short(word),
+                allowed: FACES,
+            })
+        };
+        Ok([face(&first)?, face(&second)?])
+    }
+
+    /// What a joint sets, in the file's order. A joint with no `set` table
+    /// sets nothing. A setting's place is named with a dot, as the key of
+    /// any small table is: `set.length`.
+    fn settings(&self, set: Option<RawSettings>) -> Result<Vec<Setting>, Fault> {
+        set.map_or_else(Vec::new, |RawSettings(settings)| settings)
+            .into_iter()
+            .map(|(key, leaf)| {
+                let key = key.into_inner();
+                // The key is the file's own text and may be of any length,
+                // so it is cut short for a message, and then written as the
+                // file would write it.
+                let place = self.place(
+                    format!("set.{}", written_key(&short(&key))),
+                    leaf.span().start,
+                );
+                Ok(Setting {
+                    key,
+                    value: set_value(leaf.into_inner(), place)?,
+                })
+            })
+            .collect()
+    }
+}
+
+/// The value a joint sets a parameter to.
+///
+/// The form of what is written says which of the five kinds of value it
+/// is, and nothing else does: this reader does not know what the kind of
+/// joint declares, and it must keep a joint of a kind it has never heard
+/// of. Text is a length, a whole number is a count, `true` or `false` is a
+/// toggle, and a small table is a choice or a slope.
+fn set_value(written: Value, place: Place) -> Result<kerf_core::Value, Fault> {
+    match written {
+        // A length a joint sets may be below zero, where it is an offset.
+        Value::String(text) => read_length(&text, Sign::Allowed)
+            .map(kerf_core::Value::Length)
+            .map_err(|error| Fault::SettingNotALength { place, error }),
+        Value::Integer(number) => whole(number, place).map(kerf_core::Value::Count),
+        Value::Boolean(on) => Ok(kerf_core::Value::Toggle(on)),
+        Value::Table(table) => choice_or_slope(table, place),
+        other @ (Value::Float(_) | Value::Datetime(_) | Value::Array(_)) => Err(Fault::WrongKind {
+            place,
+            found: described(&other),
+            wanted: SETTING,
+        }),
+    }
+}
+
+/// A choice, `{ choice = "…" }`, or a slope, `{ rise = 1, run = 6 }`. A
+/// table with any other set of keys is neither, and is not read as the one
+/// it is nearest to.
+fn choice_or_slope(mut table: Table, place: Place) -> Result<kerf_core::Value, Fault> {
+    match (
+        table.len(),
+        table.remove("choice"),
+        table.remove("rise"),
+        table.remove("run"),
+    ) {
+        (1, Some(Value::String(choice)), None, None) => Ok(kerf_core::Value::Choice(choice)),
+        (1, Some(other), None, None) => Err(Fault::WrongKind {
+            place: place.inside("choice"),
+            found: described(&other),
+            wanted: TEXT,
+        }),
+        (2, None, Some(rise), Some(run)) => {
+            let part = |written: Value, key: &str| match written {
+                Value::Integer(number) => whole(number, place.inside(key)),
+                other => Err(Fault::WrongKind {
+                    place: place.inside(key),
+                    found: described(&other),
+                    wanted: "a whole number",
+                }),
+            };
+            Ok(kerf_core::Value::Slope {
+                rise: part(rise, "rise")?,
+                run: part(run, "run")?,
+            })
+        }
+        _ => Err(Fault::WrongKind {
+            place,
+            found: "a table that is neither a choice nor a slope".to_owned(),
+            wanted: SETTING,
+        }),
+    }
+}
+
+/// A whole number that a count, a rise or a run can be: 0 or more, and no
+/// more than 32 bits hold.
+fn whole(number: i64, place: Place) -> Result<u32, Fault> {
+    u32::try_from(number).map_err(|_| Fault::BadCount {
+        place,
+        found: number.to_string(),
+    })
 }
 
 /// Whether a length may be written with a `-` in front.
 #[derive(Clone, Copy)]
 enum Sign {
-    /// A place in the world, which may be on either side of the origin.
+    /// A place in the world, which may be on either side of the origin, or
+    /// a length a joint sets, which may be an offset either way.
     Allowed,
     /// A size, which is never below zero.
     Refused,
@@ -725,15 +1019,19 @@ const LONGEST_LENGTH: usize = 64;
 
 /// A length in the exact form `kerf_core::Length` writes.
 fn length(text: &str, sign: Sign, place: Place) -> Result<Length, Fault> {
-    let read = if text.len() > LONGEST_LENGTH {
-        Err(ParseLengthError::BadNumber(short(text)))
-    } else {
-        match sign {
-            Sign::Allowed => Length::parse_signed(text),
-            Sign::Refused => text.parse(),
-        }
-    };
-    read.map_err(|error| Fault::BadLength { place, error })
+    read_length(text, sign).map_err(|error| Fault::BadLength { place, error })
+}
+
+/// A length in the exact form `kerf_core::Length` writes, or the length
+/// reader's reason why the text is not one.
+fn read_length(text: &str, sign: Sign) -> Result<Length, ParseLengthError> {
+    if text.len() > LONGEST_LENGTH {
+        return Err(ParseLengthError::BadNumber(short(text)));
+    }
+    match sign {
+        Sign::Allowed => Length::parse_signed(text),
+        Sign::Refused => text.parse(),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -814,9 +1112,10 @@ mod tests {
     use super::*;
 
     // The tests of what a file must hold, and of every message, are in
-    // `tests/project_file/`. Here are the pieces those cannot reach: the
-    // steps that bring an old file up to date, of which there is no real
-    // one yet, and the counting of lines.
+    // `tests/project_file/`, and so are the tests of the one real step,
+    // from format 1 to format 2. Here are the pieces those cannot reach:
+    // how any list of steps is run, shown with made-up steps, and the
+    // counting of lines.
 
     fn rename(tables: &mut DeTable<'_>, from: &str, to: &'static str) {
         if let Some(value) = tables.remove(from) {
@@ -824,8 +1123,8 @@ mod tests {
         }
     }
 
-    /// A made-up step, as a format 2 might bring: the key `old` becomes
-    /// `mid`.
+    /// A made-up step from a first format to a second: the key `old`
+    /// becomes `mid`.
     fn old_to_mid<'text>(
         mut tables: DeTable<'text>,
         _: &Source<'_>,
@@ -834,7 +1133,7 @@ mod tests {
         Ok(tables)
     }
 
-    /// A second made-up step, as a format 3 might bring: `mid` becomes
+    /// A made-up step from the second format to a third: `mid` becomes
     /// `new`.
     fn mid_to_new<'text>(
         mut tables: DeTable<'text>,
@@ -915,7 +1214,7 @@ mod tests {
                 found: "0".to_owned()
             })
         );
-        // With no steps, as now, format 1 is the newest and needs none.
+        // With no steps, format 1 is the newest and needs none.
         assert_eq!(keys_after("kerf = 1\nold = 5\n", 1, &[]), Ok(vec!["old"]));
         assert_eq!(
             keys_after("kerf = 0\n", 0, &[]),

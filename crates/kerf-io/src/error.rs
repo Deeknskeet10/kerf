@@ -14,7 +14,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use kerf_core::{ModelError, ParseLengthError};
+use kerf_core::{Arrangement, ModelError, ParseLengthError};
 
 use crate::FORMAT;
 
@@ -118,6 +118,19 @@ pub struct Place {
     /// of a joint, whose key is the file's own text and not one that Kerf
     /// names: `set.length`.
     pub key: Cow<'static, str>,
+}
+
+impl Place {
+    /// The place of `key` in the small table that is the value here:
+    /// `most` inside `width` is `width.most`. A small table stands on one
+    /// line or little more, so the line of the table serves for its keys.
+    pub(crate) fn inside(&self, key: &str) -> Self {
+        Self {
+            line: self.line,
+            list: self.list,
+            key: format!("{}.{key}", self.key).into(),
+        }
+    }
 }
 
 impl fmt::Display for Place {
@@ -283,6 +296,72 @@ pub enum Fault {
         x: String,
         /// The direction given for the part's Y.
         y: String,
+    },
+
+    /// A file of format 1 holds a joint. No Kerf wrote such a file: joints
+    /// came into the file with format 2
+    /// (`docs/adr/0012-joints-in-the-document.md`).
+    #[error(
+        "line {line}: the file says `kerf = 1`, and it holds a joint: joints came with format 2, \
+         so a file with joints starts with `kerf = 2`"
+    )]
+    JointInFormat1 {
+        /// The line the first joint starts on, counted from 1.
+        line: usize,
+    },
+
+    /// A joint whose parts meet at a corner does not say which end of the
+    /// part that receives is at the joint.
+    #[error(
+        "line {}: this [[joint]] has no `end`: its `meeting` is \"corner\", and a corner says \
+         which end of its second part is at the joint, \"top\" or \"bottom\"",
+        .place.line
+    )]
+    CornerWithoutEnd {
+        /// The key that is missing, and the joint it is missing from.
+        place: Place,
+    },
+
+    /// A joint names an end, and its parts do not meet at a corner.
+    #[error(
+        "{place} is written, and this joint's `meeting` is \"{meeting}\": only a \"corner\" has \
+         an `end`"
+    )]
+    EndWithoutCorner {
+        /// The value.
+        place: Place,
+        /// How the joint says its parts meet.
+        meeting: Arrangement,
+    },
+
+    /// A whole number is below zero or past what a count holds: the number
+    /// of a kind's rules, a count a joint sets, or the rise or the run of a
+    /// slope.
+    #[error(
+        "{place} is {found}, and a count here is a whole number from 0 to {}",
+        u32::MAX
+    )]
+    BadCount {
+        /// The value.
+        place: Place,
+        /// The number the file holds there.
+        found: String,
+    },
+
+    /// Text in a joint's setting is not a length. Text there is always a
+    /// length: a value says what it is by its form, so that a joint of a
+    /// kind this Kerf does not know still reads, and a choice is a small
+    /// table. Whoever wrote the text may have meant a choice, so the
+    /// message says how one is written.
+    #[error(
+        "{place} is not a length: {error}. Text in a setting is a length, and a choice is \
+         written as a small table such as {{ choice = \"upper\" }}"
+    )]
+    SettingNotALength {
+        /// The value.
+        place: Place,
+        /// The length reader's reason, which shows the text back.
+        error: ParseLengthError,
     },
 
     /// Every value reads, and together they break one of the document's

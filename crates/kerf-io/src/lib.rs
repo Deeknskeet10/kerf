@@ -23,12 +23,53 @@
 //!
 //! # The format's number
 //!
-//! The first line of a file is `kerf = 1`: the number of the format,
+//! The first line of a file is `kerf = 2`: the number of the format,
 //! [`FORMAT`]. Any change to what a file holds raises the number, adds a
 //! step that brings a file of the old number up to date (in `read.rs`), and
 //! keeps a file of the old number under `tests/files/` with a test that
 //! opens it. A file with a higher number than this Kerf knows is refused
 //! with a message that says a newer Kerf wrote it.
+//!
+//! The formats so far:
+//!
+//! 1. Milestone 1: the settings, species, stock, layers and parts
+//!    (`docs/adr/0010-the-project-file.md`).
+//! 2. Milestone 2: joints, one `[[joint]]` table each, after the parts
+//!    (`docs/adr/0012-joints-in-the-document.md`). Nothing that format 1
+//!    holds changed, so a file of format 1 is a file of format 2 with no
+//!    joints, and the step between them changes the number alone.
+//!
+//! # A joint in the file
+//!
+//! ```toml
+//! [[joint]]
+//! id = 1
+//! kind = "mortise-and-tenon"
+//! rules = 1
+//! meeting = "corner"
+//! parts = [5, 1]
+//! faces = ["top", "right"]
+//! end = "top"
+//!
+//! [joint.set]
+//! length = "2 1/2 in"
+//! through = true
+//! fingers = 5
+//! side = { choice = "upper" }
+//! slope = { rise = 1, run = 6 }
+//! ```
+//!
+//! `parts` and `faces` are the joint's two members in the order its meeting
+//! names them: the part that meets and then the part that receives, or one
+//! and then the other. `end` is there for a corner and for nothing else.
+//! `[joint.set]` is there when the joint has settings, one line each, in
+//! the order the joint holds them.
+//!
+//! This crate does not know what any kind of joint is, and a file must
+//! keep a joint of a kind its reader has never heard of. So a setting's
+//! value says what it is by its form alone: text is a length, a whole
+//! number is a count, `true` or `false` is a toggle, `{ choice = "…" }` is
+//! one of a list of choices, and `{ rise = 1, run = 6 }` is a slope.
 
 mod autosave;
 mod error;
@@ -55,4 +96,4 @@ pub const MIME_TYPE: &str = "application/x-kerf";
 
 /// The number of the file format this Kerf writes, and the newest it
 /// reads. It is the value of the `kerf` key on a file's first line.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;

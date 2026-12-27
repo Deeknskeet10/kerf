@@ -8,7 +8,10 @@
 //! other reads. A length is not here: `kerf_core::Length` writes and reads
 //! its own exact form.
 
-use kerf_core::{Angle, Axis, Category, Colour, Direction, Grain, SpeciesKind, Units, Visibility};
+use kerf_core::{
+    Angle, Arrangement, Axis, Category, Colour, Direction, Face, Grain, SpeciesKind, Units,
+    Visibility,
+};
 
 /// The words a file uses for the values of one type.
 ///
@@ -131,6 +134,46 @@ pub(crate) fn read_direction(word: &str) -> Option<Direction> {
         axis: axis::read(axis)?,
         positive,
     })
+}
+
+/// The words for the six faces of a part, in the order a message lists
+/// them. The words are `kerf-core`'s own: [`Face::word`] writes one and
+/// [`Face::from_word`] reads it back, so that a face has one name in a
+/// file, in a message and in code.
+pub(crate) const FACES: &[&str] = &{
+    let mut words = [""; Face::ALL.len()];
+    let mut at = 0;
+    while at < words.len() {
+        words[at] = Face::ALL[at].word();
+        at += 1;
+    }
+    words
+};
+
+/// The words for the five ways two parts can meet, in the order a message
+/// lists them. They are `kerf-core`'s own too: [`Arrangement::word`] and
+/// [`Arrangement::from_word`].
+pub(crate) const MEETINGS: &[&str] = &{
+    let mut words = [""; Arrangement::ALL.len()];
+    let mut at = 0;
+    while at < words.len() {
+        words[at] = Arrangement::ALL[at].word();
+        at += 1;
+    }
+    words
+};
+
+/// `key` as the key of a line. TOML lets a key stand bare when it is made
+/// of the letters a to z and A to Z, digits, `-` and `_`, and wants any
+/// other in quotes. Kerf's own keys are all of the first sort. A setting of
+/// a joint has a key that the kind of joint chose, which may be any text a
+/// document takes.
+pub(crate) fn key(key: &str) -> String {
+    let bare = !key.is_empty()
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+    if bare { key.to_owned() } else { quoted(key) }
 }
 
 /// A colour as `#` and six digits: red, green and blue, each from 00 to ff.
@@ -321,6 +364,52 @@ mod tests {
         assert_eq!(axis::WORDS, ["x", "y", "z"]);
         assert_eq!(units::word(Units::Millimetres), "millimetres");
         assert_eq!(grain::word(Grain::None), "none");
+    }
+
+    /// The words for a face and for a way of meeting come from `kerf-core`,
+    /// and a file is made of them all the same: a change to one there would
+    /// make every saved joint unreadable. So they are written out again
+    /// here, where the file's tests are.
+    #[test]
+    fn the_words_for_faces_and_meetings_are_the_ones_the_format_fixes() {
+        assert_eq!(FACES, ["right", "left", "front", "back", "top", "bottom"]);
+        assert_eq!(
+            MEETINGS,
+            ["butt", "corner", "cross", "splice", "edge-to-edge"]
+        );
+        for (face, word) in Face::ALL.into_iter().zip(FACES) {
+            assert_eq!(face.word(), *word);
+            assert_eq!(Face::from_word(word), Some(face));
+        }
+        for (arrangement, word) in Arrangement::ALL.into_iter().zip(MEETINGS) {
+            assert_eq!(arrangement.word(), *word);
+            assert_eq!(Arrangement::from_word(word), Some(arrangement));
+        }
+        assert_eq!(Face::from_word("Top"), None);
+        assert_eq!(Arrangement::from_word("edge to edge"), None);
+    }
+
+    /// A key of letters without accents, digits, `-` and `_` stands bare.
+    /// Any other is in double quotes, escaped as any text is.
+    #[test]
+    fn a_key_is_bare_where_toml_lets_it_be_and_quoted_where_not() {
+        for bare in [
+            "length",
+            "shoulder-offset",
+            "tail_angle",
+            "Tenon2",
+            "5",
+            "-",
+        ] {
+            assert_eq!(key(bare), bare);
+        }
+        assert_eq!(key("shoulder offset"), "\"shoulder offset\"");
+        assert_eq!(key("pins.count"), "\"pins.count\"");
+        assert_eq!(key("say \"when\""), "\"say \\\"when\\\"\"");
+        assert_eq!(key("\u{e9}paulement"), "\"\u{e9}paulement\"");
+        // A document takes no empty key. Written bare it would be no key
+        // at all, so it is quoted like any other that cannot stand bare.
+        assert_eq!(key(""), "\"\"");
     }
 
     #[test]

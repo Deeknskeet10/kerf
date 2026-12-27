@@ -13,6 +13,8 @@
 //! - A file of format 1 that is kept in `tests/files/` still opens.
 //! - A file with a fault in it is refused, with a message that says where
 //!   and what (`refused.rs`).
+//! - Joints, which came with format 2, are written, read back and refused
+//!   in the same way (`joints.rs` and `refused_joints.rs`).
 //!
 //! The stock here is made up for the tests, as in `kerf-core`'s own tests:
 //! round metric sizes that no catalogue lists. Real sizes live in
@@ -22,7 +24,9 @@
 // for tests does not reach them.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod joints;
 mod refused;
+mod refused_joints;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -199,7 +203,7 @@ fn degrees(millionths: i64) -> Angle {
 ///
 /// The Rail's own X points up the world's Z and its own Y along the world's
 /// X, and it has a width of its own, so it has the two keys the Leg lacks.
-const GOLDEN: &str = r##"kerf = 1
+const GOLDEN: &str = r##"kerf = 2
 units = "fractional-inches"
 default_species = "pine"
 
@@ -351,7 +355,7 @@ fn the_same_document_always_gives_the_same_bytes() {
 ///   in millimetres, and nothing is written `0 in`.
 /// - The colour 226, 201, 160 is e2, c9, a0: 14 x 16 + 2, 12 x 16 + 9,
 ///   10 x 16.
-const GOLDEN_RANGE: &str = r##"kerf = 1
+const GOLDEN_RANGE: &str = r##"kerf = 2
 units = "millimetres"
 default_species = "birch-ply"
 
@@ -526,9 +530,11 @@ fn the_text_of_a_range_reads_as_the_document_it_was_written_from() {
 fn the_names_a_file_goes_by_are_fixed() {
     assert_eq!(EXTENSION, "kerf");
     assert_eq!(MIME_TYPE, "application/x-kerf");
-    assert_eq!(FORMAT, 1);
+    // Format 2 since joints came into the file
+    // (`docs/adr/0012-joints-in-the-document.md`).
+    assert_eq!(FORMAT, 2);
     // The format's number is the first thing in a file.
-    assert!(GOLDEN.starts_with("kerf = 1\n"));
+    assert!(GOLDEN.starts_with("kerf = 2\n"));
 }
 
 // ---------------------------------------------------------------------------
@@ -768,15 +774,22 @@ fn kept(name: &str) -> PathBuf {
 }
 
 /// The file of format 1 that is kept in the repository opens as the
-/// document built above, and is, from its `kerf` line on, byte for byte
-/// what that document is written as. When format 2 comes, this file stays
-/// and this test still has to pass, through the step that brings a file of
-/// format 1 up to date.
+/// document built above, through the step that brings a file of format 1
+/// up to date. The file is as a Kerf of format 1 wrote it, and nothing that
+/// format 1 holds has changed since: from the line after its `kerf` line
+/// on, it is byte for byte what this Kerf writes for that document after
+/// its own `kerf` line.
+///
+/// (Until format 2 this test held the whole file, `kerf` line and all,
+/// against the writer. The writer now writes `kerf = 2`, so the two first
+/// lines are each held to their own number and the rest is held as
+/// before.)
 #[test]
 fn the_kept_file_of_format_1_opens() {
     let path = kept("format-1.kerf");
     let opened = load(&path).unwrap();
     assert_eq!(opened, *sample().document());
+    assert!(opened.joints().is_empty(), "format 1 had no joints");
 
     let whole = fs::read_to_string(&path).unwrap();
     let (notes, written) = whole.split_at(whole.find("\nkerf = ").unwrap() + 1);
@@ -786,7 +799,13 @@ fn the_kept_file_of_format_1_opens() {
             .all(|line| line.is_empty() || line.starts_with('#')),
         "only comment lines come before the `kerf` line"
     );
-    assert_eq!(to_text(&opened), written);
+    let after_the_number = written
+        .strip_prefix("kerf = 1\n")
+        .expect("the kept file is of format 1");
+    assert_eq!(
+        to_text(&opened).strip_prefix("kerf = 2\n"),
+        Some(after_the_number)
+    );
 
     // A few values, read off the file by eye.
     assert_eq!(opened.units(), Units::Millimetres);

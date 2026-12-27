@@ -603,7 +603,7 @@ mod tests {
         assert!(
             text.starts_with(
                 "# A copy of unsaved work, written by Kerf. Kerf offers it when it next \
-                 starts.\n# The project was never saved.\nkerf = 1\n"
+                 starts.\n# The project was never saved.\nkerf = 2\n"
             ),
             "{text}"
         );

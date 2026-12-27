@@ -1,4 +1,4 @@
-kerf = 1
+kerf = 2
 units = "fractional-inches"
 default_species = "spf"
 
