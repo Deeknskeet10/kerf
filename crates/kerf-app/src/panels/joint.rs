@@ -205,6 +205,8 @@ fn finding_line(ui: &mut egui::Ui, document: &Document, finding: &Finding) {
     let text = match finding.level {
         Level::Wrong => problem_text(ui, &format!("Wrong: {words}")),
         Level::Warning => problem_text(ui, &format!("Warning: {words}")),
+        // A note is not a fault, so it is not in the colour of one.
+        Level::Note => egui::RichText::new(format!("Note: {words}")).weak(),
     };
     ui.add(egui::Label::new(text).wrap());
 }

@@ -20,9 +20,9 @@ ADR 0002 fixed the rule for a tenon: the stored length is from shoulder to shoul
 
 A joint's result for one part is: its growth at a face with the solids it **keeps** there, and the solids it **removes**. Each solid carries a label, such as "tenon" or "mortise", and is in the part's own frame.
 
-**Finished part = (the stored box, with everything any joint keeps) minus (everything any joint removes).**
+**Finished part = (the stored box minus everything any joint removes), with everything any joint keeps.**
 
-A joint keeps only past a face it grows and removes only inside the stored box, so the order of the joints does not matter, and two joints on one end do not cut off each other's tenons. A joint works from the stored boxes of its parts and from nothing another joint did.
+A joint keeps only past a face it grows, and what it removes is taken from the stored box alone, so the order of the joints does not matter, and two joints on one part do not spoil each other's work. (Amended during milestone 2. As first written, the kept wood was joined on before the removals were taken. A removal is cut a hair past any face it runs out through, so that the kernel never meets two faces in one plane, and so a groove that ran out through the end of a rail took a notch 1/64 in deep out of the root of the tenon on that end.) A joint works from the stored boxes of its parts and from nothing another joint did.
 
 ### Who works it out
 
@@ -39,9 +39,21 @@ One check over the whole project finds finished parts that share space: two teno
 
 It stays in the document, cuts nothing, grows nothing, and gives its reason in shop words with the sizes that are off. A part with such a joint is flagged wherever its length to cut is shown, because that length has just lost a tenon. `kerf-cli validate` counts it as a warning.
 
+### What a joint says about itself
+
+A kind's remark on one joint has one of three levels. (The third was added during milestone 2, when the woodworking review found a miter and a solid panel each warning about something true of every such joint.)
+
+- **Wrong.** The joint cannot be cut as it is set, and does not fit until that is put right.
+- **Warning.** The joint is cut, and as it is set something may fail in the wood. A value the user can change, or a part they can move, puts it right. The joint is marked in the view, and `kerf-cli validate --strict` fails.
+- **Note.** The joint is cut and nothing about it is wrong. It is what a woodworker would say to someone about to make it: a glued miter wants a spline. The joint is marked as one that fits, and `validate` prints it as a note.
+
+A warning that is given on ordinary good work is a fault in the kind: it is a note, or it is nothing.
+
 ### Fit clearance
 
 The model, the lists and the contract tests stay at zero clearance. Clearance is applied when a model is exported for a machine (STL and 3MF, milestone 3).
+
+Room left for wood to move is not fit clearance. It is a size of the joint like any other: its kind declares it as a parameter and gives the empty space as a void, as it does for a mortise cut deeper than its tenon. A solid panel in a groove is the case.
 
 ## Consequences
 

@@ -30,8 +30,15 @@ pub enum Level {
     /// The joint cannot be cut as it is set. It cuts nothing until this is
     /// put right.
     Wrong,
-    /// The joint is cut, and the user should know this before cutting wood.
+    /// The joint is cut, and something about it as it is set may go wrong
+    /// in the wood: a value the user can change, or a part they can move,
+    /// would put it right.
     Warning,
+    /// The joint is cut, and nothing about it is wrong. This is what a
+    /// woodworker would tell someone about to make it: a miter wants a
+    /// spline, a wide panel wants room. A joint with only notes is marked
+    /// as one that fits, and a project with only notes has no warnings.
+    Note,
 }
 
 /// Something a kind has to say about one joint.

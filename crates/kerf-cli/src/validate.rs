@@ -282,8 +282,14 @@ fn findings(document: &Document) -> (Vec<String>, Vec<String>) {
             }
             JointState::Fits => {
                 for finding in &worked.findings {
-                    if finding.level == Level::Warning {
-                        warnings.push(format!("{named}: {}", finding.says.show(document)));
+                    let line = format!("{named}: {}", finding.says.show(document));
+                    match finding.level {
+                        // A joint that fits has nothing wrong; were one
+                        // here it would be a warning at the least.
+                        Level::Wrong | Level::Warning => warnings.push(line),
+                        // A note is advice, and a project with only notes
+                        // passes `--strict`.
+                        Level::Note => notes.push(line),
                     }
                 }
             }
