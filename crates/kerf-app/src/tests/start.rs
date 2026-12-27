@@ -18,11 +18,11 @@ pub(super) fn workbench() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/workbench.kerf")
 }
 
-/// The sample workbench opens in the app as the command line opens it: 13
+/// The sample workbench opens in the app as the command line opens it: 15
 /// parts on show in two layers, nothing to save, and the line a run that
 /// counts its frames says before it says what it showed.
 #[test]
-fn the_sample_workbench_opens_with_its_13_parts() {
+fn the_sample_workbench_opens_with_its_15_parts() {
     let folder = TestFolder::new("start-workbench");
     let copies = kerf_io::Autosave::in_folder(folder.path().join("copies"));
     let file = workbench();
@@ -31,7 +31,7 @@ fn the_sample_workbench_opens_with_its_13_parts() {
     assert_eq!(not_opened, None);
     assert_eq!(
         crate::opened_line(Some(&file), true, &session, None).expect("the file opened"),
-        Some("kerf: opened workbench.kerf, 13 parts".to_owned())
+        Some("kerf: opened workbench.kerf, 15 parts".to_owned())
     );
     assert_eq!(
         crate::opened_line(Some(&file), false, &session, None).expect("no line"),
@@ -46,8 +46,8 @@ fn the_sample_workbench_opens_with_its_13_parts() {
 
     let mut bench = Bench::start(folder, session, Setup::default());
     bench.harness.run();
-    assert_eq!(bench.parts_on_show().len(), 13);
-    assert_eq!(bench.session().document().parts().len(), 13);
+    assert_eq!(bench.parts_on_show().len(), 15);
+    assert_eq!(bench.session().document().parts().len(), 15);
     assert_eq!(bench.session().document().layers().len(), 2);
     assert!(!bench.session().is_changed());
     if let Some(path) = keep("start-the-sample-workbench", &bench.window()) {
@@ -91,11 +91,11 @@ fn a_broken_file_fails_a_run_that_counts_its_frames() {
 /// count says nothing at all.
 #[test]
 fn the_line_about_the_file_comes_before_the_line_about_the_frames() {
-    let opened = || Some("kerf: opened workbench.kerf, 13 parts".to_owned());
+    let opened = || Some("kerf: opened workbench.kerf, 15 parts".to_owned());
     let showed = || Some("kerf: showed 3 frames".to_owned());
     assert_eq!(
         crate::both_lines(opened(), showed()).as_deref(),
-        Some("kerf: opened workbench.kerf, 13 parts\nkerf: showed 3 frames")
+        Some("kerf: opened workbench.kerf, 15 parts\nkerf: showed 3 frames")
     );
     assert_eq!(
         crate::both_lines(None, showed()).as_deref(),
@@ -109,7 +109,7 @@ fn the_line_about_the_file_comes_before_the_line_about_the_frames() {
     assert_eq!(crate::finish(ended, &mut out, &mut complaints), 0);
     assert_eq!(
         String::from_utf8(out).expect("text"),
-        "kerf: opened workbench.kerf, 13 parts\nkerf: showed 3 frames\n"
+        "kerf: opened workbench.kerf, 15 parts\nkerf: showed 3 frames\n"
     );
     assert!(complaints.is_empty());
 }

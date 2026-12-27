@@ -21,11 +21,25 @@
 //!   stretchers run along Y between them. All eight stand on edge, flush
 //!   with the outer faces of the legs. The aprons' top edges are level with
 //!   the tops of the legs, and the stretchers' bottom edges are 6 in above
-//!   the ground.
+//!   the ground. Two cross rails of 2x4 run along Y between the two long
+//!   aprons and butt against them, on edge, with their top edges level with
+//!   the aprons'.
 //! - **Layer "Top".** One piece of 3/4 plywood, 60 in long and 24 in wide,
-//!   lying on the legs and the aprons.
+//!   lying on the legs, the aprons and the cross rails.
 //!
-//! That is 13 parts. Nothing is joined: the parts butt against each other.
+//! That is 15 parts. Nothing is joined: the parts butt against each other.
+//!
+//! The cross rails are there for the top. Without them a sheet of 3/4
+//! plywood would be held only around its edge, with 57 in clear between the
+//! short aprons, and a bench top built that way sags and drums under work.
+//! The two rails divide that length into three equal bays:
+//!
+//! - Between the inner faces of the short aprons: 60 - 1 1/2 - 1 1/2 =
+//!   57 in.
+//! - Less the two rails' own thickness: 57 - 1 1/2 - 1 1/2 = 54 in, and
+//!   54 / 3 = 18 in for each bay.
+//! - Each rail runs between the inner faces of the long aprons: 24 - 1 1/2
+//!   - 1 1/2 = 21 in long.
 //!
 //! # Where the sizes come from
 //!
@@ -169,6 +183,38 @@ fn half(size: Length) -> Length {
     Length::from_nm(size.nm() / 2)
 }
 
+/// A third of a size. The one size divided here is a whole number of
+/// nanometres three times over, so the third is exact; this fails if not.
+fn third(size: Length) -> Length {
+    assert_eq!(size.nm() % 3, 0, "{size} has no exact third");
+    Length::from_nm(size.nm() / 3)
+}
+
+/// How long each of the three bays between the short aprons is, along X.
+///
+/// The clear length is the bench less a short apron's thickness at each
+/// end, and the two cross rails take their own thickness out of it:
+///   60 - 1 1/2 - 1 1/2 = 57      57 - 1 1/2 - 1 1/2 = 54      54 / 3 = 18
+fn bay(design: &Design, wood: &Wood) -> Length {
+    let clear = less(less(design.length, wood.rail_thick), wood.rail_thick);
+    third(less(less(clear, wood.rail_thick), wood.rail_thick))
+}
+
+/// Where each cross rail's face nearer X = 0 is.
+///
+/// The first bay starts at the inner face of the short apron at X = 0:
+///   1 1/2 + 18 = 19 1/2
+/// and the second at the far face of the first rail:
+///   19 1/2 + 1 1/2 = 21      21 + 18 = 39
+/// The third bay then runs from 39 + 1 1/2 = 40 1/2 to 40 1/2 + 18 = 58 1/2,
+/// which is the inner face of the far short apron, 60 - 1 1/2.
+fn cross_rail_faces(design: &Design, wood: &Wood) -> [Length; 2] {
+    let bay = bay(design, wood);
+    let first = plus(wood.rail_thick, bay);
+    let second = plus(plus(first, wood.rail_thick), bay);
+    [first, second]
+}
+
 // ---------------------------------------------------------------------------
 // Building the bench
 // ---------------------------------------------------------------------------
@@ -211,6 +257,8 @@ struct Bench {
     long_stretchers: [PartId; 2],
     /// Along Y, at low X and at high X.
     short_stretchers: [PartId; 2],
+    /// Along Y between the long aprons, the one nearer X = 0 first.
+    cross_rails: [PartId; 2],
     top: PartId,
 }
 
@@ -386,11 +434,35 @@ fn build() -> Bench {
     let (long_stretchers, short_stretchers) =
         rails("Long stretcher", "Short stretcher", stretcher_z);
 
+    // A cross rail runs from the inner face of one long apron to the inner
+    // face of the other: 24 - 1 1/2 - 1 1/2 = 21 in, starting at Y =
+    // 1 1/2 in. It stands on edge at the aprons' height, and its thickness
+    // is centred 3/4 in past its face nearer X = 0: 19 1/2 + 3/4 = 20 1/4 in
+    // and 39 + 3/4 = 39 3/4 in.
+    let across = less(less(design.depth, wood.rail_thick), wood.rail_thick);
+    let cross_rails = cross_rail_faces(&design, &wood).map(|face| {
+        place(
+            &mut document,
+            New {
+                name: "Cross rail",
+                stock: &wood.board,
+                layer: base,
+                length: across,
+                width: None,
+                placement: square(
+                    on_edge_along_y(),
+                    [plus(face, half(wood.rail_thick)), wood.rail_thick, apron_z],
+                ),
+            },
+        )
+    });
+
     // The top covers the footprint. It starts at X = 0, is centred across
     // the bench at 24 / 2 = 12 in, and lies on the legs: its middle is half
     // its thickness above their tops. 35 1/4 in is 895.35 mm, and 895.35 +
     // 18.65 / 2 = 904.675 mm. A sheet does not settle a part's width: the
-    // top is as wide as the bench is deep.
+    // top is as wide as the bench is deep. It is added last, so that the
+    // base's parts stand together in the file.
     let top = place(
         &mut document,
         New {
@@ -417,6 +489,7 @@ fn build() -> Bench {
         short_aprons,
         long_stretchers,
         short_stretchers,
+        cross_rails,
         top,
     }
 }
@@ -473,17 +546,18 @@ fn from_to(min: [Length; 3], max: [Length; 3]) -> Extent {
     }
 }
 
-/// 4 legs + 4 aprons + 4 stretchers = 12 parts in "Base", and 1 top in
-/// "Top": 13. The legs are 4x4, the 8 rails 2x4 and the top 3/4 plywood,
-/// and the project holds a copy of each of those three and of nothing else.
-/// Every part is of the species the project gives a new part of its stock:
-/// the catalogue's usual softwood for the lumber, which is sold in it, and
-/// the first face the plywood is sold with.
+/// 4 legs + 4 aprons + 4 stretchers + 2 cross rails = 14 parts in "Base",
+/// and 1 top in "Top": 15. The legs are 4x4, the 8 rails and the 2 cross
+/// rails 2x4, which is 10, and the top 3/4 plywood, and the project holds a
+/// copy of each of those three and of nothing else. Every part is of the
+/// species the project gives a new part of its stock: the catalogue's usual
+/// softwood for the lumber, which is sold in it, and the first face the
+/// plywood is sold with.
 #[test]
-fn the_bench_is_thirteen_parts_in_two_layers_from_three_kinds_of_stock() {
+fn the_bench_is_fifteen_parts_in_two_layers_from_three_kinds_of_stock() {
     let bench = build();
     let document = &bench.document;
-    assert_eq!(document.parts().len(), 13);
+    assert_eq!(document.parts().len(), 15);
     assert_eq!(document.units(), Units::FractionalInches);
 
     let layers: Vec<(&str, usize)> = document
@@ -491,7 +565,7 @@ fn the_bench_is_thirteen_parts_in_two_layers_from_three_kinds_of_stock() {
         .iter()
         .map(|layer| (layer.name.as_str(), document.parts_in(layer.id).count()))
         .collect();
-    assert_eq!(layers, [("Base", 12), ("Top", 1)]);
+    assert_eq!(layers, [("Base", 14), ("Top", 1)]);
 
     let cut_from = |key: &str| {
         document
@@ -509,7 +583,9 @@ fn the_bench_is_thirteen_parts_in_two_layers_from_three_kinds_of_stock() {
     assert_eq!(kinds, ["4x4", "2x4", "plywood-3/4"]);
     assert_eq!(cut_from("4x4"), bench.legs);
     let mut rails: Vec<PartId> = bench.rails().iter().map(|(rail, _, _)| *rail).collect();
+    rails.extend(bench.cross_rails);
     rails.sort();
+    assert_eq!(rails.len(), 10);
     assert_eq!(cut_from("2x4"), rails);
     assert_eq!(cut_from("plywood-3/4"), [bench.top]);
 
@@ -545,9 +621,16 @@ fn the_bench_is_thirteen_parts_in_two_layers_from_three_kinds_of_stock() {
             "Long stretcher",
             "Short stretcher",
             "Short stretcher",
+            "Cross rail",
+            "Cross rail",
             "Top",
         ]
     );
+    // The cross rails are part of the base, not of the top.
+    let base = document.layers()[0].id;
+    for rail in bench.cross_rails {
+        assert_eq!(document.part(rail).unwrap().layer, base);
+    }
 }
 
 /// Every part fills the box worked out here from the catalogue's sizes and
@@ -581,6 +664,9 @@ fn every_part_fills_the_box_worked_out_from_the_catalogues_sizes() {
     // The top lies on the legs and is as thick as its sheet.
     //   35 1/4 in = 895.35 mm      895.35 + 18.65 = 914 mm
     let top_high = plus(height, wood.top_thick);
+    // Each cross rail's face nearer X = 0, a bay past the face before it.
+    //   1 1/2 + 18 = 19 1/2      19 1/2 + 1 1/2 + 18 = 39
+    let cross = cross_rail_faces(&design, &wood);
 
     // A long rail between the legs along X, at the low side or the far one.
     //   X: 3 1/2 to 56 1/2      Y: 0 to 1 1/2, or 22 1/2 to 24
@@ -644,13 +730,31 @@ fn every_part_fills_the_box_worked_out_from_the_catalogues_sizes() {
             bench.short_stretchers[1],
             short(true, stretcher_low, stretcher_high),
         ),
+        // The cross rails: between the long aprons' inner faces, at the
+        // aprons' height, each as thick along X as a 2x4.
+        //   X: 19 1/2 to 21, or 39 to 40 1/2      Y: 1 1/2 to 22 1/2
+        //   Z: 31 3/4 to 35 1/4
+        (
+            bench.cross_rails[0],
+            from_to(
+                [cross[0], wood.rail_thick, apron_low],
+                [plus(cross[0], wood.rail_thick), far_rail_y, height],
+            ),
+        ),
+        (
+            bench.cross_rails[1],
+            from_to(
+                [cross[1], wood.rail_thick, apron_low],
+                [plus(cross[1], wood.rail_thick), far_rail_y, height],
+            ),
+        ),
         // The top: the whole footprint, from 895.35 mm to 914 mm up.
         (
             bench.top,
             from_to([zero, zero, height], [length, depth, top_high]),
         ),
     ];
-    assert_eq!(expected.len(), 13);
+    assert_eq!(expected.len(), 15);
     for (part, by_hand) in expected {
         assert_eq!(bench.fills(part), by_hand, "{part}");
     }
@@ -680,6 +784,12 @@ fn every_part_fills_the_box_worked_out_from_the_catalogues_sizes() {
 ///
 /// - A long rail is 60 - 3 1/2 - 3 1/2 = 53 in, a short one 24 - 3 1/2 -
 ///   3 1/2 = 17 in.
+/// - A cross rail is 24 - 1 1/2 - 1 1/2 = 21 in long. The clear length
+///   between the short aprons is 60 - 1 1/2 - 1 1/2 = 57 in, the two rails
+///   take 1 1/2 in each, and (57 - 3) / 3 = 18 in is left for each of three
+///   bays. So along X the rails' faces are at 1 1/2 + 18 = 19 1/2, 19 1/2 +
+///   1 1/2 = 21, 21 + 18 = 39 and 39 + 1 1/2 = 40 1/2 in, and the last bay
+///   ends at 40 1/2 + 18 = 58 1/2 in, the far short apron's inner face.
 /// - The underside of the aprons is 35 1/4 - 3 1/2 = 31 3/4 in from the
 ///   ground, and the top edge of the stretchers 6 + 3 1/2 = 9 1/2 in.
 /// - The bench is 35 1/4 in + 18.65 mm high. 35 1/4 x 25.4 = 895.35 mm, and
@@ -710,6 +820,32 @@ fn the_bench_measures_what_the_hand_figures_say() {
         Sizing::Own(is("24 in"))
     );
 
+    let faces = [("19 1/2 in", "21 in"), ("39 in", "40 1/2 in")];
+    for (rail, (near, far)) in bench.cross_rails.into_iter().zip(faces) {
+        assert_eq!(length_of(rail), is("21 in"));
+        let fills = bench.fills(rail);
+        assert_eq!((fills.min.x, fills.max.x), (is(near), is(far)), "{rail}");
+        assert_eq!(
+            (fills.min.y, fills.max.y),
+            (is("1 1/2 in"), is("22 1/2 in"))
+        );
+        assert_eq!(
+            (fills.min.z, fills.max.z),
+            (is("31 3/4 in"), is("35 1/4 in"))
+        );
+    }
+    // The three bays, from the inner face of one short apron to the inner
+    // face of the other, are 18 in each.
+    let [near_apron, far_apron] = bench.short_aprons.map(|apron| bench.fills(apron));
+    let [first, second] = bench.cross_rails.map(|rail| bench.fills(rail));
+    for (from, to) in [
+        (near_apron.max.x, first.min.x),
+        (first.max.x, second.min.x),
+        (second.max.x, far_apron.min.x),
+    ] {
+        assert_eq!(less(to, from), is("18 in"));
+    }
+
     for apron in bench.aprons() {
         assert_eq!(bench.fills(apron).min.z, is("31 3/4 in"));
     }
@@ -720,7 +856,7 @@ fn the_bench_measures_what_the_hand_figures_say() {
     assert_eq!(bench.fills(bench.top).max.z, is("914 mm"));
 }
 
-/// No two of the 13 parts share space: 13 x 12 / 2 = 78 pairs, each tried.
+/// No two of the 15 parts share space: 15 x 14 / 2 = 105 pairs, each tried.
 #[test]
 fn no_two_parts_pass_through_each_other() {
     let bench = build();
@@ -737,7 +873,7 @@ fn no_two_parts_pass_through_each_other() {
             );
         }
     }
-    assert_eq!(pairs, 78);
+    assert_eq!(pairs, 105);
 }
 
 /// Each apron and each stretcher butts against the two legs at its ends and
@@ -775,21 +911,77 @@ fn each_apron_and_stretcher_butts_the_two_legs_at_its_ends() {
     }
 }
 
-/// The top lies on all four legs and all four aprons: against each, the
-/// shared plane is the top of the legs, the top is the upper of the two,
-/// and the shared rectangle is the whole upper face of the leg or apron,
-/// since the top covers the footprint. It touches no stretcher.
+/// Each cross rail butts against the two long aprons, with the whole of
+/// its end on the apron's inner face, carries the top on the whole of its
+/// upper edge, and touches nothing else: no leg, no short apron, no
+/// stretcher and not the other cross rail.
+///
+/// A cross rail runs along Y. Its end nearer Y = 0 is at 1 1/2 in, the
+/// inner face of the long apron there, which is on the low side of that
+/// plane; its far end is at 24 - 1 1/2 = 22 1/2 in, where the rail is on
+/// the low side. A rail that is cut short reaches one apron at the most,
+/// and one that is cut long passes into an apron.
+#[test]
+fn each_cross_rail_butts_the_two_long_aprons_and_carries_the_top() {
+    let bench = build();
+    let height = design().leg;
+    for rail in bench.cross_rails {
+        let fills = bench.fills(rail);
+        let planes = [fills.min.y, fills.max.y];
+        let low_sides = [Which::Other, Which::One];
+        for ((apron, plane), low) in bench.long_aprons.into_iter().zip(planes).zip(low_sides) {
+            let found = contact(fills, bench.fills(apron))
+                .unwrap_or_else(|| panic!("{rail} does not reach {apron}"));
+            assert_eq!(found.axis, Axis::Y, "{rail}");
+            assert_eq!(found.plane, plane, "{rail}");
+            assert_eq!(found.low, low, "{rail}");
+            assert_eq!(found.min, fills.min.with(Axis::Y, plane), "{rail}");
+            assert_eq!(found.max, fills.max.with(Axis::Y, plane), "{rail}");
+        }
+
+        let found = contact(bench.fills(bench.top), fills)
+            .unwrap_or_else(|| panic!("the top is not on {rail}"));
+        assert_eq!(found.axis, Axis::Z, "{rail}");
+        assert_eq!(found.plane, height, "{rail}");
+        assert_eq!(found.low, Which::Other, "{rail}");
+        assert_eq!(found.min, fills.min.with(Axis::Z, height), "{rail}");
+        assert_eq!(found.max, fills.max, "{rail}");
+
+        let touched: BTreeSet<PartId> = bench
+            .document
+            .parts()
+            .iter()
+            .filter(|other| other.id != rail)
+            .filter(|other| contact(fills, bench.fills(other.id)).is_some())
+            .map(|other| other.id)
+            .collect();
+        let [near, far] = bench.long_aprons;
+        assert_eq!(touched, BTreeSet::from([near, far, bench.top]), "{rail}");
+    }
+}
+
+/// The top lies on all four legs, all four aprons and both cross rails:
+/// against each, the shared plane is the top of the legs, the top is the
+/// upper of the two, and the shared rectangle is the whole upper face of
+/// the leg, apron or rail, since the top covers the footprint. It touches
+/// no stretcher.
 ///
 /// And these are all the places where parts touch: 8 rails x 2 legs = 16,
-/// and the top on 4 legs and 4 aprons = 8, which is 24 pairs of the 78.
-/// Nothing else is against anything: no rail touches another rail, and no
-/// leg another leg.
+/// the top on 4 legs and 4 aprons = 8, each of the 2 cross rails on the 2
+/// long aprons = 4, and the top on the 2 cross rails = 2, which is 30 pairs
+/// of the 105. Nothing else is against anything: no leg touches another
+/// leg, and no apron or stretcher another one.
 #[test]
-fn the_top_lies_on_all_four_legs_and_all_four_aprons() {
+fn the_top_lies_on_all_four_legs_all_four_aprons_and_both_cross_rails() {
     let bench = build();
     let top = bench.fills(bench.top);
     let height = design().leg;
-    for under in bench.legs.into_iter().chain(bench.aprons()) {
+    for under in bench
+        .legs
+        .into_iter()
+        .chain(bench.aprons())
+        .chain(bench.cross_rails)
+    {
         let fills = bench.fills(under);
         let found = contact(top, fills).unwrap_or_else(|| panic!("the top is not on {under}"));
         assert_eq!(found.axis, Axis::Z, "{under}");
@@ -813,6 +1005,13 @@ fn the_top_lies_on_all_four_legs_and_all_four_aprons() {
         expected.insert(pair(under, bench.top));
     }
     assert_eq!(expected.len(), 24);
+    for rail in bench.cross_rails {
+        for apron in bench.long_aprons {
+            expected.insert(pair(rail, apron));
+        }
+        expected.insert(pair(rail, bench.top));
+    }
+    assert_eq!(expected.len(), 30);
 
     let parts = bench.document.parts();
     let mut touching = BTreeSet::new();
@@ -831,8 +1030,8 @@ fn the_top_lies_on_all_four_legs_and_all_four_aprons() {
 ///
 /// - The top is no wider than a sheet and no longer than one: 24 in of 48,
 ///   and 60 in of 96. Its thickness is the sheet's.
-/// - The rails are no longer than the longest 2x4 the catalogue lists, and
-///   take the 2x4's width and thickness as they come.
+/// - The rails and the cross rails are no longer than the longest 2x4 the
+///   catalogue lists, and take the 2x4's width and thickness as they come.
 /// - The catalogue lists no lengths for a 4x4, so the legs' length cannot
 ///   be held against one.
 #[test]
@@ -850,7 +1049,8 @@ fn every_part_can_be_cut_from_its_stock_as_it_comes() {
     );
 
     let longest_board = wood.board.longest().unwrap();
-    for (rail, _, _) in bench.rails() {
+    let rails = bench.rails().map(|(rail, _, _)| rail);
+    for rail in rails.into_iter().chain(bench.cross_rails) {
         let rail = document.part(rail).unwrap();
         assert!(rail.length <= longest_board);
         assert_eq!((rail.width, rail.thickness), (Sizing::Stock, Sizing::Stock));
@@ -916,7 +1116,7 @@ fn validate_finds_nothing_to_warn_about_in_the_sample() {
     );
 }
 
-/// `shot` draws the saved file with all 13 parts in the picture.
+/// `shot` draws the saved file with all 15 parts in the picture.
 #[test]
 fn the_sample_is_drawn_with_every_part() {
     let folder = std::env::temp_dir().join(format!("kerf-cli-workbench-{}", std::process::id()));
@@ -929,7 +1129,7 @@ fn the_sample_is_drawn_with_every_part() {
     let (printed, complained) = (text(&output.stdout), text(&output.stderr));
     assert_eq!(output.status.code(), Some(0), "{complained}");
     let starts_with = format!(
-        "wrote {}: 13 parts of {}, 1280 x 720, drawn by ",
+        "wrote {}: 15 parts of {}, 1280 x 720, drawn by ",
         picture.display(),
         sample().display()
     );

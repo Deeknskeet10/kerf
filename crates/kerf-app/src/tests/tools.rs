@@ -1257,7 +1257,7 @@ fn escape_gives_a_pull_up_and_a_part_at_a_free_angle_has_one_handle() {
 
 /// The tools on a real project: a leg of the sample workbench is picked by
 /// a click, shows a handle on each end, and is dragged across the floor
-/// with the twelve other parts left where they are. One undo puts it back.
+/// with the fourteen other parts left where they are. One undo puts it back.
 #[test]
 fn a_leg_of_the_sample_workbench_is_picked_and_dragged() {
     let folder = TestFolder::new("tools-workbench");
@@ -1268,7 +1268,7 @@ fn a_leg_of_the_sample_workbench_is_picked_and_dragged() {
     let mut bench = Bench::start(folder, session, Setup::default());
     bench.harness.run();
     let document = bench.session().document().clone();
-    assert_eq!(bench.parts_on_show().len(), 13);
+    assert_eq!(bench.parts_on_show().len(), 15);
 
     // The leg nearest the eye: nothing stands in front of its middle.
     let eye = bench.camera().eye_mm();

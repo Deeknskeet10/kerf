@@ -811,9 +811,10 @@ fn a_picture_is_never_written_over_a_project() {
 }
 
 /// What `validate` says of the sample workbench, set down by hand from the
-/// design in `tests/workbench.rs`: four legs of 4x4, four aprons and four
-/// stretchers of 2x4, which is 12 parts in the layer "Base", and one top of
-/// 3/4 plywood in the layer "Top". Nothing about it needs a warning.
+/// design in `tests/workbench.rs`: four legs of 4x4, and four aprons, four
+/// stretchers and two cross rails of 2x4, which is 4 + 10 = 14 parts in the
+/// layer "Base", and one top of 3/4 plywood in the layer "Top": 15 parts.
+/// Nothing about it needs a warning.
 ///
 /// One thing was not checked, and the report says so in a note: the
 /// catalogue lists no stocked lengths for a 4x4, because no source that was
@@ -827,12 +828,12 @@ fn validate_says_what_the_workbench_holds() {
     assert_eq!(
         printed,
         format!(
-            "{}: 13 parts in 2 layers\n\
+            "{}: 15 parts in 2 layers\n\
              units: fractional inches\n\
-             layer \"Base\": 12 parts\n\
+             layer \"Base\": 14 parts\n\
              layer \"Top\": 1 part\n\
              stock \"4x4\": 4 parts\n\
-             stock \"2x4\": 8 parts\n\
+             stock \"2x4\": 10 parts\n\
              stock \"3/4 plywood\" (plywood-3/4): 1 part\n\
              note: no stocked lengths are listed for stock \"4x4\": the lengths of the 4 parts \
              cut from it were not checked against what is sold\n\

@@ -30,7 +30,7 @@
 //!
 //! Started with a project file as well as `--exit-after-frames`, it first
 //! says in a line of its own which file it opened and how many parts the
-//! project holds: `kerf: opened workbench.kerf, 13 parts`. Nobody is at the
+//! project holds: `kerf: opened workbench.kerf, 15 parts`. Nobody is at the
 //! window in such a run, so a file that cannot be opened ends it with
 //! status 1 and the reader's message, before any window opens. Without
 //! `--exit-after-frames` the app opens on an empty project and shows the
@@ -135,7 +135,7 @@ fn open_session(
 }
 
 /// What a run that counts its frames says about the project file it was
-/// given, before it says what it showed: `kerf: opened workbench.kerf, 13
+/// given, before it says what it showed: `kerf: opened workbench.kerf, 15
 /// parts`, with the file's name and not its folder. `None` for a run that
 /// was given no file or does not count its frames.
 ///

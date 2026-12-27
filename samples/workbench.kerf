@@ -184,6 +184,26 @@ facing = ["+z", "+x"]
 
 [[part]]
 id = 13
+name = "Cross rail"
+stock = "2x4"
+species = "spf"
+layer = 1
+length = "21 in"
+at = ["20 1/4 in", "1 1/2 in", "33 1/2 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 14
+name = "Cross rail"
+stock = "2x4"
+species = "spf"
+layer = 1
+length = "21 in"
+at = ["39 3/4 in", "1 1/2 in", "33 1/2 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 15
 name = "Top"
 stock = "plywood-3/4"
 species = "fir-plywood"
