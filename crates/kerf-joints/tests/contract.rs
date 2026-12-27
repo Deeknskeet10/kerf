@@ -317,6 +317,125 @@ fn every_kind_keeps_the_contract_on_every_case() {
     eprintln!("the contract held over {count} cases");
 }
 
+/// `case` with each of its two parts turned half round in place about the
+/// world axis given for it, or left as it is for `None`: its box stays
+/// where it was, so the parts meet as before, but its low faces are now
+/// its high ones across two of its axes. The joint's stored faces are
+/// those that now look where the old ones looked, its settings as they
+/// were.
+///
+/// Every case of a kind meets with the meeting part's bottom end, at the
+/// receiver's top, in the receiver's front face: turned this way, a kind
+/// that has the sign of a face wrong cuts the wrong side, and fails.
+fn turned(case: &Case, turns: [Option<kerf_core::Axis>; 2]) -> Case {
+    let document = &case.document;
+    let joint = &document.joints()[0];
+    let parts = joint.meeting.parts();
+    let mut contents = document.contents().clone();
+    let mut squares = Vec::new();
+    for (part, turn) in parts.iter().zip(turns) {
+        let index = contents
+            .parts
+            .iter()
+            .position(|stored| stored.id == *part)
+            .unwrap();
+        let stored = contents.parts[index].clone();
+        let stock = document.stock(&stored.stock).unwrap().clone();
+        let old = stance(document, *part).facing;
+        let new = turn.map_or(old, |axis| old.turned(axis, 2));
+        let low = kerf_geom::extent(stored.size(&stock), &stored.placement)
+            .unwrap()
+            .min;
+        let mut moved = stored;
+        moved.placement.orientation = Orientation::from_square(new);
+        contents.parts[index] = kerf_joints::made_up::put_at(moved, &stock, low);
+        squares.push((*part, old, new));
+    }
+    let face = |part: PartId, face: kerf_core::Face| {
+        let &(_, old, new) = squares.iter().find(|(id, _, _)| *id == part).unwrap();
+        new.face_towards(old.facing(face))
+    };
+    let member = |member: kerf_core::Member| {
+        kerf_core::Member::new(member.part, face(member.part, member.face))
+    };
+    use kerf_core::Meeting;
+    contents.joints[0].meeting = match joint.meeting {
+        Meeting::Butt { meets, receives } => Meeting::Butt {
+            meets: member(meets),
+            receives: member(receives),
+        },
+        Meeting::Corner {
+            meets,
+            receives,
+            end,
+        } => Meeting::Corner {
+            meets: member(meets),
+            receives: member(receives),
+            end: face(receives.part, end),
+        },
+        Meeting::Cross { one, other } => Meeting::Cross {
+            one: member(one),
+            other: member(other),
+        },
+        Meeting::Splice { one, other } => Meeting::Splice {
+            one: member(one),
+            other: member(other),
+        },
+        Meeting::EdgeToEdge { one, other } => Meeting::EdgeToEdge {
+            one: member(one),
+            other: member(other),
+        },
+    };
+    let name =
+        |turn: Option<kerf_core::Axis>| turn.map_or("not".to_owned(), |axis| format!("{axis:?}"));
+    Case {
+        name: format!(
+            "{}, the first turned {} and the second {}",
+            case.name,
+            name(turns[0]),
+            name(turns[1])
+        ),
+        document: Document::new(contents).unwrap(),
+    }
+}
+
+/// Checks 1 to 6 over every case with either part, or both, turned half
+/// round in place about each axis: every one of the fifteen ways but the
+/// case as it is, so that every face of each part takes the place of the
+/// one opposite it at least once. All fifteen are run, about sixteen times
+/// the work of the cases alone, which in a debug build stays well under a
+/// minute.
+#[test]
+fn every_kind_keeps_the_contract_with_its_parts_turned_in_place() {
+    use kerf_core::Axis;
+    let registry = Registry::builtin();
+    let mut report = Report {
+        failures: Vec::new(),
+    };
+    let ways = [None, Some(Axis::X), Some(Axis::Y), Some(Axis::Z)];
+    let mut count = 0;
+    for kind in registry.kinds() {
+        for case in &kind.cases() {
+            for first in ways {
+                for second in ways {
+                    if first.is_none() && second.is_none() {
+                        continue;
+                    }
+                    check_case(&registry, kind, &turned(case, [first, second]), &mut report);
+                    count += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        report.failures.is_empty(),
+        "{} failures over {count} turned cases:\n{}",
+        report.failures.len(),
+        report.failures.join("\n")
+    );
+    eprintln!("the contract held over {count} turned cases");
+}
+
 #[test]
 fn every_kind_refuses_what_it_must_with_the_words_expected() {
     let registry = Registry::builtin();
