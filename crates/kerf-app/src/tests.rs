@@ -87,8 +87,14 @@ impl Default for Setup {
             fault: Fault::None,
             pixels_per_point: 1.0,
             // The app settles in two or three frames after anything the
-            // user does. Twice that still catches one that never settles.
-            max_steps: 8,
+            // user does. The shapes worker then wakes the window once for
+            // each answer it has: a shape for each joined part, the check
+            // for clashes, a picture of each kind for the chooser. On a
+            // slow machine each can come in a frame of its own, and with
+            // 8 frames allowed a run on macOS that needed 10 failed. The
+            // sample bench has some two dozen answers; 40 leaves room for
+            // them and still catches a window that never settles.
+            max_steps: 40,
             // The harness's own: a quarter of a second.
             seconds_a_frame: 0.25,
             stock: &[],
