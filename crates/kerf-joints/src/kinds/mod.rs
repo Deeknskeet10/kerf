@@ -14,6 +14,7 @@ mod dado;
 mod groove;
 mod half_lap;
 mod housing;
+mod miter;
 mod mortise_and_tenon;
 mod rabbet;
 
@@ -24,6 +25,7 @@ pub mod named {
     pub use super::dado::Dado;
     pub use super::groove::Groove;
     pub use super::half_lap::HalfLap;
+    pub use super::miter::Miter;
     pub use super::mortise_and_tenon::MortiseAndTenon;
     pub use super::rabbet::Rabbet;
 }

@@ -24,6 +24,7 @@ impl Registry {
     pub fn builtin() -> Self {
         Self::of(vec![
             Box::new(crate::Butt),
+            Box::new(crate::Miter),
             Box::new(crate::Rabbet),
             Box::new(crate::Dado),
             Box::new(crate::Groove),
