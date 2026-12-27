@@ -357,9 +357,6 @@ meeting = "butt"
 parts = [13, 5]
 faces = ["bottom", "back"]
 
-[joint.set]
-thickness = "3/16 in"
-
 [[joint]]
 id = 18
 kind = "mortise-and-tenon"
@@ -367,9 +364,6 @@ rules = 1
 meeting = "butt"
 parts = [13, 6]
 faces = ["top", "front"]
-
-[joint.set]
-thickness = "3/16 in"
 
 [[joint]]
 id = 19
@@ -379,9 +373,6 @@ meeting = "butt"
 parts = [14, 5]
 faces = ["bottom", "back"]
 
-[joint.set]
-thickness = "3/16 in"
-
 [[joint]]
 id = 20
 kind = "mortise-and-tenon"
@@ -389,6 +380,3 @@ rules = 1
 meeting = "butt"
 parts = [14, 6]
 faces = ["top", "front"]
-
-[joint.set]
-thickness = "3/16 in"

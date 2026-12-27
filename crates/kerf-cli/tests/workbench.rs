@@ -37,9 +37,8 @@
 //!   is added through `Command::add_joint`. No part moves and no stored
 //!   size changes: each rail's tenons are wood past its stored ends, so its
 //!   length to cut is longer than its length between shoulders. Every value
-//!   is the kind's default but one, the cross rails' tenon thickness, set
-//!   at [`cross_rail_settings`] with the reason. The top is not joined: it
-//!   is screwed down, and Kerf does not model screws.
+//!   of every joint is the kind's own default: nothing is set. The top is
+//!   not joined: it is screwed down, and Kerf does not model screws.
 //!
 //! The cross rails are there for the top. Without them a sheet of 3/4
 //! plywood would be held only around its edge, with 57 in clear between the
@@ -105,7 +104,7 @@ use std::sync::OnceLock;
 use kerf_catalog::Catalog;
 use kerf_core::{
     Axis, Command, Direction, Document, Layer, LayerId, Length, Orientation, Part, PartId,
-    Placement, Point3, Setting, Side, Sizing, Square, Stock, StockId, Units, Value, size_notes,
+    Placement, Point3, Side, Sizing, Square, Stock, StockId, Units, size_notes,
 };
 use kerf_geom::{Contact, Extent, Which, contact, extent, overlaps};
 use kerf_joints::{JointState, Registry, derive};
@@ -542,41 +541,14 @@ fn join(bench: &mut Bench) {
         let document = &mut bench.document;
         let meeting = kerf_joints::detect(document, member, meets)
             .unwrap_or_else(|why| panic!("{member} and {meets}: {}", why.show(document)));
-        let mut joint = kerf_joints::new_joint(document, kind, meeting);
-        if bench.cross_rails.contains(&member) {
-            joint.settings = cross_rail_settings();
-        }
+        // Nothing is set: every value is the kind's own default. The first
+        // sample set the cross rails' tenons 3/16 in thick, because the
+        // kind then laid a tenon out by the grain of the part it entered
+        // and turned these on their side; a tenon now follows its rail.
+        let joint = kerf_joints::new_joint(document, kind, meeting);
         let command = Command::add_joint(document, joint);
         document.apply(command).unwrap();
     }
-}
-
-/// The one value the bench sets: each cross rail's tenon is 3/16 in thick.
-/// Every other value of every joint is the kind's own default.
-///
-/// Why. The kind runs the mortise's long side along the grain of the part
-/// it is cut in. A long apron's grain runs along X, and so does a cross
-/// rail's thickness of 1 1/2 in, so the tenon's width runs across that:
-/// half of it, 3/4 in. Its thickness then runs up the rail's 3 1/2 in, and
-/// is a third of the smaller of the rail's 3 1/2 and the apron's 3 1/2,
-/// 1 1/6 in, rounded down to 1 1/8 and held to no more than the width:
-/// 3/4 in. The apron is only 1 1/2 in deep, and the kind keeps a quarter of
-/// that behind a blind tenon, so the tenon is at most 1 1/2 x 3/4 = 1 1/8
-/// in long. Five times 3/4 is 3 3/4 in, so with the defaults the joint
-/// warns that the tenon goes in less than five times its thickness.
-///
-/// The thickest tenon that is five times as long and still leaves the
-/// quarter is 1 1/8 / 5 = 0.225 in, which on the 1/16 in grid is 3/16 in.
-/// Its length is then worked out as 5 x 3/16 = 15/16 in, which leaves
-/// 1 1/2 - 15/16 = 9/16 in behind it, more than a quarter of 1 1/2 (3/8);
-/// and its width of 3/4 is four times its thickness, under the six at which
-/// the kind warns. One value set, and no warning. Making it a through tenon
-/// as well would allow 1/4 in, but that is two values.
-fn cross_rail_settings() -> Vec<Setting> {
-    vec![Setting::new(
-        "thickness",
-        Value::Length("3/16 in".parse().unwrap()),
-    )]
 }
 
 // ---------------------------------------------------------------------------
@@ -1209,9 +1181,17 @@ fn the_bench_has_a_mortise_and_tenon_wherever_a_member_ends() {
 /// - a long apron or stretcher: 53 + 2 x 2 1/2 = 58 in, the reviewer's 58;
 /// - a short apron or stretcher: 17 + 2 x 2 1/2 = 22 in, the reviewer's 22.
 ///
-/// A cross rail, with its tenon set 3/16 in thick ([`cross_rail_settings`]):
-/// 3/4 in wide (half its 1 1/2), 5 x 3/16 = 15/16 in long, and cut
-/// 21 + 2 x 15/16 = 22 7/8 in long. The reviewer gave no figure for it.
+/// A cross rail on edge into the side of a long apron on edge, also by the
+/// defaults. The tenon follows the rail, so it stands upright:
+///
+/// - thick: a third of the rail's 1 1/2, 1/2 in;
+/// - wide: half the rail's 3 1/2, 1 3/4 in;
+/// - long: the smaller of five times its thickness, 2 1/2 in, and three
+///   quarters of the apron's 1 1/2 in, 1 1/8 in. That is 1 1/8 in, which
+///   leaves 3/8 in of apron behind it, a quarter of 1 1/2.
+///
+/// It is cut 21 + 2 x 1 1/8 = 23 1/4 in long. The reviewer gave no figure
+/// for it.
 ///
 /// The legs and the top grow nothing: 35 1/4 in and 60 in. No part grows
 /// across its width or thickness.
@@ -1227,7 +1207,7 @@ fn the_lengths_to_cut_are_the_reviewers_hand_figures() {
         let values = derived.joints[&joint.id].values.as_ref().unwrap();
         let [member, _] = joint.meeting.parts();
         let (thick, wide, long) = if bench.cross_rails.contains(&member) {
-            ("3/16 in", "3/4 in", "15/16 in")
+            ("1/2 in", "1 3/4 in", "1 1/8 in")
         } else {
             ("1/2 in", "1 3/4 in", "2 1/2 in")
         };
@@ -1244,7 +1224,7 @@ fn the_lengths_to_cut_are_the_reviewers_hand_figures() {
         assert_eq!(cut(rail).length, is("22 in"), "{rail}");
     }
     for rail in bench.cross_rails {
-        assert_eq!(cut(rail).length, is("22 7/8 in"), "{rail}");
+        assert_eq!(cut(rail).length, is("23 1/4 in"), "{rail}");
     }
     for leg in bench.legs {
         assert_eq!(cut(leg).length, is("35 1/4 in"), "{leg}");
