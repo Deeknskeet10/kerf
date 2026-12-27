@@ -550,9 +550,21 @@ fn the_chooser_is_offered_every_kind_with_its_reason() {
     let document = loose(1664);
     let offered = offers(&document, &registry, RAIL, POST);
     assert!(offered.meeting.is_ok());
+    // Every kind of the registry, in its order, whatever kinds it holds:
+    // a kind added to the registry changes nothing here.
     let keys: Vec<&str> = offered.kinds.iter().map(|offer| offer.key).collect();
-    assert_eq!(keys, ["butt", "mortise-and-tenon"]);
-    assert!(offered.kinds.iter().all(|offer| offer.fits.is_ok()));
+    let registered: Vec<&str> = registry.kinds().map(|kind| kind.key()).collect();
+    assert_eq!(keys, registered);
+    let offer = |offered: &kerf_joints::Offers, key: &str| {
+        offered
+            .kinds
+            .iter()
+            .find(|offer| offer.key == key)
+            .unwrap()
+            .clone()
+    };
+    assert!(offer(&offered, "butt").fits.is_ok());
+    assert!(offer(&offered, "mortise-and-tenon").fits.is_ok());
 
     let along = lying(plus(Axis::Z), plus(Axis::X)).unwrap();
     let length = inches_64(640);
@@ -571,9 +583,12 @@ fn the_chooser_is_offered_every_kind_with_its_reason() {
         ],
     );
     let offered = offers(&spliced, &registry, PartId::new(1), PartId::new(2));
-    assert!(offered.kinds[0].fits.is_ok());
+    assert!(offer(&offered, "butt").fits.is_ok());
     assert_eq!(
-        offered.kinds[1].fits.clone().unwrap_err().show(&spliced),
+        offer(&offered, "mortise-and-tenon")
+            .fits
+            .unwrap_err()
+            .show(&spliced),
         "Left and Right meet end to end. A mortise and tenon joins the end of one part to the \
          side of another."
     );
