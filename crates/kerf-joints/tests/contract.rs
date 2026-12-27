@@ -162,10 +162,16 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
                 );
             }
         }
-        if removed.mm3() < -Volume::NOTHING_MM3 {
+        // What is removed is taken from the blank: nothing of the finished
+        // part lies outside it.
+        let outside = volume(&Solid::Difference(
+            Box::new(solid.clone()),
+            vec![blank.clone()],
+        ));
+        if !outside.is_nothing() {
             fail(
                 "3 removed volume",
-                format!("{part} is larger than its blank by {removed}"),
+                format!("{outside} of {part} lies outside its blank"),
             );
         }
     }
