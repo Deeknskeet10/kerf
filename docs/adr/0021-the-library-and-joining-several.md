@@ -22,7 +22,7 @@ ADR 0012 expected the panel in a frame to be one joint of up to five parts, adde
 ### A joint keeps two parts
 
 - **A panel in a frame is a groove joint with each member of the frame.** The groove of milestone 2 already houses a panel's edge and leaves it room to move.
-- **Several parts can be joined at once.** With more than two parts selected, the chooser offers each kind and entry with the number of meetings among the selected parts that it fits and that have no joint yet. Choosing one makes all of those joints in one step that undoes as one. A panel and its four frame members take two choices: the groove for the panel's four edges, and a frame joint for the four corners.
+- **Several parts can be joined at once.** With more than two parts selected, the chooser offers each kind and entry with the number of meetings among the selected parts that it fits and that have no joint yet. Choosing one makes all of those joints in one step that undoes as one. A panel and its four frame members take two choices: the groove for the panel's four edges, and a frame joint for the four corners. (Found on 2026-12-28 when joining several was built: in a door frame whose stiles run past its rails, the panel stops short of each stile's ends, so the groove along a stile is a stopped groove, which the groove of milestone 2 refuses. The four edges are grooved by one choice once the stopped groove of this milestone's group 3 is in; until then that choice fits the two rails only and says why.)
 
 ## Consequences
 
