@@ -216,7 +216,7 @@ pub struct KerfApp {
     /// the view before it is made.
     joint_change: Option<kerf_core::Command>,
     /// The pictures of the kinds of joint, by key, once they are drawn.
-    joint_pictures: HashMap<String, egui::TextureHandle>,
+    joint_pictures: crate::chooser::Pictures,
     fields: Fields,
     library: Library,
     /// What the middle of the window shows, and the lists on it.
@@ -532,17 +532,37 @@ impl KerfApp {
                     .registry()
                     .kind(&kind)
                     .map_or_else(String::new, |found| lower_first(entry_name(found, entry)));
-                let left = match joined.left {
-                    0 => "Every place where two of them meet is joined.".to_owned(),
-                    1 => "1 place where two of them meet is left without a joint.".to_owned(),
-                    many => {
-                        format!("{many} places where two of them meet are left without a joint.")
-                    }
-                };
-                format!(
-                    "Made {} with a {name}. {left} Undo takes them all away.",
+                let made = format!(
+                    "Made {} with a {name}.",
                     count_of(joined.made, "joint", "joints")
-                )
+                );
+                // The places left are named where they are few enough to
+                // read in a line, and counted where they are not; either
+                // way their parts are now selected, the work still to do.
+                let selected = session.selection().len();
+                let next = "press J to join them another way.";
+                match joined.left.as_slice() {
+                    [] => format!(
+                        "{made} Every place where two of them meet is joined. Undo takes them \
+                         all away."
+                    ),
+                    few @ ([_] | [_, _] | [_, _, _]) => {
+                        let named: Vec<String> =
+                            few.iter().map(|pair| session.pair_names(*pair)).collect();
+                        format!(
+                            "{made} Undo takes them all away. Left without a joint: {}. Their {} \
+                             selected: {next}",
+                            named.join("; "),
+                            count_of(selected, "part is", "parts are")
+                        )
+                    }
+                    many => format!(
+                        "{made} Undo takes them all away. {} where two of them meet are left \
+                         without a joint. The {} at them are selected: {next}",
+                        count_of(many.len(), "place", "places"),
+                        count_of(selected, "part", "parts")
+                    ),
+                }
             }
             Action::SelectJoint(joint) => {
                 session.select_joint(joint)?;
@@ -1322,15 +1342,25 @@ impl KerfApp {
             if self.joint_pictures.contains_key(&key) {
                 continue;
             }
-            if let Some(Ok(image)) = self.shaper.picture(&key) {
-                let size = [image.size.width as usize, image.size.height as usize];
-                let picture = egui::ColorImage::from_rgba_unmultiplied(size, &image.rgba);
-                let texture = ctx.load_texture(
-                    format!("kerf joint picture {key}"),
-                    picture,
-                    egui::TextureOptions::LINEAR,
-                );
-                self.joint_pictures.insert(key, texture);
+            match self.shaper.picture(&key) {
+                Some(Ok(image)) => {
+                    let size = [image.size.width as usize, image.size.height as usize];
+                    let picture = egui::ColorImage::from_rgba_unmultiplied(size, &image.rgba);
+                    let texture = ctx.load_texture(
+                        format!("kerf joint picture {key}"),
+                        picture,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    self.joint_pictures
+                        .insert(key, crate::chooser::Picture::Drawn(texture));
+                }
+                // A picture that could not be drawn says so in its frame,
+                // and is not asked for again: it would fail the same way.
+                Some(Err(why)) => {
+                    self.joint_pictures
+                        .insert(key, crate::chooser::Picture::Failed(why.clone()));
+                }
+                None => {}
             }
         }
     }
@@ -1741,11 +1771,13 @@ impl KerfApp {
         self.joint_change.as_ref()
     }
 
-    /// Whether the chooser has the picture of the kind `key`.
+    /// Whether the chooser has the picture of the kind `key`, drawn.
     pub fn has_joint_picture(&self, key: &str) -> bool {
-        self.joint_pictures.contains_key(key)
+        matches!(
+            self.joint_pictures.get(key),
+            Some(crate::chooser::Picture::Drawn(_))
+        )
     }
-
     /// The window's switches.
     pub const fn switches(&self) -> Switches {
         self.switches

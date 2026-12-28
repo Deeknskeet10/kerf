@@ -77,7 +77,15 @@ pub fn ask_all(shaper: &mut Shaper, session: &Session) {
         }
         let cases = kind.cases();
         for (key, case) in wanted {
+            // An entry that names a case the kind does not have has no
+            // picture: that is the worker's answer too, so that its frame
+            // says so and does not wait for a picture that never comes.
             let Some(case) = cases.get(case) else {
+                let said = format!("it names case {} of {}", case + 1, cases.len());
+                shaper.ask_picture(PictureJob {
+                    key,
+                    draw: Box::new(move || Err(said)),
+                });
                 continue;
             };
             // Worked out here, where it is quick; meshed and drawn there.

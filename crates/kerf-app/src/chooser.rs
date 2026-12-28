@@ -51,6 +51,25 @@ pub enum Chosen {
     Cancel,
 }
 
+/// What came of drawing a kind's picture, by its picture key: drawn, or
+/// why it could not be. A key not held is still being drawn.
+pub type Pictures = HashMap<String, Picture>;
+
+/// What came of drawing one picture.
+#[derive(Clone)]
+pub enum Picture {
+    /// Drawn, and loaded for the window.
+    Drawn(egui::TextureHandle),
+    /// Not drawn, and never will be this run: why.
+    Failed(String),
+}
+
+/// What stands in a picture's frame while the worker draws it.
+pub const DRAWING: &str = "Drawing\u{2026}";
+/// What stands in a picture's frame where it could not be drawn. Why is
+/// given when the pointer rests on it.
+pub const NO_PICTURE: &str = "No picture";
+
 /// The button that closes the chooser.
 pub const CANCEL: &str = "Cancel";
 /// What is written before the reason a kind does not fit. The words say
@@ -114,13 +133,13 @@ pub fn show(
     ctx: &egui::Context,
     session: &Session,
     parts: [PartId; 2],
-    pictures: &HashMap<String, egui::TextureHandle>,
+    pictures: &Pictures,
 ) -> Option<Chosen> {
     let document = session.document();
     let found = kerf_joints::offers(document, session.registry(), parts[0], parts[1]);
     let joined = document.joint_between(parts[0], parts[1]);
     let can_join = found.meeting.is_ok() && joined.is_none();
-    framed(&heading(session, parts), |ui| {
+    framed(&heading(session, parts), &parts, |ui| {
         match &found.meeting {
             Ok(meeting) => {
                 ui.add(egui::Label::new(meeting_words(document, meeting)).wrap());
@@ -202,11 +221,11 @@ pub fn show_several(
     session: &Session,
     parts: &[PartId],
     among: &Among,
-    pictures: &HashMap<String, egui::TextureHandle>,
+    pictures: &Pictures,
 ) -> Option<Chosen> {
     let document = session.document();
     let open = among.open.len();
-    framed(&several_heading(parts.len()), |ui| {
+    framed(&several_heading(parts.len()), parts, |ui| {
         let joined = match among.joined {
             0 => String::new(),
             1 => " One more is joined already.".to_owned(),
@@ -334,13 +353,24 @@ pub fn not_fitting(session: &Session, tally: &Tally, reason: &Reason) -> String 
 /// The chooser's box, with what is said above its list.
 struct Framed<'a, F: FnOnce(&mut egui::Ui)> {
     heading: &'a str,
+    /// The parts the choice is for. The list keeps where it is scrolled
+    /// to under them, so a choice for other parts starts at its top.
+    parts: &'a [PartId],
     above: F,
 }
 
-/// The chooser's box with `heading`, and `above` drawing what is said
-/// above its list.
-fn framed<F: FnOnce(&mut egui::Ui)>(heading: &str, above: F) -> Framed<'_, F> {
-    Framed { heading, above }
+/// The chooser's box for `parts` with `heading`, and `above` drawing what
+/// is said above its list.
+fn framed<'a, F: FnOnce(&mut egui::Ui)>(
+    heading: &'a str,
+    parts: &'a [PartId],
+    above: F,
+) -> Framed<'a, F> {
+    Framed {
+        heading,
+        parts,
+        above,
+    }
 }
 
 /// The groups of the list: each a kind's key, then its rows, the kind's
@@ -353,7 +383,7 @@ impl<F: FnOnce(&mut egui::Ui)> Framed<'_, F> {
     fn rows(
         self,
         ctx: &egui::Context,
-        pictures: &HashMap<String, egui::TextureHandle>,
+        pictures: &Pictures,
         fill: impl FnOnce(&mut Groups),
     ) -> Option<Chosen> {
         let mut groups: Groups = Vec::new();
@@ -366,6 +396,7 @@ impl<F: FnOnce(&mut egui::Ui)> Framed<'_, F> {
             (self.above)(ui);
             ui.add_space(8.0);
             egui::ScrollArea::vertical()
+                .id_salt(("kerf join chooser list", self.parts))
                 .max_height((ctx.content_rect().height() - 220.0).max(160.0))
                 .show(ui, |ui| {
                     for (key, group) in &groups {
@@ -395,15 +426,30 @@ impl<F: FnOnce(&mut egui::Ui)> Framed<'_, F> {
 /// One kind or entry in the chooser: its picture, its button, what it is
 /// for, how many places it fits, and why it does not fit if it does not.
 /// Returns whether it was chosen.
-fn draw_row(ui: &mut egui::Ui, row: &Row, pictures: &HashMap<String, egui::TextureHandle>) -> bool {
+fn draw_row(ui: &mut egui::Ui, row: &Row, pictures: &Pictures) -> bool {
     let mut chosen = false;
     ui.horizontal(|ui| {
         if row.entry {
             ui.add_space(ENTRY_INDENT);
         }
-        let (rect, _) = ui.allocate_exact_size(PICTURE, egui::Sense::hover());
+        let (rect, frame) = ui.allocate_exact_size(PICTURE, egui::Sense::hover());
+        // A picture not drawn says so in its frame, in words: still being
+        // drawn, or not drawn at all, and then why when the pointer rests
+        // on it.
+        let in_the_frame = |ui: &mut egui::Ui, words: &str| {
+            ui.painter().rect_stroke(
+                rect,
+                4.0,
+                egui::Stroke::new(1.0, ui.visuals().weak_text_color()),
+                egui::StrokeKind::Inside,
+            );
+            ui.put(
+                rect,
+                egui::Label::new(egui::RichText::new(words).small().weak()).selectable(false),
+            )
+        };
         match pictures.get(&row.picture) {
-            Some(picture) => {
+            Some(Picture::Drawn(picture)) => {
                 let tint = if row.fits {
                     egui::Color32::WHITE
                 } else {
@@ -414,13 +460,13 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, pictures: &HashMap<String, egui::Textu
                     .tint(tint)
                     .paint_at(ui, rect);
             }
+            Some(Picture::Failed(why)) => {
+                let why = format!("The picture could not be drawn: {why}");
+                in_the_frame(ui, NO_PICTURE).on_hover_text(&why);
+                frame.on_hover_text(why);
+            }
             None => {
-                ui.painter().rect_stroke(
-                    rect,
-                    4.0,
-                    egui::Stroke::new(1.0, ui.visuals().weak_text_color()),
-                    egui::StrokeKind::Inside,
-                );
+                in_the_frame(ui, DRAWING);
             }
         }
         ui.vertical(|ui| {
