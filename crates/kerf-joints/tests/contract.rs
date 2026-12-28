@@ -7,6 +7,17 @@
 //! and every refusal each gives. A kind added to the registry is in here
 //! with no other line. Check 7, saved and loaded, is `kerf-io`'s.
 //!
+//! And the mirror clause (`docs/adr/0017-a-mirrored-copy.md`): for every
+//! case, in a mirror square to each world axis that passes through
+//! neither part, the mirrored copies of the two parts
+//! (`kerf_geom::mirrored_placement`) with the joint between them
+//! (`kerf_joints::mirrored`), worked out, are the mirror image of the
+//! originals: each finished part's solid and the image of the original's
+//! differ by nothing either way, by the suite's "nothing", the joint fits
+//! or does not as before with the same findings, and each part is cut
+//! from the same blank, grown past the faces that are the images of the
+//! ones grown before.
+//!
 //! Every failure is collected, with the kind, the case and the check, and
 //! the test fails once at the end with all of them, so that a fault shows
 //! which checks it breaks.
@@ -475,4 +486,234 @@ fn every_kind_refuses_what_it_must_with_the_words_expected() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Where the mirror stands for `case`, square to `across`: 10 mm and 7 nm
+/// past the highest point of either part along that axis, so that it
+/// passes through neither part and a copy put back at the wrong place
+/// shows.
+fn mirror_at(document: &Document, across: kerf_core::Axis) -> Length {
+    let highest = document
+        .parts()
+        .iter()
+        .map(|part| {
+            let stock = document.stock(&part.stock).unwrap();
+            kerf_geom::extent(part.size(stock), &part.placement)
+                .unwrap()
+                .max
+                .along(across)
+                .nm()
+        })
+        .max()
+        .unwrap();
+    Length::from_nm(highest + 10 * Length::NM_PER_MM + 7)
+}
+
+/// `document` with every part replaced by its mirrored copy in the mirror
+/// square to `across` at `at`, and every joint by the joint between the
+/// copies (`docs/adr/0017-a-mirrored-copy.md`). The copies keep the
+/// originals' numbers, so the two documents can be held part by part.
+fn mirrored_document(
+    registry: &Registry,
+    document: &Document,
+    across: kerf_core::Axis,
+    at: Length,
+) -> Document {
+    let mut contents = document.contents().clone();
+    for part in &mut contents.parts {
+        let length = document.size_of(part.id).unwrap().length;
+        part.placement =
+            kerf_geom::mirrored_placement(&part.placement, length, across, at).unwrap();
+    }
+    for joint in &mut contents.joints {
+        *joint = kerf_joints::mirrored(registry, joint);
+    }
+    Document::new(contents).unwrap()
+}
+
+/// The mirror clause, for one case and one mirror: each part's finished
+/// shape in the mirrored document is the mirror image of its finished shape
+/// in the original, and nothing else changes.
+fn check_mirrored(
+    registry: &Registry,
+    kind: &dyn JointKind,
+    case: &Case,
+    across: kerf_core::Axis,
+    report: &mut Report,
+) {
+    let document = &case.document;
+    let at = mirror_at(document, across);
+    let copy = mirrored_document(registry, document, across, at);
+    let (derived, again) = (derive(document, registry), derive(&copy, registry));
+    let name = format!("{}, mirrored across {across:?}", case.name);
+    let mut fail = |what: String| report.fail(kind, &name, "mirror", what);
+
+    let joint = &document.joints()[0];
+    let (one, other) = (&derived.joints[&joint.id], &again.joints[&joint.id]);
+    if one.state != other.state {
+        fail(format!(
+            "the joint {:?} becomes {:?}",
+            one.state, other.state
+        ));
+    }
+    if one.findings != other.findings {
+        fail(format!(
+            "the findings {:?} become {:?}",
+            one.findings, other.findings
+        ));
+    }
+    for part in joint.meeting.parts() {
+        let (was, is) = (&derived.parts[&part], &again.parts[&part]);
+        // The same piece of wood to cut, grown past the faces that are the
+        // images of the ones grown before: right and left change names.
+        let mut grown: Vec<_> = was
+            .growth
+            .iter()
+            .map(|(face, by)| (face.mirrored(), *by))
+            .collect();
+        grown.sort();
+        let mut grows = is.growth.clone();
+        grows.sort();
+        if (was.blank, &was.notes, was.unsure, &grown) != (is.blank, &is.notes, is.unsure, &grows) {
+            fail(format!(
+                "{part} is cut from {:?} grown {:?}, and its copy from {:?} grown {:?}",
+                was.blank, was.growth, is.blank, is.growth
+            ));
+        }
+        let labels = |shaped: &kerf_joints::Shaped| {
+            let mut found: Vec<_> = shaped
+                .features
+                .iter()
+                .map(|feature| (feature.piece.label, feature.deed == Deed::Kept))
+                .collect();
+            found.sort_unstable();
+            found
+        };
+        if labels(was) != labels(is) {
+            fail(format!("{part} and its copy have different pieces"));
+        }
+
+        // The shapes, through the kernel.
+        let image = in_world(document, part, &was.solid)
+            .mirrored(across, at)
+            .unwrap();
+        let shape = in_world(&copy, part, &is.solid);
+        let (image_volume, shape_volume) = (volume(&image), volume(&shape));
+        if !image_volume.equals(shape_volume) {
+            fail(format!(
+                "{part}'s copy holds {shape_volume}, its mirror image {image_volume}"
+            ));
+        }
+        for (from, less, what) in [
+            (&image, &shape, "of the mirror image is not in the copy"),
+            (&shape, &image, "of the copy is not in the mirror image"),
+        ] {
+            let left = volume(&Solid::Difference(
+                Box::new(from.clone()),
+                vec![less.clone()],
+            ));
+            if !left.is_nothing() {
+                fail(format!("{left} {what} of {part}"));
+            }
+        }
+    }
+}
+
+/// ADR 0017, held by every kind: for every case, in a mirror square to
+/// each of the three world axes, the mirrored copies of the two parts with
+/// the joint `kerf_joints::mirrored` gives between them are, worked out,
+/// the mirror image of the originals, with the same findings and the same
+/// wood to cut.
+#[test]
+fn every_kind_keeps_the_contract_in_a_mirror() {
+    let registry = Registry::builtin();
+    let mut report = Report {
+        failures: Vec::new(),
+    };
+    let mut count = 0;
+    for kind in registry.kinds() {
+        for case in &kind.cases() {
+            for across in kerf_core::Axis::ALL {
+                check_mirrored(&registry, kind, case, across, &mut report);
+                count += 1;
+            }
+        }
+    }
+    assert!(
+        report.failures.is_empty(),
+        "{} failures over {count} mirrored cases:\n{}",
+        report.failures.len(),
+        report.failures.join("\n")
+    );
+    eprintln!("the mirror clause held over {count} mirrored cases");
+}
+
+/// The mirror clause by hand, so that it is not only the code agreeing
+/// with itself: a mortise and tenon whose tenon is set off centre, flush
+/// with the end of the post ("corner, tenon flush with the end of the
+/// post"), mirrored square to Z at 1,000 mm.
+///
+/// The post is 3 1/2 in (88.9 mm) square and 30 in (762 mm) tall, standing
+/// at the origin: it runs from -44.45 to 44.45 mm across X and Y, and up
+/// from 0 to 762 mm. The rail is 3 1/2 by 1 1/2 in (88.9 by 38.1 mm), on
+/// edge along +X with its end on the post's face at X = 44.45 mm and its
+/// upper edge level with the post's top: from 762 - 88.9 = 673.1 mm up to
+/// 762 mm.
+///
+/// The tenon is worked out as the kind's rules say: a third of the rail's
+/// 38.1 mm, 12.7 mm (1/2 in), centred across the rail, so from -6.35 to
+/// 6.35 mm across Y; half the rail's width, 44.45 mm (1 3/4 in), set back
+/// nothing from the post's top, so from 762 - 44.45 = 717.55 mm up to
+/// 762 mm; and five times its thickness, 63.5 mm, long, which is less
+/// than three quarters of the post's 88.9 mm depth (66.675 mm), so into
+/// the post from 44.45 mm to 44.45 - 63.5 = -19.05 mm across X. The
+/// mortise takes 63.5 x 12.7 x 44.45 = 35,846.7025 mm3 from the post.
+///
+/// In the mirror at 1,000 mm, a height z goes to 2,000 - z. The copy of
+/// the post stands from 2,000 - 762 = 1,238 mm up to 2,000 mm, and its
+/// mortise must be the image of the original's: X from -19.05 to 44.45
+/// mm, Y from -6.35 to 6.35 mm, and Z from 2,000 - 762 = 1,238 mm up to
+/// 2,000 - 717.55 = 1,282.45 mm, at the copy's bottom end. Had the
+/// set-back been measured from the copy's top, it would be up at 1,955.55
+/// to 2,000 mm.
+#[test]
+fn a_mirrored_mortise_lies_where_the_hand_puts_it() {
+    use kerf_core::Axis;
+    let registry = Registry::builtin();
+    let case = kerf_joints::MortiseAndTenon
+        .cases()
+        .into_iter()
+        .find(|case| case.name == "corner, tenon flush with the end of the post")
+        .unwrap();
+    // Every size worked by hand here is a whole number of hundredths of a
+    // millimetre (10,000 nm each), so it is written as one.
+    let hundredths = |count: i64| Length::from_nm(count * 10_000);
+    let point = |x: i64, y: i64, z: i64| Point3::new(hundredths(x), hundredths(y), hundredths(z));
+    let copy = mirrored_document(&registry, &case.document, Axis::Z, hundredths(100_000));
+    let post = PartId::new(2);
+    let derived = derive(&copy, &registry);
+    assert_eq!(
+        derived.joints.values().next().unwrap().state,
+        JointState::Fits
+    );
+
+    // -44.45..44.45 mm across, 1238..2000 mm up.
+    let blank: Solid = Cuboid::new(point(-4445, -4445, 123_800), point(4445, 4445, 200_000))
+        .unwrap()
+        .into();
+    assert_eq!(in_world(&copy, post, &stored(&copy, post).into()), blank);
+    let finished = in_world(&copy, post, &derived.parts[&post].solid);
+    let removed = Solid::Difference(Box::new(blank), vec![finished.clone()]);
+    // x -19.05..44.45, y -6.35..6.35, z 1238..1282.45 mm.
+    let by_hand: Solid = Cuboid::new(point(-1905, -635, 123_800), point(4445, 635, 128_245))
+        .unwrap()
+        .into();
+    let expected = Volume::from_nm3(63_500_000 * 12_700_000 * 44_450_000);
+    assert!(volume(&by_hand).equals(expected));
+    assert!(volume(&removed).equals(expected), "{}", volume(&removed));
+    // All of what is removed is in the box worked by hand, and none of the
+    // finished post is.
+    let in_the_box = Solid::Intersection(vec![removed, by_hand.clone()]);
+    assert!(volume(&in_the_box).equals(expected));
+    assert!(volume(&Solid::Intersection(vec![by_hand, finished])).is_nothing());
 }

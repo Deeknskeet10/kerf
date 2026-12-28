@@ -156,7 +156,8 @@ impl Site {
     /// or a corner: whether it is at a corner is taken from where the
     /// parts stand, by the rule [`crate::detect`] keeps (the meeting
     /// part's far side level with an end of the other, the top end
-    /// first). So lengthening a leg leaves its rails' joints standing as
+    /// first), except that a stored corner's own end, while it is still
+    /// level, comes before either. So lengthening a leg leaves its rails' joints standing as
     /// butts, and they follow it. Which parts and which faces are never
     /// guessed again: every other meeting is as stored.
     fn as_it_stands(&self) -> Meeting {
@@ -167,8 +168,18 @@ impl Site {
             } if meets.face.is_end() => (meets, receives),
             stored => return stored,
         };
+        // A stored corner's own end comes first, so that where both ends are
+        // level, as for a part exactly as long as the other is wide, the
+        // corner stays at the end it was made at. Its mirrored copy stores
+        // the image of that end, the other name (ADR 0017), and is cut
+        // there too: taking the top first would cut the copy at the image
+        // of the other end.
+        let stored = match self.meeting {
+            Meeting::Corner { end, .. } => Some(end),
+            _ => None,
+        };
         let (mine, theirs) = (self.own_box(0), self.box_in(1, 0));
-        for end in [Face::Top, Face::Bottom] {
+        for end in stored.into_iter().chain([Face::Top, Face::Bottom]) {
             let towards = self.face_in(1, end, 0);
             // The far side of the meeting part is a side of it: where it
             // looks along its own grain it is an end, and two ends level

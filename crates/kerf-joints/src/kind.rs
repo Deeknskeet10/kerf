@@ -20,7 +20,7 @@
 //! 4. [`JointKind::check`]: what is wrong or worth a warning.
 //! 5. [`JointKind::cut`]: what is done to each part.
 
-use kerf_core::{Document, Joint};
+use kerf_core::{Document, Joint, Setting};
 
 use crate::{JointResult, Param, Says, Site, Values};
 
@@ -128,6 +128,27 @@ pub trait JointKind: Send + Sync {
     /// it must give. The contract suite runs every one
     /// (`docs/adr/0014-the-joint-contract.md`).
     fn refusals(&self) -> Vec<Refusal>;
+
+    /// The settings of the joint between the mirrored copies of `joint`'s
+    /// two parts (`docs/adr/0017-a-mirrored-copy.md`), in the order they
+    /// are to be kept.
+    ///
+    /// The copy's own Z is turned over and its X and Y are the images of
+    /// the original's; its top and bottom change names, and the joint's
+    /// meeting is carried through `Meeting::mirrored` before this is
+    /// asked. So a value measured from a face the meeting names, across a
+    /// part's section (its X and Y, from a side or from the middle), or
+    /// along its length from an end the meeting names, is the same value on
+    /// the copies, and the default keeps every setting as it is.
+    ///
+    /// A kind overrides this for a setting measured along a part's own Z
+    /// from an end the meeting does not name, for one that names a top or
+    /// bottom end itself, and for one with a handedness. The contract suite
+    /// holds every kind to it: the mirrored copies, worked out, are the
+    /// mirror image of the originals.
+    fn mirrored(&self, joint: &Joint) -> Vec<Setting> {
+        joint.settings.clone()
+    }
 }
 
 /// A made-up joint that must not fit, and what it must say.
