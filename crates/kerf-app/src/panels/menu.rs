@@ -372,6 +372,7 @@ pub fn view_list() -> Vec<Slot> {
         Slot::Offer(Offer::XRay),
         Slot::Offer(Offer::JointMarks),
         Slot::Offer(Offer::SelectSeveral),
+        Slot::Offer(Offer::Lift),
         Slot::Gap,
         Slot::Offer(Offer::Measure),
     ]);

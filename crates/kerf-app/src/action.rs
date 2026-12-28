@@ -94,6 +94,8 @@ pub enum Action {
     /// Turn on or off the switch that makes every click add to the
     /// selection.
     SetSeveral(bool),
+    /// Turn on or off the switch that makes every drag on a part lift it.
+    SetLift(bool),
     /// Take up the tape measure, or put it away.
     SetMeasure(bool),
     /// A click with the tape measure on this point.

@@ -141,6 +141,8 @@ pub enum Offer {
     JointMarks,
     /// The switch that makes every click add to the selection.
     SelectSeveral,
+    /// The switch that makes every drag on a part lift it or lower it.
+    Lift,
     /// The tape measure: a tool, on or off.
     Measure,
 
@@ -171,6 +173,9 @@ pub enum ActsOn {
 pub struct Switches {
     /// Every click on a part adds it to the selection or takes it out.
     pub several: bool,
+    /// Every drag on a part lifts it or lowers it, as a drag with Shift held
+    /// does.
+    pub lift: bool,
     /// Every part is drawn see-through, with all its edges.
     pub xray: bool,
     /// The joints' marks are drawn, and can be clicked.
@@ -184,6 +189,7 @@ impl Default for Switches {
     fn default() -> Self {
         Self {
             several: false,
+            lift: false,
             xray: false,
             joint_marks: true,
             measure: false,
@@ -1034,6 +1040,19 @@ impl Offer {
                 entry.kind = Kind::Switch;
                 entry.why_not = view_only();
             }
+            Self::Lift => {
+                fill(
+                    LIFT,
+                    "While it is on, a drag on a part lifts it or lowers it, as a drag with \
+                     Shift held does, and moves it nowhere else.",
+                    ActsOn::View,
+                    Action::SetLift(!now.switches.lift),
+                );
+                entry.picture = Some(Drawing::Lift);
+                entry.on = Some(now.switches.lift);
+                entry.kind = Kind::Switch;
+                entry.why_not = view_only();
+            }
             Self::SelectSeveral => {
                 fill(
                     "Select several",
@@ -1105,6 +1124,7 @@ impl Offer {
             Self::XRay,
             Self::JointMarks,
             Self::SelectSeveral,
+            Self::Lift,
         ];
         every.extend(Saved::ALL.map(Self::Export));
         for forward in [true, false] {
@@ -1142,6 +1162,8 @@ impl Offer {
 pub const MEASURE: &str = "Tape measure";
 /// The toolbar's button for the mirrors.
 pub const MIRROR: &str = "Mirror";
+/// The switch that makes a drag lift a part.
+pub const LIFT: &str = "Lift";
 /// The entry that opens the array's dialog.
 pub const ARRAY: &str = "Array\u{2026}";
 /// The entry that groups the selected parts.

@@ -1128,6 +1128,7 @@ fn the_switches_start_off_but_the_marks() {
         Switches::default(),
         Switches {
             several: false,
+            lift: false,
             xray: false,
             joint_marks: true,
             measure: false,

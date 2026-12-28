@@ -312,6 +312,8 @@ pub struct Caught {
 struct Picking {
     /// Every click adds a part to the selection or takes it away.
     several: bool,
+    /// Every drag on a part lifts it, as with Shift held.
+    lift: bool,
     /// Join is asking for its parts by clicks.
     joining: bool,
     /// The joints' marks are shown, and can be clicked.
@@ -327,6 +329,7 @@ impl Default for Picking {
     fn default() -> Self {
         Self {
             several: false,
+            lift: false,
             joining: false,
             joint_marks: true,
             xray: false,
@@ -685,7 +688,14 @@ impl Viewport {
                 self.typed
             )),
             None if self.typed.is_empty() || note.typed.is_empty() => {
-                Told::Did(format!("{} {}", note.doing, note.next))
+                // With the Lift switch on, it is the switch and not Shift
+                // that lifts.
+                let next = if self.picking.lift && note.next == crate::tool::moving::NEXT_LIFTING {
+                    crate::tool::moving::NEXT_LIFT_SWITCH
+                } else {
+                    note.next
+                };
+                Told::Did(format!("{} {next}", note.doing))
             }
             None => Told::Did(format!(
                 "{} Typed: {}. {}",
@@ -730,6 +740,7 @@ impl Viewport {
         self.measuring = measuring;
         self.picking = Picking {
             several: now.switches.several,
+            lift: now.switches.lift,
             joining: now.joining,
             joint_marks: now.switches.joint_marks,
             xray: now.switches.xray,
@@ -842,7 +853,9 @@ impl Viewport {
             } else {
                 give_up(self);
             }
-        } else if let Some(pointer) = pointer_in(ui, rect).filter(|_| over_the_view) {
+        } else if let Some(pointer) =
+            pointer_in(ui, rect, self.picking.lift).filter(|_| over_the_view)
+        {
             self.gesture(Gesture::Pointed(pointer), Some(session), view_points);
         } else {
             self.gesture(Gesture::Away, Some(session), view_points);
@@ -912,7 +925,7 @@ impl Viewport {
             let grab = origin
                 .filter(|_| !slide && !self.picking.measure)
                 .and_then(|at| self.grab_at(at, rect, session));
-            match grab.zip(pointer_in(ui, rect)) {
+            match grab.zip(pointer_in(ui, rect, self.picking.lift)) {
                 Some((grab, pointer)) => {
                     self.gesture(Gesture::Grabbed(grab, pointer), Some(session), view_points);
                 }
@@ -937,7 +950,7 @@ impl Viewport {
             // what is made is what was on show.
             if self.tool.takes_a_size()
                 && !response.drag_stopped()
-                && let Some(pointer) = pointer_in(ui, rect)
+                && let Some(pointer) = pointer_in(ui, rect, self.picking.lift)
             {
                 self.gesture(Gesture::Pointed(pointer), Some(session), view_points);
             }
@@ -2173,13 +2186,13 @@ fn joint_marks(
 }
 
 /// Where the pointer is, counted from the top left corner of the view, and
-/// whether Shift is held. `None` if the window has not seen the pointer.
-fn pointer_in(ui: &egui::Ui, rect: egui::Rect) -> Option<Pointer> {
+/// whether Shift is held or the Lift switch is on. `None` if the window has not seen the pointer.
+fn pointer_in(ui: &egui::Ui, rect: egui::Rect, lift: bool) -> Option<Pointer> {
     ui.input(|input| {
         let at = input.pointer.latest_pos()? - rect.min;
         Some(Pointer {
             at: [f64::from(at.x), f64::from(at.y)],
-            shift: input.modifiers.shift,
+            shift: input.modifiers.shift || lift,
         })
     })
 }

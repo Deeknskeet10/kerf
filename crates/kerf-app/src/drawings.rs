@@ -33,6 +33,7 @@ pub enum Drawing {
     Redo,
     /// The pointer with a plus beside it: each click adds a part.
     SelectSeveral,
+    Lift,
     /// Two boards meeting at a corner.
     Join,
     /// One board, and a copy of it laid over it.
@@ -69,10 +70,11 @@ impl Drawing {
     /// Every picture, with the words of the offer it stands for, for the
     /// sheet that shows them all.
     #[cfg(test)]
-    pub const ALL: [(Self, &'static str); 20] = [
+    pub const ALL: [(Self, &'static str); 21] = [
         (Self::Undo, "Undo"),
         (Self::Redo, "Redo"),
         (Self::SelectSeveral, "Select several"),
+        (Self::Lift, "Lift"),
         (Self::Join, "Join"),
         (Self::Duplicate, "Duplicate"),
         (Self::Delete, "Delete"),
@@ -113,6 +115,14 @@ pub fn draw(painter: &egui::Painter, corner: Pos2, drawing: Drawing, colour: Col
             // The plus: two parts at once.
             pen.thick_line((16.5, 10.0), (16.5, 20.0));
             pen.thick_line((11.5, 15.0), (20.0, 15.0));
+        }
+        Drawing::Lift => {
+            // A board, and an arrow up from it and one down: up and down only.
+            pen.filled_rect((3.0, 8.5), (17.0, 11.5));
+            pen.thick_line((10.0, 7.0), (10.0, 1.5));
+            pen.solid(&[(6.0, 4.5), (14.0, 4.5), (10.0, 0.0)]);
+            pen.thick_line((10.0, 13.0), (10.0, 18.5));
+            pen.solid(&[(6.0, 15.5), (14.0, 15.5), (10.0, 20.0)]);
         }
         Drawing::Join => {
             // A post, and a rail that meets its side, solid.

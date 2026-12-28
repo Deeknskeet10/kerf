@@ -191,6 +191,10 @@ fn count_parts(count: usize) -> String {
 /// The app.
 pub struct KerfApp {
     session: Session,
+    /// How many key presses and pieces of typed text the window has been
+    /// given, for a test that must be done by pointer alone.
+    #[cfg(test)]
+    keys_heard: usize,
     view: Viewport,
     /// The meshes of joined parts and the clashes, worked out on a thread
     /// of their own.
@@ -331,6 +335,8 @@ impl KerfApp {
             switches: Switches::default(),
             joining: Joining::Off,
             measuring: Measuring::Off,
+            #[cfg(test)]
+            keys_heard: 0,
             device_report,
             outcome,
         })
@@ -623,6 +629,15 @@ impl KerfApp {
                     "Select several: each click adds a part or takes it away.".to_owned()
                 } else {
                     "Select several is off: a click selects one part.".to_owned()
+                }
+            }
+            Action::SetLift(on) => {
+                self.switches.lift = on;
+                if on {
+                    "Lift: a drag on a part lifts it or lowers it, and moves it nowhere else."
+                        .to_owned()
+                } else {
+                    "Lift is off: a drag on a part moves it across the floor.".to_owned()
                 }
             }
             Action::SetMeasure(on) => {
@@ -1560,6 +1575,11 @@ impl KerfApp {
 /// What a test may look at and meddle with.
 #[cfg(test)]
 impl KerfApp {
+    /// How many key presses and pieces of typed text the window has heard.
+    pub const fn keys_heard(&self) -> usize {
+        self.keys_heard
+    }
+
     /// The project that is open.
     pub fn session(&self) -> &Session {
         &self.session
@@ -1684,6 +1704,34 @@ impl eframe::App for KerfApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let mut actions = Actions::default();
+        #[cfg(test)]
+        {
+            self.keys_heard += ctx.input(|input| {
+                input
+                    .events
+                    .iter()
+                    .filter(|event| {
+                        matches!(
+                            event,
+                            egui::Event::Key { .. }
+                                | egui::Event::Text(_)
+                                | egui::Event::Paste(_)
+                                | egui::Event::Copy
+                                | egui::Event::Cut
+                                | egui::Event::Ime(_)
+                        ) || matches!(
+                            event,
+                            egui::Event::AccessKitActionRequest(request)
+                                if matches!(
+                                    request.action,
+                                    egui::accesskit::Action::SetValue
+                                        | egui::accesskit::Action::ReplaceSelectedText
+                                )
+                        )
+                    })
+                    .count()
+            });
+        }
 
         // The shortcuts act on the project only while the window is the
         // user's and no text is being typed. Escape with a dialog open is
