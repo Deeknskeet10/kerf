@@ -587,6 +587,30 @@ fn a_joint_that_does_not_fit_flags_its_parts_on_lines_of_their_own() {
     // lists no lengths, so all three are in its totals.
     let counted: usize = made.unlisted.iter().map(|each| each.pieces.len()).sum();
     assert_eq!(counted, 3);
+    // The shopping list carries the flag on each wood's own line: the post
+    // (30 in all) and the rail (53 + 53 = 106 in all, part 3 sound).
+    let list = super::shopping_list(&document, &made);
+    let flagged: Vec<(&str, Vec<u64>)> = list
+        .lines
+        .iter()
+        .map(|line| {
+            (
+                line.stock.as_str(),
+                line.unsure.iter().map(|id| id.get()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(flagged, [("post", vec![2]), ("rail", vec![1])]);
+    assert_eq!(
+        super::csv::shopping_list_csv(&document, &list),
+        "\u{feff}Species,Stock,Quantity,Unit,Size,Notes,Size (in)\r\n\
+         Made-up wood,Made-up post,30,inches in all,,\"the longest part 30\"\": no lengths \
+         are listed for this stock; Size not sure, because a joint does not fit: Post (part \
+         2). Each is laid out without what that joint would add.\",\r\n\
+         Made-up wood,Made-up rail,106,inches in all,,\"the longest part 53\"\": no lengths \
+         are listed for this stock; Size not sure, because a joint does not fit: Rail (part \
+         1). Each is laid out without what that joint would add.\",\r\n"
+    );
 }
 
 /// A part the derived project does not hold is listed at its stored size.

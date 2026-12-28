@@ -34,6 +34,7 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
             stock: boards.stock.clone(),
             buy: Buy::Boards(counted(boards.boards.iter().map(|board| board.length))),
             left_out: boards.too_long.iter().map(|piece| piece.part).collect(),
+            unsure: Vec::new(),
         });
     }
     for unlisted in &plan.unlisted {
@@ -45,6 +46,7 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
                 longest: unlisted.longest,
             },
             left_out: Vec::new(),
+            unsure: Vec::new(),
         });
     }
     for sheets in &plan.sheets {
@@ -57,6 +59,7 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
                 length: sheets.length,
             },
             left_out: sheets.too_big.clone(),
+            unsure: Vec::new(),
         });
     }
     for hardwood in &plan.hardwood {
@@ -68,7 +71,22 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
                 rough_thickness: hardwood.rough_thickness,
             },
             left_out: Vec::new(),
+            unsure: Vec::new(),
         });
+    }
+    // The parts not sure of their size, each on the line of its own wood,
+    // in the document's order as the plan holds them. A part the document
+    // lacks, which a plan made from it never names, is on no line.
+    for id in &plan.unsure {
+        let Some(part) = document.part(*id) else {
+            continue;
+        };
+        if let Some(line) = lines
+            .iter_mut()
+            .find(|line| line.species == part.species && line.stock == part.stock)
+        {
+            line.unsure.push(*id);
+        }
     }
     // Each species and stock is in one entry of a plan, so the order is
     // total.

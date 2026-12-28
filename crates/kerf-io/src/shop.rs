@@ -265,6 +265,9 @@ pub struct ShoppingLine {
     /// Parts of this species and stock that the line does not cover,
     /// because they are too long for any board or too big for a sheet.
     pub left_out: Vec<PartId>,
+    /// Parts of this species and stock whose size to cut is not sure,
+    /// because a joint of theirs does not fit. In the document's order.
+    pub unsure: Vec<PartId>,
 }
 
 /// The shopping list: in the cut list's order of species and stock.

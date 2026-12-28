@@ -267,7 +267,8 @@ fn parts(document: &Document, ids: &[PartId]) -> String {
 }
 
 /// What to say of one line of the shopping list besides what to buy:
-/// how hardwood is counted, a stock with no layout, the parts left out.
+/// how hardwood is counted, a stock with no layout, the parts left out,
+/// and the parts not sure of their size.
 #[must_use]
 pub fn shopping_notes(document: &Document, line: &ShoppingLine) -> Vec<String> {
     let mut said = Vec::new();
@@ -276,6 +277,7 @@ pub fn shopping_notes(document: &Document, line: &ShoppingLine) -> Vec<String> {
     }
     said.extend(counted_on(document, line));
     said.extend(left_out(document, line));
+    said.extend(unsure_parts(document, &line.unsure));
     said
 }
 
@@ -368,11 +370,18 @@ pub fn saw(units: Units, saw: Saw) -> String {
 /// part's is.
 #[must_use]
 pub fn unsure(document: &Document, plan: &Plan) -> Option<String> {
-    (!plan.unsure.is_empty()).then(|| {
+    unsure_parts(document, &plan.unsure)
+}
+
+/// These parts, said to be not sure of their size, as [`unsure`] says it
+/// of a plan and the shopping list of one line. `None` for no parts.
+#[must_use]
+pub fn unsure_parts(document: &Document, unsure: &[PartId]) -> Option<String> {
+    (!unsure.is_empty()).then(|| {
         format!(
             "Size not sure, because a joint does not fit: {}. Each is laid out without \
              what that joint would add.",
-            parts(document, &plan.unsure)
+            parts(document, unsure)
         )
     })
 }
