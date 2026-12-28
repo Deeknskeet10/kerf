@@ -262,6 +262,8 @@ const fn key(modifiers: Modifiers, key: egui::Key) -> KeyboardShortcut {
 
 /// Why an offer on the selection cannot be done with nothing selected.
 pub const SELECT_FIRST: &str = "Select a part first.";
+/// Why Group cannot be done to a selection that is one whole group.
+pub const ALREADY_ONE_GROUP: &str = "These parts are already one group.";
 /// Why an offer that works on the 3D view cannot be done on a list page.
 pub const NEEDS_THE_VIEW: &str = "This works on the 3D view. Show the Model page first.";
 /// Why Remove joint cannot be done while no joint is current.
@@ -651,8 +653,19 @@ impl Offer {
                     Action::Group,
                 );
                 entry.picture = Some(Drawing::Group);
+                // Every part of one group, and no other, is that group already:
+                // grouping them again would change nothing but its number.
+                let one_group = session
+                    .selected_group()
+                    .is_some_and(|(group, _)| document.group_members(group).count() == selected);
                 entry.why_not = change().or_else(|| {
-                    (selected < 2).then(|| "Select two parts or more to group them.".to_owned())
+                    if selected < 2 {
+                        Some("Select two parts or more to group them.".to_owned())
+                    } else if one_group {
+                        Some(ALREADY_ONE_GROUP.to_owned())
+                    } else {
+                        None
+                    }
                 });
             }
             Self::Ungroup => {

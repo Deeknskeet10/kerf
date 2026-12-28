@@ -329,6 +329,27 @@ fn a_group_is_picked_whole_then_by_its_part_and_dragged_whole() {
     assert!(!bench.says(&properties::group_words(2)));
 }
 
+/// Group is greyed out while the selection is one whole group, with the
+/// reason; with another part added, or one of the group taken away, it
+/// can be pressed again.
+#[test]
+fn group_is_greyed_for_a_selection_that_is_already_one_group() {
+    let mut bench = Bench::with_parts("copies-group-again", &["2x4", "2x4", "2x4"]);
+    let [first, second, third] = [bench.nth(0), bench.nth(1), bench.nth(2)];
+    select(&mut bench, &[first.get(), second.get()]);
+    bench.press_tool(offers::GROUP);
+    assert_eq!(bench.selected(), [first.get(), second.get()]);
+    assert!(!bench.tool_can(offers::GROUP));
+    assert_eq!(
+        Offer::Group.entry(&bench.app().now()).why_not.as_deref(),
+        Some(offers::ALREADY_ONE_GROUP)
+    );
+    select(&mut bench, &[first.get(), second.get(), third.get()]);
+    assert!(bench.tool_can(offers::GROUP), "with another part");
+    select(&mut bench, &[first.get(), third.get()]);
+    assert!(bench.tool_can(offers::GROUP), "with part of the group");
+}
+
 /// A group with one part in a locked layer: a click selects both, as the
 /// rule of groups says; a drag on it is refused and the status line names
 /// the locked layer; a second click selects the unlocked part alone, and a
