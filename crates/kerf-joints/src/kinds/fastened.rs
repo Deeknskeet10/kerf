@@ -413,7 +413,7 @@ pub(crate) mod scenes {
     };
 
     use crate::JointKind;
-    use crate::made_up::{self, inches_64, lying, part, plus, rail_and_post};
+    use crate::made_up::{self, inches_64, lying, minus, part, plus, rail_and_post};
 
     /// The stock of two parts, once where they share it.
     fn both(one: &Stock, other: &Stock) -> Vec<Stock> {
@@ -477,6 +477,40 @@ pub(crate) mod scenes {
                 inches_64(length),
                 facing,
                 Point3::new(width, Length::ZERO, Length::ZERO),
+            ),
+        ];
+        made_up::joined(kind, vec![stock.clone()], parts, settings)
+    }
+
+    /// The boards of [`edge_to_edge`] turned together half a turn about
+    /// the upright: each part's width runs along the world's -X and its
+    /// grain along -Y, and the left board lies at the larger X. Nothing in
+    /// a part's own frame changes; the view's camera, at +X and +Y, now
+    /// looks at the other board's joined edge.
+    pub(crate) fn edge_to_edge_turned(
+        kind: &dyn JointKind,
+        stock: &Stock,
+        length: i64,
+        settings: Vec<Setting>,
+    ) -> Result<Document, String> {
+        let facing = lying(minus(Axis::X), minus(Axis::Y)).ok_or("no facing")?;
+        let width = stock.width.starting();
+        let parts = vec![
+            made_up::part_at(
+                1,
+                "Left board",
+                stock,
+                inches_64(length),
+                facing,
+                Point3::new(width, Length::ZERO, Length::ZERO),
+            ),
+            made_up::part_at(
+                2,
+                "Right board",
+                stock,
+                inches_64(length),
+                facing,
+                Point3::default(),
             ),
         ];
         made_up::joined(kind, vec![stock.clone()], parts, settings)

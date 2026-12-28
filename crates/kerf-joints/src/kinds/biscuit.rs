@@ -717,6 +717,13 @@ fn cases(kind: &Biscuit) -> Vec<Case> {
     let wide = stock("wide", inches_64(640), inches_64(48));
     let set = |key: &str, value: Value| vec![Setting::new(key, value)];
     vec![
+        // First, so that it is the chooser's picture: turned so that the
+        // camera sees the bare slots of one board and the biscuits
+        // standing out of the other.
+        case(
+            "two boards edge to edge, turned to the view",
+            scenes::edge_to_edge_turned(kind, &board, 832, Vec::new()),
+        ),
         case(
             "two boards edge to edge, defaults",
             scenes::edge_to_edge(kind, &board, 832, Vec::new()),

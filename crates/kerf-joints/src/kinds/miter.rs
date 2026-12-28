@@ -197,7 +197,7 @@ const PARAMS: &[Param] = &[
 ];
 
 /// Which of the cases is the splined entry's picture.
-const SPLINED_CASE: usize = 9;
+const SPLINED_CASE: usize = 14;
 
 /// 1/8 in: the spline's thickness, and how far the slot stands from the
 /// inside corner.
@@ -1067,6 +1067,10 @@ fn cases(kind: &Miter) -> Vec<Case> {
                 ],
             ),
         ),
+        case(
+            "a splined box corner, turned to the view",
+            to_the_view(kind, &splined_board, [512, 384], splined()),
+        ),
     ]
 }
 
@@ -1169,4 +1173,39 @@ fn refusals(kind: &Miter) -> Vec<Refusal> {
              Front and Side, which are 3/4\" thick: make it shallower.",
         ),
     ]
+}
+
+/// The box corner of [`boxed_with`], turned for the chooser's picture,
+/// whose camera stands at the world's +X and +Y and above: the front,
+/// part 1, along X from the origin, its thickness along Y from the origin;
+/// the side, part 2, along Y from the origin with its thickness along X
+/// from the front's end. The corner is at the world's +X and -Y, so the
+/// side's mitered face is turned to the camera, and the front's faces it.
+fn to_the_view(
+    kind: &Miter,
+    board: &kerf_core::Stock,
+    lengths: [i64; 2],
+    settings: Vec<Setting>,
+) -> Result<kerf_core::Document, String> {
+    let along_x = lying(plus(Axis::Z), plus(Axis::X)).ok_or("no facing")?;
+    let along_y = lying(plus(Axis::Z), plus(Axis::Y)).ok_or("no facing")?;
+    let parts = vec![
+        part_at(
+            1,
+            "Front",
+            board,
+            inches_64(lengths[0]),
+            along_x,
+            Point3::default(),
+        ),
+        part_at(
+            2,
+            "Side",
+            board,
+            inches_64(lengths[1]),
+            along_y,
+            Point3::new(inches_64(lengths[0]), Length::ZERO, Length::ZERO),
+        ),
+    ];
+    made_up::joined(kind, vec![board.clone()], parts, settings)
 }
