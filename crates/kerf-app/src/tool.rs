@@ -59,6 +59,7 @@
 //! is seen, and the view handles both while the tool is `Idle`. Turning and
 //! sliding the view change no part, so neither is an undo step.
 
+pub mod measuring;
 pub mod moving;
 pub mod placing;
 pub mod resizing;
