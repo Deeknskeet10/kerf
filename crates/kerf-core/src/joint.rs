@@ -191,6 +191,42 @@ impl Meeting {
     pub fn joins(&self, part: PartId) -> bool {
         self.parts().contains(&part)
     }
+
+    /// How the mirrored copies of the same two parts meet: every face
+    /// through [`Face::mirrored`] (`docs/adr/0017-a-mirrored-copy.md`). The
+    /// parts keep their numbers and their order; a caller that copies them
+    /// puts the copies' numbers in.
+    #[must_use]
+    pub fn mirrored(&self) -> Self {
+        let image = |member: Member| Member::new(member.part, member.face.mirrored());
+        match *self {
+            Self::Butt { meets, receives } => Self::Butt {
+                meets: image(meets),
+                receives: image(receives),
+            },
+            Self::Corner {
+                meets,
+                receives,
+                end,
+            } => Self::Corner {
+                meets: image(meets),
+                receives: image(receives),
+                end: end.mirrored(),
+            },
+            Self::Cross { one, other } => Self::Cross {
+                one: image(one),
+                other: image(other),
+            },
+            Self::Splice { one, other } => Self::Splice {
+                one: image(one),
+                other: image(other),
+            },
+            Self::EdgeToEdge { one, other } => Self::EdgeToEdge {
+                one: image(one),
+                other: image(other),
+            },
+        }
+    }
 }
 
 /// A value the user gave to one parameter of a joint.
@@ -283,5 +319,109 @@ impl Joint {
             (None, None) => {}
         }
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ONE: PartId = PartId::new(1);
+    const TWO: PartId = PartId::new(2);
+
+    /// ADR 0017: the mirrored copies of the same two parts meet as the
+    /// originals do, with each face named through `Face::mirrored`. The
+    /// parts keep their numbers and their order; right and left change
+    /// places and the other four faces keep their names.
+    #[test]
+    fn a_mirrored_meeting_names_each_face_as_the_copy_has_it() {
+        let cases = [
+            // A rail's top end against a leg's right side: on the copies, the
+            // same end against the leg's left side.
+            (
+                Meeting::Butt {
+                    meets: Member::new(ONE, Face::Top),
+                    receives: Member::new(TWO, Face::Right),
+                },
+                Meeting::Butt {
+                    meets: Member::new(ONE, Face::Top),
+                    receives: Member::new(TWO, Face::Left),
+                },
+            ),
+            // A rail's left edge on a leg's front, at the leg's top: the
+            // edge becomes the right edge, and the end keeps its name.
+            (
+                Meeting::Corner {
+                    meets: Member::new(ONE, Face::Left),
+                    receives: Member::new(TWO, Face::Front),
+                    end: Face::Top,
+                },
+                Meeting::Corner {
+                    meets: Member::new(ONE, Face::Right),
+                    receives: Member::new(TWO, Face::Front),
+                    end: Face::Top,
+                },
+            ),
+            // A corner at the bottom end keeps its bottom end too.
+            (
+                Meeting::Corner {
+                    meets: Member::new(ONE, Face::Bottom),
+                    receives: Member::new(TWO, Face::Left),
+                    end: Face::Bottom,
+                },
+                Meeting::Corner {
+                    meets: Member::new(ONE, Face::Bottom),
+                    receives: Member::new(TWO, Face::Right),
+                    end: Face::Bottom,
+                },
+            ),
+            // Two shares of a crossing, cut from the right of one and the
+            // back of the other.
+            (
+                Meeting::Cross {
+                    one: Member::new(ONE, Face::Right),
+                    other: Member::new(TWO, Face::Back),
+                },
+                Meeting::Cross {
+                    one: Member::new(ONE, Face::Left),
+                    other: Member::new(TWO, Face::Back),
+                },
+            ),
+            // Two ends: nothing changes name.
+            (
+                Meeting::Splice {
+                    one: Member::new(ONE, Face::Top),
+                    other: Member::new(TWO, Face::Bottom),
+                },
+                Meeting::Splice {
+                    one: Member::new(ONE, Face::Top),
+                    other: Member::new(TWO, Face::Bottom),
+                },
+            ),
+            // Edge to edge, the right edge of one on the left edge of the
+            // other: on the copies, the left of one on the right of the
+            // other.
+            (
+                Meeting::EdgeToEdge {
+                    one: Member::new(ONE, Face::Right),
+                    other: Member::new(TWO, Face::Left),
+                },
+                Meeting::EdgeToEdge {
+                    one: Member::new(ONE, Face::Left),
+                    other: Member::new(TWO, Face::Right),
+                },
+            ),
+        ];
+        let mut ways = Vec::new();
+        for (meeting, image) in cases {
+            assert_eq!(meeting.mirrored(), image, "{meeting:?}");
+            assert_eq!(meeting.mirrored().mirrored(), meeting, "{meeting:?}");
+            assert_eq!(meeting.mirrored().parts(), meeting.parts());
+            ways.push(meeting.arrangement());
+        }
+        // Every one of the five ways is among the cases.
+        for arrangement in Arrangement::ALL {
+            assert!(ways.contains(&arrangement), "{arrangement}");
+        }
     }
 }

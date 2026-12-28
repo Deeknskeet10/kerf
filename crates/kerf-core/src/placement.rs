@@ -20,7 +20,7 @@
 //! An [`Orientation`] is kept in one form: quarter turns are folded into the
 //! square part, and no two turns next to each other share an axis.
 
-use crate::{Axis, Face, Length, Point3};
+use crate::{Axis, Face, Length, MAX_REACH, Point3};
 
 /// One of the six directions along the axes of a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -240,6 +240,30 @@ impl Square {
         }
     }
 
+    /// The facing of the mirrored copy, for a mirror square to `across`
+    /// (`docs/adr/0017-a-mirrored-copy.md`).
+    ///
+    /// Write `M` for the mirror: it reverses a world direction along
+    /// `across` and leaves the other two. The copy's axes are
+    /// `x' = -(M x)`, `y' = M y` and `z' = M z`. Two sign changes make a
+    /// turn again, so the result is one of the 24. Mirroring it again
+    /// gives this facing back.
+    #[must_use]
+    pub fn mirrored(self, across: Axis) -> Self {
+        let mirror = |direction: Direction| {
+            if direction.axis == across {
+                direction.reversed()
+            } else {
+                direction
+            }
+        };
+        Self {
+            x: mirror(self.x).reversed(),
+            y: mirror(self.y),
+            z: mirror(self.z),
+        }
+    }
+
     /// A step given in the part's frame, as a step in the world. This turns
     /// and does not move: the part's origin is not added.
     ///
@@ -429,6 +453,31 @@ impl Orientation {
         self
     }
 
+    /// The orientation of the mirrored copy, for a mirror square to
+    /// `across` (`docs/adr/0017-a-mirrored-copy.md`).
+    ///
+    /// The square part goes through [`Square::mirrored`]. Seen in the
+    /// mirror, a turn about the axis the mirror is square to keeps its
+    /// angle, and a turn about either other axis goes the other way. The
+    /// turns keep their order. Mirroring it again gives this orientation
+    /// back.
+    #[must_use]
+    pub fn mirrored(&self, across: Axis) -> Self {
+        // `new` puts the result in the one form; a free angle negated is
+        // still free and the axes do not change, so it has nothing to fold.
+        Self::new(
+            self.square.mirrored(across),
+            self.turns.iter().map(|turn| Turn {
+                axis: turn.axis,
+                angle: if turn.axis == across {
+                    turn.angle
+                } else {
+                    turn.angle.reversed()
+                },
+            }),
+        )
+    }
+
     fn turn(&mut self, about: Axis, angle: Angle) {
         if let Some(quarters) = angle.quarter_turns() {
             // A quarter turn Q after a turn R about the axis a is the same
@@ -500,6 +549,35 @@ impl Placement {
                 .orientation
                 .clone()
                 .turned(about, Angle::from_degrees(90).times(quarters)),
+        })
+    }
+
+    /// Where the mirrored copy of a part that stands here stands, for the
+    /// mirror square to `across` that crosses it at `at`
+    /// (`docs/adr/0017-a-mirrored-copy.md`).
+    ///
+    /// The origin's coordinate along `across` becomes `2 * at - it`, which
+    /// is exact; the other two stay. The orientation is
+    /// [`Orientation::mirrored`]. The part's own origin is the centre of
+    /// its bottom end, which its own X crosses at the middle, so turning
+    /// that X over leaves the copy's box the mirror image of this one.
+    ///
+    /// `None` if the new coordinate is beyond a document's reach,
+    /// [`MAX_REACH`], which also keeps it within 64 bits. It is worked out
+    /// in 128 bits, so no step on the way can overflow. The other two
+    /// coordinates are not checked: they are this placement's own.
+    #[must_use]
+    pub fn mirrored(&self, across: Axis, at: Length) -> Option<Self> {
+        let reflected = 2 * i128::from(at.nm()) - i128::from(self.origin.along(across).nm());
+        let reach = i128::from(MAX_REACH.nm());
+        if !(-reach..=reach).contains(&reflected) {
+            return None;
+        }
+        // Within the reach, so within 64 bits; the `?` is never taken.
+        let reflected = Length::from_nm(i64::try_from(reflected).ok()?);
+        Some(Self {
+            origin: self.origin.with(across, reflected),
+            orientation: self.orientation.mirrored(across),
         })
     }
 }
@@ -772,6 +850,196 @@ mod tests {
             }
         }
         assert_eq!(Square::all().len(), 24);
+    }
+
+    /// The world direction `world` seen in a mirror square to `across`: the
+    /// one coordinate along `across` changes sign.
+    fn reflected(world: Direction, across: Axis) -> Direction {
+        if world.axis == across {
+            world.reversed()
+        } else {
+            world
+        }
+    }
+
+    /// ADR 0017, worked by hand for the facing square with the world,
+    /// x = +X, y = +Y, z = +Z. The copy's axes are x' = -(M x), y' = M y,
+    /// z' = M z, where M changes the sign along the axis the mirror is
+    /// square to.
+    ///
+    /// - Across X: M x = -X, so x' = +X; M y = +Y; M z = +Z. The same
+    ///   facing: a box square to the world is its own image in that plane.
+    /// - Across Y: M x = +X, so x' = -X; M y = -Y; M z = +Z. That is a half
+    ///   turn about Z, which sends +X to -X and +Y to -Y.
+    /// - Across Z: x' = -X; y' = +Y; M z = -Z. A half turn about Y, which
+    ///   sends +X to -X and +Z to -Z.
+    ///
+    /// And for a quarter turn about Z, x = +Y, y = -X, z = +Z, across X:
+    /// M x = M(+Y) = +Y, so x' = -Y; y' = M(-X) = +X; z' = M(+Z) = +Z.
+    /// Checked as a turn: x' cross y' = (-Y) cross (+X) = -(Y cross X) =
+    /// -(-Z) = +Z = z'. That is a quarter turn about Z the other way, which
+    /// sends +X to -Y and +Y to +X.
+    ///
+    /// And for the part lying on its back, a quarter turn about X: x = +X,
+    /// y = +Z, z = -Y. Across Y: M x = +X, so x' = -X; y' = M(+Z) = +Z;
+    /// z' = M(-Y) = +Y. Checked: (-X) cross (+Z) = -(X cross Z) = -(-Y) =
+    /// +Y = z'.
+    #[test]
+    fn a_mirrored_facing_is_worked_out_by_hand() {
+        let identity = Square::IDENTITY;
+        assert_eq!(identity.mirrored(X), identity);
+        assert_eq!(identity.mirrored(Y), identity.turned(Z, 2));
+        assert_eq!(identity.mirrored(Z), identity.turned(Y, 2));
+        assert_eq!(
+            identity.mirrored(Y),
+            Square::new(Direction::minus(X), Direction::minus(Y)).unwrap()
+        );
+        assert_eq!(
+            identity.mirrored(Z),
+            Square::new(Direction::minus(X), Direction::plus(Y)).unwrap()
+        );
+
+        let quarter = identity.turned(Z, 1);
+        assert_eq!(quarter.mirrored(X), identity.turned(Z, -1));
+        assert_eq!(
+            quarter.mirrored(X),
+            Square::new(Direction::minus(Y), Direction::plus(X)).unwrap()
+        );
+        assert_eq!(quarter.mirrored(X).direction_of(Z), Direction::plus(Z));
+
+        let lying = identity.turned(X, 1);
+        let image = lying.mirrored(Y);
+        assert_eq!(image.direction_of(X), Direction::minus(X));
+        assert_eq!(image.direction_of(Y), Direction::plus(Z));
+        assert_eq!(image.direction_of(Z), Direction::plus(Y));
+    }
+
+    /// For all 24 facings and all three mirrors: the result is one of the
+    /// 24 (a turn, its Z being its X crossed with its Y, never a mirror
+    /// image), and the mirror of the mirror is the facing back. Each face of
+    /// the copy, named through `Face::mirrored`, looks in the mirror image
+    /// of the direction the original's face looks in.
+    #[test]
+    fn every_mirrored_facing_is_a_facing_and_mirrors_back() {
+        let all: HashSet<Square> = Square::all().into_iter().collect();
+        for square in Square::all() {
+            for across in Axis::ALL {
+                let image = square.mirrored(across);
+                assert!(all.contains(&image), "{square:?} across {across:?}");
+                assert_eq!(
+                    image.direction_of(X).cross(image.direction_of(Y)),
+                    Some(image.direction_of(Z)),
+                    "{square:?} across {across:?}"
+                );
+                assert_eq!(image.mirrored(across), square);
+                for face in Face::ALL {
+                    assert_eq!(
+                        image.facing(face.mirrored()),
+                        reflected(square.facing(face), across),
+                        "{face} of {square:?} across {across:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A turn about the axis the mirror is square to keeps its angle; a turn
+    /// about either other axis has it negated (ADR 0017).
+    ///
+    /// - 30 about Z, across Z: still 30 about Z, on the square part's image,
+    ///   a half turn about Y.
+    /// - 30 about Z, across X: -30 about Z, on the identity, its own image.
+    /// - 30 about X then 20 about Y, across Y: -30 about X, then 20 about Y,
+    ///   in that order, on a half turn about Z.
+    #[test]
+    fn a_mirrored_orientation_keeps_or_negates_each_free_turn() {
+        let turn = |axis, angle| Turn {
+            axis,
+            angle: degrees(angle),
+        };
+        let thirty = Orientation::default().turned(Z, degrees(30));
+        let across_z = thirty.mirrored(Z);
+        assert_eq!(across_z.square(), Square::IDENTITY.turned(Y, 2));
+        assert_eq!(across_z.turns(), [turn(Z, 30)]);
+        let across_x = thirty.mirrored(X);
+        assert_eq!(across_x.square(), Square::IDENTITY);
+        assert_eq!(across_x.turns(), [turn(Z, -30)]);
+
+        let two = Orientation::default()
+            .turned(X, degrees(30))
+            .turned(Y, degrees(20));
+        let across_y = two.mirrored(Y);
+        assert_eq!(across_y.square(), Square::IDENTITY.turned(Z, 2));
+        assert_eq!(across_y.turns(), [turn(X, -30), turn(Y, 20)]);
+
+        // On a facing that is not the identity, and with three turns.
+        let lying = Orientation::from_square(Square::IDENTITY.turned(X, 1))
+            .turned(Z, degrees(45))
+            .turned(X, degrees(-10))
+            .turned(Z, degrees(7));
+        let image = lying.mirrored(X);
+        assert_eq!(image.square(), Square::IDENTITY.turned(X, 1).mirrored(X));
+        assert_eq!(image.turns(), [turn(Z, -45), turn(X, -10), turn(Z, -7)]);
+
+        for orientation in [thirty, two, lying, Orientation::default()] {
+            for across in Axis::ALL {
+                assert_eq!(
+                    orientation.mirrored(across).mirrored(across),
+                    orientation,
+                    "{orientation:?} across {across:?}"
+                );
+            }
+        }
+    }
+
+    /// The coordinate along the mirror's axis becomes 2 * at - it; the other
+    /// two stay.
+    ///
+    /// - (10, 20, 30) mm across X at 100 mm: 2 * 100 - 10 = 190, so
+    ///   (190, 20, 30) mm.
+    /// - Across Z at 0: 2 * 0 - 30 = -30, so (10, 20, -30) mm.
+    /// - Across Y at -5 mm: 2 * -5 - 20 = -30, so (10, -30, 30) mm.
+    #[test]
+    fn a_mirrored_placement_reflects_its_origin() {
+        let mm = |millimetres: i64| Length::from_nm(millimetres * Length::NM_PER_MM);
+        let at = |x, y, z| Point3::new(mm(x), mm(y), mm(z));
+        let tilted = Placement {
+            origin: at(10, 20, 30),
+            orientation: Orientation::default().turned(Y, degrees(15)),
+        };
+        let across_x = tilted.mirrored(X, mm(100)).unwrap();
+        assert_eq!(across_x.origin, at(190, 20, 30));
+        assert_eq!(across_x.orientation, tilted.orientation.mirrored(X));
+        assert_eq!(tilted.mirrored(Z, mm(0)).unwrap().origin, at(10, 20, -30));
+        assert_eq!(tilted.mirrored(Y, mm(-5)).unwrap().origin, at(10, -30, 30));
+        for across in Axis::ALL {
+            let image = tilted.mirrored(across, mm(-7)).unwrap();
+            assert_eq!(image.mirrored(across, mm(-7)), Some(tilted.clone()));
+        }
+    }
+
+    /// The origin must stay within the reach of a document, 2^39 nm. From 0
+    /// across a mirror at 2^38 nm the copy is at exactly 2^39: in reach. One
+    /// nanometre further out the mirror puts it at 2^39 + 2: out. A mirror
+    /// at the largest length there is would need 2 * (2^63 - 1), which 64
+    /// bits do not hold.
+    #[test]
+    fn a_mirrored_placement_out_of_reach_is_refused() {
+        let reach = MAX_REACH.nm();
+        let origin = Placement::default();
+        assert_eq!(
+            origin
+                .mirrored(X, Length::from_nm(reach / 2))
+                .map(|image| image.origin),
+            Some(Point3::from_nm(reach, 0, 0))
+        );
+        assert_eq!(origin.mirrored(X, Length::from_nm(reach / 2 + 1)), None);
+        assert_eq!(origin.mirrored(Y, Length::from_nm(-reach / 2 - 1)), None);
+        assert_eq!(origin.mirrored(Z, Length::from_nm(i64::MAX)), None);
+        assert_eq!(
+            Placement::at(Point3::from_nm(0, 0, i64::MIN)).mirrored(Z, Length::ZERO),
+            None
+        );
     }
 
     /// A part turned a quarter about the world Z has its own +X along the

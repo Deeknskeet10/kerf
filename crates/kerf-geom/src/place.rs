@@ -615,6 +615,99 @@ mod tests {
         }
     }
 
+    /// ADR 0017: the mirrored copy of a part is the same box, turned. Write
+    /// M for the mirror square to `across` at `at` (it sends the world
+    /// coordinate along `across` to 2 * at - it) and S for the turn-over of
+    /// the part's own X. Then each corner of the copy, placed by
+    /// `placement.mirrored(across, at)`, is M of the original's corner with
+    /// the opposite own x: copy(c) = M(original(S c)).
+    ///
+    /// By hand, for a part square with the world at (10, 0, 0) mm, 90 mm
+    /// wide, 30 thick and 600 long, in a mirror square to X at 100 mm: the
+    /// copy's origin is at 2 * 100 - 10 = 190 mm and it faces as the
+    /// original does, so its corner (+45, +15, 600) is at
+    /// (190 + 45, 15, 600) = (235, 15, 600) mm. The original's corner
+    /// (-45, +15, 600) is at (10 - 45, 15, 600) = (-35, 15, 600) mm, and its
+    /// image is at 2 * 100 - (-35) = 235 mm along X: the same point.
+    ///
+    /// Then the same for every one of the 24 facings, with no free turn,
+    /// with one, and with two, at origins off the mirror on every axis, in
+    /// all three mirrors, to within 1e-9 mm. The corners are a few
+    /// hundred millimetres out, where a float is good to about 1e-13 mm.
+    #[test]
+    fn a_mirrored_placement_puts_the_box_where_its_mirror_image_is() {
+        let (width, thickness, length) = (90.0, 30.0, 600.0);
+        let corners: Vec<[f64; 3]> = [-1.0, 1.0]
+            .into_iter()
+            .flat_map(|x: f64| {
+                [-1.0, 1.0].into_iter().flat_map(move |y: f64| {
+                    [0.0, length].map(|z| [x * width / 2.0, y * thickness / 2.0, z])
+                })
+            })
+            .collect();
+        assert_eq!(corners.len(), 8);
+        let turned_over = |corner: [f64; 3]| [-corner[0], corner[1], corner[2]];
+        let mirror = |point: [f64; 3], across: Axis, at: f64| {
+            let mut image = point;
+            image[index(across)] = 2.0 * at - point[index(across)];
+            image
+        };
+        let close = |found: [f64; 3], expected: [f64; 3], what: &dyn Fn() -> String| {
+            for (found, expected) in found.into_iter().zip(expected) {
+                assert!((found - expected).abs() <= 1e-9, "{}", what());
+            }
+        };
+
+        // By hand.
+        let square = Placement::at(Point3::from_nm(10_000_000, 0, 0));
+        let copy = square.mirrored(X, Length::from_nm(100_000_000)).unwrap();
+        assert_eq!(copy.origin, Point3::from_nm(190_000_000, 0, 0));
+        assert_eq!(
+            rigid_mm(&copy).apply([45.0, 15.0, 600.0]),
+            [235.0, 15.0, 600.0]
+        );
+        assert_eq!(
+            rigid_mm(&square).apply([-45.0, 15.0, 600.0]),
+            [-35.0, 15.0, 600.0]
+        );
+
+        let turn_lists: [&[(Axis, i32)]; 3] = [&[], &[(Z, 30)], &[(X, -17), (Y, 40)]];
+        let origin = Point3::from_nm(123_456_789, -45_600_000, 789_000_000);
+        let mut cases = 0;
+        for square in Square::all() {
+            for turns in turn_lists {
+                let mut orientation = Orientation::from_square(square);
+                for (axis, angle) in turns {
+                    orientation = orientation.turned(*axis, degrees(*angle));
+                }
+                let placement = Placement {
+                    origin,
+                    orientation,
+                };
+                let original = rigid_mm(&placement);
+                for across in Axis::ALL {
+                    for at_nm in [0, 250_000_000, -333_333_333] {
+                        let at = nm_f64(Length::from_nm(at_nm)) / 1e6;
+                        let image =
+                            rigid_mm(&placement.mirrored(across, Length::from_nm(at_nm)).unwrap());
+                        for corner in &corners {
+                            close(
+                                image.apply(*corner),
+                                mirror(original.apply(turned_over(*corner)), across, at),
+                                &|| {
+                                    format!("{corner:?} of {placement:?} across {across:?} at {at}")
+                                },
+                            );
+                        }
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        // 24 facings, 3 lists of turns, 3 mirrors, 3 places for each.
+        assert_eq!(cases, 24 * 3 * 3 * 3);
+    }
+
     /// A step from the pivot that does not fit in 64 bits is refused, for a
     /// quarter turn and for a free one. So is a result that does not fit:
     /// the point (max, max, 0) turned 45 degrees back about Z would be at
