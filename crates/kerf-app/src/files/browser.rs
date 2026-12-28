@@ -263,6 +263,18 @@ impl Browser {
         Step::Chosen(file)
     }
 
+    /// Asks whether to replace `file`, which another chooser named, with
+    /// `name` in the name field. Replace answers with `file` itself.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only the desktop's chooser on Linux asks this")
+    )]
+    pub fn ask_to_replace(&mut self, file: PathBuf, name: String) {
+        self.name = name;
+        self.problem = None;
+        self.replacing = Some(file);
+    }
+
     /// The user agreed to replace the file that is there.
     pub fn replace(&mut self) -> Step {
         match self.replacing.take() {

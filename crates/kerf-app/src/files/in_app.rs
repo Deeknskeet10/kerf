@@ -51,10 +51,10 @@ impl InAppDialog {
     pub fn ask_before_replacing(&mut self, request: &Request, file: &Path) {
         let folder = file.parent().unwrap_or(file);
         let mut browser = Browser::new(request, folder);
-        browser.name = shown_name(file);
-        // The file is there, so this puts the question; if it has gone
-        // meanwhile, the dialog waits on its name for a Save.
-        let _ = browser.confirm();
+        // The question names this very file. Its name in the field is for
+        // reading: a name that is not text shows made readable, and is
+        // only written under that name if the user saves it from the field.
+        browser.ask_to_replace(file.to_owned(), shown_name(file));
         self.browser = Some(browser);
         self.name_wants_focus = false;
     }
