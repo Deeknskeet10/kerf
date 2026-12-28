@@ -564,8 +564,15 @@ impl KerfApp {
                 selection_note(session)
             }
             Action::SelectForMenu(part) => {
+                // A click that changes the selection says what is selected,
+                // as a left click does. One on what is already selected
+                // leaves the status line as it was.
+                let before = session.selection().clone();
                 session.select_for_menu(part);
-                return Ok(None);
+                if *session.selection() == before {
+                    return Ok(None);
+                }
+                selection_note(session)
             }
 
             Action::SetUnits(units) => {

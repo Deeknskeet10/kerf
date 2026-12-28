@@ -606,6 +606,33 @@ fn the_toolbar_row_fits_the_smallest_window() {
 
 // ----- The menus a right click opens ---------------------------------------
 
+/// A right click that changes the selection leaves the status line saying
+/// what is selected, as a left click does. A picture showed "3/4 plywood is
+/// selected." while the menu of a 2x4 was open with the 2x4 selected. A
+/// right click on a part that is already selected changes nothing, and the
+/// line is left as it was.
+#[test]
+fn a_right_click_that_selects_says_what_is_selected() {
+    let mut bench = Bench::with_parts("offers-right-click-says", &["2x4", "plywood-3/4"]);
+    bench.harness.run();
+    let [board, sheet] = [bench.nth(0), bench.nth(1)];
+    bench.click_at(bench.place_of(sheet), NONE);
+    let sheet_said = bench.status();
+    assert!(sheet_said.ends_with(" is selected."), "{sheet_said}");
+
+    bench.right_click_at(bench.place_of(board));
+    assert_eq!(bench.selected(), [board.get()]);
+    let name = bench
+        .session()
+        .document()
+        .part(board)
+        .expect("the 2x4")
+        .name
+        .clone();
+    assert_eq!(bench.status(), format!("{name} is selected."));
+    assert_ne!(bench.status(), sheet_said);
+}
+
 /// A right click on a part that is not selected selects it alone and opens
 /// its menu, which offers what can be done to it; each entry, chosen with
 /// the pointer, does what it says. A right drag slides the view and opens
