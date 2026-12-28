@@ -1,0 +1,69 @@
+# 0015. The cut list, the shopping list and the cutting layout
+
+Status: accepted on 2026-12-27, at the start of milestone 3.
+
+## Context
+
+The SPEC's milestone 3 asks for a cut list, a shopping list and a one-dimensional cutting layout, and its test is a reference project whose lists match a hand calculation exactly. ADR 0013 already gives every part its blank, the piece of wood to cut it from. What was open: which parts share a line, how each kind of stock is counted, what the saw's kerf does, how boards are chosen, and how sheets can be counted before the sheet layout of milestone 5 exists.
+
+A rule that cannot be followed by hand cannot be checked by hand. So every rule below is one a woodworker could carry out with a pencil.
+
+## Decision
+
+### Where the lists come from
+
+- **`kerf-io` owns the lists** (`AGENTS.md`). They are worked out from the document and from what `kerf_joints::derive` gives, in whole nanometres, with no kernel and no float, and they are never saved.
+- **A list covers the whole project, chosen layers, or chosen parts.** Nothing else about a layer matters: a part in a hidden layer is still wood to buy.
+- **The lists hold lengths, not text.** Text is made at the edge, through `kerf_core::units`, so the app, the command line and the files say a length the same way.
+
+### The cut list
+
+- **A part's line gives the size to cut: its blank.** The length includes its tenons. Where a size to cut differs from the stored size, the line gives both, so the shoulder-to-shoulder length is there to mark out from.
+- **Parts that are the same piece of wood share a line.** Two parts are the same when their species, their stock, their three sizes to cut, their three stored sizes, their size notes and their flag (below) are equal. Names and layers are not part of it: the line lists each name with its count, and the layers.
+- **A part whose joint does not fit is flagged.** Its size to cut is missing whatever that joint would add (ADR 0013). The flag keeps it off the line of a sound part of the same size, and every list that counts it says so.
+- **Order:** by the species' name, then by the stock's name with numbers compared by value (2x4 before 2x10), then longest first, then widest, then thickest, then by the lowest part number on the line.
+- **Each species has a total:** the number of parts.
+
+### How each kind of stock is bought
+
+- **Boards, dimension lumber, timbers and other stock: by the piece.** The pieces come from the cutting layout: so many of each length. A stock that lists no lengths cannot be laid out, so the list gives the total length of its parts and the longest of them, and says that no lengths are listed.
+- **Hardwood: by volume.** Hardwood comes in random widths and lengths, so there is no board to lay parts out on. The volume is counted on the stock's rough thickness, the width to cut and the length to cut. It is net: nothing is added for waste, for defects or for boards wider than the parts. The list says so, because a yard sells more than that. A stock with no rough thickness is counted on the thickness to cut, and the list says that too.
+- **Sheets: by the sheet,** counted by the strip rule below.
+- **Each species has its totals,** one for each way it is bought.
+
+### The saw's kerf
+
+- **The project has a saw: the width of its blade, 1/8 in in a new project, and a switch** (`kerf_core::Saw`, added by the user on 2026-12-24). On, a layout leaves one blade width for every cut. Off, it leaves none, for a woodworker who cuts on the waste side of the line and allows for the blade at the saw.
+- **The setting never changes a part's size.** It changes how many parts fit on a board or a sheet, and so what the shopping list says to buy.
+- **A board of length L holds n parts when their lengths and n - 1 blade widths come to L or less.** One cut separates two neighbours. The last part may end at the end of the board.
+- **What is left over** is L less the parts and the cuts between them, less one more blade width for the cut that frees the last part, and never less than nothing.
+- **The ends of a board are taken as square and sound.** A woodworker who trims the ends first buys with that in mind. The layout says this where it is shown.
+
+### Choosing boards
+
+For one species and one stock, with the lengths the stock lists:
+
+1. A part longer than the longest listed length cannot be laid out. It is listed apart, and the rest go on.
+2. For each listed length that is at least as long as the longest part, in turn: take the parts longest first, the lower part number first among equals. Put each on the first board, in the order the boards were started, that still holds it. If none does, start a new board of that length.
+3. Then cut each board down to the shortest listed length that still holds what is on it.
+4. Keep the plan that buys the least length in all. Among equals keep the one with fewer boards, and then the one that started from the shorter length.
+
+This is first-fit-decreasing, tried once for each length. It is not always the least wood that could be bought, and it can be done and checked by hand. A layout never holds two species or two kinds of stock, because each is laid out on its own.
+
+**The lengths are the project's own.** A project keeps a copy of each stock it uses, lengths included. The user changes that copy to the lengths their yard sells (`Command::ReplaceStock`), and a stock that lists none gets some the same way. The catalogue's lengths are only where a project starts.
+
+### Counting sheets by strips
+
+The drawn sheet layout is milestone 5. Until then a sheet is broken down the way a woodworker with a circular saw does it, which needs only the board rule twice:
+
+1. A part's length runs along the sheet's length, as its grain does. No part is turned. A part wider or longer than the sheet cannot be laid out and is listed apart.
+2. **Rip strips.** Take the parts widest first, then longest first, then the lower part number. A strip is as wide as its first part and as long as the sheet. A part goes on the first strip that is at least as wide as it and still holds it along its length, by the board rule. If none does, it starts a new strip.
+3. **Fill sheets.** Take the strips in the order they were started, which is widest first. A strip goes on the first sheet that still holds it across its width, by the board rule again: strip widths and the cuts between them come to the sheet's width or less.
+
+The number of sheets is what the shopping list says to buy. Two parts 24 in wide take one sheet 48 in wide with the kerf left out, and two with it allowed for, which is the truth at the saw. The rule can ask for more sheets than a clever layout would, and the list says how it counted.
+
+## Consequences
+
+- Changing a joint's tenon length can change which boards the shopping list names, so the lists are worked out again after any change. They are quick enough: no kernel is involved.
+- The reference project and its hand arithmetic are in `docs/milestone-3-plan.md` and in the test that holds the lists to them.
+- Not done here, and not ruled out: prices, a share added for waste, trimming the ends of a board, using offcuts from an earlier project, turning a part on a sheet that has no grain, and laying hardwood parts out on boards of a measured width.

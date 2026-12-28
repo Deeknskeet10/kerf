@@ -18,3 +18,5 @@ One short file per decision that is hard to reverse: context, decision, conseque
 | [0012](0012-joints-in-the-document.md) | Joints in the document | Accepted |
 | [0013](0013-what-a-joint-does-to-a-part.md) | What a joint does to a part | Accepted |
 | [0014](0014-the-joint-contract.md) | The joint contract | Accepted |
+| [0015](0015-shop-lists-and-the-cutting-layout.md) | The cut list, the shopping list and the cutting layout | Accepted |
+| [0016](0016-files-for-other-programs.md) | Files Kerf writes for other programs: CSV, PDF, STL and 3MF | Accepted |
