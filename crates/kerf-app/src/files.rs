@@ -5,15 +5,21 @@
 //! Asking the user for a project file to open or to save to, or for a file
 //! to save a list to.
 //!
-//! The app asks through [`FileDialog`] and does not know what answers. The
-//! one answer there is today is [`InAppDialog`], a dialog drawn with egui
-//! inside the app's own window. It needs no library of its own, is the
-//! same on Linux, Windows and macOS, and a test can work it as a user
-//! does. A dialog of the desktop's own can take its place later by
-//! implementing the same three methods.
+//! The app asks through [`FileDialog`] and does not know what answers.
+//!
+//! - [`InAppDialog`] is a dialog drawn with egui inside the app's own
+//!   window. It needs no library of its own, is the same on Linux, Windows
+//!   and macOS, and a test can work it as a user does.
+//! - On Linux, `portal::PortalDialog` asks the desktop for its own file
+//!   chooser through the XDG desktop portal, and hands the request to an
+//!   [`InAppDialog`] when the desktop cannot be reached (ADR 0019).
+//!
+//! [`Chooser`] says which the app starts with.
 
 mod browser;
 pub mod in_app;
+#[cfg(target_os = "linux")]
+pub mod portal;
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +27,36 @@ use eframe::egui;
 
 pub use browser::has_extension;
 pub use in_app::InAppDialog;
+
+/// Which file dialog the app asks through.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Chooser {
+    /// Kerf's own, drawn in the window. The tests' dialog, and the only
+    /// one on Windows and macOS.
+    #[default]
+    Own,
+    /// The desktop's, through the XDG desktop portal on this bus, with
+    /// Kerf's own behind it.
+    #[cfg(target_os = "linux")]
+    Desktop(portal::Reach),
+}
+
+impl Chooser {
+    /// The dialog this choice names. `ctx` is woken when the desktop's
+    /// chooser answers.
+    #[must_use]
+    pub fn dialog(self, ctx: &egui::Context) -> Box<dyn FileDialog> {
+        match self {
+            Self::Own => {
+                // Only the desktop's dialog needs the window's context.
+                let _ = ctx;
+                Box::new(InAppDialog::default())
+            }
+            #[cfg(target_os = "linux")]
+            Self::Desktop(reach) => Box::new(portal::PortalDialog::new(ctx.clone(), reach)),
+        }
+    }
+}
 
 /// What the user is asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +105,22 @@ pub trait FileDialog {
 
     /// Whether the dialog is open.
     fn is_open(&self) -> bool;
+
+    /// What the dialog has to tell the user in the status line, once: that
+    /// the desktop's chooser is open outside the window, say, or that it
+    /// could not be reached. Kerf's own dialog says all it has to say
+    /// inside itself.
+    fn take_news(&mut self) -> Option<String> {
+        None
+    }
+}
+
+/// What Kerf's own dialog shows when it opens on `request` in `folder`, for
+/// a test to compare an open dialog with.
+#[cfg(all(test, target_os = "linux"))]
+#[must_use]
+pub fn in_app_browser(request: &Request, folder: &Path) -> browser::Browser {
+    browser::Browser::new(request, folder)
 }
 
 /// The folder a dialog starts in when the project has no folder of its own

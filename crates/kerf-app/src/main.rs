@@ -207,6 +207,7 @@ fn run(cli: Cli) -> Result<Option<String>, AppError> {
         },
         not_opened,
         folder: None,
+        chooser: chooser(cli.own_file_dialog),
     };
     // The graphics adapter is left to the window library to choose
     // (docs/adr/0007-viewport-and-image-rule.md), so nothing about it is
@@ -234,6 +235,19 @@ fn run(cli: Cli) -> Result<Option<String>, AppError> {
     // print, after the line about the file if there is one. Otherwise there
     // is nothing.
     Ok(both_lines(opened, outcome.report(cli.exit_after_frames)?))
+}
+
+/// The file dialog the app starts with. On Linux it is the desktop's file
+/// chooser, through the XDG desktop portal on the session bus, with Kerf's
+/// own behind it, unless `own` asks for Kerf's own from the start. Windows
+/// and macOS have Kerf's own (ADR 0019).
+fn chooser(own: bool) -> files::Chooser {
+    #[cfg(target_os = "linux")]
+    if !own {
+        return files::Chooser::Desktop(files::portal::Reach::session());
+    }
+    let _ = own;
+    files::Chooser::Own
 }
 
 /// The line about the file that was opened, then the line about what was

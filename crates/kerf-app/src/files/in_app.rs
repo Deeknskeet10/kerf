@@ -38,6 +38,34 @@ pub struct InAppDialog {
     name_wants_focus: bool,
 }
 
+impl InAppDialog {
+    /// Opens the dialog on `file`, a file that is there, asking whether to
+    /// replace it. The desktop's chooser asks only about the name the user
+    /// gave it, and Kerf may have added the extension to that name since.
+    /// "Keep it" goes back to the name, in the dialog, as it does when the
+    /// question comes in the dialog itself.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only the desktop's chooser on Linux asks this")
+    )]
+    pub fn ask_before_replacing(&mut self, request: &Request, file: &Path) {
+        let folder = file.parent().unwrap_or(file);
+        let mut browser = Browser::new(request, folder);
+        browser.name = shown_name(file);
+        // The file is there, so this puts the question; if it has gone
+        // meanwhile, the dialog waits on its name for a Save.
+        let _ = browser.confirm();
+        self.browser = Some(browser);
+        self.name_wants_focus = false;
+    }
+
+    /// What the dialog shows, while it is open.
+    #[cfg(all(test, target_os = "linux"))]
+    pub fn browser(&self) -> Option<&Browser> {
+        self.browser.as_ref()
+    }
+}
+
 impl FileDialog for InAppDialog {
     fn ask(&mut self, request: Request, folder: &Path) {
         self.browser = Some(Browser::new(&request, folder));

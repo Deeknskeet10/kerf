@@ -32,6 +32,8 @@ mod joints;
 mod keeping;
 mod measure;
 mod offers;
+#[cfg(target_os = "linux")]
+mod portal;
 mod rough;
 mod sheet;
 mod shell;

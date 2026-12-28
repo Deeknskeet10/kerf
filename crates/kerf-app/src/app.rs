@@ -41,7 +41,7 @@ use crate::chooser::{self, Chosen};
 use crate::dialogs::{self, Answer, Intent, Recovery};
 use crate::error::{AppError, one_line};
 use crate::fields::Fields;
-use crate::files::{self, FileDialog, InAppDialog, Reply, Request};
+use crate::files::{self, FileDialog, Reply, Request};
 use crate::offers::{self, Now, Switches};
 use crate::outcome::Outcome;
 use crate::panels::library::Library;
@@ -96,6 +96,9 @@ pub struct Options {
     /// The folder the file dialog starts in. `None` for the project's own
     /// folder, or the user's home.
     pub folder: Option<PathBuf>,
+    /// Which file dialog to ask through: Kerf's own unless `main` says
+    /// otherwise.
+    pub chooser: files::Chooser,
 }
 
 /// What the graphics device has reported since the app last looked. The
@@ -323,7 +326,7 @@ impl KerfApp {
             in_passing: None,
             dialog,
             array_checked: array::Remembered::default(),
-            files: Box::new(InAppDialog::default()),
+            files: options.chooser.dialog(&cc.egui_ctx),
             folder: options.folder,
             left_behind,
             started: Instant::now(),
@@ -1252,7 +1255,13 @@ impl KerfApp {
     }
 
     fn show_file_dialog(&mut self, ctx: &egui::Context) {
-        let chosen = match self.files.show(ctx) {
+        let reply = self.files.show(ctx);
+        // Before what came of the answer, which is said after it.
+        if let Some(news) = self.files.take_news() {
+            self.status = Status::did(news);
+            ctx.request_repaint();
+        }
+        let chosen = match reply {
             Reply::Waiting => return,
             Reply::Closed | Reply::Cancelled => None,
             Reply::Chosen(file) => Some(file),

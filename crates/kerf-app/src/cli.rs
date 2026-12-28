@@ -5,7 +5,8 @@
 //! The app's command line.
 //!
 //! The app needs no options to be used. A project file may be named, and
-//! the app opens it. The options let a start-up check run the app without
+//! the app opens it. `--own-file-dialog` keeps the desktop's file chooser
+//! out and uses Kerf's own dialog from the start. The other options let a start-up check run the app without
 //! a hand on the mouse: close after so many frames and say what was shown,
 //! turn the view as a drag would, and save a picture of the window before
 //! and after.
@@ -35,6 +36,12 @@ pub struct Cli {
     /// A project file to open. Without one the app opens an empty project
     #[arg(value_name = "FILE")]
     pub file: Option<PathBuf>,
+
+    /// Open and save with Kerf's own file dialog, drawn in its window,
+    /// instead of asking the desktop for its file chooser. Windows and
+    /// macOS always use Kerf's own
+    #[arg(long)]
+    pub own_file_dialog: bool,
 
     /// Close the window by itself once this many frames have been shown and
     /// every picture asked for below has been saved, then say in one line
@@ -136,6 +143,7 @@ mod tests {
             read(&[]).expect("no options is a good command line"),
             Cli {
                 file: None,
+                own_file_dialog: false,
                 exit_after_frames: None,
                 picture_before: None,
                 drag: None,
@@ -172,12 +180,14 @@ mod tests {
             "-60,20",
             "--picture-after",
             "after.png",
+            "--own-file-dialog",
         ])
         .expect("a good command line");
         assert_eq!(
             cli,
             Cli {
                 file: None,
+                own_file_dialog: true,
                 exit_after_frames: Some(30),
                 picture_before: Some(PathBuf::from("before.png")),
                 drag: Some(Drag {
@@ -254,6 +264,7 @@ mod tests {
             "--drag <RIGHT,DOWN>",
             "--picture-after <FILE>",
             "[FILE]",
+            "--own-file-dialog",
             CHECKS,
         ] {
             assert!(
