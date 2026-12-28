@@ -31,8 +31,8 @@ use crate::document::{
     check_text, same_parts,
 };
 use crate::{
-    Document, Joint, JointId, Layer, LayerId, Length, ModelError, Part, PartId, Placement, Saw,
-    Side, Sizing, Species, SpeciesId, Stock, StockId, Units, Visibility,
+    Document, GroupId, Joint, JointId, Layer, LayerId, Length, ModelError, Part, PartId, Placement,
+    Saw, Side, Sizing, Species, SpeciesId, Stock, StockId, Units, Visibility,
 };
 
 /// One change to a document.
@@ -95,6 +95,15 @@ pub enum Command {
         part: PartId,
         /// The layer, which must be in the document.
         layer: LayerId,
+    },
+    /// Put a part in a group, or take it out of the one it is in
+    /// (`docs/adr/0018-groups-and-what-the-view-leaves-out.md`). Any number
+    /// will do: a group is only the parts that carry its number.
+    SetGroup {
+        /// The part.
+        part: PartId,
+        /// The group it is to be in, or `None` for none.
+        group: Option<GroupId>,
     },
     /// Add a layer. Its number must be free.
     AddLayer {
@@ -344,6 +353,11 @@ impl Document {
                 self.unlocked(layer)?;
                 let layer = std::mem::replace(&mut self.held.parts[at].layer, layer);
                 Ok(Command::SetLayer { part, layer })
+            }
+            Command::SetGroup { part, group } => {
+                let at = self.changeable_part(part)?;
+                let group = std::mem::replace(&mut self.held.parts[at].group, group);
+                Ok(Command::SetGroup { part, group })
             }
             Command::AddLayer { layer, at } => {
                 check_place(at, self.held.layers.len())?;

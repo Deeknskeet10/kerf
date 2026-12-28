@@ -8,10 +8,10 @@
 //! catalogue lists. Real sizes live in `kerf-catalog`'s data files.
 
 use crate::{
-    Angle, Axis, Category, Colour, Command, Contents, Dimension, Document, Editor, Grain, Layer,
-    LayerId, Length, MAX_REACH, MAX_SIZE, ModelError, Part, PartId, PartSize, Placement, Point3,
-    Saw, Side, SizeNote, Sizing, Species, SpeciesId, SpeciesKind, Stock, StockId, TextFault, Units,
-    Visibility, size_notes,
+    Angle, Axis, Category, Colour, Command, Contents, Dimension, Document, Editor, Grain, GroupId,
+    Layer, LayerId, Length, MAX_REACH, MAX_SIZE, ModelError, Part, PartId, PartSize, Placement,
+    Point3, Saw, Side, SizeNote, Sizing, Species, SpeciesId, SpeciesKind, Stock, StockId,
+    TextFault, Units, Visibility, size_notes,
 };
 
 fn mm(millimetres: i64) -> Length {
@@ -801,6 +801,10 @@ fn changes() -> Vec<Command> {
             },
             Command::RemoveLayer(FRAME),
         ]),
+        Command::SetGroup {
+            part: ONE,
+            group: Some(GroupId::new(1)),
+        },
     ]
 }
 
@@ -1198,6 +1202,13 @@ fn refusals() -> Vec<(Command, ModelError)> {
             }),
             ModelError::BadKerf(Length::from_nm(Saw::WIDEST.nm() + 1)),
         ),
+        (
+            Command::SetGroup {
+                part: no_part,
+                group: Some(GroupId::new(1)),
+            },
+            ModelError::NoSuchPart(no_part),
+        ),
     ]
 }
 
@@ -1307,6 +1318,10 @@ fn a_locked_layer_keeps_its_parts_as_they_are() {
         Command::SetLayer {
             part: ONE,
             layer: TOP,
+        },
+        Command::SetGroup {
+            part: ONE,
+            group: Some(GroupId::new(1)),
         },
         Command::add_part(&before, part(2, &plank())),
         Command::ReplaceStock(Stock {
@@ -1800,4 +1815,5 @@ fn a_state_keeps_its_number_through_undo_and_redo() {
     assert!(editor.is_changed());
 }
 
+mod groups;
 mod joints;

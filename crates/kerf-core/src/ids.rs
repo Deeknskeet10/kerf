@@ -61,6 +61,33 @@ impl fmt::Display for LayerId {
     }
 }
 
+/// The number of a group of parts within its document.
+///
+/// There is no record of a group: a number means something only by the
+/// parts that carry it (`docs/adr/0018-groups-and-what-the-view-leaves-out.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GroupId(u64);
+
+impl GroupId {
+    /// The group with this number.
+    #[must_use]
+    pub const fn new(number: u64) -> Self {
+        Self(number)
+    }
+
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for GroupId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "group {}", self.0)
+    }
+}
+
 /// The number of a joint within its document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct JointId(u64);

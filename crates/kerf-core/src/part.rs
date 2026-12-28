@@ -18,7 +18,9 @@
 //! it.
 
 use crate::units::{Units, show};
-use crate::{Axis, Dimension, LayerId, Length, PartId, Placement, Side, SpeciesId, Stock, StockId};
+use crate::{
+    Axis, Dimension, GroupId, LayerId, Length, PartId, Placement, Side, SpeciesId, Stock, StockId,
+};
 
 /// Where one side of a part's section comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -52,6 +54,8 @@ pub struct Part {
     pub thickness: Sizing,
     /// Where it stands.
     pub placement: Placement,
+    /// The group it is selected with, if any (ADR 0018).
+    pub group: Option<GroupId>,
 }
 
 impl Part {
@@ -82,6 +86,7 @@ impl Part {
             width: starting(stock.width),
             thickness: starting(stock.thickness),
             placement,
+            group: None,
         }
     }
 

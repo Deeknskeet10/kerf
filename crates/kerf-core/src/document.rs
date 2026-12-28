@@ -18,8 +18,8 @@ use std::fmt;
 use std::hash::Hash;
 
 use crate::{
-    Dimension, Joint, JointId, Layer, LayerId, Length, Meeting, Part, PartId, PartSize, Saw, Side,
-    Sizing, Species, SpeciesId, Stock, StockId, Units, Value,
+    Dimension, GroupId, Joint, JointId, Layer, LayerId, Length, Meeting, Part, PartId, PartSize,
+    Saw, Side, Sizing, Species, SpeciesId, Stock, StockId, Units, Value,
 };
 
 /// The largest size a part or a stock may have on any side: 2^36 nm, a
@@ -502,6 +502,28 @@ impl Document {
         PartId::new(free_number(
             self.held.parts.iter().map(|part| part.id.get()),
         ))
+    }
+
+    /// A group number no part carries, found as [`Self::next_part_id`]
+    /// finds one. There is no record of a group, so a number is free when
+    /// no part carries it
+    /// (`docs/adr/0018-groups-and-what-the-view-leaves-out.md`).
+    #[must_use]
+    pub fn next_group_id(&self) -> GroupId {
+        GroupId::new(free_number(
+            self.held
+                .parts
+                .iter()
+                .filter_map(|part| part.group.map(GroupId::get)),
+        ))
+    }
+
+    /// The parts that carry `group`, in the document's order.
+    pub fn group_members(&self, group: GroupId) -> impl Iterator<Item = &Part> {
+        self.held
+            .parts
+            .iter()
+            .filter(move |part| part.group == Some(group))
     }
 
     /// The joints, in the order a file holds them.

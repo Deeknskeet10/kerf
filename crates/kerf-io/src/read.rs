@@ -946,6 +946,7 @@ fn part(raw: Spanned<RawPart>, source: &Source<'_>) -> Result<Part, Fault> {
             // not in the one form the writer uses still reads.
             orientation: Orientation::new(entry.facing(raw.facing)?, entry.turns(raw.turns)?),
         },
+        group: None,
     })
 }
 

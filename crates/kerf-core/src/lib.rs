@@ -49,7 +49,7 @@ pub use document::{
 pub use editor::{Editor, StateId};
 pub use face::Face;
 pub use frame::{Axis, Point3};
-pub use ids::{JointId, LayerId, PartId, SpeciesId, StockId};
+pub use ids::{GroupId, JointId, LayerId, PartId, SpeciesId, StockId};
 pub use joint::{Arrangement, Joint, Meeting, Member, Setting, Value};
 pub use layer::{Layer, Visibility};
 pub use length::{Length, ParseLengthError};

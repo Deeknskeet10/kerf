@@ -1351,6 +1351,7 @@ impl Dice {
                         origin: Point3::new(self.distance(), self.distance(), self.distance()),
                         orientation: self.orientation(),
                     },
+                    group: None,
                 }
             })
             .collect();
