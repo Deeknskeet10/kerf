@@ -792,3 +792,86 @@ fn a_volume_too_small_to_show_is_under_the_least_figure() {
         "{csv}"
     );
 }
+
+/// Two species may share a name. Each is a group of its own, with its own
+/// lines and its own total, looked up by its key. Species `a` and `b` are
+/// both "Maple". Two rails of `a`, 30 each, go on one board of 96 with the
+/// blade allowed for: 30 + 1/8 + 30 = 60 1/8. Two posts of `b`, 60 each,
+/// need 60 + 1/8 + 60 = 120 1/8, more than 96, so two boards. The cut
+/// list says `Maple: 2 parts` under each; the shopping list `1 board` under
+/// the first and `2 boards` under the second.
+#[test]
+fn two_species_of_one_name_are_two_groups_with_their_own_totals() {
+    let stock = vec![boards_of("b", "Board", vec![inch(96, 0)])];
+    let parts = vec![
+        a_part(1, "Rail", &stock[0], "a", inch(30, 0)),
+        a_part(2, "Rail", &stock[0], "a", inch(30, 0)),
+        a_part(3, "Post", &stock[0], "b", inch(60, 0)),
+        a_part(4, "Post", &stock[0], "b", inch(60, 0)),
+    ];
+    let document = project(
+        stock,
+        vec![species("a", "Maple"), species("b", "Maple")],
+        parts,
+    );
+    let derived = Derived::default();
+    let list = cut_list(&document, &derived, &Scope::Project);
+    let table = super::table::cut_list(&document, &list);
+    // Each group: its heading, each row's quantity, names and length to
+    // cut, and its total.
+    type Seen<'a> = (&'a str, Vec<(&'a str, &'a str, &'a str)>, &'a str);
+    let groups: Vec<Seen<'_>> = table
+        .groups
+        .iter()
+        .map(|group| {
+            (
+                group.heading.as_str(),
+                group
+                    .rows
+                    .iter()
+                    .map(|row| (row[1].as_str(), row[2].as_str(), row[5].as_str()))
+                    .collect(),
+                group.total.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            ("Maple", vec![("2", "Rail", "30\"")], "Maple: 2 parts"),
+            ("Maple", vec![("2", "Post", "60\"")], "Maple: 2 parts"),
+        ]
+    );
+
+    let made = plan(&document, &derived, &Scope::Project);
+    let bought = super::shopping_list(&document, &made);
+    let table = super::table::shopping_list(&document, &made, &bought);
+    let groups: Vec<(&str, Vec<&str>, &str)> = table
+        .groups
+        .iter()
+        .map(|group| {
+            (
+                group.heading.as_str(),
+                group.rows.iter().map(|row| row[1].as_str()).collect(),
+                group.total.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            ("Maple", vec!["1 of 96\" (8 ft)"], "Maple in all: 1 board"),
+            ("Maple", vec!["2 of 96\" (8 ft)"], "Maple in all: 2 boards"),
+        ]
+    );
+
+    // The layout has a section for each line, so each species is its own
+    // there too.
+    let layout = super::table::layout(&document, &made, &bought);
+    let sections: Vec<(&str, usize)> = layout
+        .sections
+        .iter()
+        .map(|section| (section.heading.as_str(), section.items.len()))
+        .collect();
+    assert_eq!(sections, [("Maple, Board", 1), ("Maple, Board", 2)]);
+}

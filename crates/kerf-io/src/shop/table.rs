@@ -128,7 +128,9 @@ pub fn cut_list(document: &Document, list: &CutList) -> Table {
         column("Layers", Align::Left, true),
         column("Notes", Align::Left, true),
     ];
-    let mut groups: Vec<Group> = Vec::new();
+    // Each group with the key of its species: two species may share a name,
+    // so a group is one species by its key, never by the name it shows.
+    let mut groups: Vec<(&kerf_core::SpeciesId, Group)> = Vec::new();
     for line in &list.lines {
         let [thickness, width, long] = words::size(units, line.to_cut);
         let row = vec![
@@ -146,20 +148,31 @@ pub fn cut_list(document: &Document, list: &CutList) -> Table {
             words::layers(document, line),
             words::join_notes(&words::notes(units, line)),
         ];
-        let heading = words::species(document, &line.species);
         match groups.last_mut() {
-            Some(group) if group.heading == heading => group.rows.push(row),
-            _ => groups.push(Group {
-                heading,
-                rows: vec![row],
-                total: String::new(),
-            }),
+            Some((species, group)) if **species == line.species => group.rows.push(row),
+            _ => groups.push((
+                &line.species,
+                Group {
+                    heading: words::species(document, &line.species),
+                    rows: vec![row],
+                    total: String::new(),
+                },
+            )),
         }
     }
-    // The groups are in the list's order of species, as the totals are.
-    for (group, (species, count)) in groups.iter_mut().zip(list.species_totals()) {
-        group.total = words::species_parts(document, &species, count);
-    }
+    // Each total looked up by its species' key.
+    let totals = list.species_totals();
+    let groups: Vec<Group> = groups
+        .into_iter()
+        .map(|(species, mut group)| {
+            let count = totals
+                .iter()
+                .find(|(each, _)| each == species)
+                .map_or(0, |(_, count)| *count);
+            group.total = words::species_parts(document, species, count);
+            group
+        })
+        .collect();
     Table {
         title: words::CUT_LIST,
         columns,
@@ -202,7 +215,8 @@ pub fn shopping_list(document: &Document, plan: &Plan, list: &ShoppingList) -> T
         column("Buy", Align::Left, true),
         column("Notes", Align::Left, true),
     ];
-    let mut groups: Vec<Group> = Vec::new();
+    // By the species' key, as in the cut list.
+    let mut groups: Vec<(&kerf_core::SpeciesId, Group)> = Vec::new();
     for line in &list.lines {
         let (notes, unsure) = shopping_notes(document, line);
         let mut rows = vec![vec![
@@ -211,16 +225,19 @@ pub fn shopping_list(document: &Document, plan: &Plan, list: &ShoppingList) -> T
             notes,
         ]];
         rows.extend(unsure.map(|said| vec![String::new(), String::new(), said]));
-        let heading = words::species(document, &line.species);
         match groups.last_mut() {
-            Some(group) if group.heading == heading => group.rows.extend(rows),
-            _ => groups.push(Group {
-                heading,
-                rows,
-                total: words::species_buys(document, &line.species, list).unwrap_or_default(),
-            }),
+            Some((species, group)) if **species == line.species => group.rows.extend(rows),
+            _ => groups.push((
+                &line.species,
+                Group {
+                    heading: words::species(document, &line.species),
+                    rows,
+                    total: words::species_buys(document, &line.species, list).unwrap_or_default(),
+                },
+            )),
         }
     }
+    let groups: Vec<Group> = groups.into_iter().map(|(_, group)| group).collect();
     let mut notes = vec![words::laid_out_for(document.units(), plan.saw)];
     if list
         .lines
