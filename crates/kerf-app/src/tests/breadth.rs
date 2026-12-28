@@ -253,6 +253,115 @@ fn the_lists_say_what_the_joints_bring() {
     assert!(!bench.says(words::ALSO_MAKE));
 }
 
+/// At the window's smallest, 960 points across, the lists have the 320
+/// points between the library's 300 and the properties' 340
+/// (`gallery::the_window_at_its_smallest`). "Also make" fits in them: every
+/// cell of it lies between 300 and 620, and the pegs' size wraps after an
+/// `x`, each measure whole, rather than push the table out sideways.
+#[test]
+fn also_make_fits_a_narrow_window() {
+    use kerf_io::shop::words;
+
+    use crate::shop::Page;
+
+    let mut bench = bench_on(
+        "breadth-narrow-lists",
+        &unjoined_case("butt"),
+        pegged_registry(),
+    );
+    bench
+        .harness
+        .set_size(egui::Vec2::from(crate::SMALLEST_SIZE));
+    bench.harness.run();
+    select_both(&mut bench);
+    bench.press(egui::Key::J);
+    bench.click_in_list(&chooser::kind_button(PEGGED));
+    let size = label_starting(&bench, "2 pegs, ")
+        .strip_prefix("2 pegs, ")
+        .and_then(|rest| rest.strip_suffix(", made from offcuts"))
+        .expect("the panel's line of pegs")
+        .to_owned();
+    bench.show_page(Page::CutList);
+    assert!(bench.says(words::ALSO_MAKE));
+    picture(&mut bench, "13-also-make-in-a-narrow-window");
+
+    let read = |node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        if node.role() == egui::Role::Label {
+            node.value()
+        } else {
+            node.label()
+        }
+    };
+    let cells: Vec<(String, egui::Rect)> = bench
+        .harness
+        .query_all(egui_kittest::kittest::By::new().predicate(move |node| {
+            read(node).is_some_and(|words| {
+                let plain = words.replace('\u{a0}', " ");
+                ["Quantity", "Size", "Sits in", "Peg"].contains(&plain.as_str())
+                    || plain == size
+                    || plain.starts_with("Rail (")
+                    || plain == words::FROM_OFFCUTS
+                    || plain == words::FLAT_SIZE
+            })
+        }))
+        .map(|node| {
+            (
+                read(&node.accesskit_node()).unwrap_or_default(),
+                node.rect(),
+            )
+        })
+        // The joint's panel on the right says the flat size's note too.
+        .filter(|(_, rect)| rect.left() < 620.0)
+        .collect();
+    // The headings, the peg's line of four cells, and the two notes under
+    // it, which wrap to the panel's width though the cut list above it is
+    // wider and scrolls sideways.
+    assert!(cells.len() >= 8, "{cells:?}");
+    for (words, rect) in &cells {
+        assert!(
+            rect.left() >= 300.0 && rect.right() <= 620.0,
+            "{words:?} lies at {rect:?}"
+        );
+    }
+}
+
+/// The joint's panel for the kinds with the most settings, each joint made
+/// through the chooser from the real registry: a through dovetail, pocket
+/// screws, and a loose tenon bought. Each panel is pictured to be looked at,
+/// and each shows every setting its kind declares with its label whole.
+#[test]
+fn the_panels_of_kinds_with_many_settings() {
+    let registry = Registry::builtin();
+    let wanted: [(&str, Option<usize>); 3] = [
+        ("dovetail", None),
+        ("pocket-screw", None),
+        ("loose-tenon", Some(0)),
+    ];
+    for (key, entry) in wanted {
+        let kind = registry.kind(key).expect("a built-in kind");
+        let name = entry.map_or(kind.name(), |place| kind.variants()[place].name);
+        let mut bench = bench_on(
+            &format!("breadth-panel-{key}"),
+            &unjoined_case(key),
+            Registry::builtin(),
+        );
+        select_both(&mut bench);
+        bench.press(egui::Key::J);
+        bench.click_in_list(&chooser::kind_button(name));
+        assert_eq!(bench.dialog(), &Dialog::None, "{name}");
+        let joint = bench.session().current_joint().expect("a joint");
+        let held = bench.session().document().joint(joint).expect("it").clone();
+        assert_eq!(held.kind, key);
+        picture(&mut bench, &format!("14-the-panel-of-{key}"));
+        for param in kind.params() {
+            if param.only_where_it_applies {
+                continue;
+            }
+            assert!(bench.says(param.label), "{name}: {}", param.label);
+        }
+    }
+}
+
 /// A click on a peg's end, where it stands proud of its part's face, is a
 /// click on the part: the ray meets the peg first, and the part is
 /// selected.
@@ -378,7 +487,9 @@ fn the_chooser_lists_a_kinds_named_entries() {
     // The made-up anything and the made-up never give no case to draw:
     // their frames say they have no picture, and do not wait for one that
     // never comes. The pegged kind's frames hold their pictures, so these
-    // are the only two.
+    // are the only two. The made-up never does not fit, so it is in
+    // the fold, which is opened to see it.
+    bench.click_unfit();
     wait_for(&mut bench, "every frame to be answered", |bench| {
         !bench.mentions(chooser::DRAWING)
     });

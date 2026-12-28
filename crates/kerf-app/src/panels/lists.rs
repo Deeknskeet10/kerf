@@ -83,9 +83,10 @@ pub fn lengths_field(stock: &str) -> String {
     format!("Lengths {stock} is sold in")
 }
 
-/// Text as it is drawn where it may wrap: a length such as `35 1/4"` and a
-/// count such as `10 ft` are kept on one line, with a space that does not
-/// break. What a screen reader is given keeps the plain space.
+/// Text as it is drawn where it may wrap: a length such as `35 1/4"` or
+/// `19 mm` and a count such as `10 ft` are kept on one line, with a space
+/// that does not break. What a screen reader is given keeps the plain
+/// space.
 #[must_use]
 pub fn whole(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
@@ -97,12 +98,29 @@ pub fn whole(text: &str) -> String {
         let fraction = digits > 0
             && after.get(digits) == Some(&'/')
             && after.get(digits + 1).is_some_and(char::is_ascii_digit);
-        let feet = after.starts_with(&['f', 't']);
-        let keeps = *each == ' ' && before.is_some_and(char::is_ascii_digit) && (fraction || feet);
+        // A unit of its own after the number: feet, or a metric length.
+        let unit = ["ft", "mm", "cm", "m"].iter().any(|unit| {
+            let unit: Vec<char> = unit.chars().collect();
+            after.starts_with(&unit)
+                && !after
+                    .get(unit.len())
+                    .is_some_and(|next| next.is_alphanumeric())
+        });
+        let keeps = *each == ' ' && before.is_some_and(char::is_ascii_digit) && (fraction || unit);
         drawn.push(if keeps { '\u{a0}' } else { *each });
     }
     // A size across, such as `48" x 96"`, stays whole too.
     drawn.replace("\" x ", "\"\u{a0}x\u{a0}")
+}
+
+/// Text as [`whole`] draws it, except that a size across may break after
+/// each `x`, as `3/8" x` over `3/8" x 2 1/4"`: each measure is still whole,
+/// with its `x` after it.
+#[must_use]
+pub fn whole_measures(text: &str) -> String {
+    whole(text)
+        .replace("\u{a0}x\u{a0}", "\u{a0}x ")
+        .replace(" x ", "\u{a0}x ")
 }
 
 /// How a paragraph is set.
@@ -594,50 +612,64 @@ fn group_total(ui: &mut egui::Ui, total: &str) {
 
 /// What a table says at its foot: its total, then what the joints bring
 /// with them as a small table of its own, then its notes.
-fn table_foot(ui: &mut egui::Ui, table: &Table) {
-    ui.add_space(8.0);
-    if let Some(total) = &table.total {
-        ui.strong(whole(total));
-    }
-    if let Some(extra) = &table.extra {
-        extra_table(ui, extra);
-    }
-    if !table.notes.is_empty() && table.extra.is_some() {
+///
+/// It is laid out `room` wide, the width the panel shows, even where the
+/// table above is wider and scrolls sideways: its words and its small
+/// table wrap to what can be seen, and are not cut at the panel's edge.
+fn table_foot(ui: &mut egui::Ui, table: &Table, room: f32) {
+    ui.scope(|ui| {
+        ui.set_max_width(room);
         ui.add_space(8.0);
-    }
-    for note in &table.notes {
-        paragraph(ui, note, Ink::Weak);
-    }
+        if let Some(total) = &table.total {
+            ui.strong(whole(total));
+        }
+        if let Some(extra) = &table.extra {
+            extra_table(ui, extra);
+        }
+        if !table.notes.is_empty() && table.extra.is_some() {
+            ui.add_space(8.0);
+        }
+        for note in &table.notes {
+            paragraph(ui, note, Ink::Weak);
+        }
+    });
 }
 
 /// What the joints bring with them, under a list: its heading ("Also
 /// make" or "Hardware"), its columns' headings, a line for each label and
 /// size, striped as the list's lines are, and its notes under it. Its
 /// lines are not parts, so a click on one selects nothing.
+///
+/// It fits the width it is given: every column may wrap, down to its
+/// widest word, and a size across breaks after an `x`, each measure kept
+/// whole ([`whole_measures`]). A narrow panel is not made to scroll
+/// sideways by one long size.
 fn extra_table(ui: &mut egui::Ui, extra: &Extra) {
     let columns: Vec<(&str, Fit)> = extra
         .columns
         .iter()
-        .map(|column| {
-            let fit = if column.wraps { Fit::Wrap } else { Fit::Whole };
-            (column.heading, fit)
-        })
+        .map(|column| (column.heading, Fit::Wrap))
+        .collect();
+    let rows: Vec<Vec<String>> = extra
+        .rows
+        .iter()
+        .map(|cells| cells.iter().map(|cell| whole_measures(cell)).collect())
         .collect();
     let right: Vec<bool> = extra
         .columns
         .iter()
         .map(|column| column.align == Align::Right)
         .collect();
-    let widths = widths(ui, &columns, &extra.rows, ui.available_width() - EDGE);
+    let widths = widths(ui, &columns, &rows, ui.available_width() - EDGE);
     ui.add_space(12.0);
     ui.strong(extra.heading);
     ui.add_space(2.0);
     table_heading(ui, &widths, &columns, &right);
     ui.separator();
-    for (place, cells) in extra.rows.iter().enumerate() {
+    for (place, cells) in rows.iter().enumerate() {
         let texts = cells
             .iter()
-            .map(|cell| egui::RichText::new(whole(cell)))
+            .map(|cell| egui::RichText::new(cell.as_str()))
             .collect();
         table_row(ui, &widths, &right, texts, None, place % 2 == 1);
     }
@@ -674,6 +706,8 @@ fn cut_list(
         .collect();
     let widths = widths(ui, &columns, &rows, ui.available_width() - EDGE);
     let warn = ui.visuals().warn_fg_color;
+    // What the panel shows across, less the room of the scroll bar.
+    let room = ui.available_width() - EDGE - ui.spacing().scroll.allocated_width();
     table_view(ui, "kerf cut list", &widths, &columns, &right, |ui| {
         // The table has a row for each line of the cut list, in its order.
         let mut lines = lists.cut.lines.iter();
@@ -716,7 +750,7 @@ fn cut_list(
             }
             group_total(ui, &group.total);
         }
-        table_foot(ui, table);
+        table_foot(ui, table, room);
     });
 }
 
@@ -728,6 +762,8 @@ fn shopping_list(ui: &mut egui::Ui, lists: &Lists) {
     let right = rights(table);
     let rows = all_rows(table);
     let widths = widths(ui, &columns, &rows, ui.available_width() - EDGE);
+    // What the panel shows across, less the room of the scroll bar.
+    let room = ui.available_width() - EDGE - ui.spacing().scroll.allocated_width();
     table_view(ui, "kerf shopping list", &widths, &columns, &right, |ui| {
         let mut place = 0;
         for group in &table.groups {
@@ -743,7 +779,7 @@ fn shopping_list(ui: &mut egui::Ui, lists: &Lists) {
             }
             group_total(ui, &group.total);
         }
-        table_foot(ui, table);
+        table_foot(ui, table, room);
     });
 }
 
@@ -1063,4 +1099,36 @@ fn draw_board(
         font,
         ui.visuals().text_color(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{whole, whole_measures};
+
+    /// A number keeps its fraction and its unit, in inches, feet and the
+    /// metric units; a word after a number does not stick to it.
+    #[test]
+    fn a_measure_is_kept_on_one_line() {
+        assert_eq!(whole("35 1/4\""), "35\u{a0}1/4\"");
+        assert_eq!(whole("10 ft"), "10\u{a0}ft");
+        assert_eq!(whole("19 mm by 2 m"), "19\u{a0}mm by 2\u{a0}m");
+        assert_eq!(whole("4 meetings"), "4 meetings");
+        assert_eq!(whole("48\" x 96\""), "48\"\u{a0}x\u{a0}96\"");
+    }
+
+    /// A size across breaks after each `x` and nowhere else: three
+    /// measures, each whole, with its `x` after it.
+    #[test]
+    fn a_size_across_breaks_after_each_x() {
+        let inches = whole_measures("3/8\" x 3/8\" x 2 1/4\"");
+        assert_eq!(
+            inches.split(' ').collect::<Vec<_>>(),
+            ["3/8\"\u{a0}x", "3/8\"\u{a0}x", "2\u{a0}1/4\""]
+        );
+        let metric = whole_measures("10 mm x 10 mm x 57 mm");
+        assert_eq!(
+            metric.split(' ').collect::<Vec<_>>(),
+            ["10\u{a0}mm\u{a0}x", "10\u{a0}mm\u{a0}x", "57\u{a0}mm"]
+        );
+    }
 }

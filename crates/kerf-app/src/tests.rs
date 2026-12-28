@@ -31,6 +31,7 @@ mod export;
 mod gallery;
 mod joints;
 mod keeping;
+mod library;
 mod measure;
 mod offers;
 #[cfg(target_os = "linux")]
@@ -528,6 +529,41 @@ impl Bench {
             }
         }
         self.click(name);
+    }
+
+    /// The words of the chooser's line over the joints that do not fit, if
+    /// it has one.
+    fn unfit_line(&self) -> Option<String> {
+        self.harness
+            .query_all_by_label_contains(" not fit here")
+            .find_map(|node| {
+                let node = node.accesskit_node();
+                (node.role() == egui::Role::DisclosureTriangle)
+                    .then(|| node.label())
+                    .flatten()
+            })
+    }
+
+    /// Whether the chooser's fold of the joints that do not fit is open.
+    fn unfit_open(&self) -> bool {
+        let line = self
+            .unfit_line()
+            .expect("the chooser folds what does not fit");
+        self.harness
+            .get_by_label(&line)
+            .accesskit_node()
+            .data()
+            .is_expanded()
+            == Some(true)
+    }
+
+    /// Opens or closes the chooser's fold of the joints that do not fit,
+    /// by a click on its line.
+    fn click_unfit(&mut self) {
+        let line = self
+            .unfit_line()
+            .expect("the chooser folds what does not fit");
+        self.click_in_list(&line);
     }
 
     /// Adds a part of the stock with this key by its Add button in the

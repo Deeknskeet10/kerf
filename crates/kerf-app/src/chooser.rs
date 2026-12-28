@@ -16,20 +16,30 @@
 //! registry, and every entry it gives, is in the chooser with no change to
 //! this file.
 //!
+//! The kinds are in two lists. The first holds every kind of which the kind
+//! itself or any of its entries fits, with all its entries, the ones that
+//! do not fit greyed with their reasons, so that a kind and its entries are
+//! always found together. The second holds the rest, folded under one line
+//! that says how many joints, kinds and entries, do not fit ("12 joints do
+//! not fit here"). The fold is open from the start only when nothing fits,
+//! and stays as the user leaves it for as long as the chooser is open.
+//!
 //! For several parts the list is the same, and each kind and entry says
 //! at how many of the places where two of the parts meet with no joint yet
 //! it fits ("Fits 4 of 8 meetings"). One that fits none says why, in the
 //! words most of those places give.
 //!
 //! Each button joins with its kind or entry at once, as one step. Tab goes
-//! from one to the next, and Enter or the space bar presses one. Escape, a
-//! click outside the box, or Cancel closes it with nothing done.
+//! from one to the next, and Enter or the space bar presses one; the fold's
+//! line is reached by Tab too, and Enter or the space bar opens or closes
+//! it. Escape, a click outside the box, or Cancel closes it with nothing
+//! done.
 
 use std::collections::HashMap;
 
 use eframe::egui;
 use kerf_core::{Axis, Document, Face, Meeting, PartId, PartSize};
-use kerf_joints::{JointKind, Offer};
+use kerf_joints::JointKind;
 
 use crate::fields::problem_text;
 use crate::joint_pictures::picture_key;
@@ -108,6 +118,14 @@ pub fn fits_count(fits: usize, of: usize) -> String {
     format!("Fits {fits} of {}.", count_of(of, "meeting", "meetings"))
 }
 
+/// The line over the joints that do not fit, kinds and entries counted
+/// alike: "12 joints do not fit here."
+#[must_use]
+pub fn unfit_heading(count: usize) -> String {
+    let verb = if count == 1 { "does" } else { "do" };
+    format!("{} {verb} not fit here", count_of(count, "joint", "joints"))
+}
+
 /// One line of the chooser: a kind or one of its entries.
 struct Row {
     /// Its name, on its button.
@@ -128,12 +146,14 @@ struct Row {
 
 /// Draws the chooser for `parts` and says what was chosen, if anything was
 /// in this frame. `pictures` holds the picture of each kind and entry that
-/// has one, by its [`picture_key`].
+/// has one, by its [`picture_key`]. `unfit_open` is whether the fold of
+/// what does not fit is open, `None` until the user opens or closes it.
 pub fn show(
     ctx: &egui::Context,
     session: &Session,
     parts: [PartId; 2],
     pictures: &Pictures,
+    unfit_open: &mut Option<bool>,
 ) -> Option<Chosen> {
     let document = session.document();
     let found = kerf_joints::offers(document, session.registry(), parts[0], parts[1]);
@@ -168,13 +188,9 @@ pub fn show(
             );
         }
     })
-    .rows(ctx, pictures, |rows| {
-        // The kinds that fit come first, each group in the registry's
-        // order: what can be chosen is not left below the fold behind what
-        // cannot. Each kind's entries follow it.
-        let (fitting, others): (Vec<&Offer>, Vec<&Offer>) =
-            found.kinds.iter().partition(|offer| offer.fits.is_ok());
-        for offer in fitting.into_iter().chain(others) {
+    .rows(ctx, pictures, unfit_open, |rows| {
+        // In the registry's order; `rows` puts what fits first.
+        for offer in &found.kinds {
             let Some(kind) = session.registry().kind(offer.key) else {
                 continue;
             };
@@ -215,13 +231,15 @@ pub fn show(
 
 /// Draws the chooser for joining every place where two of `parts` meet,
 /// three parts or more, and says what was chosen, if anything was in this
-/// frame. `among` is what [`Session::meetings_among`] found for them.
+/// frame. `among` is what [`Session::meetings_among`] found for them, and
+/// `unfit_open` is as for [`show`].
 pub fn show_several(
     ctx: &egui::Context,
     session: &Session,
     parts: &[PartId],
     among: &Among,
     pictures: &Pictures,
+    unfit_open: &mut Option<bool>,
 ) -> Option<Chosen> {
     let document = session.document();
     let open = among.open.len();
@@ -255,17 +273,14 @@ pub fn show_several(
             );
         }
     })
-    .rows(ctx, pictures, |rows| {
+    .rows(ctx, pictures, unfit_open, |rows| {
         // With no place to join, a list of kinds none of which can be
         // chosen would only be read for nothing: the words above and
         // Cancel are all there is.
         if open == 0 {
             return;
         }
-        let registry = session.registry();
-        let mut fitting = Vec::new();
-        let mut others = Vec::new();
-        for kind in registry.kinds() {
+        for kind in session.registry().kinds() {
             let tally = among.tally(document, kind.key(), None);
             let mut group = vec![(None, several_row(session, kind, None, &tally, open))];
             for (place, _) in kind.variants().iter().enumerate() {
@@ -275,14 +290,8 @@ pub fn show_several(
                     several_row(session, kind, Some(place), &tally, open),
                 ));
             }
-            if tally.fits > 0 {
-                fitting.push((kind.key(), group));
-            } else {
-                others.push((kind.key(), group));
-            }
+            rows.push((kind.key(), group));
         }
-        rows.extend(fitting);
-        rows.extend(others);
     })
 }
 
@@ -379,15 +388,22 @@ type Groups = Vec<(&'static str, Vec<(Option<usize>, Row)>)>;
 
 impl<F: FnOnce(&mut egui::Ui)> Framed<'_, F> {
     /// Draws the box, with the list `fill` makes, and says what was
-    /// chosen.
+    /// chosen. The groups that have a row that fits come first, in the
+    /// order `fill` gave them; the rest are folded under one line, open as
+    /// `unfit_open` says, or when nothing fits if it says nothing.
     fn rows(
         self,
         ctx: &egui::Context,
         pictures: &Pictures,
+        unfit_open: &mut Option<bool>,
         fill: impl FnOnce(&mut Groups),
     ) -> Option<Chosen> {
         let mut groups: Groups = Vec::new();
         fill(&mut groups);
+        let (fitting, unfit): (Groups, Groups) = groups
+            .into_iter()
+            .partition(|(_, group)| group.iter().any(|(_, row)| row.fits));
+        let unfit_count: usize = unfit.iter().map(|(_, group)| group.len()).sum();
         let mut chosen = None;
         let modal = egui::Modal::new(egui::Id::unique("kerf join chooser")).show(ctx, |ui| {
             ui.set_width(WIDTH);
@@ -399,16 +415,23 @@ impl<F: FnOnce(&mut egui::Ui)> Framed<'_, F> {
                 .id_salt(("kerf join chooser list", self.parts))
                 .max_height((ctx.content_rect().height() - 220.0).max(160.0))
                 .show(ui, |ui| {
-                    for (key, group) in &groups {
-                        for (entry, row) in group {
-                            if draw_row(ui, row, pictures) {
-                                chosen = Some(Chosen::Kind {
-                                    key: (*key).to_owned(),
-                                    entry: *entry,
-                                });
-                            }
-                        }
-                        ui.separator();
+                    chosen = draw_groups(ui, &fitting, pictures);
+                    if unfit.is_empty() {
+                        return;
+                    }
+                    let open = unfit_open.unwrap_or(fitting.is_empty());
+                    let fold = egui::CollapsingHeader::new(unfit_heading(unfit_count))
+                        .id_salt(("kerf join chooser fold", self.parts))
+                        .open(Some(open))
+                        // Nothing in the fold fits, so nothing there can be
+                        // pressed: there is no choice to take from it.
+                        .show_unindented(ui, |ui| {
+                            draw_groups(ui, &unfit, pictures);
+                        });
+                    // Pressed by the pointer, or by Enter or the space bar
+                    // when Tab has brought it the focus.
+                    if fold.header_response.clicked() {
+                        *unfit_open = Some(!open);
                     }
                 });
             ui.add_space(6.0);
@@ -421,6 +444,24 @@ impl<F: FnOnce(&mut egui::Ui)> Framed<'_, F> {
         }
         chosen
     }
+}
+
+/// Draws `groups`, each kind's rows and then a line under them, and says
+/// which kind or entry was chosen, if one was.
+fn draw_groups(ui: &mut egui::Ui, groups: &Groups, pictures: &Pictures) -> Option<Chosen> {
+    let mut chosen = None;
+    for (key, group) in groups {
+        for (entry, row) in group {
+            if draw_row(ui, row, pictures) {
+                chosen = Some(Chosen::Kind {
+                    key: (*key).to_owned(),
+                    entry: *entry,
+                });
+            }
+        }
+        ui.separator();
+    }
+    chosen
 }
 
 /// One kind or entry in the chooser: its picture, its button, what it is
