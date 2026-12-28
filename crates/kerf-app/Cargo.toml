@@ -29,3 +29,8 @@ winit.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true
+
+# The desktop's file chooser, through the XDG desktop portal (ADR 0019).
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd.workspace = true
+async-io.workspace = true

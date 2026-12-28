@@ -102,3 +102,13 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 serde_json = "1.0"
 thiserror = "2.0"
 toml = "1.2"
+
+# The desktop's file chooser on Linux, through the XDG desktop portal (ADR
+# 0019). Only kerf-app names these, and only for Linux. ashpd 0.13 is the last
+# version on zbus 5, the zbus that accesskit already brings; 0.14 needs zbus 6,
+# and deny.toml refuses a second zbus. Its default runtime, tokio, is off: the
+# async-io feature uses the runtime zbus already runs on. async-io itself is
+# named for block_on on the thread that waits for the portal; it is already in
+# the tree through zbus.
+ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "file_chooser"] }
+async-io = "2.7"
