@@ -735,7 +735,10 @@ impl<'de> Deserialize<'de> for RawGroup {
                 Ok(u64::try_from(number).map_or(RawGroup::Below(number), RawGroup::Number))
             }
 
-            fn visit_f64<E: de::Error>(self, number: f64) -> Result<RawGroup, E> {
+            // The signature stays on one line, so that its note for the
+            // workspace's rule on floats stays on the line that names one.
+            #[rustfmt::skip]
+            fn visit_f64<E: de::Error>(self, number: f64) -> Result<RawGroup, E> { // not a length: a number written where a group belongs, shown back in a message
                 Ok(RawGroup::Other(format!("the number {number:?}")))
             }
 
