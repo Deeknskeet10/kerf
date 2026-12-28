@@ -19,7 +19,7 @@
 # This file holds no physical data: no density, no strength, no movement.
 # If it ever does, each figure needs a source, as every stock size does.
 
-schema = 2
+schema = 3
 
 # The species a new project starts with: construction softwood, which is
 # what the first thing most people build is made of.

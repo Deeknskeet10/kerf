@@ -35,7 +35,8 @@ use kerf_core::{
 ///   counting; a width that is the part's own, up to the panel's; and the
 ///   panel's one length.
 /// - `post`: both sizes worked out by a rule, so much off the nominal size.
-/// - `plank`: a width that is the part's own, with no most.
+/// - `plank`: a width that is the part's own, with no most, and a rough
+///   thickness it is sold and counted by.
 ///
 /// The printed pairs, each within its rounding:
 ///
@@ -46,10 +47,11 @@ use kerf_core::{
 ///   40 in = 1016 mm, printed 1020: 4 mm apart, rounded to 10 mm
 ///   80 in = 2032 mm, printed 2030: 2 mm apart, rounded to 10 mm
 ///   1/2 in = 12.7 mm, exact
+///   1 1/4 in = 1.25 x 25.4 = 31.75 mm, exact
 ///   4 ft = 1.2192 m, printed 1.2; 8 ft = 2.4384 m, printed 2.4;
 ///     2 ft = 0.6096 m, printed 0.6: each within 0.05 m
 const SOUND: &str = r#"
-schema = 2
+schema = 3
 default_species = "deal"
 
 [new_part]
@@ -161,6 +163,18 @@ cite.table = "Table E"
 cite.page = 6
 cite.row = "seventh row"
 
+[[size]]
+key = "plank-rough"
+side = "thickness"
+measures = "standard thickness, rough"
+inch = "1 1/4 in"
+mm = "31.75 mm"
+record = "inch"
+cite.source = "TEST 1"
+cite.table = "Table A"
+cite.page = 3
+cite.row = "ninth row"
+
 [[lengths]]
 key = "stick-lengths"
 measures = "lengths often found in retail yards"
@@ -209,6 +223,7 @@ name = "Plank"
 category = "hardwood"
 grain = "along length"
 thickness = "stick-thick"
+rough_thickness = "plank-rough"
 width = { free = true }
 
 [[species]]
@@ -1163,8 +1178,9 @@ fn a_row_says_what_it_measures_in_known_words() {
             found: "actual".to_owned(),
             allowed: "\"minimum dressed size, dry\", \"minimum dressed size, the same green or \
                       dry\", \"minimum thickness, sanded panel\", \"panel size the grades are \
-                      written for\", \"standard thickness, surfaced two sides\", \"lengths often \
-                      found in retail yards\" or \"standard lengths\""
+                      written for\", \"standard thickness, surfaced two sides\", \"standard \
+                      thickness, rough\", \"lengths often found in retail yards\" or \"standard \
+                      lengths\""
                 .to_owned(),
         }
     );
@@ -2157,6 +2173,175 @@ fn what_a_project_would_refuse_a_catalogue_does_not_offer() {
 }
 
 // ---------------------------------------------------------------------------
+// A rough thickness
+// ---------------------------------------------------------------------------
+
+const PLANK_ROUGH: &str = "key = \"plank-rough\"";
+
+/// The plank is sold and counted by a rough thickness, read from its own
+/// row: 1 1/4 in = 1.25 x 25,400,000 = 31,750,000 nm. It is drawn at the
+/// thickness of its other row, 1 in = 25,400,000 nm. The rough row is cited
+/// at the same table and page as the thickness, so the line says both in
+/// one sentence. No other stock of the file has a rough thickness.
+#[test]
+fn the_made_up_plank_is_counted_by_its_rough_thickness() {
+    let catalog = loaded(SOUND);
+    let id = StockId::new("plank");
+    let plank = catalog.stock(&id).unwrap();
+    assert_eq!(
+        plank.thickness,
+        Dimension::Fixed(Length::from_nm(25_400_000))
+    );
+    assert_eq!(plank.rough_thickness, Some(Length::from_nm(31_750_000)));
+    assert_eq!(
+        plank.source,
+        "TEST 1, Table A, page 3: minimum dressed size, dry, and the rough thickness it is sold \
+         and counted by."
+    );
+
+    let rows = catalog.rows_of(&id).unwrap();
+    let rough = rows.rough_thickness().unwrap();
+    assert_eq!(rough.key(), "plank-rough");
+    assert_eq!(rough.extent(), Extent::Thickness);
+    assert_eq!(rough.measures(), Measure::StandardRough);
+    assert_eq!(nm(rough.length()), 31_750_000);
+    assert_eq!(rough.citation().row(), "ninth row");
+    assert_eq!(plank.source, rows.in_words());
+
+    for other in ["stick", "panel", "post"] {
+        let id = StockId::new(other);
+        assert_eq!(catalog.stock(&id).unwrap().rough_thickness, None, "{other}");
+        assert!(
+            catalog.rows_of(&id).unwrap().rough_thickness().is_none(),
+            "{other}"
+        );
+    }
+}
+
+/// A rough row read at another place than the thickness is a sentence of
+/// its own.
+#[test]
+fn a_rough_thickness_read_elsewhere_is_said_on_its_own() {
+    let elsewhere = changed(PLANK_ROUGH, "cite.page = 3", "cite.page = 8");
+    let catalog = loaded(&elsewhere);
+    assert_eq!(
+        catalog.stock(&StockId::new("plank")).unwrap().source,
+        "TEST 1, Table A, page 3: minimum dressed size, dry. TEST 1, Table A, page 8: the rough \
+         thickness it is sold and counted by."
+    );
+}
+
+/// `rough_thickness` names a row as `thickness` does: a key, never a size,
+/// of a row that exists and measures a thickness.
+#[test]
+fn a_rough_thickness_names_a_thickness_row_by_its_key() {
+    let line = "rough_thickness = \"plank-rough\"";
+    assert_eq!(
+        fault(PLANK, line, "rough_thickness = \"plank-raw\""),
+        CatalogError::UnknownSize {
+            stock: "plank".to_owned(),
+            field: "rough_thickness",
+            key: "plank-raw".to_owned(),
+        }
+    );
+    for written in ["1", "\"1 1/4 in\"", "true"] {
+        assert_eq!(
+            fault(PLANK, line, &format!("rough_thickness = {written}")),
+            CatalogError::NotARowKey {
+                stock: "plank".to_owned(),
+                field: "rough_thickness",
+                found: written.to_owned(),
+            },
+            "{written}"
+        );
+    }
+    assert_eq!(
+        fault(PLANK, line, "rough_thickness = \"stick-wide\""),
+        CatalogError::WrongSide {
+            stock: "plank".to_owned(),
+            field: "rough_thickness",
+            key: "stick-wide".to_owned(),
+            found: Extent::Width,
+            wanted: Extent::Thickness,
+        }
+    );
+    // Left out, the plank has none.
+    let catalog = error_free_without(PLANK, line);
+    assert_eq!(
+        catalog
+            .stock(&StockId::new("plank"))
+            .unwrap()
+            .rough_thickness,
+        None
+    );
+}
+
+fn error_free_without(after: &str, line: &str) -> Catalog {
+    loaded(&changed(after, &format!("{line}\n"), ""))
+}
+
+/// The row a rough thickness names says it is one, and gives one size. A
+/// surfaced or dressed row named there would count every board foot on
+/// the thickness a part is drawn at.
+#[test]
+fn a_rough_thickness_is_a_row_of_rough_thickness_with_one_size() {
+    let line = "rough_thickness = \"plank-rough\"";
+    assert_eq!(
+        out_of_order(fault(PLANK, line, "rough_thickness = \"stick-thick\"")),
+        (
+            stock("plank"),
+            "`rough_thickness` names a row that does not measure \"standard thickness, rough\""
+        )
+    );
+    // 1 1/2 in = 38.1 mm, both exact.
+    let with_most = changed(
+        PLANK_ROUGH,
+        "mm = \"31.75 mm\"\n",
+        "mm = \"31.75 mm\"\nmost.inch = \"1 1/2 in\"\nmost.mm = \"38.1 mm\"\n",
+    );
+    assert_eq!(
+        out_of_order(error(&with_most)),
+        (
+            stock("plank"),
+            "`rough_thickness` names a row with a least and a most, and a rough thickness is one \
+             size"
+        )
+    );
+}
+
+/// `kerf-core`'s rule: a stock is not thinner before it is surfaced than
+/// after. A rough row of 3/4 in = 19.05 mm under a plank drawn 1 in thick
+/// is refused by it, as the catalogue is run through the model's rules.
+#[test]
+fn a_rough_thickness_thinner_than_the_stock_is_refused() {
+    let thinner = changed(PLANK_ROUGH, "inch = \"1 1/4 in\"", "inch = \"3/4 in\"").replacen(
+        "mm = \"31.75 mm\"",
+        "mm = \"19.05 mm\"",
+        1,
+    );
+    assert_eq!(
+        error(&thinner),
+        CatalogError::Model(ModelError::BadStock {
+            stock: StockId::new("plank"),
+            fault: "its rough thickness is less than the thickness it comes at",
+        })
+    );
+    // As thick as the stock is allowed: 1 in = 25.4 mm.
+    let same = changed(PLANK_ROUGH, "inch = \"1 1/4 in\"", "inch = \"1 in\"").replacen(
+        "mm = \"31.75 mm\"",
+        "mm = \"25.4 mm\"",
+        1,
+    );
+    assert_eq!(
+        loaded(&same)
+            .stock(&StockId::new("plank"))
+            .unwrap()
+            .rough_thickness,
+        Some(Length::from_nm(25_400_000))
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Species
 // ---------------------------------------------------------------------------
 
@@ -2564,16 +2749,22 @@ fn a_source_designation_is_used_once() {
 
 #[test]
 fn an_unknown_schema_version_is_refused() {
-    for (written, found) in [("3", "3"), ("1", "1"), ("0", "0"), ("\"2\"", "\"2\"")] {
+    for (written, found) in [
+        ("4", "4"),
+        ("2", "2"),
+        ("1", "1"),
+        ("0", "0"),
+        ("\"3\"", "\"3\""),
+    ] {
         assert_eq!(
-            fault("", "schema = 2", &format!("schema = {written}")),
+            fault("", "schema = 3", &format!("schema = {written}")),
             CatalogError::UnknownSchema {
                 found: found.to_owned()
             },
             "{written}"
         );
     }
-    assert_eq!(fault_without("", "schema = 2"), CatalogError::NoSchema);
+    assert_eq!(fault_without("", "schema = 3"), CatalogError::NoSchema);
 }
 
 /// The file milestone 0 shipped, as it was: schema 1, a stock entry named
@@ -2631,11 +2822,11 @@ width = "stick-wide"
 }
 
 /// A file from a later Kerf will hold fields this one does not know. The
-/// answer must be "this is schema 3", not a complaint about the first new
+/// answer must be "this is schema 4", not a complaint about the first new
 /// field.
 #[test]
 fn a_newer_file_is_refused_for_its_version_not_for_its_new_fields() {
-    let newer = changed("", "schema = 2", "schema = 3").replacen(
+    let newer = changed("", "schema = 3", "schema = 4").replacen(
         "name = \"Stick\"",
         "name = \"Stick\"\nedge_radius = \"stick-edge\"",
         1,
@@ -2643,7 +2834,7 @@ fn a_newer_file_is_refused_for_its_version_not_for_its_new_fields() {
     assert_eq!(
         error(&newer),
         CatalogError::UnknownSchema {
-            found: "3".to_owned()
+            found: "4".to_owned()
         }
     );
 }
@@ -2725,7 +2916,7 @@ fn an_unknown_field_is_refused() {
 
 #[test]
 fn text_that_is_not_toml_is_refused() {
-    for text in ["", "schema = ", "[[size]", "schema = 2\nschema = 2\n"] {
+    for text in ["", "schema = ", "[[size]", "schema = 3\nschema = 3\n"] {
         match Catalog::from_toml_str(text) {
             Err(CatalogError::Toml { .. } | CatalogError::NoSchema) => {}
             other => panic!("{text:?} gave {other:?}"),
@@ -2926,8 +3117,8 @@ fn a_message_names_the_entry_and_the_fault() {
          which run from `off.from` to `off.to`"
     );
     assert_eq!(
-        fault("", "schema = 2", "schema = 1").to_string(),
-        "the stock data file says `schema = 1`, and this version of Kerf reads only `schema = 2`"
+        fault("", "schema = 3", "schema = 1").to_string(),
+        "the stock data file says `schema = 1`, and this version of Kerf reads only `schema = 3`"
     );
     assert_eq!(
         fault("", "length = \"10 in\"", "length = \"3000 in\"").to_string(),

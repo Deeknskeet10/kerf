@@ -178,6 +178,7 @@ impl Catalog {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StockRows {
     thickness: SizeRow,
+    rough_thickness: Option<SizeRow>,
     width: Option<SizeRow>,
     length: Option<SizeRow>,
     lengths: Option<LengthRun>,
@@ -188,6 +189,13 @@ impl StockRows {
     #[must_use]
     pub const fn thickness(&self) -> &SizeRow {
         &self.thickness
+    }
+
+    /// The row of the rough thickness the stock is sold and counted by,
+    /// where its source gives one: hardwood's, before it is surfaced.
+    #[must_use]
+    pub const fn rough_thickness(&self) -> Option<&SizeRow> {
+        self.rough_thickness.as_ref()
     }
 
     /// The row behind the width: the width itself where the stock comes at
@@ -234,7 +242,19 @@ impl StockRows {
                 sentences.push(sentence);
             }
         };
-        add(&self.thickness.citation, self.thickness.in_words());
+        match &self.rough_thickness {
+            // Hardwood's two thicknesses are two columns of one table, and
+            // are said in one sentence.
+            Some(rough) if same_place(&rough.citation, &self.thickness.citation) => add(
+                &self.thickness.citation,
+                format!("{}, and {}", self.thickness.in_words(), rough.in_words()),
+            ),
+            Some(rough) => {
+                add(&self.thickness.citation, self.thickness.in_words());
+                add(&rough.citation, rough.in_words());
+            }
+            None => add(&self.thickness.citation, self.thickness.in_words()),
+        }
         match (self.width(), self.length()) {
             // The width and the length of a sheet are read at one place and
             // are one thing to a woodworker: the sheet.
@@ -275,12 +295,14 @@ impl StockRows {
 /// Whether a width row and a length row are the two sides of one sheet:
 /// both give the size of a sheet, and both were read at one place.
 fn is_one_sheet(width: &SizeRow, length: &SizeRow) -> bool {
-    let (one, other) = (&width.citation, &length.citation);
     width.measures == Measure::GradedPanelSize
         && length.measures == Measure::GradedPanelSize
-        && one.source == other.source
-        && one.table == other.table
-        && one.page == other.page
+        && same_place(&width.citation, &length.citation)
+}
+
+/// Whether two citations are of one table on one page of one source.
+fn same_place(one: &Citation, other: &Citation) -> bool {
+    one.source == other.source && one.table == other.table && one.page == other.page
 }
 
 /// One side of a sheet as a lumber yard names it: in whole feet where it is
@@ -378,6 +400,9 @@ impl SizeRow {
                 "{}, which is the least it may be, so measure your stock",
                 self.measures
             ),
+            (None, None, Measure::StandardRough) => {
+                "the rough thickness it is sold and counted by".to_owned()
+            }
             (None, None, _) => self.measures.to_string(),
         }
     }
@@ -531,6 +556,10 @@ pub enum Measure {
     GradedPanelSize,
     /// The standard thickness of hardwood lumber surfaced on two sides.
     StandardSurfaced,
+    /// The standard thickness of hardwood lumber as sawn, before it is
+    /// surfaced. Hardwood is named by it in quarters of an inch, and its
+    /// board feet are counted on it. No part is drawn at it.
+    StandardRough,
     /// Lengths that a handbook says retail yards often hold.
     RetailYardLengths,
     /// The standard lengths of a kind of lumber.
@@ -539,12 +568,13 @@ pub enum Measure {
 
 impl Measure {
     /// Every choice.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::MinimumDressedDry,
         Self::MinimumDressedGreenOrDry,
         Self::MinimumSandedPanel,
         Self::GradedPanelSize,
         Self::StandardSurfaced,
+        Self::StandardRough,
         Self::RetailYardLengths,
         Self::StandardLengths,
     ];
@@ -558,6 +588,7 @@ impl Measure {
             Self::MinimumSandedPanel => "minimum thickness, sanded panel",
             Self::GradedPanelSize => "panel size the grades are written for",
             Self::StandardSurfaced => "standard thickness, surfaced two sides",
+            Self::StandardRough => "standard thickness, rough",
             Self::RetailYardLengths => "lengths often found in retail yards",
             Self::StandardLengths => "standard lengths",
         }
@@ -575,6 +606,7 @@ impl Measure {
             | Self::MinimumSandedPanel
             | Self::GradedPanelSize
             | Self::StandardSurfaced
+            | Self::StandardRough
             | Self::RetailYardLengths
             | Self::StandardLengths => None,
         }

@@ -15,14 +15,17 @@
 # - The table pairs a rough thickness with the thickness after surfacing on
 #   two sides. A board is named by its rough thickness in quarters of an
 #   inch: 4/4 is the row whose rough thickness is 1 in, 8/4 the row at 2 in.
-#   Kerf lists the surfaced thickness, the one a part is drawn at.
+#   Kerf lists the surfaced thickness, the one a part is drawn at, and
+#   names the rough thickness of the same row as `rough_thickness`, which
+#   the board is sold and its board feet counted by.
 # - The handbook prints millimetres first and inches in brackets. It also
 #   says the hardwood grading rules are written in inches only (page 2), and
 #   its millimetres are whole numbers, so `record` is "inch".
 # - Hardwood is made to random width, so the width is the part's own.
-# - Rough stock is not listed: nothing is built at the rough thickness.
+# - No stock is drawn at its rough thickness: nothing is built at it, so
+#   it is never a stock's `thickness`.
 
-schema = 2
+schema = 3
 
 # Not stock sizes, and from no source. This is where a new part starts when
 # it is dropped into the view: its length, and its width, which a hardwood
@@ -133,6 +136,96 @@ cite.page = 6
 cite.row = "Rough 4 in, surfaced"
 
 # ---------------------------------------------------------------------------
+# Rough thickness: Table 6-4, the rough column, the same rows. A board is
+# named and sold by it, and its board feet are counted on it. No part is
+# drawn at it.
+# ---------------------------------------------------------------------------
+
+[[size]]
+key = "hardwood-thickness-4/4-rough"
+side = "thickness"
+measures = "standard thickness, rough"
+inch = "1 in"
+mm = "25 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 1 in"
+
+[[size]]
+key = "hardwood-thickness-5/4-rough"
+side = "thickness"
+measures = "standard thickness, rough"
+inch = "1 1/4 in"
+mm = "32 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 1 1/4 in"
+
+[[size]]
+key = "hardwood-thickness-6/4-rough"
+side = "thickness"
+measures = "standard thickness, rough"
+inch = "1 1/2 in"
+mm = "38 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 1 1/2 in"
+
+[[size]]
+key = "hardwood-thickness-8/4-rough"
+side = "thickness"
+measures = "standard thickness, rough"
+inch = "2 in"
+mm = "51 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 2 in"
+
+[[size]]
+key = "hardwood-thickness-10/4-rough"
+side = "thickness"
+measures = "standard thickness, rough"
+inch = "2 1/2 in"
+mm = "63 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 2 1/2 in"
+
+[[size]]
+key = "hardwood-thickness-12/4-rough"
+side = "thickness"
+measures = "standard thickness, rough"
+inch = "3 in"
+mm = "76 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 3 in"
+
+[[size]]
+key = "hardwood-thickness-16/4-rough"
+side = "thickness"
+measures = "standard thickness, rough"
+inch = "4 in"
+mm = "102 mm"
+record = "inch"
+cite.source = "FPL-GTR-282 chapter 6"
+cite.table = "Table 6-4"
+cite.page = 6
+cite.row = "Rough 4 in"
+
+# ---------------------------------------------------------------------------
 # Lengths: the handbook's sentence on standard lengths of hardwood lumber.
 # It prints the two ends in metres and the step in millimetres.
 # ---------------------------------------------------------------------------
@@ -162,6 +255,7 @@ name = "4/4 hardwood"
 category = "hardwood"
 grain = "along length"
 thickness = "hardwood-thickness-4/4-surfaced"
+rough_thickness = "hardwood-thickness-4/4-rough"
 width = { free = true }
 lengths = "hardwood-lengths-standard"
 species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
@@ -172,6 +266,7 @@ name = "5/4 hardwood"
 category = "hardwood"
 grain = "along length"
 thickness = "hardwood-thickness-5/4-surfaced"
+rough_thickness = "hardwood-thickness-5/4-rough"
 width = { free = true }
 lengths = "hardwood-lengths-standard"
 species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
@@ -182,6 +277,7 @@ name = "6/4 hardwood"
 category = "hardwood"
 grain = "along length"
 thickness = "hardwood-thickness-6/4-surfaced"
+rough_thickness = "hardwood-thickness-6/4-rough"
 width = { free = true }
 lengths = "hardwood-lengths-standard"
 species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
@@ -192,6 +288,7 @@ name = "8/4 hardwood"
 category = "hardwood"
 grain = "along length"
 thickness = "hardwood-thickness-8/4-surfaced"
+rough_thickness = "hardwood-thickness-8/4-rough"
 width = { free = true }
 lengths = "hardwood-lengths-standard"
 species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
@@ -202,6 +299,7 @@ name = "10/4 hardwood"
 category = "hardwood"
 grain = "along length"
 thickness = "hardwood-thickness-10/4-surfaced"
+rough_thickness = "hardwood-thickness-10/4-rough"
 width = { free = true }
 lengths = "hardwood-lengths-standard"
 species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
@@ -212,6 +310,7 @@ name = "12/4 hardwood"
 category = "hardwood"
 grain = "along length"
 thickness = "hardwood-thickness-12/4-surfaced"
+rough_thickness = "hardwood-thickness-12/4-rough"
 width = { free = true }
 lengths = "hardwood-lengths-standard"
 species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
@@ -222,6 +321,7 @@ name = "16/4 hardwood"
 category = "hardwood"
 grain = "along length"
 thickness = "hardwood-thickness-16/4-surfaced"
+rough_thickness = "hardwood-thickness-16/4-rough"
 width = { free = true }
 lengths = "hardwood-lengths-standard"
 species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]

@@ -40,7 +40,9 @@ use crate::{
 /// named by `name` and every size taken from the inch column. Schema 2
 /// added `record`, ranges, rules, `[[lengths]]`, `[[species]]`, `[new_part]`
 /// and the stock fields `id`, `category`, `grain`, `lengths` and `species`.
-pub(crate) const SCHEMA: i64 = 2;
+/// Schema 3 added the stock field `rough_thickness` and the kind of size
+/// "standard thickness, rough".
+pub(crate) const SCHEMA: i64 = 3;
 
 /// One list of a data file: what it is called, the field its entries are
 /// named by, and the way an error names one.
@@ -193,9 +195,10 @@ struct RawStock {
     name: Option<String>,
     category: Option<String>,
     grain: Option<String>,
-    /// Any value for these three, so that a number typed where a row key
+    /// Any value for these four, so that a number typed where a row key
     /// belongs is reported as that, by this entry's name.
     thickness: Option<Value>,
+    rough_thickness: Option<Value>,
     width: Option<Value>,
     lengths: Option<Value>,
     species: Option<Vec<String>>,
@@ -1153,6 +1156,10 @@ fn stock_entry(
         Extent::Thickness,
         tables,
     )?;
+    let rough_row = raw
+        .rough_thickness
+        .map(|value| rough_thickness(value, &id, tables))
+        .transpose()?;
 
     let (width, width_row) = match raw.width.ok_or_else(|| missing(&entry, "width"))? {
         // A width the stock does not settle: `{ free = true }`, with the
@@ -1246,6 +1253,7 @@ fn stock_entry(
 
     let rows = StockRows {
         thickness: thickness_row,
+        rough_thickness: rough_row,
         width: width_row,
         length: length_row,
         lengths: run,
@@ -1261,7 +1269,7 @@ fn stock_entry(
         grain,
         species,
         source: rows.in_words(),
-        rough_thickness: None,
+        rough_thickness: rows.rough_thickness.as_ref().map(|row| row.length),
     };
     Ok((stock, rows))
 }
@@ -1297,6 +1305,39 @@ fn row_key(value: Value, stock: &str, field: &'static str) -> Result<String, Cat
             found: size_or_other.to_string(),
         }),
     }
+}
+
+/// The row a stock's `rough_thickness` names: a thickness row that gives a
+/// rough thickness, as one size.
+///
+/// Hardwood is sold and its board feet counted by the thickness it had as
+/// sawn. A row of another kind named here, such as the surfaced row, would
+/// count every board short, so the row must say what it measures.
+fn rough_thickness(value: Value, stock: &str, tables: &Tables) -> Result<SizeRow, CatalogError> {
+    let field = "rough_thickness";
+    let row = size_named(
+        row_key(value, stock, field)?,
+        stock,
+        field,
+        Extent::Thickness,
+        tables,
+    )?;
+    let out_of_order = |fault| CatalogError::NotInOrder {
+        entry: Entry::Stock(stock.to_owned()),
+        fault,
+    };
+    if row.measures != Measure::StandardRough {
+        return Err(out_of_order(
+            "`rough_thickness` names a row that does not measure \"standard thickness, rough\"",
+        ));
+    }
+    if row.most.is_some() {
+        return Err(out_of_order(
+            "`rough_thickness` names a row with a least and a most, and a rough thickness is one \
+             size",
+        ));
+    }
+    Ok(row)
 }
 
 /// The size row with this key, which must measure what the field that
@@ -1397,7 +1438,7 @@ mod tests {
     /// the comment names.
     #[test]
     fn the_entry_at_a_place_is_the_one_whose_header_came_last() {
-        let text = "schema = 2\n\
+        let text = "schema = 3\n\
                     [[size]]\nkey = \"a\"\nside = \"width\"\n\
                     [[size]]\nside = \"width\"\n\
                     [new_part]\nlength = \"24 in\"\n\
@@ -1427,7 +1468,7 @@ mod tests {
     /// `[[stocks]]` is not a fault in the size row above.
     #[test]
     fn a_header_kerf_does_not_know_opens_no_entry() {
-        let text = "schema = 2\n\
+        let text = "schema = 3\n\
                     [[size]]\nkey = \"a\"\n\
                     [[stocks]]\nid = \"2x4\"\n\
                     [extra]\nword = 1\n";
@@ -1449,7 +1490,7 @@ mod tests {
 
     /// A file of species, with the one a project starts with.
     const SPECIES: &str = r#"
-schema = 2
+schema = 3
 default_species = "deal"
 
 [[species]]
@@ -1465,7 +1506,7 @@ colour = [230, 200, 150]
     fn lumber(id: &str, category: &str) -> String {
         format!(
             r#"
-schema = 2
+schema = 3
 
 [new_part]
 length = "10 in"

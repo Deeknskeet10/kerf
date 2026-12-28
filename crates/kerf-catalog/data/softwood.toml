@@ -54,11 +54,14 @@
 #             [[size]] row of its one length. A side the stock does not
 #             settle is written `{ free = true }`, with `most` naming the
 #             row of the most it can be, if there is one.
+#             `rough_thickness`, for stock sold by its thickness as sawn,
+#             names the row of that thickness. The row must measure
+#             "standard thickness, rough". Parts are drawn at `thickness`.
 #
 # The rules are in docs/adr/0006-stock-data-sources.md, and each has a test
 # in crates/kerf-catalog/tests/schema.rs.
 
-schema = 2
+schema = 3
 
 # Not stock sizes, and from no source. This is where a new part starts when
 # it is dropped into the view, before the user sets its length.

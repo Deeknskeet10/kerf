@@ -684,6 +684,61 @@ fn each_hardwood_thickness_is_the_row_of_its_own_rough_size() {
     }
 }
 
+/// Hardwood is sold and its board feet counted by its rough thickness, the
+/// one the quarters name, and each stock has the rough figure of its own row
+/// of FPL-GTR-282 chapter 6, Table 6-4, page 6, rough column. The inch value
+/// counts; the whole millimetres beside it only check it.
+///
+///   row "Rough 1 in"       printed 25 (1)        1 in       =  25,400,000
+///   row "Rough 1 1/4 in"   printed 32 (1-1/4)    1 1/4 in   =  31,750,000
+///   row "Rough 1 1/2 in"   printed 38 (1-1/2)    1 1/2 in   =  38,100,000
+///   row "Rough 2 in"       printed 51 (2)        2 in       =  50,800,000
+///   row "Rough 2 1/2 in"   printed 63 (2-1/2)    2 1/2 in   =  63,500,000
+///   row "Rough 3 in"       printed 76 (3)        3 in       =  76,200,000
+///   row "Rough 4 in"       printed 102 (4)       4 in       = 101,600,000
+///
+/// So 4/4 is counted 1 in thick and not 25 mm = 25,000,000 nm. No stock
+/// other than hardwood has a rough thickness.
+#[test]
+fn each_hardwood_stock_is_counted_by_the_rough_thickness_of_its_row() {
+    let catalog = builtin();
+    for (id, rough, row) in [
+        ("hardwood-4/4", 25_400_000, "Rough 1 in"),
+        ("hardwood-5/4", 31_750_000, "Rough 1 1/4 in"),
+        ("hardwood-6/4", 38_100_000, "Rough 1 1/2 in"),
+        ("hardwood-8/4", 50_800_000, "Rough 2 in"),
+        ("hardwood-10/4", 63_500_000, "Rough 2 1/2 in"),
+        ("hardwood-12/4", 76_200_000, "Rough 3 in"),
+        ("hardwood-16/4", 101_600_000, "Rough 4 in"),
+    ] {
+        assert_eq!(
+            stock(&catalog, id).rough_thickness.map(nm),
+            Some(rough),
+            "{id}"
+        );
+        let rows = catalog.rows_of(&StockId::new(id)).unwrap();
+        let found = rows.rough_thickness().unwrap();
+        assert_eq!(found.measures(), Measure::StandardRough, "{id}");
+        let citation = found.citation();
+        assert_eq!(citation.row(), row, "{id}");
+        assert_eq!(citation.source(), "FPL-GTR-282 chapter 6", "{id}");
+        assert_eq!(citation.table(), "Table 6-4", "{id}");
+        assert_eq!(citation.page(), 6, "{id}");
+    }
+    assert_ne!(
+        stock(&catalog, "hardwood-4/4").rough_thickness.map(nm),
+        Some(25_000_000)
+    );
+    for found in catalog.all_stock() {
+        assert_eq!(
+            found.rough_thickness.is_some(),
+            found.category == Category::Hardwood,
+            "{}",
+            found.id
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Which row each stock names
 // ---------------------------------------------------------------------------
@@ -821,11 +876,29 @@ fn every_size_leads_back_to_a_cited_row() {
             (Some(_), Some(_)) => panic!("{} has a length and a range", found.id),
         }
 
-        let citations = [Some(rows.thickness()), rows.width(), rows.length()]
-            .into_iter()
-            .flatten()
-            .map(|row| row.citation())
-            .chain(rows.lengths().map(|run| run.citation()));
+        // A rough thickness is a thickness, and the stock holds the size of
+        // its row.
+        if let Some(rough) = rows.rough_thickness() {
+            assert_eq!(rough.extent(), Extent::Thickness, "{}", found.id);
+            assert_eq!(rough.measures(), Measure::StandardRough, "{}", found.id);
+        }
+        assert_eq!(
+            found.rough_thickness,
+            rows.rough_thickness().map(|row| row.length()),
+            "{}",
+            found.id
+        );
+
+        let citations = [
+            Some(rows.thickness()),
+            rows.rough_thickness(),
+            rows.width(),
+            rows.length(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|row| row.citation())
+        .chain(rows.lengths().map(|run| run.citation()));
         for citation in citations {
             let cited = catalog
                 .source(citation.source())
@@ -853,7 +926,7 @@ fn every_size_leads_back_to_a_cited_row() {
 fn no_row_in_the_data_files_goes_unused() {
     let files = [
         (include_str!("../data/softwood.toml"), 19, 1),
-        (include_str!("../data/hardwood.toml"), 7, 1),
+        (include_str!("../data/hardwood.toml"), 14, 1),
         (include_str!("../data/sheet.toml"), 11, 0),
         (include_str!("../data/species.toml"), 0, 0),
     ];
@@ -873,10 +946,15 @@ fn no_row_in_the_data_files_goes_unused() {
     for found in catalog.all_stock() {
         let rows = catalog.rows_of(&found.id).unwrap();
         rows_used.extend(
-            [Some(rows.thickness()), rows.width(), rows.length()]
-                .into_iter()
-                .flatten()
-                .map(|row| row.key()),
+            [
+                Some(rows.thickness()),
+                rows.rough_thickness(),
+                rows.width(),
+                rows.length(),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|row| row.key()),
         );
         ranges_used.extend(rows.lengths().map(|run| run.key()));
     }
@@ -884,7 +962,7 @@ fn no_row_in_the_data_files_goes_unused() {
     rows_used.dedup();
     ranges_used.sort_unstable();
     ranges_used.dedup();
-    assert_eq!(rows_used.len(), 19 + 7 + 11);
+    assert_eq!(rows_used.len(), 19 + 14 + 11);
     assert_eq!(ranges_used.len(), 2);
 }
 
@@ -1061,8 +1139,9 @@ fn a_stock_says_where_its_sizes_were_read_and_what_they_measure() {
     }
     assert_eq!(
         said("hardwood-4/4"),
-        "FPL-GTR-282 chapter 6, Table 6-4, page 6: standard thickness, surfaced two sides. \
-         FPL-GTR-282 chapter 6, Standard Dimensions, page 3: standard lengths."
+        "FPL-GTR-282 chapter 6, Table 6-4, page 6: standard thickness, surfaced two sides, and \
+         the rough thickness it is sold and counted by. FPL-GTR-282 chapter 6, Standard \
+         Dimensions, page 3: standard lengths."
     );
 }
 

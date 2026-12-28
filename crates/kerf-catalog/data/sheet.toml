@@ -38,7 +38,7 @@
 # range of thickness with no figure for a sanded face), hardwood plywood,
 # MDF and hardboard.
 
-schema = 2
+schema = 3
 
 # Not stock sizes, and from no source. This is where a new part starts when
 # it is dropped into the view: its length, and its width, which a sheet does
