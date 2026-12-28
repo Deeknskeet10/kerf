@@ -230,6 +230,18 @@ enum Command {
         #[arg(long, value_name = "LENGTH", value_parser = length, allow_hyphen_values = true)]
         apart: Option<Length>,
     },
+    /// Draw the joint library: one picture of every kind of joint, its first
+    /// case, and one of every named entry of a kind, the case the entry
+    /// names, each as `joint-shot` draws it together.
+    ///
+    /// The files are named so that they sort as the chooser lists them:
+    /// "03-dovetail-00-dovetail.png" for a kind and
+    /// "03-dovetail-01-half-blind-dovetail.png" for its first entry. Says
+    /// a line for each picture written.
+    JointLibrary {
+        /// The folder to write the pictures into. It must be there.
+        folder: PathBuf,
+    },
     /// Time the steps from a document to its finished parts, on a made-up
     /// project of 200 parts and 300 joints.
     ///
@@ -412,6 +424,10 @@ fn run(command: Command) -> Result<Done, CliError> {
             case,
             apart,
         } => Done::line(joint_shot::joint_shot(&kind, &out, case, apart)?),
+        Command::JointLibrary { folder } => Done {
+            said: joint_shot::joint_library(&folder)?,
+            failed: None,
+        },
         Command::Timings => Done::line(timings::timings()?),
     })
 }

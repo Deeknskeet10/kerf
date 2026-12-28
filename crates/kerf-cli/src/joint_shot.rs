@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use kerf_core::{Axis, Document, Length, PartId, Point3};
 use kerf_geom::{Extent, Stance, point_mm, rigid_mm, solid_mesh};
-use kerf_joints::{JointState, Registry, derive};
+use kerf_joints::{JointKind, JointState, Registry, derive};
 use kerf_render::{Camera, Ground, Image, Item, Look, Mark, Scene, render_scene_offscreen};
 
 use crate::error::CliError;
@@ -53,6 +53,107 @@ pub fn joint_shot(
             .collect::<Vec<_>>()
             .join(", "),
     })?;
+    draw(&registry, kind, case, apart, out)
+}
+
+/// `joint-library`: a picture of every kind in the registry, its first
+/// case, and of every named entry of every kind, the case the entry names
+/// as its picture (`docs/adr/0021-the-library-and-joining-several.md`),
+/// each drawn together as `joint-shot` draws it, into `folder`. Returns a
+/// line for each picture and a last line with how many.
+///
+/// # Errors
+///
+/// As [`joint_shot`]: the folder is not there, or a picture cannot be
+/// drawn or written. Every file's place is checked before any is drawn.
+pub fn joint_library(folder: &Path) -> Result<String, CliError> {
+    library(&Registry::builtin(), folder).map(|lines| lines.join("\n"))
+}
+
+/// One picture of the library: its file's name, its kind and its case,
+/// counted from 1.
+struct Picture<'a> {
+    file: String,
+    kind: &'a dyn JointKind,
+    case: usize,
+}
+
+/// The pictures of `registry`'s library, in the order of their files'
+/// names: for the kind numbered `k` (from 1, in the registry's order),
+/// `kk-key-00-name.png` for the kind, its first case, and then
+/// `kk-key-ee-name.png` for its entry numbered `e` (from 1, in the order
+/// the chooser lists them), the case the entry names. Numbers have two
+/// figures so that the names sort as the chooser lists them.
+fn pictures(registry: &Registry) -> Vec<Picture<'_>> {
+    let mut found = Vec::new();
+    for (place, kind) in registry.kinds().enumerate() {
+        let number = place + 1;
+        found.push(Picture {
+            file: format!("{number:02}-{}-00-{}.png", kind.key(), slug(kind.name())),
+            kind,
+            case: 1,
+        });
+        for (entry_place, entry) in kind.variants().iter().enumerate() {
+            found.push(Picture {
+                file: format!(
+                    "{number:02}-{}-{:02}-{}.png",
+                    kind.key(),
+                    entry_place + 1,
+                    slug(entry.name)
+                ),
+                kind,
+                case: entry.case + 1,
+            });
+        }
+    }
+    found
+}
+
+/// A name for a file: its letters and figures in small letters, anything
+/// else between them one `-`. "Half-blind dovetail" is
+/// `half-blind-dovetail`.
+fn slug(name: &str) -> String {
+    let mut made = String::new();
+    for letter in name.chars() {
+        if letter.is_ascii_alphanumeric() {
+            made.push(letter.to_ascii_lowercase());
+        } else if !made.is_empty() && !made.ends_with('-') {
+            made.push('-');
+        }
+    }
+    made.trim_end_matches('-').to_owned()
+}
+
+/// Draws every picture of `registry`'s library into `folder`.
+fn library(registry: &Registry, folder: &Path) -> Result<Vec<String>, CliError> {
+    let all = pictures(registry);
+    for picture in &all {
+        files::check_picture_target(&folder.join(&picture.file))?;
+    }
+    let mut said = Vec::new();
+    for picture in &all {
+        let out = folder.join(&picture.file);
+        said.push(draw(registry, picture.kind, picture.case, None, &out)?);
+    }
+    said.push(format!(
+        "wrote {} pictures of {} joints to {}",
+        all.len(),
+        registry.kinds().count(),
+        folder.display()
+    ));
+    Ok(said)
+}
+
+/// Draws case `case` (counted from 1) of `kind` from `registry`, as
+/// [`joint_shot`] does.
+fn draw(
+    registry: &Registry,
+    kind: &dyn JointKind,
+    case: usize,
+    apart: Option<Length>,
+    out: &Path,
+) -> Result<String, CliError> {
+    let key = kind.key();
     let cases = kind.cases();
     let chosen = case
         .checked_sub(1)
@@ -66,7 +167,7 @@ pub fn joint_shot(
         return Err(CliError::BackwardsApart);
     }
     let document = &chosen.document;
-    let derived = derive(document, &registry);
+    let derived = derive(document, registry);
     let Some(joint) = document.joints().first() else {
         return Err(CliError::CaseDoesNotFit {
             key: key.to_owned(),
@@ -253,4 +354,155 @@ fn png(image: &Image) -> Result<Vec<u8>, CliError> {
     writer.write_image_data(&image.rgba)?;
     writer.finish()?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use kerf_core::Joint;
+    use kerf_joints::{Butt, Case, Finding, Param, Refusal, Says, Site, Values, Variant};
+
+    use super::*;
+
+    /// The butt under another key, with two named entries whose pictures
+    /// are its second and third cases. Made up for this test.
+    struct Entries;
+
+    /// `case` with its joint made one of [`Entries`].
+    fn as_entries(case: Case) -> Case {
+        let mut contents = case.document.contents().clone();
+        for joint in &mut contents.joints {
+            "made-up-entries".clone_into(&mut joint.kind);
+        }
+        Case {
+            name: case.name,
+            document: Document::new(contents).unwrap(),
+        }
+    }
+
+    impl JointKind for Entries {
+        fn key(&self) -> &'static str {
+            "made-up-entries"
+        }
+        fn rules(&self) -> u32 {
+            Butt.rules()
+        }
+        fn name(&self) -> &'static str {
+            "Made-up entries"
+        }
+        fn about(&self) -> &'static str {
+            "Made up for the test of the library's pictures."
+        }
+        fn params(&self) -> &'static [Param] {
+            Butt.params()
+        }
+        fn accepts(&self, site: &Site) -> Result<(), Says> {
+            Butt.accepts(site)
+        }
+        fn resolve(&self, site: &Site, joint: &Joint) -> Values {
+            Butt.resolve(site, joint)
+        }
+        fn check(&self, site: &Site, values: &Values) -> Vec<Finding> {
+            Butt.check(site, values)
+        }
+        fn cut(&self, site: &Site, values: &Values) -> Result<kerf_joints::JointResult, Says> {
+            Butt.cut(site, values)
+        }
+        fn cases(&self) -> Vec<Case> {
+            Butt.cases().into_iter().map(as_entries).collect()
+        }
+        fn refusals(&self) -> Vec<Refusal> {
+            Vec::new()
+        }
+        fn variants(&self) -> Vec<Variant> {
+            vec![
+                Variant {
+                    name: "Made-up: second case",
+                    about: "Made up.",
+                    settings: Vec::new(),
+                    case: 1,
+                },
+                Variant {
+                    name: "Made up third (case)",
+                    about: "Made up.",
+                    settings: Vec::new(),
+                    case: 2,
+                },
+            ]
+        }
+    }
+
+    #[test]
+    fn a_name_becomes_a_file_name() {
+        assert_eq!(slug("Half-blind dovetail"), "half-blind-dovetail");
+        assert_eq!(slug("Made-up: second case"), "made-up-second-case");
+        assert_eq!(slug("Made up third (case)"), "made-up-third-case");
+    }
+
+    /// The library of the butt and the made-up kind: one picture for each
+    /// kind and one for each of the two entries, named to sort as the
+    /// chooser lists them, each a PNG of 1280 x 720, and the entries'
+    /// pictures their own cases, so all four differ.
+    #[test]
+    fn the_library_draws_every_kind_and_every_entry() {
+        let folder =
+            std::env::temp_dir().join(format!("kerf-cli-joint-library-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let registry = Registry::of(vec![Box::new(Butt), Box::new(Entries)]);
+        let said = library(&registry, &folder).unwrap();
+        let mut written: Vec<String> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        written.sort();
+        assert_eq!(
+            written,
+            [
+                "01-butt-00-butt.png",
+                "02-made-up-entries-00-made-up-entries.png",
+                "02-made-up-entries-01-made-up-second-case.png",
+                "02-made-up-entries-02-made-up-third-case.png",
+            ]
+        );
+        assert_eq!(said.len(), 5);
+        assert!(said[2].contains("case 2 of "), "{}", said[2]);
+        assert!(said[3].contains("case 3 of "), "{}", said[3]);
+        assert_eq!(
+            said[4],
+            format!("wrote 4 pictures of 2 joints to {}", folder.display())
+        );
+        let bytes: Vec<Vec<u8>> = written
+            .iter()
+            .map(|file| std::fs::read(folder.join(file)).unwrap())
+            .collect();
+        for (file, picture) in written.iter().zip(&bytes) {
+            let decoder = png::Decoder::new(std::io::Cursor::new(picture));
+            let reader = decoder.read_info().unwrap();
+            let info = reader.info();
+            assert_eq!((info.width, info.height), (1280, 720), "{file}");
+        }
+        // The made-up kind's own picture is the butt's first case, so it
+        // matches the butt's; its entries are other cases.
+        assert_eq!(bytes[0], bytes[1]);
+        assert_ne!(bytes[1], bytes[2]);
+        assert_ne!(bytes[1], bytes[3]);
+        assert_ne!(bytes[2], bytes[3]);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A folder that is not there is refused before anything is drawn.
+    #[test]
+    fn a_missing_folder_is_refused() {
+        let folder = std::env::temp_dir().join(format!(
+            "kerf-cli-joint-library-missing-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&folder);
+        let registry = Registry::of(vec![Box::new(Butt)]);
+        assert!(matches!(
+            library(&registry, &folder),
+            Err(CliError::NoSuchFolder { .. })
+        ));
+        assert!(!folder.exists());
+    }
 }
