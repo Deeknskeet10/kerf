@@ -17,7 +17,7 @@ use kerf_core::units::show;
 use kerf_core::{Document, Length, Units};
 
 use super::words;
-use super::{Buy, CutList, ShoppingList};
+use super::{Accessories, Buy, CutList, ShoppingList, Size};
 
 /// The byte order mark that makes Excel read the file as UTF-8.
 const BYTE_ORDER_MARK: &str = "\u{feff}";
@@ -93,6 +93,11 @@ fn heading(units: Units, name: &str) -> String {
 /// The cut list as CSV: Species, Stock, Quantity, Names, Layers,
 /// Thickness, Width, Length to cut, Between shoulders, Notes; in fractional
 /// inches then the four sizes again in decimal inches.
+///
+/// After the parts, a row for each thing the joints bring with them to be
+/// made ([`super::CutList::also_make`]), in the same columns so that a
+/// spreadsheet can sort and filter the file as one table: no species,
+/// `Also make` for the stock, and its sizes as a blank to cut.
 #[must_use]
 pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
     let units = document.units();
@@ -133,6 +138,10 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
             }
         }
         let mut notes = words::notes(units, line);
+        // A spreadsheet has no foot for the sentence the table ends with.
+        if line.unsure {
+            notes.push(words::BRINGS_NOTHING.to_owned());
+        }
         // In fractional inches the `~` says a size was rounded; a bare
         // number has no room for it, so the notes say it.
         if !exact && units != Units::FractionalInches {
@@ -152,6 +161,7 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
         }
         rows.push(row);
     }
+    rows.extend(also_make_rows(document, &list.also_make));
     file(&rows)
 }
 
@@ -165,6 +175,10 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
 /// figure, and its notes say "under"), and
 /// for a stock that lists no lengths the total length, in inches or
 /// millimetres as the Unit cell says.
+///
+/// After the wood, a row for each kind and size of hardware
+/// ([`super::ShoppingList::hardware`]), in the same columns: no species,
+/// `Hardware` for the stock, the count, and what it is for the unit.
 #[must_use]
 pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
     let units = document.units();
@@ -309,12 +323,164 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
         if let Some(said) = unsure {
             let mut row = vec![species.clone(), stock.clone(), String::new(), String::new()];
             row.push(String::new());
-            row.push(said);
+            row.push(words::join_notes(&[said, words::BRINGS_NOTHING.to_owned()]));
             if units == Units::FractionalInches {
                 row.push(String::new());
             }
             rows.push(row);
         }
     }
+    rows.extend(hardware_rows(document, &list.hardware));
     file(&rows)
+}
+
+/// An accessory's lengths as the cut list's columns take them: thickness,
+/// width and length. A flat piece fills all three; a round one is made
+/// from a square blank as wide and thick as it is across, so its diameter
+/// is both its thickness and its width; a screw has its length alone and a
+/// trade name none.
+fn blank(size: Size) -> [Option<Length>; 3] {
+    match size {
+        Size::Named(_) => [None, None, None],
+        Size::Round { diameter, length } => [Some(diameter), Some(diameter), Some(length)],
+        Size::Flat {
+            width,
+            thickness,
+            length,
+        } => [Some(thickness), Some(width), Some(length)],
+        Size::Long { length } => [None, None, Some(length)],
+    }
+}
+
+/// An accessory's lengths in the order its words give them: a round
+/// piece's diameter and length, a flat one's thickness, width and length,
+/// a screw's length, and a trade name none.
+fn lengths(size: Size) -> Vec<Length> {
+    match size {
+        Size::Named(_) => Vec::new(),
+        Size::Round { diameter, length } => vec![diameter, length],
+        Size::Flat {
+            width,
+            thickness,
+            length,
+        } => vec![thickness, width, length],
+        Size::Long { length } => vec![length],
+    }
+}
+
+/// The cut list's rows for what to make besides the parts, after the
+/// parts: no species, `Also make` for the stock, the count, what it is
+/// for the names, and its thickness, width and length to cut as
+/// [`blank`] gives them. The notes say its size in words, that it is made
+/// from offcuts, and the parts it sits in.
+fn also_make_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<String>> {
+    let units = document.units();
+    counted
+        .iter()
+        .map(|each| {
+            let mut exact = true;
+            let mut main = Vec::new();
+            let mut extra = Vec::new();
+            for size in blank(each.size) {
+                match size {
+                    Some(size) => {
+                        let (text, is_exact) = main_cell(units, size);
+                        exact &= is_exact;
+                        main.push(text);
+                        extra.push(number(units, size).0);
+                    }
+                    None => {
+                        main.push(String::new());
+                        extra.push(String::new());
+                    }
+                }
+            }
+            // Nothing is cut between shoulders.
+            main.push(String::new());
+            extra.push(String::new());
+            let mut notes = vec![
+                words::accessory_size(units, each.size),
+                "made from offcuts".to_owned(),
+                format!("sits in {}", words::sits_in(document, each)),
+            ];
+            if !exact && units != Units::FractionalInches {
+                notes.push(words::rounded(units).to_owned());
+            }
+            let mut row = vec![
+                String::new(),
+                words::ALSO_MAKE.to_owned(),
+                each.count.to_string(),
+                words::accessory(each.label),
+                String::new(),
+            ];
+            row.extend(main);
+            row.push(words::join_notes(&notes));
+            if units == Units::FractionalInches {
+                row.extend(extra);
+            }
+            row
+        })
+        .collect()
+}
+
+/// So many of what `label` names, as the Unit cell says it: `dowels`,
+/// `loose tenons`.
+fn plural(label: &str) -> String {
+    if label.ends_with(['s', 'x']) || label.ends_with("sh") || label.ends_with("ch") {
+        format!("{label}es")
+    } else {
+        format!("{label}s")
+    }
+}
+
+/// The shopping list's rows for the hardware, after the wood: no species,
+/// `Hardware` for the stock, the count, and what it is, plural, for the
+/// unit. The size is its words in fractional inches (`3/8" diameter, 2"
+/// long`, `#20`), and its lengths as bare numbers joined by ` x `, in the
+/// order the words give them, in the other settings and in the last
+/// column. In those settings the notes say the size in words, since bare
+/// numbers do not say which size is which; the notes always name the
+/// parts it sits in.
+fn hardware_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<String>> {
+    let units = document.units();
+    counted
+        .iter()
+        .map(|each| {
+            let all = lengths(each.size);
+            let bare = |units: Units| -> Vec<(String, bool)> {
+                all.iter().map(|size| number(units, *size)).collect()
+            };
+            let joined = |numbers: &[(String, bool)]| {
+                numbers
+                    .iter()
+                    .map(|(text, _)| text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" x ")
+            };
+            let numbers = bare(units);
+            let mut notes = Vec::new();
+            let size = if units == Units::FractionalInches {
+                words::accessory_size(units, each.size)
+            } else {
+                notes.push(words::accessory_size(units, each.size));
+                joined(&numbers)
+            };
+            notes.push(format!("sits in {}", words::sits_in(document, each)));
+            if units != Units::FractionalInches && numbers.iter().any(|(_, exact)| !exact) {
+                notes.push(words::rounded(units).to_owned());
+            }
+            let mut row = vec![
+                String::new(),
+                words::HARDWARE.to_owned(),
+                each.count.to_string(),
+                plural(each.label),
+                size,
+                words::join_notes(&notes),
+            ];
+            if units == Units::FractionalInches {
+                row.push(joined(&bare(Units::DecimalInches)));
+            }
+            row
+        })
+        .collect()
 }

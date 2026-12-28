@@ -113,7 +113,10 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
             (&other.species, &other.stock),
         )
     });
-    ShoppingList { lines }
+    ShoppingList {
+        lines,
+        hardware: plan.hardware.clone(),
+    }
 }
 
 /// `total` with the saw's allowance for each cut between `pieces` pieces,

@@ -418,3 +418,60 @@ fn a_row_taller_than_a_page_is_split_and_loses_nothing() {
     }
     assert!(pdf(&document).starts_with(b"%PDF-"));
 }
+
+/// What the made-up joints bring with them is set out on the pages of its
+/// list: "Also make" under the cut list with its rows and notes, and
+/// "Hardware" under the shopping list, in the words the command line uses.
+#[test]
+fn what_the_joints_bring_is_on_its_lists_pages() {
+    let document = crate::shop::fixings::project();
+    let derived = derive(&document, &crate::shop::fixings::registry());
+    let list = shop::cut_list(&document, &derived, &Scope::Project);
+    let plan = shop::plan(&document, &derived, &Scope::Project);
+    let shopping = shop::shopping_list(&document, &plan);
+    let fonts = Fonts::new().unwrap();
+    let pages = pages(&fonts, &document, &list, &plan, &shopping).1;
+    let on = |list: &str| -> Vec<&str> {
+        pages
+            .iter()
+            .filter(|page| page.list == list)
+            .flat_map(texts)
+            .collect()
+    };
+    let cut = on(words::CUT_LIST);
+    for said in [
+        "Also make",
+        "Sits in",
+        "Loose tenon",
+        "1/4\" x 1 1/2\" x 2\"",
+        "Peg",
+        "1/4\" diameter, 1 3/4\" long",
+    ] {
+        assert!(cut.contains(&said), "{said} not on the cut list: {cut:?}");
+    }
+    let bought = on(words::SHOPPING_LIST);
+    for said in [
+        "Hardware",
+        "Biscuit",
+        "#20",
+        "Dowel",
+        "3/8\" diameter, 2\" long",
+        "Screw",
+        "1 1/4\" long",
+    ] {
+        assert!(
+            bought.contains(&said),
+            "{said} not on the shopping list: {bought:?}"
+        );
+    }
+    // "Also make" comes after the parts' total; "Hardware" is on no page
+    // of the cut list, nor "Also make" on the shopping list's.
+    let total = cut
+        .iter()
+        .position(|text| *text == "In all: 6 parts")
+        .unwrap();
+    let also = cut.iter().position(|text| *text == "Also make").unwrap();
+    assert!(total < also);
+    assert!(!cut.contains(&"Hardware"));
+    assert!(!bought.contains(&"Also make"));
+}

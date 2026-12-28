@@ -16,7 +16,10 @@ use kerf_joints::Derived;
 
 use super::list::{Cut, cuts};
 use super::order::by_wood;
-use super::{Board, Boards, Hardwood, Piece, Plan, Scope, Sheet, Sheets, Strip, Unlisted, Volume};
+use super::{
+    Board, Boards, Hardwood, Piece, Plan, Scope, Sheet, Sheets, Source, Strip, Unlisted, Volume,
+    accessories,
+};
 
 /// What pieces laid end to end take, with one `allowance` between each
 /// two neighbours: the board rule's sum.
@@ -262,6 +265,7 @@ pub fn plan(document: &Document, derived: &Derived, scope: &Scope) -> Plan {
         sheets: Vec::new(),
         hardwood: Vec::new(),
         unsure,
+        hardware: accessories(document, derived, scope, Source::Bought),
     };
     for (species, stock_id) in woods {
         let group: Vec<&Cut<'_>> = all

@@ -24,6 +24,7 @@
 //! by hand, and `tests/reference_bench.rs` holds this module to it.
 
 use kerf_core::{LayerId, Length, Part, PartId, PartSize, Saw, SizeNote, SpeciesId, StockId};
+pub use kerf_joints::{Size, Source};
 
 /// Which parts a list covers.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -86,6 +87,30 @@ pub struct CutList {
     /// numbers compared by value, then longest first, widest first,
     /// thickest first, and then by the lowest part number on the line.
     pub lines: Vec<CutLine>,
+    /// What the joints of the listed parts bring with them that is made
+    /// in the shop: loose tenons, splines, pegs, wedges. They are not
+    /// parts: no species, no stock, not laid out, not in the wood to buy
+    /// (`docs/adr/0020-what-a-joint-brings-with-it.md`).
+    pub also_make: Vec<Accessories>,
+}
+
+/// Things the joints bring with them of one label, source and size,
+/// counted together (`docs/adr/0020-what-a-joint-brings-with-it.md`).
+///
+/// One is counted where the part it sits in is in the list's scope and
+/// its joint fits. A joint that does not fit brings nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Accessories {
+    /// What they are: `dowel`, `loose tenon`.
+    pub label: &'static str,
+    /// Bought or made.
+    pub source: Source,
+    /// Their size.
+    pub size: Size,
+    /// How many.
+    pub count: usize,
+    /// The parts they sit in, each once, in the document's order.
+    pub parts: Vec<PartId>,
 }
 
 /// One part on a board or on a strip of a sheet.
@@ -364,6 +389,10 @@ pub struct Plan {
     /// Parts in the plan whose size to cut is not sure, because a joint of
     /// theirs does not fit. In the document's order.
     pub unsure: Vec<PartId>,
+    /// What the joints of the parts in the plan bring with them that is
+    /// bought: dowels, biscuits, screws. Nothing is laid out for them; the
+    /// shopping list counts them under its hardware.
+    pub hardware: Vec<Accessories>,
 }
 
 /// How one species of one stock is bought.
@@ -452,8 +481,12 @@ pub struct BuyTotals {
 pub struct ShoppingList {
     /// The lines.
     pub lines: Vec<ShoppingLine>,
+    /// The hardware: what the joints bring with them that is bought, by
+    /// label and then by size.
+    pub hardware: Vec<Accessories>,
 }
 
+mod accessories;
 mod buy;
 pub mod csv;
 mod layout;
@@ -464,8 +497,13 @@ mod volume;
 pub mod words;
 
 #[cfg(test)]
+pub(crate) mod fixings;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_accessories;
 
+pub use accessories::accessories;
 pub use buy::shopping_list;
 pub use layout::{count_sheets, lay_out, plan};
 pub use list::cut_list;

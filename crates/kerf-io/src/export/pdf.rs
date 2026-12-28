@@ -394,9 +394,58 @@ impl Row {
     }
 }
 
-/// Sets out `table` from a new page.
+/// Sets out `table` from a new page: its rows, its total, what the joints
+/// bring with them, and its notes.
 fn set_table(pager: &mut Pager<'_>, table: &Table) {
     pager.start(table.title);
+    set_rows(pager, table, true);
+    if let Some(total) = &table.total {
+        pager.y += 4.0;
+        pager.paragraph(total, HEADING, 0.0);
+    }
+    if let Some(extra) = &table.extra {
+        set_extra(pager, table.title, extra);
+    }
+    if !table.notes.is_empty() {
+        pager.y += 8.0;
+        for note in &table.notes {
+            pager.paragraph(note, TEXT, 0.0);
+        }
+    }
+}
+
+/// Sets out what the joints bring with them under a list: its heading,
+/// then its rows in columns of their own, then its notes. The heading is
+/// kept on a page with the columns' headings and the first row.
+fn set_extra(pager: &mut Pager<'_>, title: &'static str, extra: &table::Extra) {
+    let rows = Table {
+        title,
+        columns: extra.columns.clone(),
+        groups: vec![table::Group {
+            heading: String::new(),
+            rows: extra.rows.clone(),
+            total: String::new(),
+        }],
+        total: None,
+        notes: Vec::new(),
+        extra: None,
+    };
+    pager.y += 8.0;
+    if 4.0 * LEADING + 6.0 * PAD > pager.room() {
+        pager.next();
+    }
+    pager.paragraph(extra.heading, HEADING, 0.0);
+    pager.y += PAD;
+    set_rows(pager, &rows, false);
+    for note in &extra.notes {
+        pager.paragraph(note, TEXT, 0.0);
+    }
+}
+
+/// Sets out the heading row and the rows of `table` from where the page
+/// has got to: `grouped`, each group under its heading and over its
+/// total; otherwise the rows alone.
+fn set_rows(pager: &mut Pager<'_>, table: &Table, grouped: bool) {
     let wide = pager.wide();
     let widths = widths(pager.fonts, table, wide);
     let lefts: Vec<Pt> = widths
@@ -492,6 +541,13 @@ fn set_table(pager: &mut Pager<'_>, table: &Table) {
                 broken(&cells, pager)
             })
             .collect();
+        if !grouped {
+            for row in &rows {
+                set_row(pager, row);
+            }
+            pager.y += PAD;
+            continue;
+        }
         // The species' name is kept with its first row.
         let first = rows.first().map_or(0.0, Row::height);
         let wanted = LEADING + 2.0 * PAD + first.min(pager.whole() / 2.0);
@@ -515,16 +571,6 @@ fn set_table(pager: &mut Pager<'_>, table: &Table) {
             pager.y += LEADING;
         }
         pager.y += PAD + 4.0;
-    }
-    if let Some(total) = &table.total {
-        pager.y += 4.0;
-        pager.paragraph(total, HEADING, 0.0);
-    }
-    if !table.notes.is_empty() {
-        pager.y += 8.0;
-        for note in &table.notes {
-            pager.paragraph(note, TEXT, 0.0);
-        }
     }
 }
 

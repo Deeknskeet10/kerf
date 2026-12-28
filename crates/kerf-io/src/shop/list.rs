@@ -10,7 +10,7 @@ use kerf_core::{Document, LayerId, Length, Part, PartSize, SizeNote, SpeciesId, 
 use kerf_joints::Derived;
 
 use super::order::by_wood;
-use super::{CutLine, CutList, Scope};
+use super::{CutLine, CutList, Scope, Source, accessories};
 
 /// A part as the lists see it: its sizes to cut and stored, its notes and
 /// its flag.
@@ -114,7 +114,10 @@ pub fn cut_list(document: &Document, derived: &Derived, scope: &Scope) -> CutLis
         line.layers = in_layer_order(document, &line.layers);
     }
     lines.sort_by(|one, other| by_line(document, one, other));
-    CutList { lines }
+    CutList {
+        lines,
+        also_make: accessories(document, derived, scope, Source::Made),
+    }
 }
 
 /// `layers` in the document's order of layers. A layer the document does

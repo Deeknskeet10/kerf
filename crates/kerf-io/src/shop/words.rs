@@ -13,7 +13,9 @@ use kerf_core::units::show;
 use kerf_core::{Document, Length, PartId, PartSize, Saw, SpeciesId, StockId, Units};
 
 use super::order::{species_name, stock_name};
-use super::{Board, Buy, CutLine, Piece, Plan, Sheet, SheetMarks, ShoppingLine, Volume};
+use super::{
+    Accessories, Board, Buy, CutLine, Piece, Plan, Sheet, SheetMarks, ShoppingLine, Size, Volume,
+};
 
 /// A length as the units show it, with its `~` where it is not exact.
 #[must_use]
@@ -784,4 +786,74 @@ pub const fn rounded(units: Units) -> &'static str {
         Units::DecimalInches => "rounded to the nearest 0.0001 in",
         Units::Millimetres => "rounded to the nearest 0.001 mm",
     }
+}
+
+/// What a list says where a joint of its parts does not fit: such a joint
+/// brings nothing with it (ADR 0020), so what it would need is missing
+/// from "Also make" and "Hardware" as its wood is from the sizes.
+pub const BRINGS_NOTHING: &str = "A joint that does not fit brings nothing to these lists: any \
+     dowels, screws, pegs or other pieces it needs are left out until it fits.";
+
+/// The heading of what the cut list says to make besides the parts.
+pub const ALSO_MAKE: &str = "Also make";
+
+/// The heading of what the shopping list says to buy besides the wood.
+pub const HARDWARE: &str = "Hardware";
+
+/// What the cut list says under "Also make": where they come from, and
+/// that the layout and the wood to buy leave them out (ADR 0020).
+pub const FROM_OFFCUTS: &str = "Make these from offcuts. They are not on the cutting layout, \
+     and the wood to buy does not count them.";
+
+/// What a list says where it gives a flat piece's size, which has no
+/// columns of its own to say which size is which.
+pub const FLAT_SIZE: &str = "A flat piece's size is its thickness x width x length, the grain \
+     along its length.";
+
+/// What an accessory is, as a list names it: its label with a capital
+/// letter, `Loose tenon`.
+#[must_use]
+pub fn accessory(label: &str) -> String {
+    let mut letters = label.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+/// An accessory's size in the project's units: a trade name as it is
+/// (`#20`); a round piece by its diameter and length (`3/8" diameter, 2"
+/// long`); a flat piece by thickness, width and length, the order of the
+/// cut list's columns (`1/4" x 1 1/2" x 2"`); and a screw by its length
+/// (`1 1/4" long`).
+#[must_use]
+pub fn accessory_size(units: Units, size: Size) -> String {
+    match size {
+        Size::Named(name) => name.to_owned(),
+        Size::Round {
+            diameter,
+            length: long,
+        } => format!(
+            "{} diameter, {} long",
+            length(units, diameter),
+            length(units, long)
+        ),
+        Size::Flat {
+            width,
+            thickness,
+            length: long,
+        } => format!(
+            "{} x {} x {}",
+            length(units, thickness),
+            length(units, width),
+            length(units, long)
+        ),
+        Size::Long { length: long } => format!("{} long", length(units, long)),
+    }
+}
+
+/// The parts some accessories sit in, by name and number: `Rail (part 1),
+/// Post (part 2)`.
+#[must_use]
+pub fn sits_in(document: &Document, accessories: &Accessories) -> String {
+    parts(document, &accessories.parts)
 }

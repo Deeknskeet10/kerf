@@ -17,7 +17,7 @@
 use kerf_core::{Dimension, Document, Length};
 
 use super::words;
-use super::{Board, Buy, CutList, Plan, ShoppingLine, ShoppingList};
+use super::{Accessories, Board, Buy, CutList, Plan, ShoppingLine, ShoppingList, Size, Source};
 
 /// Which side of its column a cell keeps to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +63,26 @@ pub struct Table {
     /// The total of the whole list, where it has one.
     pub total: Option<String>,
     /// What to say at the foot of the list.
+    pub notes: Vec<String>,
+    /// What the joints bring with them, after the list's total and before
+    /// its notes: on the cut list what to make ([`words::ALSO_MAKE`]), on the shopping list the
+    /// hardware ([`words::HARDWARE`]). `None` where they bring nothing.
+    pub extra: Option<Extra>,
+}
+
+/// What the joints bring with them, as a small table of its own under a
+/// list: not parts, so not grouped by species
+/// (`docs/adr/0020-what-a-joint-brings-with-it.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Extra {
+    /// Its heading: [`words::ALSO_MAKE`] or [`words::HARDWARE`].
+    pub heading: &'static str,
+    /// The columns: Quantity, What, Size and Sits in.
+    pub columns: Vec<Column>,
+    /// The rows, one for each label and size, each one cell for each
+    /// column.
+    pub rows: Vec<Vec<String>>,
+    /// What to say under it.
     pub notes: Vec<String>,
 }
 
@@ -123,6 +143,12 @@ fn table_texts(table: &Table) -> impl Iterator<Item = &str> {
         })
         .chain(&table.total)
         .chain(&table.notes)
+        .chain(
+            table
+                .extra
+                .iter()
+                .flat_map(|extra| extra.rows.iter().flatten().chain(&extra.notes)),
+        )
         .map(String::as_str)
 }
 
@@ -309,7 +335,14 @@ fn cut_list_alone(document: &Document, list: &CutList) -> Table {
             .then(|| words::FINISHED_SIZES.to_owned())
             .into_iter()
             .chain(sheets_vary(document, list).map(str::to_owned))
+            .chain(
+                list.lines
+                    .iter()
+                    .any(|line| line.unsure)
+                    .then(|| words::BRINGS_NOTHING.to_owned()),
+            )
             .collect(),
+        extra: extra(document, words::ALSO_MAKE, &list.also_make),
     }
 }
 
@@ -333,6 +366,50 @@ fn sheets_vary(document: &Document, list: &CutList) -> Option<&'static str> {
         words::SHEETS_AT_THE_LEAST
     } else {
         words::SHEETS_VARY
+    })
+}
+
+/// What the joints bring with them as a table under a list, headed
+/// `heading`: Quantity, What, Size and Sits in, one row for each label and
+/// size. Under the cut list's it says to make them from offcuts, and
+/// under either, where it gives a flat size, which size is which. `None`
+/// where there are none.
+fn extra(document: &Document, heading: &'static str, counted: &[Accessories]) -> Option<Extra> {
+    if counted.is_empty() {
+        return None;
+    }
+    let units = document.units();
+    let rows = counted
+        .iter()
+        .map(|each| {
+            vec![
+                each.count.to_string(),
+                words::accessory(each.label),
+                words::accessory_size(units, each.size),
+                words::sits_in(document, each),
+            ]
+        })
+        .collect();
+    let mut notes = Vec::new();
+    if counted.iter().any(|each| each.source == Source::Made) {
+        notes.push(words::FROM_OFFCUTS.to_owned());
+    }
+    if counted
+        .iter()
+        .any(|each| matches!(each.size, Size::Flat { .. }))
+    {
+        notes.push(words::FLAT_SIZE.to_owned());
+    }
+    Some(Extra {
+        heading,
+        columns: vec![
+            column("Quantity", Align::Right, false),
+            column("What", Align::Left, true),
+            column("Size", Align::Left, false),
+            column("Sits in", Align::Left, true),
+        ],
+        rows,
+        notes,
     })
 }
 
@@ -403,12 +480,16 @@ fn shopping_list_alone(document: &Document, plan: &Plan, list: &ShoppingList) ->
     {
         notes.push(words::SHEETS_COUNTED.to_owned());
     }
+    if list.lines.iter().any(|line| !line.unsure.is_empty()) {
+        notes.push(words::BRINGS_NOTHING.to_owned());
+    }
     Table {
         title: words::SHOPPING_LIST,
         columns,
         groups,
         total: None,
         notes,
+        extra: extra(document, words::HARDWARE, &list.hardware),
     }
 }
 
@@ -521,25 +602,22 @@ fn width(text: &str) -> usize {
     text.chars().count()
 }
 
-/// `table` as plain text in aligned columns: its title, the headings, and
-/// each species with its rows and its total, the rows indented under it;
-/// then the total and the notes. Every line ends with its last character,
-/// never with spaces.
-#[must_use]
-pub fn plain_text(table: &Table) -> String {
-    let mut widths: Vec<usize> = table
-        .columns
-        .iter()
-        .map(|column| width(column.heading))
-        .collect();
-    for row in table.groups.iter().flat_map(|group| &group.rows) {
+/// A function that sets out one row of cells under `columns` in plain
+/// text, indented by two spaces, each column as wide as its heading and
+/// the widest of its cells in `rows`, and with no spaces at its end.
+fn aligned<'a>(
+    columns: &'a [Column],
+    rows: impl Iterator<Item = &'a Vec<String>>,
+) -> impl Fn(&[&str]) -> String + 'a {
+    let mut widths: Vec<usize> = columns.iter().map(|column| width(column.heading)).collect();
+    for row in rows {
         for (each, cell) in widths.iter_mut().zip(row) {
             *each = (*each).max(width(cell));
         }
     }
-    let line = |cells: &[&str]| {
+    move |cells: &[&str]| {
         let mut text = String::from("  ");
-        for ((cell, column), wide) in cells.iter().zip(&table.columns).zip(&widths) {
+        for ((cell, column), wide) in cells.iter().zip(columns).zip(&widths) {
             let pad = " ".repeat(wide.saturating_sub(width(cell)));
             match column.align {
                 Align::Left => {
@@ -554,7 +632,21 @@ pub fn plain_text(table: &Table) -> String {
             text.push_str("  ");
         }
         text.trim_end().to_owned()
-    };
+    }
+}
+
+/// `table` as plain text in aligned columns: its title, the headings, and
+/// each species with its rows and its total, the rows indented under it;
+/// then the total; then what the joints bring with them under its own
+/// heading, in columns of its own, with its notes indented under it; and
+/// last the notes. Every line ends with its last character, never with
+/// spaces.
+#[must_use]
+pub fn plain_text(table: &Table) -> String {
+    let line = aligned(
+        &table.columns,
+        table.groups.iter().flat_map(|group| &group.rows),
+    );
     let mut lines = vec![table.title.to_owned(), String::new()];
     let headings: Vec<&str> = table.columns.iter().map(|column| column.heading).collect();
     lines.push(line(&headings));
@@ -570,6 +662,19 @@ pub fn plain_text(table: &Table) -> String {
     if let Some(total) = &table.total {
         lines.push(String::new());
         lines.push(total.clone());
+    }
+    if let Some(extra) = &table.extra {
+        let line = aligned(&extra.columns, extra.rows.iter());
+        lines.push(String::new());
+        lines.push(extra.heading.to_owned());
+        lines.push(String::new());
+        let headings: Vec<&str> = extra.columns.iter().map(|column| column.heading).collect();
+        lines.push(line(&headings));
+        for row in &extra.rows {
+            let cells: Vec<&str> = row.iter().map(String::as_str).collect();
+            lines.push(line(&cells));
+        }
+        lines.extend(extra.notes.iter().map(|note| format!("  {note}")));
     }
     if !table.notes.is_empty() {
         lines.push(String::new());
