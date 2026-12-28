@@ -112,3 +112,13 @@ toml = "1.2"
 # the tree through zbus.
 ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "file_chooser"] }
 async-io = "2.7"
+
+# Debug builds keep line numbers for Kerf's own crates and no debug info for
+# the crates they depend on. With full debug info each test program was
+# hundreds of megabytes and one run of `just check` rewrote gigabytes of them;
+# a panic's place and a backtrace need only the line tables.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
