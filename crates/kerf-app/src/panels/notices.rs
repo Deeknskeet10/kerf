@@ -59,6 +59,29 @@ pub fn sentences(session: &Session, shaper: &Shaper) -> Vec<String> {
             ))
         });
     said.extend(no_shape);
+    // What a joint brings with it whose shape could not be worked out is
+    // not drawn: say so, since it is still counted in the joint's panel.
+    let derived = session.derived();
+    let mut not_drawn: Vec<String> = Vec::new();
+    for fitted in derived.accessories(session.document()) {
+        let Some(why) = fitted
+            .accessory
+            .solid
+            .as_ref()
+            .and_then(|solid| shaper.why_no_mesh(solid))
+        else {
+            continue;
+        };
+        let sentence = format!(
+            "A {} in {} is not drawn, because its shape could not be worked out: {why}",
+            fitted.accessory.label,
+            session.part_name(fitted.part)
+        );
+        if !not_drawn.contains(&sentence) {
+            not_drawn.push(sentence);
+        }
+    }
+    said.extend(not_drawn);
     if let Some(why) = shaper.clash_fault() {
         said.push(format!(
             "Parts could not be checked for running into each other: {why}."

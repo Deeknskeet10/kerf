@@ -13,8 +13,10 @@ use kerf_core::{Document, JointId, Value};
 use kerf_joints::{JointState, ParamKind, Registry};
 
 use super::*;
-use crate::session::joints::Deleted;
-use crate::test_kinds::{NEVER, made_up_registry, session_on, unjoined_case};
+use crate::session::joints::{Deleted, Joined};
+use crate::test_kinds::{
+    NEVER, framed_panel, legs_and_aprons, made_up_registry, session_on, unjoined_case,
+};
 
 const MORTISE: &str = "mortise-and-tenon";
 
@@ -470,4 +472,120 @@ fn another_project_is_worked_out_afresh() {
     assert!(session.derived().joints.is_empty());
     assert!(session.derived().parts.is_empty());
     let _: &Document = session.document();
+}
+
+/// A session on `document` with every part selected.
+fn all_selected(test: &str, document: &Document) -> (TestFolder, Session) {
+    let folder = TestFolder::new(test);
+    let (mut session, _) = session_on(&folder, document, Registry::builtin());
+    let parts: Vec<PartId> = session
+        .document()
+        .parts()
+        .iter()
+        .map(|part| part.id)
+        .collect();
+    session.clear_selection();
+    for part in parts {
+        session.toggle(part);
+    }
+    (folder, session)
+}
+
+/// The places where a panel and its frame meet, by hand (see
+/// `framed_panel`): eight, none joined.
+#[test]
+fn the_places_where_several_parts_meet_are_found_once_each() {
+    let (_folder, session) = all_selected("joining-among", &framed_panel());
+    let parts: Vec<PartId> = session.selection().iter().copied().collect();
+    let among = session.meetings_among(&parts);
+    assert_eq!(among.joined, 0);
+    let pairs: Vec<[u64; 2]> = among
+        .open
+        .iter()
+        .map(|(pair, _)| pair.map(PartId::get))
+        .collect();
+    // The panel, 1, meets all four; each rail, 4 and 5, meets each stile,
+    // 2 and 3.
+    assert_eq!(
+        pairs,
+        [
+            [1, 2],
+            [1, 3],
+            [1, 4],
+            [1, 5],
+            [2, 4],
+            [2, 5],
+            [3, 4],
+            [3, 5]
+        ]
+    );
+    // The groove as Kerf has it fits the panel's ends on the rails. Along a
+    // stile the panel stops short of the stile's ends, a stopped groove,
+    // and a rail's end on a stile's edge is open at the stile's end, a
+    // rabbet: four of those and two of these, the rabbet given most.
+    let tally = among.tally(session.document(), "groove", None);
+    assert_eq!((tally.fits, tally.fails), (2, 6));
+    let reason = tally.why_not.expect("a reason");
+    assert_eq!(reason.given, 4);
+    assert_eq!(reason.at.map(PartId::get), [2, 4]);
+    assert_eq!(
+        reason.words,
+        "This housing is open at the end of Left stile: that is a rabbet."
+    );
+    let butt = among.tally(session.document(), "butt", None);
+    assert_eq!((butt.fits, butt.fails, butt.why_not), (8, 0, None));
+}
+
+/// Joining several parts makes one joint at each place the kind fits, in
+/// one step that one Undo takes away whole; the selection stays; and two
+/// parts selected, or a kind that fits nowhere, are refused with nothing
+/// done.
+#[test]
+fn several_parts_are_joined_in_one_step() {
+    let (_folder, mut session) = all_selected("joining-several", &legs_and_aprons());
+    let selected = session.selection().clone();
+    let joined = session
+        .join_several(MORTISE, None)
+        .expect("the tenons are made");
+    assert_eq!(joined, Joined { made: 8, left: 0 });
+    assert_eq!(session.document().joints().len(), 8);
+    // Each joint has a number of its own.
+    let mut numbers = joints(&session);
+    numbers.dedup();
+    assert_eq!(numbers.len(), 8);
+    assert_eq!(session.selection(), &selected);
+    assert_eq!(
+        session.undo().expect("undone").as_deref(),
+        Some("Join 8 parts: mortise and tenon at 8 meetings")
+    );
+    assert!(session.document().joints().is_empty());
+
+    assert!(matches!(
+        session.join_several("made-up-never", None),
+        Err(SessionError::UnknownKind(key)) if key == "made-up-never"
+    ));
+    // Legs do not meet legs.
+    let legs: Vec<PartId> = session
+        .document()
+        .parts()
+        .iter()
+        .filter(|part| part.name == "Leg")
+        .map(|part| part.id)
+        .collect();
+    session.clear_selection();
+    for leg in &legs {
+        session.toggle(*leg);
+    }
+    assert!(matches!(
+        session.join_several(MORTISE, None),
+        Err(SessionError::FitsNoMeeting { .. })
+    ));
+    session.clear_selection();
+    session.toggle(legs[0]);
+    session.toggle(legs[1]);
+    assert!(matches!(
+        session.join_several(MORTISE, None),
+        Err(SessionError::TooFewToJoin)
+    ));
+    assert!(session.document().joints().is_empty());
 }

@@ -230,6 +230,47 @@ pub(crate) fn ground_stroke(set: usize) -> Stroke {
     }
 }
 
+/// A darker wood, which a pale part's accessories are drawn towards.
+const DARKER_WOOD: [u8; 3] = [70, 45, 30];
+
+/// A paler wood, which a dark part's accessories are drawn towards.
+const PALER_WOOD: [u8; 3] = [232, 206, 160];
+
+/// How far an accessory's colour is moved from its part's wood towards the
+/// other: far enough that a dowel's end in a board's face reads as another
+/// piece, near enough that it still reads as wood and not as a mark.
+const ACCESSORY_SHIFT: f64 = 0.45;
+
+/// How light a colour looks, from 0 to 255, by the usual weights of the
+/// three channels.
+fn lightness(colour: [u8; 3]) -> f64 {
+    0.3 * f64::from(colour[0]) + 0.59 * f64::from(colour[1]) + 0.11 * f64::from(colour[2])
+}
+
+/// The colour a thing a joint brings with it is drawn in, a dowel, a peg,
+/// a spline, given the colour of the wood of the part it sits in.
+///
+/// It has no wood of its own (`docs/adr/0020-what-a-joint-brings-with-it.md`),
+/// so it is drawn as another wood than its part's: a darker one in a pale
+/// part, a paler one in a dark part, so that it reads as a separate piece
+/// where it shows in a face. Colour is not the only signal: it is an item
+/// of its own, and its outline is drawn as every item's is.
+#[must_use]
+pub fn accessory_colour(wood: [u8; 3]) -> [u8; 3] {
+    // Past the middle between the two woods, so that either way the colour
+    // moves at least 30 steps of lightness.
+    let towards = if lightness(wood) > 120.0 {
+        DARKER_WOOD
+    } else {
+        PALER_WOOD
+    };
+    [0, 1, 2].map(|channel| {
+        let (own, towards) = (f64::from(wood[channel]), f64::from(towards[channel]));
+        // Between two values of 0 to 255, so it fits a byte.
+        (own + (towards - own) * ACCESSORY_SHIFT).round() as u8
+    })
+}
+
 /// The colour of an item's faces in linear light, before the light falls on
 /// them: the item's own colour, a little lighter if it is hovered and a
 /// little towards the accent if it is selected.
@@ -253,6 +294,25 @@ pub(crate) fn face_colour(colour: [u8; 3], mark: Mark) -> [f64; 3] {
 mod tests {
     use super::*;
     use crate::light::linear_from_shown;
+
+    /// A pale pine (200, 170, 120) is moved 0.45 of the way to the darker
+    /// wood (70, 45, 30): 200 - 130 x 0.45 = 141.5, 170 - 125 x 0.45 =
+    /// 113.75, 120 - 90 x 0.45 = 79.5, so (142, 114, 80). A walnut (90, 60,
+    /// 45) looks 27 + 35.4 + 4.95 = 67.35 light, so it is moved towards the
+    /// paler wood (232, 206, 160): 90 + 142 x 0.45 = 153.9, 60 + 146 x 0.45
+    /// = 125.7, 45 + 115 x 0.45 = 96.75, so (154, 126, 97).
+    #[test]
+    fn an_accessory_is_drawn_as_another_wood_than_its_part() {
+        assert_eq!(accessory_colour([200, 170, 120]), [142, 114, 80]);
+        assert_eq!(accessory_colour([90, 60, 45]), [154, 126, 97]);
+        for wood in [[0, 0, 0], [255, 255, 255], [230, 205, 160], [150, 104, 66]] {
+            let shown = accessory_colour(wood);
+            assert!(
+                (lightness(shown) - lightness(wood)).abs() > 30.0,
+                "{wood:?} and {shown:?} look alike"
+            );
+        }
+    }
 
     /// An unmarked item keeps its colour exactly, so the plain picture of
     /// one part does not change by a byte.

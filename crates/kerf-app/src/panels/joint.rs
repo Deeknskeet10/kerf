@@ -27,7 +27,8 @@ use eframe::egui;
 use kerf_core::units::{read, show};
 use kerf_core::{Command, Document, JointId, Units, Value};
 use kerf_joints::{
-    Derived, Finding, JointKind, JointState, Level, Limits, Param, ParamKind, Resolved, Worked,
+    Accessory, Derived, Finding, JointKind, JointState, Level, Limits, Param, ParamKind, Resolved,
+    Size, Source, Worked,
 };
 
 use crate::action::{Action, Actions};
@@ -184,7 +185,92 @@ pub fn show_panel(
         }
         None => {}
     }
+    // What the joint brings with it, under its values: nothing for a joint
+    // that brings nothing, or that does not fit.
+    let brought = worked
+        .and_then(|worked| worked.result.as_ref())
+        .map(|result| brought_lines(&result.accessories, units))
+        .unwrap_or_default();
+    if !brought.is_empty() {
+        ui.add_space(4.0);
+        ui.strong(BRINGS);
+        for line in brought {
+            ui.add(egui::Label::new(line).wrap());
+        }
+    }
     preview.map(|(command, _)| command)
+}
+
+/// The heading over what a joint brings with it.
+pub const BRINGS: &str = "Brings with it";
+
+/// What a joint brings with it, a line for each sort, counted, in the
+/// order each sort is first listed: "2 dowels, 3/8" round, 2" long,
+/// bought". Accessories of one sort have the same label, source and size,
+/// as the lists count them (`docs/adr/0020-what-a-joint-brings-with-it.md`).
+#[must_use]
+pub fn brought_lines(accessories: &[Accessory], units: Units) -> Vec<String> {
+    let mut sorts: Vec<(&Accessory, usize)> = Vec::new();
+    for accessory in accessories {
+        let same = |seen: &&mut (&Accessory, usize)| {
+            seen.0.label == accessory.label
+                && seen.0.source == accessory.source
+                && seen.0.size == accessory.size
+        };
+        match sorts.iter_mut().find(same) {
+            Some((_, count)) => *count += 1,
+            None => sorts.push((accessory, 1)),
+        }
+    }
+    sorts
+        .into_iter()
+        .map(|(accessory, count)| {
+            let what = if count == 1 {
+                format!("1 {}", accessory.label)
+            } else {
+                format!("{count} {}", plural(accessory.label))
+            };
+            let length = |length| show(length, units).to_string();
+            let size = match accessory.size {
+                Size::Named(name) => name.to_owned(),
+                Size::Round {
+                    diameter,
+                    length: long,
+                } => {
+                    format!("{} round, {} long", length(diameter), length(long))
+                }
+                Size::Flat {
+                    width,
+                    thickness,
+                    length: long,
+                } => format!(
+                    "{} x {} x {}",
+                    length(width),
+                    length(thickness),
+                    length(long)
+                ),
+                Size::Long { length: long } => format!("{} long", length(long)),
+            };
+            let source = match accessory.source {
+                Source::Bought => "bought",
+                Source::Made => "made from offcuts",
+            };
+            format!("{what}, {size}, {source}")
+        })
+        .collect()
+}
+
+/// The plural of a thing's name in plain English: `dowels`, `loose
+/// tenons`, `boxes`.
+fn plural(name: &str) -> String {
+    if ["s", "x", "z", "ch", "sh"]
+        .iter()
+        .any(|ending| name.ends_with(ending))
+    {
+        format!("{name}es")
+    } else {
+        format!("{name}s")
+    }
 }
 
 /// Whether the joint fits, and what its kind says of it as a whole.
@@ -538,6 +624,77 @@ mod tests {
             typed_value(ParamKind::Length, "25/64", Some(&stored), units),
             Some(Value::Length(Length::from_nm(9_921_875)))
         );
+    }
+
+    /// A thing of `label`, `source` and `size`, sitting in the first part,
+    /// with no shape.
+    fn brought(label: &'static str, source: Source, size: Size) -> Accessory {
+        Accessory {
+            label,
+            source,
+            size,
+            within: 0,
+            solid: None,
+            out: kerf_core::Direction::plus(kerf_core::Axis::Z),
+            travel: Length::ZERO,
+            locks: false,
+        }
+    }
+
+    /// Two dowels of one size and one of another, a spline, a screw and a
+    /// biscuit: a line for each sort, counted, in the order first listed.
+    ///
+    /// By hand: 3/8 in is 24 x 396,875 = 9,525,000 nm; 2 in is
+    /// 50,800,000 nm; 1/4 in is 6,350,000 nm; 1 1/4 in is 31,750,000 nm;
+    /// 1 1/2 in is 38,100,000 nm. In millimetres 3/8 in is 9.525 mm and 2 in
+    /// 50.8 mm.
+    #[test]
+    fn what_a_joint_brings_is_counted_by_sort_in_the_projects_units() {
+        let inch = |sixty_fourths: i64| Length::from_nm(sixty_fourths * 396_875);
+        let dowel = Size::Round {
+            diameter: inch(24),
+            length: inch(128),
+        };
+        let accessories = [
+            brought("dowel", Source::Bought, dowel),
+            brought(
+                "spline",
+                Source::Made,
+                Size::Flat {
+                    width: inch(96),
+                    thickness: inch(16),
+                    length: inch(128),
+                },
+            ),
+            brought("dowel", Source::Bought, dowel),
+            brought(
+                "dowel",
+                Source::Bought,
+                Size::Round {
+                    diameter: inch(16),
+                    length: inch(128),
+                },
+            ),
+            brought("screw", Source::Bought, Size::Long { length: inch(80) }),
+            brought("biscuit", Source::Bought, Size::Named("#20")),
+        ];
+        assert_eq!(
+            brought_lines(&accessories, Units::FractionalInches),
+            [
+                "2 dowels, 3/8\" round, 2\" long, bought",
+                "1 spline, 1 1/2\" x 1/4\" x 2\", made from offcuts",
+                "1 dowel, 1/4\" round, 2\" long, bought",
+                "1 screw, 1 1/4\" long, bought",
+                "1 biscuit, #20, bought",
+            ]
+        );
+        assert_eq!(
+            brought_lines(&accessories[..1], Units::Millimetres),
+            ["1 dowel, 9.525 mm round, 50.8 mm long, bought"]
+        );
+        assert!(brought_lines(&[], Units::Millimetres).is_empty());
+        assert_eq!(plural("loose tenon"), "loose tenons");
+        assert_eq!(plural("box"), "boxes");
     }
 
     #[test]

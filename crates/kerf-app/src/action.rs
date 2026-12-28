@@ -177,8 +177,13 @@ pub enum Action {
     PickToJoin(PartId),
     /// Stop asking for the parts to join.
     StopJoining,
-    /// Join the two selected parts with the kind that has this key.
-    Join(String),
+    /// Join the two selected parts with the kind that has this key, as it
+    /// is or as its named entry at this place.
+    Join(String, Option<usize>),
+    /// Join every place where two of the selected parts, three or more,
+    /// meet with no joint yet and the kind with this key fits, as it is or
+    /// as its named entry at this place, as one step.
+    JoinAll(String, Option<usize>),
     /// Make this joint the current one, and select both its parts.
     SelectJoint(JointId),
     /// Edit, Select everything joined.

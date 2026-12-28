@@ -1,0 +1,470 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Milestone 4 in the window: what a joint brings with it drawn in the
+//! view and said in its panel (`docs/adr/0020-what-a-joint-brings-with-it.md`),
+//! a kind's named entries in the chooser, and joining several parts at once
+//! (`docs/adr/0021-the-library-and-joining-several.md`).
+//!
+//! The kinds with entries and accessories are made up (`test_kinds`): the
+//! built-in registry has none yet. Joining several parts uses the built-in
+//! groove and mortise and tenon. Each flow ends with a picture of the
+//! window, kept if `KERF_TEST_IMAGE_DIR` names a folder.
+
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use kerf_core::{Document, PartId, Value};
+use kerf_joints::Registry;
+
+use super::{Bench, Setup, keep};
+use crate::app::Dialog;
+use crate::chooser::{self, DOES_NOT_FIT};
+use crate::joint_pictures::picture_key;
+use crate::panels::joint::BRINGS;
+use crate::test_folder::TestFolder;
+use crate::test_kinds::{
+    FOUR_PEGS, FOUR_PEGS_ABOUT, PEGGED, WIDE_GAP, framed_panel, legs_and_aprons,
+    panel_in_four_members, pegged_registry, session_on, unjoined_case,
+};
+
+/// The app on `document`, with these kinds of joint.
+fn bench_on(test: &str, document: &Document, registry: Registry) -> Bench {
+    let folder = TestFolder::new(test);
+    let (session, _) = session_on(&folder, document, registry);
+    let mut bench = Bench::start(folder, session, Setup::default());
+    bench.harness.run();
+    bench
+}
+
+/// Keeps a picture of the whole window as it now is.
+fn picture(bench: &mut Bench, name: &str) {
+    bench.harness.run();
+    let window = bench.window();
+    if let Some(path) = keep(&format!("breadth-{name}"), &window) {
+        println!("kerf-app picture: {}", path.display());
+    }
+}
+
+/// Runs frames until `done` says so, giving the worker time between them,
+/// for at most a minute.
+fn wait_for(bench: &mut Bench, what: &str, done: impl Fn(&Bench) -> bool) {
+    let started = Instant::now();
+    while !done(bench) {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "waited a minute for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        bench.harness.step();
+    }
+    bench.harness.run();
+}
+
+/// Selects both parts of a two-part project by the keyboard.
+fn select_both(bench: &mut Bench) {
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    bench.press_with(egui::Modifiers::SHIFT, egui::Key::PageDown);
+    assert_eq!(bench.session().selection().len(), 2);
+}
+
+/// Whether the chooser's button with these words can be pressed.
+fn enabled(bench: &Bench, name: &str) -> bool {
+    !bench
+        .harness
+        .get_by_label(&chooser::kind_button(name))
+        .accesskit_node()
+        .is_disabled()
+}
+
+/// How many accessories the view was last handed, and for which parts.
+fn accessories_shown(bench: &Bench) -> Vec<PartId> {
+    bench
+        .app()
+        .view()
+        .shapes_shown()
+        .accessories
+        .iter()
+        .map(|accessory| accessory.part)
+        .collect()
+}
+
+/// The made-up pegged joint brings a peg for each of its pins, two by
+/// default, in its first part, and a screw with no shape. Joined through
+/// the chooser, the two pegs are meshed by the worker and drawn with that
+/// part: two more items with its number, so a click on one is a click on
+/// it. In X-ray they show inside it; hidden, they go with it; Undo takes
+/// them away with the joint.
+#[test]
+fn pegs_are_drawn_with_the_part_they_sit_in() {
+    let mut bench = bench_on("breadth-pegs", &unjoined_case("butt"), pegged_registry());
+    select_both(&mut bench);
+    bench.press(egui::Key::J);
+    bench.click_in_list(&chooser::kind_button(PEGGED));
+    let joint = bench
+        .session()
+        .current_joint()
+        .expect("the new joint is current");
+    let [first, second] = bench
+        .session()
+        .document()
+        .joint(joint)
+        .expect("the joint")
+        .meeting
+        .parts();
+    wait_for(&mut bench, "the pegs' meshes", |bench| {
+        accessories_shown(bench).len() == 2
+    });
+    assert_eq!(accessories_shown(&bench), [first, first]);
+    let items = |bench: &Bench, part: PartId| {
+        bench
+            .scene()
+            .items
+            .iter()
+            .filter(|item| item.id == part.get())
+            .count()
+    };
+    assert_eq!((items(&bench, first), items(&bench, second)), (3, 1));
+    // The screw is counted in the panel and not drawn.
+    assert!(bench.says(BRINGS));
+    assert!(bench.mentions("2 pegs, 3/8\" x 3/8\" x "));
+    assert!(bench.says("1 screw, 1 1/4\" long, bought"));
+    picture(&mut bench, "1-pegs-in-a-butt-joint");
+
+    bench.press(egui::Key::R);
+    picture(&mut bench, "2-pegs-in-x-ray");
+    bench.press(egui::Key::R);
+
+    // Hidden with their part.
+    bench.press(egui::Key::Escape);
+    bench.press(egui::Key::PageDown);
+    if !bench.session().selection().contains(&first) {
+        bench.press(egui::Key::PageDown);
+    }
+    assert_eq!(
+        bench
+            .session()
+            .selection()
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [first]
+    );
+    bench.press(egui::Key::H);
+    assert_eq!(items(&bench, first), 0);
+    bench.press_with(egui::Modifiers::SHIFT, egui::Key::H);
+    assert_eq!(items(&bench, first), 3);
+
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert!(bench.session().document().joints().is_empty());
+    assert!(accessories_shown(&bench).is_empty());
+    assert!(!bench.mentions(BRINGS));
+}
+
+/// A click on a peg's end, where it stands proud of its part's face, is a
+/// click on the part: the ray meets the peg first, and the part is
+/// selected.
+#[test]
+fn a_click_on_a_peg_picks_its_part() {
+    let mut bench = bench_on(
+        "breadth-peg-click",
+        &unjoined_case("butt"),
+        pegged_registry(),
+    );
+    select_both(&mut bench);
+    bench.press(egui::Key::J);
+    bench.click_in_list(&chooser::kind_button(PEGGED));
+    let joint = bench.session().current_joint().expect("a joint");
+    let first = bench
+        .session()
+        .document()
+        .joint(joint)
+        .expect("it")
+        .meeting
+        .parts()[0];
+    wait_for(&mut bench, "the pegs' meshes", |bench| {
+        accessories_shown(bench).len() == 2
+    });
+    // Each peg item is its part's item in all but its mesh: the ray to
+    // the middle of a peg's mesh, where the view shows it, is picked as
+    // the part.
+    let scene = bench.scene().clone();
+    let peg = scene
+        .items
+        .iter()
+        .filter(|item| item.id == first.get())
+        .nth(1)
+        .expect("a peg");
+    let (low, high) = peg.mesh.bounds().expect("the peg has a shape");
+    // The middle of the end that faces the eye, in its part's frame: the
+    // peg runs through the thickness, along the part's Y, and stands proud
+    // of both faces. The pointer over that end meets the peg there, first,
+    // and the peg is picked as its part.
+    let (proud, world, at) = [low[1], high[1]]
+        .into_iter()
+        .find_map(|proud| {
+            let end = [
+                f64::midpoint(low[0], high[0]),
+                proud,
+                f64::midpoint(low[2], high[2]),
+            ];
+            let world = peg.placement.apply(end);
+            let at = bench.seen_at(world);
+            let hit = scene.pick(&bench.ray_at(at))?;
+            let away = (0..3)
+                .map(|axis| (hit.point_mm[axis] - world[axis]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            (away < 0.5 && hit.id == first.get()).then_some((proud, world, at))
+        })
+        .expect("one end of the peg faces the eye and is picked as its part");
+    bench.press(egui::Key::Escape);
+    bench.click_at(at, egui::Modifiers::NONE);
+    assert_eq!(
+        bench
+            .session()
+            .selection()
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [first]
+    );
+
+    // The tape measure is laid on parts: over the peg's end it catches
+    // the part, not the peg. Everything on the peg's proud end, its middle
+    // and its four corners, stands 1/4 in proud of any face or corner of
+    // the part, so the tape catches none of them.
+    bench.press(egui::Key::M);
+    bench.move_to(at);
+    let caught = bench.app().view().caught_shown();
+    let on_the_end: Vec<[f64; 3]> = [[low[0], low[2]], [low[0], high[2]], [high[0], low[2]]]
+        .into_iter()
+        .chain([[high[0], high[2]]])
+        .map(|[x, z]| peg.placement.apply([x, proud, z]))
+        .chain([world])
+        .collect();
+    if let Some(caught) = caught {
+        let point = kerf_geom::point_mm(caught.point);
+        for place in &on_the_end {
+            let away = (0..3)
+                .map(|axis| (point[axis] - place[axis]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            assert!(away > 1.0, "the tape caught the peg at {point:?}");
+        }
+    }
+    bench.press(egui::Key::Escape);
+}
+
+/// The chooser lists the made-up pegged kind and then its two named
+/// entries, each with its own name, words and picture: four pegs fits,
+/// and a wide gap does not, and says why. Choosing four pegs makes a
+/// joint of the kind with four pins set, named for the entry, with four
+/// pegs in the view and in its panel.
+#[test]
+fn the_chooser_lists_a_kinds_named_entries() {
+    let mut bench = bench_on("breadth-entries", &unjoined_case("butt"), pegged_registry());
+    select_both(&mut bench);
+    bench.press(egui::Key::J);
+    assert!(matches!(bench.dialog(), Dialog::Join { .. }));
+    assert!(enabled(&bench, PEGGED));
+    assert!(enabled(&bench, FOUR_PEGS));
+    assert!(!enabled(&bench, WIDE_GAP));
+    assert!(bench.says(FOUR_PEGS_ABOUT));
+    // The kind's gap reaches at most an inch, so the entry's two inches is
+    // wrong, in the kind's own words.
+    assert!(bench.mentions(&format!("{DOES_NOT_FIT} The made-up gap is more than")));
+    let keys = [
+        picture_key("made-up-pegged", None),
+        picture_key("made-up-pegged", Some(0)),
+    ];
+    wait_for(
+        &mut bench,
+        "the pictures of the kind and its entry",
+        |bench| keys.iter().all(|key| bench.app().has_joint_picture(key)),
+    );
+    picture(&mut bench, "3-a-kinds-named-entries");
+
+    bench.click_in_list(&chooser::kind_button(FOUR_PEGS));
+    assert_eq!(bench.dialog(), &Dialog::None);
+    let joint = bench.session().current_joint().expect("a joint");
+    let held = bench.session().document().joint(joint).expect("it").clone();
+    assert_eq!(held.kind, "made-up-pegged");
+    assert_eq!(held.setting("pins"), Some(&Value::Count(4)));
+    assert!(
+        bench
+            .session()
+            .undo_label()
+            .is_some_and(|label| label.ends_with(": made-up four pegs")),
+        "{:?}",
+        bench.session().undo_label()
+    );
+    assert!(bench.status().contains("with a made-up four pegs."));
+    wait_for(&mut bench, "four pegs", |bench| {
+        accessories_shown(bench).len() == 4
+    });
+    assert!(bench.mentions("4 pegs, 3/8\" x 3/8\" x "));
+    picture(&mut bench, "4-four-pegs-and-their-panel");
+}
+
+/// Selects every part, by Ctrl+A, and opens the chooser for them all.
+fn join_all(bench: &mut Bench) {
+    bench.press(egui::Key::Escape);
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::A);
+    bench.press(egui::Key::J);
+    assert!(
+        matches!(bench.dialog(), Dialog::JoinSeveral { .. }),
+        "{:?} with {} selected: {}",
+        bench.dialog(),
+        bench.session().selection().len(),
+        bench.status()
+    );
+}
+
+/// A panel with four members round it, every part selected: Join opens the
+/// chooser for all of them, which says they meet in four places. The
+/// groove fits all four; choosing it makes the four joints in one step,
+/// says so, and one Undo takes all four away. Done again, the chooser
+/// says the four are joined and the groove has nowhere left to go.
+#[test]
+fn a_panel_is_grooved_on_all_four_edges_in_one_step() {
+    let mut bench = bench_on(
+        "breadth-panel",
+        &panel_in_four_members(),
+        Registry::builtin(),
+    );
+    join_all(&mut bench);
+    assert!(bench.says(&chooser::several_heading(5)));
+    assert!(bench.mentions("These parts meet in 4 places with no joint yet."));
+    assert!(enabled(&bench, "Groove"));
+    assert!(bench.says(&chooser::fits_count(4, 4)));
+    let keys: Vec<String> = bench
+        .session()
+        .registry()
+        .kinds()
+        .map(|kind| picture_key(kind.key(), None))
+        .collect();
+    wait_for(&mut bench, "the pictures of the kinds", |bench| {
+        keys.iter().all(|key| bench.app().has_joint_picture(key))
+    });
+    picture(&mut bench, "5-joining-a-panel-and-four-members");
+    bench.click_in_list(&chooser::kind_button("Groove"));
+    assert_eq!(bench.dialog(), &Dialog::None);
+    let joints = bench.session().document().joints();
+    assert_eq!(joints.len(), 4);
+    let panel = PartId::new(1);
+    assert!(
+        joints
+            .iter()
+            .all(|joint| joint.kind == "groove" && joint.meeting.parts().contains(&panel))
+    );
+    assert_eq!(
+        bench.status(),
+        "Made 4 joints with a groove. Every place where two of them meet is joined. Undo \
+         takes them all away."
+    );
+    assert_eq!(
+        bench.session().undo_label(),
+        Some("Join 5 parts: groove at 4 meetings")
+    );
+    picture(&mut bench, "6-a-panel-grooved-on-four-edges");
+
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert!(bench.session().document().joints().is_empty());
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Y);
+    assert_eq!(bench.session().document().joints().len(), 4);
+    join_all(&mut bench);
+    assert!(
+        bench.mentions("Every place where two of these parts meet has a joint already, 4 in all.")
+    );
+    assert!(
+        bench
+            .harness
+            .query_by_label(&chooser::kind_button("Groove"))
+            .is_none(),
+        "nothing is left to join, so no kind is listed"
+    );
+    bench.press(egui::Key::Escape);
+    assert_eq!(bench.dialog(), &Dialog::None);
+}
+
+/// A panel in a door frame whose rails run between its stiles, every part
+/// selected: eight places. The groove as Kerf has it fits only where the
+/// panel's ends meet the rails, two of the eight: along a stile the panel
+/// stops short of its ends, which is a stopped groove, and a rail's end on
+/// a stile's edge is open at the stile's end, which is a rabbet. The
+/// chooser says "Fits 2 of 8" and quotes the reason most of the other six
+/// give, the rabbet, with the place it is quoted from.
+#[test]
+fn a_kind_that_fits_some_places_says_why_not_at_the_others() {
+    let mut bench = bench_on("breadth-door", &framed_panel(), Registry::builtin());
+    join_all(&mut bench);
+    assert!(bench.mentions("These parts meet in 8 places with no joint yet."));
+    assert!(bench.says(&chooser::fits_count(2, 8)));
+    assert!(bench.says(
+        "At 4 of the other 6, as at Left stile and Bottom rail: This housing is open at the \
+         end of Left stile: that is a rabbet."
+    ));
+    picture(&mut bench, "5b-joining-a-door-frame");
+    bench.click_in_list(&chooser::kind_button("Groove"));
+    assert_eq!(bench.session().document().joints().len(), 2);
+    assert_eq!(
+        bench.status(),
+        "Made 2 joints with a groove. 6 places where two of them meet are left without a \
+         joint. Undo takes them all away."
+    );
+}
+
+/// The workbench's four legs and four aprons, every part selected: one
+/// choice of the mortise and tenon makes all eight, as one step.
+#[test]
+fn four_legs_and_four_aprons_are_tenoned_by_one_choice() {
+    let mut bench = bench_on("breadth-bench", &legs_and_aprons(), Registry::builtin());
+    join_all(&mut bench);
+    assert!(bench.mentions("These parts meet in 8 places with no joint yet."));
+    assert!(bench.says(&chooser::fits_count(8, 8)));
+    bench.click_in_list(&chooser::kind_button("Mortise and tenon"));
+    let joints = bench.session().document().joints();
+    assert_eq!(joints.len(), 8);
+    assert!(joints.iter().all(|joint| joint.kind == "mortise-and-tenon"));
+    assert_eq!(
+        bench.status(),
+        "Made 8 joints with a mortise and tenon. Every place where two of them meet is \
+         joined. Undo takes them all away."
+    );
+    picture(&mut bench, "7-eight-tenons-in-one-step");
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert!(bench.session().document().joints().is_empty());
+}
+
+/// Parts where no two meet: the chooser says so, and no kind can be
+/// chosen.
+#[test]
+fn parts_where_no_two_meet_offer_nothing_to_join() {
+    let mut document = legs_and_aprons();
+    let mut contents = document.contents().clone();
+    contents.parts.retain(|part| part.name == "Leg");
+    document = Document::new(contents).expect("four legs");
+    let mut bench = bench_on("breadth-apart", &document, Registry::builtin());
+    join_all(&mut bench);
+    assert!(bench.says(&chooser::several_heading(4)));
+    assert!(bench.mentions("No two of these parts meet, so there is nothing to join."));
+    // No kind is listed, since none could be chosen: the words and Cancel
+    // are all the dialog holds.
+    for kind in bench.session().registry().kinds().map(|kind| kind.name()) {
+        assert!(
+            bench
+                .harness
+                .query_by_label(&chooser::kind_button(kind))
+                .is_none(),
+            "{kind} is listed"
+        );
+    }
+    assert!(bench.mentions(chooser::CANCEL));
+    picture(&mut bench, "8-no-two-parts-meet");
+    bench.press(egui::Key::Escape);
+    assert_eq!(bench.dialog(), &Dialog::None);
+}

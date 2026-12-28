@@ -167,6 +167,16 @@ pub enum SessionError {
     /// A joint's part cannot be picked.
     #[error("{0} is in a layer that is hidden or a ghost, so its joint cannot be picked")]
     CannotPick(String),
+    /// Several parts were to be joined, and fewer than three are selected.
+    #[error("select three parts or more to join them all at once")]
+    TooFewToJoin,
+    /// Several parts were to be joined with a kind, and it fits none of the
+    /// places where two of them meet with no joint yet.
+    #[error("{kind} fits none of the places where these parts meet without a joint")]
+    FitsNoMeeting {
+        /// The kind's name, or its entry's.
+        kind: String,
+    },
 }
 
 /// One change to the project that has been worked out and can be shown
@@ -1972,7 +1982,9 @@ impl Session {
         Ok(self.selection.iter().copied().collect())
     }
 
-    fn part_name(&self, part: PartId) -> String {
+    /// The name of `part`, or its number if the project does not hold it.
+    #[must_use]
+    pub fn part_name(&self, part: PartId) -> String {
         self.document()
             .part(part)
             .map_or_else(|| part.to_string(), |part| part.name.clone())

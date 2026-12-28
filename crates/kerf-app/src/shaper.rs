@@ -29,6 +29,9 @@
 //!   the last check found stays on show until the answer for the present
 //!   state comes, and every answer wakes the window, so a change that keeps
 //!   a clash never makes its notice flick away.
+//! - **What joints bring with them**, a dowel or a peg, is meshed the same
+//!   way, kept under its solid, and handed over with the part it sits in.
+//!   One whose mesh has not come yet is not drawn.
 //! - **Pictures** of each kind of joint for the chooser are drawn here too,
 //!   once each, and kept. They wait behind every mesh and check.
 //! - **Errands** the window waits on, such as an export, are done in turn
@@ -53,7 +56,7 @@ use std::thread;
 use kerf_core::{Document, PartId};
 use kerf_geom::{Mesh, Meshed, Meshes, Solid, solid_mesh};
 use kerf_joints::{Clashes, Derived, clashes};
-use kerf_render::Shapes;
+use kerf_render::{AccessoryShape, Shapes};
 
 use crate::session::Revision;
 
@@ -596,6 +599,26 @@ impl Shaper {
                 }
             }
         }
+        // What the joints bring with them, meshed as a part's solid is and
+        // kept under its solid with the rest. One whose mesh has not come
+        // yet, or that has none, is not drawn: it sits inside its part, and
+        // its part is drawn all the same.
+        for fitted in derived.accessories(document) {
+            let Some(solid) = &fitted.accessory.solid else {
+                continue;
+            };
+            if self.faulted.contains_key(solid) {
+                continue;
+            }
+            match self.meshes.get(solid) {
+                Some(Ok(mesh)) => shapes.accessories.push(AccessoryShape {
+                    part: fitted.part,
+                    mesh: Arc::clone(mesh),
+                }),
+                Some(Err(_)) => {}
+                None => self.ask_mesh(solid),
+            }
+        }
         shapes
     }
 
@@ -613,10 +636,17 @@ impl Shaper {
     /// Lets go of every mesh but those of the solids in `wanted`, and of
     /// what was last drawn for parts no longer in `document`.
     pub fn let_go(&mut self, document: &Document, wanted: &[&Derived]) {
+        let accessories = wanted
+            .iter()
+            .flat_map(|derived| derived.joints.values())
+            .filter_map(|worked| worked.result.as_ref())
+            .flat_map(|result| &result.accessories)
+            .filter_map(|accessory| accessory.solid.as_ref());
         let solids: HashSet<&Solid> = wanted
             .iter()
             .flat_map(|derived| derived.parts.values())
             .map(|shaped| &shaped.solid)
+            .chain(accessories)
             .collect();
         self.meshes.keep_only(|solid| solids.contains(solid));
         self.faulted.retain(|solid, _| solids.contains(solid));

@@ -275,6 +275,300 @@ pub fn made_up_registry() -> Registry {
     Registry::of(vec![Box::new(Anything), Box::new(Never)])
 }
 
+/// The name of the made-up kind that brings pegs and a screw.
+pub const PEGGED: &str = "Made-up pegged";
+/// Its entry that fits wherever the kind does.
+pub const FOUR_PEGS: &str = "Made-up four pegs";
+/// What that entry is said to be.
+pub const FOUR_PEGS_ABOUT: &str = "The made-up pegged joint with four pegs in a row.";
+/// Its entry that never fits, because its gap is set past the most.
+pub const WIDE_GAP: &str = "Made-up wide gap";
+
+/// Three eighths of an inch: the side of a made-up peg.
+const PEG: Length = Length::from_nm(9_525_000);
+/// A quarter inch: how far a made-up peg stands proud of the face.
+const PROUD: Length = Length::from_nm(6_350_000);
+
+/// A kind that fits any two parts that meet, as [`Anything`] does with its
+/// parameters, and brings with it a square peg for each of its pins,
+/// through the thickness of the first part and standing a quarter inch
+/// proud of both its faces, and one screw, which has no shape. It gives
+/// two named entries: four pegs, which fits, and a gap of two inches,
+/// which is past the most and so never fits.
+pub struct Pegged;
+
+impl Pegged {
+    /// The peg at `place` of `pins` in a part of `size`, in its own frame:
+    /// 3/8 inch square, centred across the width, an inch apart along the
+    /// length about its middle, through the thickness and a quarter inch
+    /// past each face.
+    fn peg(size: kerf_core::PartSize, place: u32, pins: u32) -> Option<kerf_geom::Solid> {
+        let inch = Length::NM_PER_INCH;
+        let middle =
+            size.length.nm() / 2 + i64::from(place) * inch - i64::from(pins - 1) * inch / 2;
+        let half = PEG.nm() / 2;
+        let back = -size.thickness.nm() / 2 - PROUD.nm();
+        let front = size.thickness.nm() / 2 + PROUD.nm();
+        let point = |x: i64, y: i64, z: i64| {
+            kerf_core::Point3::new(Length::from_nm(x), Length::from_nm(y), Length::from_nm(z))
+        };
+        kerf_geom::Cuboid::new(
+            point(-half, back, middle - half),
+            point(half, front, middle + half),
+        )
+        .ok()
+        .map(kerf_geom::Solid::Cuboid)
+    }
+}
+
+impl JointKind for Pegged {
+    fn key(&self) -> &'static str {
+        "made-up-pegged"
+    }
+
+    fn rules(&self) -> u32 {
+        1
+    }
+
+    fn name(&self) -> &'static str {
+        PEGGED
+    }
+
+    fn about(&self) -> &'static str {
+        "A made-up joint for the tests, which brings pegs and a screw."
+    }
+
+    fn params(&self) -> &'static [Param] {
+        PARAMS
+    }
+
+    fn accepts(&self, site: &Site) -> Result<(), Says> {
+        Anything.accepts(site)
+    }
+
+    fn resolve(&self, site: &Site, joint: &Joint) -> Values {
+        Anything.resolve(site, joint)
+    }
+
+    fn check(&self, site: &Site, values: &Values) -> Vec<Finding> {
+        Anything.check(site, values)
+    }
+
+    fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
+        let pins = values.count("pins").unwrap_or(2).max(1);
+        let size = site.parts[0].size;
+        let mut cuts = [PartCut::default(), PartCut::default()];
+        let mut accessories = Vec::new();
+        for place in 0..pins {
+            let solid = Self::peg(size, place, pins).ok_or_else(|| says!["No room for a peg."])?;
+            cuts[0].removes.push(kerf_joints::Piece {
+                label: "peg hole",
+                solid: solid.clone(),
+            });
+            accessories.push(kerf_joints::Accessory {
+                label: "peg",
+                source: kerf_joints::Source::Made,
+                size: kerf_joints::Size::Flat {
+                    width: PEG,
+                    thickness: PEG,
+                    length: Length::from_nm(size.thickness.nm() + 2 * PROUD.nm()),
+                },
+                within: 0,
+                solid: Some(solid),
+                out: kerf_core::Direction::plus(kerf_core::Axis::Y),
+                travel: Length::from_nm(size.thickness.nm() + 2 * PROUD.nm()),
+                locks: false,
+            });
+        }
+        accessories.push(kerf_joints::Accessory {
+            label: "screw",
+            source: kerf_joints::Source::Bought,
+            size: kerf_joints::Size::Long {
+                length: Length::from_nm(Length::NM_PER_INCH * 5 / 4),
+            },
+            within: 1,
+            solid: None,
+            out: kerf_core::Direction::plus(kerf_core::Axis::Z),
+            travel: Length::from_nm(Length::NM_PER_INCH * 5 / 4),
+            locks: true,
+        });
+        Ok(JointResult {
+            cuts,
+            voids: Vec::new(),
+            accessories,
+            steps: vec![Step {
+                moves: 0,
+                along: kerf_core::Direction::plus(kerf_core::Axis::Z),
+                travel: Length::ZERO,
+            }],
+        })
+    }
+
+    fn cases(&self) -> Vec<Case> {
+        let as_pegged = |settings: Vec<kerf_core::Setting>| {
+            let mut contents = unjoined_case("butt").contents().clone();
+            let builtin = Registry::builtin();
+            let butt = builtin.kind("butt").expect("Kerf has the butt joint");
+            let found = &butt.cases()[0].document;
+            let mut joint = found.joints()[0].clone();
+            joint.kind = self.key().to_owned();
+            joint.rules = self.rules();
+            joint.settings = settings;
+            contents.joints = vec![joint];
+            Document::new(contents).expect("the butt's case with this joint is a project")
+        };
+        vec![
+            Case {
+                name: "defaults".to_owned(),
+                document: as_pegged(Vec::new()),
+            },
+            Case {
+                name: "four pegs".to_owned(),
+                document: as_pegged(vec![kerf_core::Setting::new("pins", Value::Count(4))]),
+            },
+        ]
+    }
+
+    fn refusals(&self) -> Vec<Refusal> {
+        Vec::new()
+    }
+
+    fn variants(&self) -> Vec<kerf_joints::Variant> {
+        vec![
+            kerf_joints::Variant {
+                name: FOUR_PEGS,
+                about: FOUR_PEGS_ABOUT,
+                settings: vec![kerf_core::Setting::new("pins", Value::Count(4))],
+                case: 1,
+            },
+            kerf_joints::Variant {
+                name: WIDE_GAP,
+                about: "The made-up pegged joint with its gap set past the most.",
+                settings: vec![kerf_core::Setting::new(
+                    "gap",
+                    Value::Length(Length::from_nm(2 * Length::NM_PER_INCH)),
+                )],
+                case: 0,
+            },
+        ]
+    }
+}
+
+/// A door frame standing up with a panel in it, nothing joined: part 1 is
+/// the panel, 2 and 3 the left and right stiles, 4 and 5 the bottom and
+/// top rails. Made-up sizes on the 1/64 in grid, as the kinds' own cases
+/// are (`kerf_joints::made_up`):
+///
+/// - The stiles are 2 1/2 x 3/4 in and 30 in tall, standing from x = 0
+///   and x = 12 1/2 in, y from 0 to 3/4 in.
+/// - The rails are of the same stock, 10 in long, lying on edge along X
+///   between the stiles, from z = 0 and from z = 27 1/2 in.
+/// - The panel is 10 in wide and 25 in tall, of 1/4 in stock 12 in wide,
+///   standing in the opening with its grain upright, from y = 1/4 in.
+///
+/// By hand, the places where two parts meet: the panel's two long edges on
+/// the stiles' inner edges, its two ends on the rails' inner edges, and
+/// each rail's two ends on the stiles' inner edges. Eight. The stiles do
+/// not touch each other and nor do the rails.
+#[must_use]
+pub fn framed_panel() -> Document {
+    use kerf_core::{Axis, Point3, Sizing};
+    use kerf_joints::made_up::{STANDING, document, inches_64, lying, part, part_at, plus, put_at};
+    let stile = kerf_joints::made_up::stock("stile", inches_64(160), inches_64(48));
+    let board = kerf_joints::made_up::stock("panel", inches_64(768), inches_64(16));
+    let at = |x, y, z| Point3::new(inches_64(x), inches_64(y), inches_64(z));
+    let mut panel = part(
+        1,
+        "Panel",
+        &board,
+        inches_64(1600),
+        STANDING,
+        Point3::default(),
+    );
+    panel.width = Sizing::Own(inches_64(640));
+    let on_edge = lying(plus(Axis::Z), plus(Axis::X)).expect("a facing");
+    let parts = vec![
+        put_at(panel, &board, at(160, 16, 160)),
+        part_at(
+            2,
+            "Left stile",
+            &stile,
+            inches_64(1920),
+            STANDING,
+            at(0, 0, 0),
+        ),
+        part_at(
+            3,
+            "Right stile",
+            &stile,
+            inches_64(1920),
+            STANDING,
+            at(800, 0, 0),
+        ),
+        part_at(
+            4,
+            "Bottom rail",
+            &stile,
+            inches_64(640),
+            on_edge,
+            at(160, 0, 0),
+        ),
+        part_at(
+            5,
+            "Top rail",
+            &stile,
+            inches_64(640),
+            on_edge,
+            at(160, 0, 1760),
+        ),
+    ];
+    document(vec![stile, board], parts, Vec::new()).expect("the frame is a project")
+}
+
+/// The panel of [`framed_panel`] with four members round it, each as long
+/// as the side of the panel it lies along, so that a groove along each
+/// runs out through both its ends: the stiles stand from z = 2 1/2 in, 25
+/// in tall. The corners are left open, so no member meets another (a
+/// stile's end and a rail's end touch along a line, which is not a
+/// meeting). By hand: four places, the panel's two edges and two ends.
+#[must_use]
+pub fn panel_in_four_members() -> Document {
+    let mut contents = framed_panel().contents().clone();
+    let tall = kerf_joints::made_up::inches_64(1600);
+    let up = kerf_joints::made_up::inches_64(160);
+    for part in &mut contents.parts {
+        if part.name.ends_with("stile") {
+            part.length = tall;
+            let z = part.placement.origin.z.checked_add(up).expect("in reach");
+            part.placement.origin = part.placement.origin.with(kerf_core::Axis::Z, z);
+        }
+    }
+    Document::new(contents).expect("the panel and its four members are a project")
+}
+
+/// The sample workbench's four legs and four aprons, with nothing else and
+/// no joint: by hand, each apron's two ends meet two legs, eight places.
+#[must_use]
+pub fn legs_and_aprons() -> Document {
+    let sample =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/workbench.kerf");
+    let bench = kerf_io::load(&sample).expect("the sample workbench opens");
+    let mut contents = bench.contents().clone();
+    contents.joints.clear();
+    contents
+        .parts
+        .retain(|part| ["Leg", "Long apron", "Short apron"].contains(&part.name.as_str()));
+    assert_eq!(contents.parts.len(), 8, "four legs and four aprons");
+    Document::new(contents).expect("the legs and aprons are a project")
+}
+
+/// A registry of the made-up kinds that fits anything, that brings pegs,
+/// and that fits nothing, in that order.
+#[must_use]
+pub fn pegged_registry() -> Registry {
+    Registry::of(vec![Box::new(Anything), Box::new(Pegged), Box::new(Never)])
+}
+
 /// The first case of the built-in kind `key`, with its joint taken away:
 /// two parts that meet as that joint wants, ready to be joined.
 #[must_use]

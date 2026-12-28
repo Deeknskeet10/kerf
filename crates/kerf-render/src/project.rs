@@ -26,6 +26,9 @@
 //!   new to the adapter.
 //! - A part whose shape could not be worked out is named in [`Shapes`] too,
 //!   and wears the trouble mark over whatever it is drawn with.
+//! - What a joint brings with it, a dowel or a peg, is handed in [`Shapes`]
+//!   as an [`AccessoryShape`] and drawn right after the part it sits in, as
+//!   that part is shown, in another wood than the part's.
 //!
 //! What the document does not hold is given beside it in a [`Showing`]:
 //! which parts are selected, which one the pointer is over, and which are
@@ -40,6 +43,7 @@ use std::sync::Arc;
 use kerf_core::{Document, PartId, PartSize, Units, Visibility};
 use kerf_geom::{Mesh, PartMeshError, part_mesh, rigid_mm};
 
+use crate::style::accessory_colour;
 use crate::{Ground, Item, Look, Mark, Scene};
 
 /// How parts are shown, beyond what the document itself says.
@@ -120,6 +124,32 @@ pub struct Shapes {
     /// This is here and not in [`Showing`] because it comes from the same
     /// working-out as the meshes do, and is out of date when they are.
     pub troubled: BTreeSet<PartId>,
+    /// The things joints bring with them that have a shape: dowels, pegs,
+    /// splines, loose tenons (`docs/adr/0020-what-a-joint-brings-with-it.md`).
+    /// Each is drawn with the part it sits in, in the order given; one with
+    /// no shape of its own, a screw, is not handed in.
+    pub accessories: Vec<AccessoryShape>,
+}
+
+/// A thing a joint brings with it, as it is handed in to be drawn.
+///
+/// It is drawn as an item of its own, right after the part it sits in:
+/// where that part stands, and as that part is shown. It is left out with
+/// the part, ghosted with it, drawn in the X-ray look with it, marked when
+/// the part is hovered or selected, and picked as the part, so that a click
+/// on a dowel's end is a click on the board it sits in. Its colour is
+/// [`crate::accessory_colour`] of the part's wood, so it reads as another
+/// piece of wood. It never wears the trouble mark: what it fills is worked
+/// out with its joint, and a joint that does not fit brings nothing.
+#[derive(Debug, Clone)]
+pub struct AccessoryShape {
+    /// The part it sits in. One the document does not hold, or that is not
+    /// drawn, takes it out of the picture with it.
+    pub part: PartId,
+    /// Its shape in the own frame of that part, in millimetres, each
+    /// triangle counter-clockwise seen from outside. As for
+    /// [`Shapes::meshes`], a renderer knows it by its `Arc`.
+    pub mesh: Arc<Mesh>,
 }
 
 /// A part whose shape could not be worked out.
@@ -194,7 +224,14 @@ impl SceneBuilder {
         ground: Option<Ground>,
     ) -> Result<Scene, NoShape> {
         let mut used = HashMap::new();
-        let mut items = Vec::with_capacity(document.parts().len());
+        let mut brought: HashMap<PartId, Vec<&Arc<Mesh>>> = HashMap::new();
+        for accessory in &shapes.accessories {
+            brought
+                .entry(accessory.part)
+                .or_default()
+                .push(&accessory.mesh);
+        }
+        let mut items = Vec::with_capacity(document.parts().len() + shapes.accessories.len());
         for part in document.parts() {
             let (Some(layer), Some(stock), Some(species)) = (
                 document.layer(part.layer),
@@ -230,15 +267,16 @@ impl SceneBuilder {
             } else {
                 Mark::None
             };
-            items.push(Item {
+            let wood = [
+                species.colour.red,
+                species.colour.green,
+                species.colour.blue,
+            ];
+            let item = Item {
                 id: part.id.get(),
                 mesh,
                 placement: rigid_mm(&part.placement),
-                colour: [
-                    species.colour.red,
-                    species.colour.green,
-                    species.colour.blue,
-                ],
+                colour: wood,
                 look: if ghost {
                     Look::Ghost
                 } else if showing.xray {
@@ -249,7 +287,21 @@ impl SceneBuilder {
                 mark,
                 troubled: shapes.troubled.contains(&part.id),
                 pickable: !ghost,
-            });
+            };
+            // Each is the part's item in all but its mesh and its colour.
+            let with_part: Vec<Item> = brought
+                .remove(&part.id)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|mesh| Item {
+                    mesh: Arc::clone(mesh),
+                    colour: accessory_colour(wood),
+                    troubled: false,
+                    ..item.clone()
+                })
+                .collect();
+            items.push(item);
+            items.extend(with_part);
         }
         // Boxes of sizes that no part was drawn as this time are let go.
         self.meshes = used;
@@ -585,7 +637,175 @@ mod tests {
                 .map(|(number, mesh)| (id(*number), Arc::clone(mesh)))
                 .collect(),
             troubled: BTreeSet::new(),
+            accessories: Vec::new(),
         }
+    }
+
+    /// A dowel 10 mm across as a box (the drawing does not care that it is
+    /// round), 40 mm long, standing in part 1's Front face at 300 mm up:
+    /// x from -5 to 5, y from 5 to 25 (so 10 mm of it stands proud of the
+    /// face at y = 15), z from 295 to 305.
+    fn dowel() -> Arc<Mesh> {
+        Arc::new(crate::test_shapes::box_mesh(
+            [-5.0, 5.0, 295.0],
+            [5.0, 25.0, 305.0],
+        ))
+    }
+
+    /// An accessory is an item right after the part it sits in, standing
+    /// where the part stands, shown as the part is shown, picked as the
+    /// part, and drawn in another wood than the part's.
+    ///
+    /// Part 1 is handed two (one the dowel, one a second mesh), part 2 one,
+    /// and part 99, which the document does not hold, one that is passed
+    /// over. Then part 2 is selected, part 1 hovered, and part 4's layer
+    /// ghosted with an accessory of its own; then X-ray; then part 2 is put
+    /// out of sight and the frame hidden.
+    #[test]
+    fn an_accessory_is_shown_with_the_part_it_sits_in() {
+        let dowel = dowel();
+        let spline = Arc::new(crate::test_shapes::box_mesh(
+            [-2.0, -15.0, 100.0],
+            [2.0, 15.0, 160.0],
+        ));
+        let mut shapes = Shapes::default();
+        for (part, mesh) in [(1, &dowel), (2, &dowel), (99, &dowel), (1, &spline)] {
+            shapes.accessories.push(AccessoryShape {
+                part: id(part),
+                mesh: Arc::clone(mesh),
+            });
+        }
+        let mut builder = SceneBuilder::new();
+        let mut document = document();
+        let scene = builder
+            .build_with_shapes(&document, &Showing::default(), &shapes, None)
+            .unwrap();
+        assert_eq!(ids(&scene), [1, 1, 1, 2, 2, 3, 4]);
+        assert!(Arc::ptr_eq(&scene.items[1].mesh, &dowel));
+        assert!(Arc::ptr_eq(&scene.items[2].mesh, &spline));
+        assert!(Arc::ptr_eq(&scene.items[4].mesh, &dowel));
+        // Part 2 stands 200 mm along X, and so does its dowel.
+        assert_eq!(scene.items[4].placement, scene.items[3].placement);
+        assert_eq!(scene.items[4].placement.translation, [200.0, 0.0, 0.0]);
+        // Pine (200, 170, 120), and its dowel (142, 114, 80), worked by hand
+        // in the test of `accessory_colour`.
+        assert_eq!(scene.items[3].colour, [200, 170, 120]);
+        assert_eq!(scene.items[4].colour, [142, 114, 80]);
+        assert!(scene.items.iter().all(|item| !item.troubled));
+
+        // A ray along -Y at x = 200, z = 300 meets part 2's dowel at y = 25,
+        // 175 mm from y = 200, before the board's face at y = 15: and it is
+        // part 2 that is picked.
+        let hit = scene
+            .pick(&crate::Ray {
+                origin_mm: [200.0, 200.0, 300.0],
+                direction: [0.0, -1.0, 0.0],
+            })
+            .unwrap();
+        assert_eq!(hit.id, 2);
+        assert!((hit.distance_mm - 175.0).abs() < 1e-9, "{hit:?}");
+
+        // Marked, ghosted and see-through with its part.
+        shapes.accessories.push(AccessoryShape {
+            part: id(4),
+            mesh: Arc::clone(&dowel),
+        });
+        shapes.troubled.insert(id(2));
+        set_visibility(&mut document, TOP, Visibility::Ghosted);
+        let showing = Showing {
+            selected: BTreeSet::from([id(2)]),
+            hovered: Some(id(1)),
+            ..Showing::default()
+        };
+        let scene = builder
+            .build_with_shapes(&document, &showing, &shapes, None)
+            .unwrap();
+        let shown: Vec<(u64, Look, Mark, bool, bool)> = scene
+            .items
+            .iter()
+            .map(|item| (item.id, item.look, item.mark, item.pickable, item.troubled))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (1, Look::Solid, Mark::Hovered, true, false),
+                (1, Look::Solid, Mark::Hovered, true, false),
+                (1, Look::Solid, Mark::Hovered, true, false),
+                (2, Look::Solid, Mark::Selected, true, true),
+                (2, Look::Solid, Mark::Selected, true, false),
+                (3, Look::Solid, Mark::None, true, false),
+                (4, Look::Ghost, Mark::None, false, false),
+                (4, Look::Ghost, Mark::None, false, false),
+            ]
+        );
+        // Walnut (90, 60, 45) has a paler dowel, (154, 126, 97).
+        assert_eq!(scene.items[7].colour, [154, 126, 97]);
+
+        let xray = Showing {
+            xray: true,
+            ..Showing::default()
+        };
+        let scene = builder
+            .build_with_shapes(&document, &xray, &shapes, None)
+            .unwrap();
+        let looks: Vec<Look> = scene.items.iter().map(|item| item.look).collect();
+        assert_eq!(
+            looks,
+            [
+                Look::XRay,
+                Look::XRay,
+                Look::XRay,
+                Look::XRay,
+                Look::XRay,
+                Look::XRay,
+                Look::Ghost,
+                Look::Ghost
+            ]
+        );
+
+        // Left out with its part.
+        let away = Showing {
+            out_of_sight: BTreeSet::from([id(2)]),
+            ..Showing::default()
+        };
+        let scene = builder
+            .build_with_shapes(&document, &away, &shapes, None)
+            .unwrap();
+        assert_eq!(ids(&scene), [1, 1, 1, 3, 4, 4]);
+        set_visibility(&mut document, FRAME, Visibility::Hidden);
+        let scene = builder
+            .build_with_shapes(&document, &Showing::default(), &shapes, None)
+            .unwrap();
+        assert_eq!(ids(&scene), [4, 4]);
+    }
+
+    /// An accessory moves with its part: the same shapes with part 1 moved
+    /// and turned put its dowel where the part went, and send nothing new.
+    #[test]
+    fn an_accessory_moves_with_its_part() {
+        let dowel = dowel();
+        let shapes = Shapes {
+            accessories: vec![AccessoryShape {
+                part: id(1),
+                mesh: Arc::clone(&dowel),
+            }],
+            ..Shapes::default()
+        };
+        let mut document = document();
+        document
+            .apply(Command::SetPlacement {
+                part: id(1),
+                placement: Placement::at(Point3::new(mm(5), mm(6), mm(7)))
+                    .quarter_turned(Axis::Z, 1, Point3::default())
+                    .unwrap(),
+            })
+            .unwrap();
+        let scene = SceneBuilder::new()
+            .build_with_shapes(&document, &Showing::default(), &shapes, None)
+            .unwrap();
+        assert_eq!(scene.items[1].placement.translation, [-6.0, 5.0, 7.0]);
+        assert_eq!(scene.items[1].placement, scene.items[0].placement);
+        assert!(Arc::ptr_eq(&scene.items[1].mesh, &dowel));
     }
 
     /// A troubled part is drawn with what it is handed and wears the mark,
