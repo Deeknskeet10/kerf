@@ -34,17 +34,16 @@
 //! 28 December 2026 at
 //! <https://lamello.com/fileadmin/Downloads/Broschueren/Lamello_System/PDF/Lamello_System_Broschuere_EN.pdf>).
 //! So the blade is a round of 50 mm and the slot and the biscuit 4 mm
-//! thick. "Use the depth-setting dial to ensure the slot is slightly
-//! deeper than half the biscuit's width." (Joe Hurst-Wajszczuk, "Mastering
-//! the Biscuit Joint", Woodcraft, 7 February 2008, read on 28 December 2026
-//! at <https://woodcraft.com/blog_entries/biscuit-joining-basics>). No
-//! maker of the three sizes publishes the depth of each setting; the one
-//! manual found that does, GMC's for its BJ110M ("Depth Setting 0 10 20
-//! Max / Depth of Cut 8mm 10.5mm 12mm 13.5mm", read on 28 December 2026 at
-//! <https://www.manualslib.com/manual/61227/Gmc-Bj110m.html?page=8>), is
-//! used for the depths: each is half a Lamello biscuit's width and 1/2 mm
-//! or 1 mm more, as Woodcraft says. Taking a minor maker's depths with
-//! Lamello's biscuits is Kerf's own reading.
+//! thick. The same page's drawing under "Installation" gives the slot's
+//! depth for each size, and its "Depth adjustment" the dial's settings "20
+//! 10 0": 12.3 mm for size 20, 10 mm for size 10 and 8 mm for size 0
+//! (brochure page 9, read for Kerf with `pdftotext` and as a picture of
+//! the page on 28 December 2026). Each is more than half its biscuit's
+//! width, as Woodcraft asks: "Use the depth-setting dial to ensure the
+//! slot is slightly deeper than half the biscuit's width." (Joe
+//! Hurst-Wajszczuk, "Mastering the Biscuit Joint", Woodcraft, 7 February
+//! 2008, read on 28 December 2026 at
+//! <https://woodcraft.com/blog_entries/biscuit-joining-basics>).
 //!
 //! # Which size, how many, where
 //!
@@ -56,9 +55,14 @@
 //!   and thicker)". The default is by the joint's thickness across the
 //!   slot, so, stepping down a size while the slot would be longer than
 //!   the joint. Wood thinner than 5/16 in is warned about in Trend's words.
-//!   A slot deeper than the part it is cut in is wrong; Lamello gives
-//!   "Minimum material thickness" for "surface cuts" of 13 mm, and a part
-//!   met on its face that is thinner is warned about.
+//!   A joint too short for the slot of the smallest, #0, is refused, and
+//!   the refusal names dowels and a pocket screw, which need less length.
+//!   A slot deeper than the part it is cut in is wrong. Lamello's table of
+//!   "Joining methods" (brochure page 9, as above) draws a T-joint, an end
+//!   or an edge on a face, for each size, and gives the least thickness of
+//!   the part slotted in its face as "≥ 13 mm" for size 20, "≥ 11 mm" for
+//!   size 10 and "≥ 9 mm" for size 0: a part met on its face that is
+//!   thinner than its size's figure is warned about.
 //! - **How many.** "space biscuits every 6-10 inches on center" and "the
 //!   centerline of the end biscuits is 2-3 inches from the end of the
 //!   workpiece" (DeWalt, DW682 manual, read on 28 December 2026 at
@@ -68,11 +72,18 @@
 //!   many as keep them no more than 8 in apart; a joint too short for two
 //!   whole slots that far in has one, in the middle. Biscuits more than
 //!   10 in apart are warned about. Those readings are Kerf's own.
-//! - **Across the thickness.** "we advise to use a single biscuit located
-//!   in the approximate center of the material thickness" (DeWalt, as
-//!   above): centred by default, and set from the part's back face
-//!   otherwise (its face at the low end of its thickness, which a mirror
-//!   carries to the copy's back face).
+//! - **Across the thickness.** "When working with material up to 1" thick,
+//!   we advise to use a single biscuit located in the approximate center of
+//!   the material thickness. If thicker stock is to be joined, you may
+//!   choose to use 2 biscuits across the thickness for greater strength (see
+//!   Figure 14)." (DeWalt, as above). Centred by default, and set from one
+//!   face otherwise: the part's own face at the low end of its thickness,
+//!   which a mirror carries to the same face of the copy. The joint is not
+//!   told which of its faces shows, so the panel calls it "one face". Kerf
+//!   draws one row; a joint over 1 in thick has a note that says DeWalt's
+//!   second row is possible and is not drawn.
+//! - **Across the grain** of a solid board met on its face, the rule of
+//!   `super::fastened` ([`fastened::across_grain`]).
 
 use kerf_core::{Joint, Length, Setting, Value};
 use kerf_geom::Slice;
@@ -106,13 +117,15 @@ const fn mm(millimetres: i64) -> Length {
 }
 
 /// One size of biscuit: its trade name, its length and width (Lamello),
-/// and the depth of its slot (GMC).
+/// the depth of its slot, and the least thickness of a part slotted in
+/// its face (all three Lamello).
 struct Kind {
     key: &'static str,
     name: &'static str,
     length: Length,
     width: Length,
     depth: Length,
+    surface: Length,
 }
 
 /// The three sizes, smallest first.
@@ -123,20 +136,23 @@ const SIZES: [Kind; 3] = [
         length: mm(47),
         width: mm(15),
         depth: mm(8),
+        surface: mm(9),
     },
     Kind {
         key: "10",
         name: "#10",
         length: mm(53),
         width: mm(19),
-        depth: Length::from_nm(10_500_000),
+        depth: mm(10),
+        surface: mm(11),
     },
     Kind {
         key: "20",
         name: "#20",
         length: mm(56),
         width: mm(23),
-        depth: mm(12),
+        depth: Length::from_nm(12_300_000),
+        surface: mm(13),
     },
 ];
 
@@ -159,8 +175,8 @@ const EIGHT_INCHES: Length = inches_64(512);
 /// 10 in, the most DeWalt spaces them.
 const TEN_INCHES: Length = inches_64(640);
 
-/// 13 mm, the least wood Lamello cuts a slot in the face of.
-const SURFACE: Length = mm(13);
+/// 1 in, the thickest material DeWalt joins with one biscuit.
+const ONE_INCH: Length = inches_64(64);
 
 const SIZE_CHOICES: &[Choice] = &[
     Choice {
@@ -206,10 +222,12 @@ const PARAMS: &[Param] = &[
     },
     Param {
         key: SET_IN,
-        label: "Slot centre from the back face",
-        help: "How far the middle of the slots stands from the back face of the part that \
-               meets, the face you set the joiner's fence from if you reference that face. \
-               Centred on the thickness by default.",
+        label: "Slot centre from one face",
+        help: "How far the middle of the slots stands from one broad face of the part that \
+               meets, the face you set the joiner's fence from if you reference a face. \
+               Centred on the thickness by default. The face is the part's own, not the \
+               furniture's front or back: look at the view, and measure from the other face \
+               instead if the slots come out on the wrong side.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -278,8 +296,8 @@ impl JointKind for Biscuit {
 
     fn about(&self) -> &'static str {
         "A slot cut in each part by a biscuit joiner and a bought biscuit glued into each pair: \
-         an end or an edge to a face, or two edges side by side. Quick to line up; it holds \
-         less than a dowel or a tenon. Laid out for a joiner with the standard 4\" blade."
+         an end or an edge to a face, or two edges side by side. Quick to line up. Laid out \
+         for a joiner with the standard 4\" blade."
     }
 
     fn params(&self) -> &'static [Param] {
@@ -404,7 +422,7 @@ impl JointKind for Biscuit {
                 says![
                     "A slot 4 mm thick centred ",
                     set.set_in,
-                    " from the back face does not fit in the ",
+                    " from one face does not fit in the ",
                     thick,
                     " thickness of the joint."
                 ],
@@ -412,6 +430,18 @@ impl JointKind for Biscuit {
             );
         }
         let slot = slot_length(set.kind);
+        if slot > faces.length() && set.kind.key == SIZES[0].key {
+            return wrong(
+                says![
+                    "The joint is ",
+                    faces.length(),
+                    " long, shorter than the ",
+                    slot,
+                    " slot of the smallest biscuit, #0: join it with dowels or a pocket screw."
+                ],
+                SIZE,
+            );
+        }
         if slot > faces.length() {
             return wrong(
                 says![
@@ -506,15 +536,18 @@ impl JointKind for Biscuit {
                 about: SIZE,
             });
         }
-        if faces.beyond < SURFACE && !site.parts[1].face.is_end() {
+        if faces.beyond < set.kind.surface && !site.parts[1].face.is_end() {
             findings.push(Finding {
                 level: Level::Warning,
                 says: says![
                     other,
                     " is ",
                     faces.beyond,
-                    " thick where the slots are cut in its face, less than the 13 mm Lamello \
-                     gives as the least for a slot in a face."
+                    format!(
+                        " thick where the slots are cut in its face, less than the {} mm Lamello \
+                         gives as the least for a {name} slot in a face.",
+                        set.kind.surface.nm() / Length::NM_PER_MM
+                    )
                 ],
                 about: SIZE,
             });
@@ -531,6 +564,20 @@ impl JointKind for Biscuit {
                      add more."
                 ],
                 about: COUNT,
+            });
+        }
+        findings.extend(fastened::across_grain(site, &faces));
+        if thick > ONE_INCH {
+            findings.push(Finding {
+                level: Level::Note,
+                says: says![
+                    "The joint is ",
+                    thick,
+                    " thick. DeWalt's manual advises one biscuit in the middle of material up \
+                     to 1\" thick, and says thicker stock may take 2 biscuits across the \
+                     thickness for greater strength. Kerf draws one row."
+                ],
+                about: SIZE,
             });
         }
         findings
@@ -666,6 +713,8 @@ fn cases(kind: &Biscuit) -> Vec<Case> {
     let post = stock("post", inches_64(224), inches_64(224));
     let odd = stock("odd", inches_64(255), inches_64(47));
     let frame = stock("frame", inches_64(160), inches_64(48));
+    let divider = stock("divider", inches_64(448), inches_64(40));
+    let wide = stock("wide", inches_64(640), inches_64(48));
     let set = |key: &str, value: Value| vec![Setting::new(key, value)];
     vec![
         case(
@@ -701,12 +750,29 @@ fn cases(kind: &Biscuit) -> Vec<Case> {
             scenes::rail_into_post(kind, [&frame, &board], [640, 1280], 1024, false, Vec::new()),
         ),
         case(
-            "the slots near the back face",
+            "the slots near one face",
             scenes::edge_to_edge(kind, &board, 832, set(SET_IN, Value::Length(inches_64(8)))),
         ),
         case(
             "#0 biscuits in thick boards",
             scenes::edge_to_edge(kind, &board, 832, set(SIZE, Value::Choice("0".to_owned()))),
+        ),
+        case(
+            "#10 biscuits into the face of 1/2 in stock",
+            scenes::edge_on_face(kind, [&divider, &half], 768, Vec::new()),
+        ),
+        case(
+            "#20 biscuits into the face of 1/2 in stock",
+            scenes::edge_on_face(
+                kind,
+                [&shelf, &half],
+                768,
+                set(SIZE, Value::Choice("20".to_owned())),
+            ),
+        ),
+        case(
+            "a batten across a top",
+            scenes::batten_across(kind, [&frame, &wide], 1536, Vec::new()),
         ),
     ]
 }
@@ -715,9 +781,18 @@ fn cases(kind: &Biscuit) -> Vec<Case> {
 fn refusals(kind: &Biscuit) -> Vec<Refusal> {
     let board = stock("board", inches_64(256), inches_64(48));
     let narrow = stock("narrow", inches_64(96), inches_64(48));
+    let short = stock("short", inches_64(128), inches_64(32));
     let post = stock("post", inches_64(224), inches_64(224));
     let set = |key: &str, value: Value| vec![Setting::new(key, value)];
     vec![
+        refusal(
+            "a rail too short for a #0",
+            scenes::rail_into_post(kind, [&short, &post], [640, 1280], 1024, false, Vec::new()),
+            // The #0 slot, 54.258638 mm, is 2.13617 in: 136.7 sixty-fourths,
+            // to the nearest 2 9/64 in.
+            "The joint is 2\" long, shorter than the ~2 9/64\" slot of the smallest biscuit, \
+             #0: join it with dowels or a pocket screw.",
+        ),
         refusal(
             "two rails end to end",
             scenes::end_to_end(kind, &board),
@@ -734,13 +809,15 @@ fn refusals(kind: &Biscuit) -> Vec<Refusal> {
                 false,
                 set(SIZE, Value::Choice("20".to_owned())),
             ),
-            "The slot for a #20 biscuit is ~2 9/16\" long, longer than the 1 1/2\" of the \
+            // 65.68744 mm is 2.58612 in: 165.5 sixty-fourths, to the
+            // nearest 2 19/32 in.
+            "The slot for a #20 biscuit is ~2 19/32\" long, longer than the 1 1/2\" of the \
              joint: choose a smaller biscuit.",
         ),
         refusal(
             "a slot past the face",
             scenes::edge_to_edge(kind, &board, 832, set(SET_IN, Value::Length(inches_64(2)))),
-            "A slot 4 mm thick centred 1/32\" from the back face does not fit in the 3/4\" \
+            "A slot 4 mm thick centred 1/32\" from one face does not fit in the 3/4\" \
              thickness of the joint.",
         ),
         refusal(
@@ -749,4 +826,26 @@ fn refusals(kind: &Biscuit) -> Vec<Refusal> {
             "A biscuit joint needs at least one biscuit.",
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The slots' lengths on the face, by hand, from Lamello's depths and
+    /// the 50 mm round: the blade's centre stands 50 - depth past the
+    /// face, and the slot is the chord 2 x sqrt(50^2 - (50 - depth)^2).
+    ///
+    /// - #20, 12.3 mm deep: 2 x sqrt(2,500 - 37.7^2) = 2 x sqrt(1,078.71)
+    ///   = 2 x 32.8437209 mm; to the nanometre below, isqrt(1,078,710 x
+    ///   10^12) = 32,843,720 (32,843,720.86 by hand), so 65,687,440 nm.
+    /// - #10, 10 mm deep: 2 x sqrt(2,500 - 40^2) = 2 x 30 = 60 mm exactly.
+    /// - #0, 8 mm deep: 2 x sqrt(2,500 - 42^2) = 2 x sqrt(736) = 2 x
+    ///   27.1293199 mm; isqrt(736 x 10^12) = 27,129,319, so 54,258,638 nm.
+    #[test]
+    fn the_slots_are_as_long_as_lamellos_depths_make_them() {
+        assert_eq!(slot_length(&SIZES[2]).nm(), 65_687_440);
+        assert_eq!(slot_length(&SIZES[1]).nm(), 60_000_000);
+        assert_eq!(slot_length(&SIZES[0]).nm(), 54_258_638);
+    }
 }
