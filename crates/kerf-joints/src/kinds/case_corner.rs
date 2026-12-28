@@ -24,8 +24,10 @@
 //! - The boards meet across their thicknesses, as in a box. Two boards
 //!   meeting across their widths, a frame laid flat, are refused: the
 //!   fingers would run through the boards' widths.
-//! - The boards are as wide as each other along the joint, their edges
-//!   level: the pieces of each run across the whole of the other.
+//! - The boards overlap along the joint. The joint runs where they do, and
+//!   the rest of the wider board is left whole: a drawer's back is
+//!   narrower than its sides, to stand above the bottom, and a lipped front
+//!   is taller than them. Boards that do not overlap at all are refused.
 //! - The other board reaches past the inside corner, so that the square
 //!   is all within it and something of the board is left beyond it: one
 //!   only as long as the first board is thick would be cut into loose
@@ -54,7 +56,8 @@ pub(crate) struct Corner {
     pub shoulder: Length,
     /// The other part's outer face, along `n`.
     pub far: Length,
-    /// Where the joint starts and ends along `t`: both boards' edges.
+    /// Where the joint starts and ends along `t`: where the two boards'
+    /// widths overlap.
     pub from: Length,
     pub to: Length,
 }
@@ -207,21 +210,19 @@ pub(crate) fn corner(site: &Site, (word, pieces): (&str, &str)) -> Result<Corner
         ]);
     }
     let t = Axis::X;
-    for outward in [Direction::plus(t), Direction::minus(t)] {
-        let off = beyond(face(mine, outward), face(theirs, outward), outward);
-        if off != Length::ZERO {
-            return Err(says![
-                "The edges of ",
-                one,
-                " and ",
-                other,
-                " are not level along the corner: they are ",
-                Length::from_nm(off.nm().abs()),
-                " out on one side. A ",
-                word.to_owned(),
-                " needs the two boards as wide as each other there, edge level with edge."
-            ]);
-        }
+    // The joint runs where the two widths overlap; the rest of the wider
+    // board is left whole.
+    let from = mine.min.along(t).max(theirs.min.along(t));
+    let to = mine.max.along(t).min(theirs.max.along(t));
+    if to <= from {
+        return Err(says![
+            one,
+            " and ",
+            other,
+            " do not overlap along the corner: one stands past the other's edge. A ",
+            word.to_owned(),
+            " needs the two boards side by side along it, for at least some of their widths."
+        ]);
     }
     let inside = towards.reversed();
     let short = beyond(face(mine, inside), face(theirs, inside), inside);
@@ -255,8 +256,8 @@ pub(crate) fn corner(site: &Site, (word, pieces): (&str, &str)) -> Result<Corner
         outer: face(mine, towards),
         shoulder: face(mine, n),
         far: face(theirs, n),
-        from: mine.min.along(t),
-        to: mine.max.along(t),
+        from,
+        to,
     })
 }
 
@@ -334,6 +335,91 @@ pub(crate) fn boxed(
         vec![front.clone(), side.clone()]
     };
     made_up::joined(kind, stock, parts, settings)
+}
+
+/// One board of a made-up box corner: its name, its stock, its length and
+/// the height of its lower edge, in 1/64 in.
+pub(crate) struct Board<'a> {
+    pub name: &'a str,
+    pub stock: &'a kerf_core::Stock,
+    pub length: i64,
+    pub lift: i64,
+}
+
+impl<'a> Board<'a> {
+    /// A board standing on the ground.
+    pub(crate) const fn new(name: &'a str, stock: &'a kerf_core::Stock, length: i64) -> Self {
+        Self {
+            name,
+            stock,
+            length,
+            lift: 0,
+        }
+    }
+
+    /// The board with its lower edge `lift` above the ground.
+    pub(crate) const fn lifted(self, lift: i64) -> Self {
+        Self { lift, ..self }
+    }
+}
+
+/// A box corner for a kind's cases, turned so that the view's camera,
+/// which stands at the world's +X and +Y and above, sees it from outside:
+/// the board that meets, part 1, on its edge along X from the origin, its
+/// thickness along Y with its outer face at the far end of the other; the
+/// board it meets, part 2, on its edge along Y from the origin, its
+/// thickness along X from the first's end. Both stand as tall as their
+/// stock is wide, from their lifts. The camera sees the first's outer face
+/// and the second's end, side by side, and the second's outer face.
+pub(crate) fn turned(
+    kind: &dyn crate::JointKind,
+    [meets, met]: [Board; 2],
+    settings: Vec<kerf_core::Setting>,
+) -> Result<kerf_core::Document, String> {
+    use crate::made_up::{self, inches_64, lying, part_at, plus};
+    let along_x = lying(plus(Axis::Z), plus(Axis::X)).ok_or("no facing")?;
+    let along_y = lying(plus(Axis::Z), plus(Axis::Y)).ok_or("no facing")?;
+    let parts = vec![
+        part_at(
+            1,
+            meets.name,
+            meets.stock,
+            inches_64(meets.length),
+            along_x,
+            Point3::new(
+                Length::ZERO,
+                Length::from_nm(inches_64(met.length).nm() - meets.stock.thickness.starting().nm()),
+                inches_64(meets.lift),
+            ),
+        ),
+        part_at(
+            2,
+            met.name,
+            met.stock,
+            inches_64(met.length),
+            along_y,
+            Point3::new(inches_64(meets.length), Length::ZERO, inches_64(met.lift)),
+        ),
+    ];
+    let stock = if meets.stock.id == met.stock.id {
+        vec![meets.stock.clone()]
+    } else {
+        vec![meets.stock.clone(), met.stock.clone()]
+    };
+    made_up::joined(kind, stock, parts, settings)
+}
+
+/// `document` with its one made-up wood of `kind`: a softwood or a panel
+/// in place of the hardwood it is made of.
+pub(crate) fn of_wood(
+    document: Result<kerf_core::Document, String>,
+    kind: kerf_core::SpeciesKind,
+) -> Result<kerf_core::Document, String> {
+    let mut contents = document?.contents().clone();
+    for species in &mut contents.species {
+        species.kind = kind;
+    }
+    kerf_core::Document::new(contents).map_err(|error| error.to_string())
 }
 
 /// A frame laid flat for a kind's refusals: a stile 24 in long along the

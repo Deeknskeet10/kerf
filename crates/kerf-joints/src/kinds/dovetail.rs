@@ -6,20 +6,36 @@
 //! one cut into tails that flare towards its end, the end of the other
 //! into pins and sockets that take them.
 //!
-//! The corner is laid out as `super::case_corner` says. The board that
-//! meets is the tail board: it grows past its end by the other's
-//! thickness, or by that less the lap for a half-blind dovetail, and
-//! keeps its tails there. Each tail is a trapezoid on the tail board's
-//! face, as wide as the layout says at its end and narrower by the slope
-//! on each side at its shoulder, and goes right through the tail board's
-//! thickness: a prism along the tail board's thickness, from its inner
-//! face to its outer. The other board, the pin board, loses a socket for
-//! each tail, from its end, through the tail board's thickness of it.
+//! The corner is laid out as `super::case_corner` says, across the stretch
+//! where the two boards' widths overlap. Which board carries the tails is
+//! a setting: the board whose end meets the other, by default, or the
+//! board that runs past it. "Lay out and mark the tails onto the drawer
+//! sides" (Gary Rogowski, "Making Hand-Cut Half-Blind Dovetails",
+//! Woodcraft, 15 August 2016, read on 28 December 2026 at
+//! <https://www.woodcraft.com/blogs/cabinetry-furniture-making/making-hand-cut-half-blind-dovetails>):
+//! a drawer's sides carry the tails, so that the front cannot be pulled
+//! off them. A drawer drawn with its front between its sides puts the
+//! tails on the board that runs past.
 //!
-//! A tail cannot be drawn out along the tail board: it is wider at its end
+//! - Tails on the board that meets: it grows past its end by the other's
+//!   thickness, or by that less the lap for a half-blind dovetail, and
+//!   keeps its tails there. Each tail is a trapezoid on its face, as wide
+//!   as the layout says at its end and narrower by the slope on each side
+//!   at its shoulder, and goes right through its thickness. The board that
+//!   runs past loses a socket for each tail.
+//! - Tails on the board that runs past: its end, over the corner square,
+//!   is cut to tails, which flare towards its end and go through its
+//!   thickness; the board that meets grows past its end by the other's
+//!   thickness and keeps the pins between them. The solids are the same as
+//!   the first choice's with the two boards' lengths the other way round.
+//!   A half-blind dovetail this way would have to stop the tail board
+//!   short of where it is drawn, its cut list length a lap too long, and
+//!   is refused: the board with the pins must run past for the lap.
+//!
+//! A tail cannot be drawn out along its own board: it is wider at its end
 //! than at its shoulder. The joint comes apart the one way the tails are
-//! straight, along the pin board's length, out of its end, as far as the
-//! tail board is thick. Kumiki's dovetail corner
+//! straight, along the pin board's length, as far as the tail board is
+//! thick. Kumiki's dovetail corner
 //! (`kumiki/joints/workshop/corner/profiled_corner_joints.py`, MPL-2.0,
 //! read at commit `48d8048`) frees its tails the same way, "out through
 //! timber2's end face"; it is one function for the through and the
@@ -35,37 +51,51 @@
 //! (Glen D. Huey, "Dovetail Layout: What Ratio or Degree?", Popular
 //! Woodworking, 20 July 2013, read on 28 December 2026 at
 //! <https://popularwoodworking.com/editors-blog/dovetail-layout-what-ratio-or-degree>).
-//! The usual pair: "These days, we often hear that 9° is recommended for
-//! softwoods, while 7° should be used for hardwoods", and "1:8 roughly
-//! translates to 7° and 1:6 translates roughly as 9°" (Chris Hedges,
-//! "Expert Answers: Proper Angles for Dovetails", Woodcraft, 9 October
-//! 2018, read on 28 December 2026 at
-//! <https://www.woodcraft.com/blog_entries/expert-answers-proper-angles-for-dovetails>;
-//! the page as read had lost its degree signs). So 1 in 8 is worked out
-//! where the tail board's stock is listed as hardwood, and 1 in 6
-//! otherwise. "Set a sliding bevel for the angle, between 1:5 and 1:8 is
-//! common" (Gary Rogowski, "Making Hand-Cut Half-Blind Dovetails",
-//! Woodcraft, 15 August 2016, read on 28 December 2026 at
-//! <https://www.woodcraft.com/blogs/cabinetry-furniture-making/making-hand-cut-half-blind-dovetails>):
-//! a slope outside that is warned about. One slope steeper than one in
-//! one is wrong.
+//!
+//! The usual pair is a convention, not strength. Chris Hedges ("Expert
+//! Answers: Proper Angles for Dovetails", Woodcraft, 9 October 2018, read
+//! on 28 December 2026 at
+//! <https://www.woodcraft.com/blog_entries/expert-answers-proper-angles-for-dovetails>)
+//! writes that "9° is recommended for softwoods, while 7° should be used
+//! for hardwoods", "1:8 roughly translates to 7° and 1:6 translates
+//! roughly as 9°", and that "The fact that router bits and dovetail gauges
+//! are made in these angles reinforces the notion"; but that antique work
+//! runs "from 7° to 14° (1:4 ratio)" (the page prints 140 for 14°), and
+//! that "FPL testing on dovetail joints made at different angles between
+//! 7.5° and 17.5° showed no difference in joint strength." So Kerf keeps
+//! the convention as its default, 1 in 8 where the tail board's wood is a
+//! hardwood and 1 in 6 where it is a softwood, chosen by the species the
+//! part is made of (`crate::Seen::wood`), not by how its stock is sold. A
+//! panel gets 1 in 6, as a softwood does: the convention gives the steeper
+//! slope to the softer wood, and no source gives one for plywood or MDF.
+//!
+//! Hand-cut dovetails run "between 1:5 and 1:8" (Rogowski, as above), and
+//! a dovetail jig cuts them with a 14° bit, about 1 in 4: Rockler's
+//! Complete Dovetail Jig comes with "(1) 1/2'' x 14° x 8mm Shank,
+//! Carbide-Tipped Router Bit" (Rockler, read on 28 December 2026 at
+//! <https://www.rockler.com/rockler-s-complete-dovetail-jig>). A slope
+//! from 1 in 4 to 1 in 8 passes without a word; outside that, a note says
+//! it is unusual and what is usual, and claims nothing about strength. A
+//! slope as steep as one in one or steeper is refused: a tail's sides
+//! would lean further than its length.
 //!
 //! How much the slope takes off each side of a tail over its length is
 //! worked out once for the joint, as the tail's length times the rise over
-//! the run, to the nearest whole nanometre. Every tail's corners, and
-//! every socket's, are its end's corners and those moved in by that much:
-//! whole nanometres, the same however the pair is turned or mirrored, and
-//! the socket's sides on the very lines of the tail's.
+//! the run, to the nearest whole nanometre, a half going up. Every tail's
+//! corners, and every socket's, are its end's corners and those moved in
+//! by that much: whole nanometres, the same however the pair is turned or
+//! mirrored, and the socket's sides on the very lines of the tail's.
 //!
 //! # The layout
 //!
-//! At the tails' ends, across the joint: a half pin, a tail, a pin, a
-//! tail, and so on, a tail, a half pin. The widths set are those at the
-//! narrow ends of the pins, which are at the tails' ends; the tails share
-//! what is left evenly, to the nanometre and the same read from either
-//! edge (`super::case_corner::even_shares`), and where an odd nanometre is
-//! left over an even number of tails, it goes to the middle pin. So the
-//! layout has no hand, and the mirrored copy keeps every setting
+//! The layout is for cutting by hand: a jig sets its own spacing. At the
+//! tails' ends, across the joint: a half pin, a tail, a pin, a tail, and
+//! so on, a tail, a half pin. The widths set are those at the narrow ends
+//! of the pins, which are at the tails' ends; the tails share what is left
+//! evenly, to the nanometre and the same read from either edge
+//! (`super::case_corner::even_shares`), and where an odd nanometre is left
+//! over an even number of tails, it goes to the middle pin. So the layout
+//! has no hand, and the mirrored copy keeps every setting
 //! (`docs/adr/0017-a-mirrored-copy.md`).
 //!
 //! - The half pins: "As a rule of thumb, leave at least 1⁄4" of width at
@@ -75,20 +105,25 @@
 //!   <https://www.woodcraft.com/blogs/magazine/dovetail-anatomy-101>).
 //!   Worked out as half the tail board's thickness to the nearest 1/16 in,
 //!   and never under 1/4 in; set under 1/4 in, it is warned about. The
-//!   half is Kerf's own choice: 3/8 in in 3/4 in stock, which Fine
-//!   Woodworking's "Laying Out Dovetails" puts in its range of "1⁄4 in. to
-//!   3⁄8 in. at their narrow end" (as quoted in a search on 28 December
-//!   2026; the page itself refused to be read).
-//! - The pins: "Interior pins range from 1⁄8 in. to 1⁄4 in. wide" (the
-//!   same article, as quoted). Worked out as a third of the tail board's
-//!   thickness to the nearest 1/16 in, never under 1/8 in: 1/4 in in
-//!   3/4 in stock. The third is Kerf's own choice.
+//!   half is Kerf's own choice.
+//! - The pins: worked out as a third of the tail board's thickness to the
+//!   nearest 1/16 in, never under 1/8 in: 1/4 in in 3/4 in stock. The third
+//!   is Kerf's own choice. Fine Woodworking's "Laying Out Dovetails" gives
+//!   a range for pins, but its page refused to be read, so it is not
+//!   quoted.
 //! - The tails: "The size of the tails is generally two to three times the
-//!   size of the pins" (Rogowski, as above). Worked out so that a tail at
-//!   its end is about as wide as the tail board is thick, three times a
-//!   pin of a third of it: the count nearest to the width less the half
-//!   pins, plus one pin, over the thickness plus a pin, a half going down,
-//!   and at least one.
+//!   size of the pins" (Rogowski, as above), and Ken Burton spaces a drawer
+//!   of 7/16 in sides evenly: "Dividing the width into four spaces gave me
+//!   five pins. Two half pins at the outside and three full pins in
+//!   between", across 8 in ("Dovetailed Drawers", Woodcraft, 13 October
+//!   2023, read on 28 December 2026 at
+//!   <https://www.woodcraft.com/blogs/cabinetry-furniture-making/dovetailed-drawers>),
+//!   tails 2 in apart. The count worked out is the nearest, a half going
+//!   down and at least one, to the width less the half pins, plus one pin,
+//!   over a pitch of 2 in, or of the tail board's thickness and a pin where
+//!   that is more. Taking Burton's one drawer as the pitch for every board
+//!   is Kerf's own reading. A 3/4 in board 6 in wide gets three tails, each
+//!   with its pins at their wide ends about three times as wide as a pin.
 //!
 //! # Half-blind
 //!
@@ -101,22 +136,23 @@
 //! thickness past three quarters of it, rounded down to 1/16 in: 3/16 in
 //! in a 3/4 in front.
 //!
-//! # Not warned about
+//! # Not done
 //!
-//! A sheet: woodworkers say on forums that dovetails in plywood and MDF
-//! are weak, but no published source could be read to quote, so Kerf says
-//! nothing yet.
+//! A half tail at one edge, as some drawers have at the bottom. A warning
+//! for dovetails in MDF or for solid wood dovetailed to plywood: forums say
+//! they are weak, but no published source could be read to quote.
 
-use kerf_core::{Axis, Category, Joint, Length, Setting, Value};
-use kerf_geom::{Cuboid, Prism, Solid, SolidError};
+use kerf_core::{Axis, Direction, Joint, Length, PartId, Point3, Setting, SpeciesKind, Value};
+use kerf_geom::{Extent, Prism, Solid, SolidError};
 
+use crate::boxes::{reach_out, solid};
 use crate::made_up::{inches_64, stock};
 use crate::{
-    Case, Finding, Growth, JointKind, JointResult, Level, Limits, Param, ParamKind, PartCut, Piece,
-    REACH, Refusal, Resolved, Says, Site, Step, Values, Variant, says,
+    Case, Choice, Finding, Growth, JointKind, JointResult, Level, Limits, Param, ParamKind,
+    PartCut, Piece, REACH, Refusal, Resolved, Says, Site, Step, Values, Variant, says,
 };
 
-use super::case_corner::{Corner, boxed, corner, even_shares, flat};
+use super::case_corner::{Board, Corner, corner, even_shares, flat, of_wood, turned};
 use super::{
     SIXTEENTH, case, down_to_sixteenth, nearest_sixteenth, refusal, set_length, set_toggle,
 };
@@ -137,13 +173,39 @@ const PIN: &str = "pin-width";
 const HALF_PIN: &str = "half-pin-width";
 const HALF_BLIND: &str = "half-blind";
 const LAP: &str = "lap";
+const TAILS_ON: &str = "tails-on";
+const MEETS: &str = "meets";
+const MET: &str = "met";
+
+const TAILS_ON_CHOICES: &[Choice] = &[
+    Choice {
+        key: MEETS,
+        label: "On the board whose end meets",
+    },
+    Choice {
+        key: MET,
+        label: "On the board that runs past",
+    },
+];
 
 const PARAMS: &[Param] = &[
     Param {
+        key: TAILS_ON,
+        label: "Tails on",
+        help: "Which board is cut to tails: the board whose end meets the other, or the board \
+               that runs past it. The other is cut to pins. A drawer's sides carry the tails, \
+               so that the front cannot be pulled off them.",
+        group: "",
+        kind: ParamKind::Choice(TAILS_ON_CHOICES),
+        only_where_it_applies: false,
+    },
+    Param {
         key: SLOPE,
         label: "Slope",
-        help: "How steeply the tails flare: across the board for so far along it. 1 in 6 is \
-               usual in softwood, 1 in 8 in hardwood.",
+        help: "How steeply the tails flare: across the board for so far along it. By \
+               convention 1 in 6 in softwood and 1 in 8 in hardwood, which are the angles \
+               gauges and bits are made in; tests have found no difference in strength between \
+               them. 1 in 5 to 1 in 8 by hand, about 1 in 4 from a jig's 14 degree bit.",
         group: "",
         kind: ParamKind::Slope,
         only_where_it_applies: false,
@@ -160,8 +222,7 @@ const PARAMS: &[Param] = &[
     Param {
         key: PIN,
         label: "Pin width",
-        help: "How wide each pin between two tails is at its narrow end. 1/8 in to 1/4 in is \
-               usual.",
+        help: "How wide each pin between two tails is at its narrow end.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -201,8 +262,13 @@ const QUARTER: Length = Length::from_nm(4 * SIXTEENTH.nm());
 /// 1/8 in, the least a pin is worked out at.
 const EIGHTH: Length = Length::from_nm(2 * SIXTEENTH.nm());
 
+/// 2 in, the pitch of the tails worked out (Burton's drawer).
+const PITCH: Length = Length::from_nm(32 * SIXTEENTH.nm());
+
 /// The joint as its values lay it out.
 struct Layout {
+    /// Which part carries the tails: 0 the one that meets.
+    tails_on: usize,
     /// How long the tails are, from the shoulder.
     long: i64,
     /// How much the slope takes off each side of a tail over that.
@@ -217,18 +283,56 @@ const fn nearest_up(numerator: i128, denominator: i128) -> i128 {
     (2 * numerator + denominator) / (2 * denominator)
 }
 
+/// Which part carries the tails, by the setting.
+fn tails_on(values: &Values) -> usize {
+    usize::from(values.choice(TAILS_ON) == Some(MET))
+}
+
+/// The thicknesses of the tail board and the pin board.
+const fn boards(corner: &Corner, tails_on: usize) -> (Length, Length) {
+    if tails_on == 0 {
+        (corner.thickness(), corner.depth())
+    } else {
+        (corner.depth(), corner.thickness())
+    }
+}
+
 /// What the values come to, or why they cannot be cut: the words of the
 /// finding and the parameter it is about.
-fn layout(corner: &Corner, values: &Values) -> Result<Layout, (Says, &'static str)> {
+fn layout(
+    corner: &Corner,
+    values: &Values,
+    parts: [PartId; 2],
+) -> Result<Layout, (Says, &'static str)> {
     let (rise, run) = values.slope(SLOPE).unwrap_or((1, 6));
     let count = values.count(TAILS).unwrap_or(0);
     let pin = values.length(PIN).unwrap_or(Length::ZERO);
     let half = values.length(HALF_PIN).unwrap_or(Length::ZERO);
+    let on = tails_on(values);
+    let half_blind = values.toggle(HALF_BLIND) == Some(true);
+    if half_blind && on == 1 {
+        let [one, other] = parts;
+        return Err((
+            says![
+                "For a half-blind dovetail the board with the pins runs past the end of the \
+                 board with the tails, to cover it with the lap. Here ",
+                other,
+                ", with the tails, runs past ",
+                one,
+                ": draw ",
+                one,
+                " running past the end of ",
+                other,
+                ", and keep the tails on the board whose end meets."
+            ],
+            TAILS_ON,
+        ));
+    }
     if rise >= run {
         return Err((
             says![format!(
-                "A slope of {rise} in {run} is steeper than one in one: the tails would be all \
-                 flare."
+                "A slope of {rise} in {run} is as steep as one in one or steeper: the tails \
+                 would be all flare."
             )],
             SLOPE,
         ));
@@ -248,30 +352,30 @@ fn layout(corner: &Corner, values: &Values) -> Result<Layout, (Says, &'static st
             PIN,
         ));
     }
-    let depth = corner.depth();
-    let long = if values.toggle(HALF_BLIND) == Some(true) {
+    let (_, pins) = boards(corner, on);
+    let long = if half_blind {
         let lap = values.length(LAP).unwrap_or(Length::ZERO);
-        if !lap.is_positive() || lap >= depth {
+        if !lap.is_positive() || lap >= pins {
             return Err((
                 says![
                     "The lap must be more than nothing and less than the ",
-                    depth,
+                    pins,
                     " the board with the pins is thick."
                 ],
                 LAP,
             ));
         }
-        depth.nm() - lap.nm()
+        pins.nm() - lap.nm()
     } else {
-        depth.nm()
+        pins.nm()
     };
     let flare = i64::try_from(nearest_up(
         i128::from(long) * i128::from(rise),
         i128::from(run),
     ))
     .unwrap_or(i64::MAX);
-    let pins = i64::from(count) - 1;
-    let rest = corner.width().nm() - 2 * half.nm() - pins * pin.nm();
+    let between = i64::from(count) - 1;
+    let rest = corner.width().nm() - 2 * half.nm() - between * pin.nm();
     let tails = usize::try_from(count).unwrap_or(usize::MAX);
     if rest < i64::from(count) {
         return Err((
@@ -314,133 +418,232 @@ fn layout(corner: &Corner, values: &Values) -> Result<Layout, (Says, &'static st
         }
     }
     Ok(Layout {
+        tails_on: on,
         long,
         flare,
         tails: found,
     })
 }
 
-/// The corner of an outline across the tail board's thickness, `by` past
-/// its end and `across` along the joint.
-fn corner_of(corner: &Corner, by: i64, across: i64) -> [Length; 2] {
-    let point = corner.point(by, Length::from_nm(across), Length::ZERO);
-    let axis = corner.towards.axis;
-    [point.along(axis.next()), point.along(axis.next().next())]
-}
-
-/// A prism across the tail board's thickness from `low` to `high` along
-/// it, of the outline at `corners` (each `by` past the end and `across`).
-fn across_the_board(
-    corner: &Corner,
-    corners: &[(i64, i64)],
+/// The tails' own frame, in the first part's frame: the tails run along
+/// `l` from their shoulders at `base` to their ends, across `t`, and go
+/// through their board along `p`, from `low` to `high`.
+struct Lay {
+    l: Direction,
+    base: i64,
+    t: Axis,
+    p: Axis,
     low: i64,
     high: i64,
-) -> Result<Solid, SolidError> {
-    let outline = corners
-        .iter()
-        .map(|(by, across)| corner_of(corner, *by, *across))
-        .collect();
-    Ok(Prism::new(
-        corner.towards.axis,
-        outline,
-        Length::from_nm(low),
-        Length::from_nm(high),
-    )?
-    .into())
 }
 
-/// The tails the tail board keeps, and the sockets the pin board loses
-/// for them, each in its own part's frame.
+impl Lay {
+    fn of(corner: &Corner, tails_on: usize) -> Self {
+        let span =
+            |one: Length, other: Length| (one.nm().min(other.nm()), one.nm().max(other.nm()));
+        if tails_on == 0 {
+            let (low, high) = span(corner.inner, corner.outer);
+            Self {
+                l: corner.n,
+                base: corner.shoulder.nm(),
+                t: corner.t,
+                p: corner.towards.axis,
+                low,
+                high,
+            }
+        } else {
+            let (low, high) = span(corner.shoulder, corner.far);
+            Self {
+                l: corner.towards,
+                base: corner.inner.nm(),
+                t: corner.t,
+                p: corner.n.axis,
+                low,
+                high,
+            }
+        }
+    }
+
+    /// The point `by` past the shoulders, `across` along `t` and at `at`
+    /// along `p`.
+    fn point(&self, by: i64, across: i64, at: i64) -> Point3 {
+        let along = if self.l.positive {
+            self.base + by
+        } else {
+            self.base - by
+        };
+        Point3::default()
+            .with(self.l.axis, Length::from_nm(along))
+            .with(self.t, Length::from_nm(across))
+            .with(self.p, Length::from_nm(at))
+    }
+
+    /// A prism through the board from `low` to `high` along `p`, of the
+    /// outline at `corners`, each `by` past the shoulders and `across`.
+    fn prism(&self, corners: &[(i64, i64)], low: i64, high: i64) -> Result<Solid, SolidError> {
+        let outline = corners
+            .iter()
+            .map(|(by, across)| {
+                let point = self.point(*by, *across, 0);
+                [
+                    point.along(self.p.next()),
+                    point.along(self.p.next().next()),
+                ]
+            })
+            .collect();
+        Ok(Prism::new(self.p, outline, Length::from_nm(low), Length::from_nm(high))?.into())
+    }
+
+    /// The box from `by` to `to` past the shoulders, `from` to `until`
+    /// across, and `low` to `high` through.
+    fn extent(
+        &self,
+        (by, to): (i64, i64),
+        (from, until): (i64, i64),
+        (low, high): (i64, i64),
+    ) -> Extent {
+        let (one, other) = (self.point(by, from, low), self.point(to, until, high));
+        let mut found = Extent { min: one, max: one };
+        for axis in Axis::ALL {
+            let (a, b) = (one.along(axis), other.along(axis));
+            found.min = found.min.with(axis, a.min(b));
+            found.max = found.max.with(axis, a.max(b));
+        }
+        found
+    }
+}
+
+/// A tail from `a` to `b` across at its end, its sides carried on past
+/// both its ends, cut off by `bounds`: by along the tails, through along
+/// `p`, and the joint's whole width across.
+fn flared(
+    lay: &Lay,
+    corner: &Corner,
+    laid: &Layout,
+    (a, b): (i64, i64),
+    by: (i64, i64),
+    through: (i64, i64),
+) -> Result<Solid, SolidError> {
+    let (long, flare) = (laid.long, laid.flare);
+    // Far enough across to reach past the whole of the joint.
+    let span = corner.width().nm() + 4 * flare + long;
+    let (low, high) = through;
+    let left = lay.prism(
+        &[
+            (-long, a + 2 * flare),
+            (2 * long, a - flare),
+            (2 * long, a - flare + span),
+            (-long, a + 2 * flare + span),
+        ],
+        low,
+        high,
+    )?;
+    let right = lay.prism(
+        &[
+            (-long, b - 2 * flare),
+            (-long, b - 2 * flare - span),
+            (2 * long, b + flare - span),
+            (2 * long, b + flare),
+        ],
+        low,
+        high,
+    )?;
+    let bounds = solid(lay.extent(
+        by,
+        (corner.from.nm() - span, corner.to.nm() + span),
+        through,
+    ))?;
+    Ok(Solid::Intersection(vec![left, right, bounds]))
+}
+
+/// What the joint does to its two parts, each in its own frame: what the
+/// first keeps past its end, and what the second loses.
 fn pieces(
     site: &Site,
     corner: &Corner,
     laid: &Layout,
     through: bool,
 ) -> Result<(Vec<Piece>, Vec<Piece>), SolidError> {
-    let (inner, outer) = (corner.inner.nm(), corner.outer.nm());
-    let (low, high) = (inner.min(outer), inner.max(outer));
+    let lay = Lay::of(corner, laid.tails_on);
     let reach = REACH.nm();
-    // The sockets run out through the pin board's end, the tail board's
-    // outer face, and are cut past it; they stop at its inner face.
-    let (socket_low, socket_high) = if corner.towards.positive {
-        (low, high + reach)
-    } else {
-        (low - reach, high)
-    };
-    let (long, flare) = (laid.long, laid.flare);
-    // Far enough along the joint to reach past the whole of it.
-    let span = corner.width().nm() + 4 * flare + long;
-    let mut tails = Vec::new();
-    let mut sockets = Vec::new();
-    for (a, b) in &laid.tails {
-        let (a, b) = (*a, *b);
-        tails.push(Piece {
-            label: "tail",
-            solid: across_the_board(
-                corner,
-                &[(0, a + flare), (long, a), (long, b), (0, b - flare)],
-                low,
-                high,
-            )?,
-        });
-        // Each side of the socket is the tail's side, carried on past
-        // both its ends by its own length, with the wood beyond it.
-        let left = across_the_board(
-            corner,
-            &[
-                (-long, a + 2 * flare),
-                (2 * long, a - flare),
-                (2 * long, a - flare + span),
-                (-long, a + 2 * flare + span),
-            ],
-            low - reach,
-            high + reach,
-        )?;
-        let right = across_the_board(
-            corner,
-            &[
-                (-long, b - 2 * flare),
-                (-long, b - 2 * flare - span),
-                (2 * long, b + flare - span),
-                (2 * long, b + flare),
-            ],
-            low - reach,
-            high + reach,
-        )?;
+    let long = laid.long;
+    let mut kept = Vec::new();
+    let mut lost = Vec::new();
+    if laid.tails_on == 0 {
+        // The sockets run out through the pin board's end, the tail
+        // board's outer face, and are cut past it; they stop at its inner
+        // face, inside the pin board.
+        let (low, high) = if corner.towards.positive {
+            (lay.low, lay.high + reach)
+        } else {
+            (lay.low - reach, lay.high)
+        };
         // Past the pin board's inner face, and past its outer face for a
         // through dovetail; to the tails' ends for a half-blind one.
         let end = if through { long + reach } else { long };
-        let one = corner.point(-reach, corner.from, Length::from_nm(socket_low));
-        let other = corner.point(
-            end,
-            Length::from_nm(corner.to.nm()),
-            Length::from_nm(socket_high),
-        );
-        let mut min = one;
-        let mut max = one;
-        for axis in Axis::ALL {
-            let (x, y) = (one.along(axis), other.along(axis));
-            min = min.with(axis, x.min(y));
-            max = max.with(axis, x.max(y));
+        for &(a, b) in &laid.tails {
+            let flare = laid.flare;
+            kept.push(Piece {
+                label: "tail",
+                solid: lay.prism(
+                    &[(0, a + flare), (long, a), (long, b), (0, b - flare)],
+                    lay.low,
+                    lay.high,
+                )?,
+            });
+            let socket = flared(&lay, corner, laid, (a, b), (-reach, end), (low, high))?;
+            lost.push(Piece {
+                label: "socket",
+                solid: site.stance(0).solid(&socket)?,
+            });
         }
-        let bounds: Solid = Cuboid::new(min, max)?.into();
-        sockets.push(Piece {
-            label: "socket",
-            solid: site
-                .stance(0)
-                .solid(&Solid::Intersection(vec![left, right, bounds]))?,
+    } else {
+        // The board that meets keeps the pins: the corner square less the
+        // tails, carried on past it on every side.
+        let tails: Vec<Solid> = laid
+            .tails
+            .iter()
+            .map(|&tail| {
+                flared(
+                    &lay,
+                    corner,
+                    laid,
+                    tail,
+                    (-2 * reach, long + 2 * reach),
+                    (lay.low - 2 * reach, lay.high + 2 * reach),
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        let square = lay.extent(
+            (0, long),
+            (corner.from.nm(), corner.to.nm()),
+            (lay.low, lay.high),
+        );
+        kept.push(Piece {
+            label: "pins",
+            solid: Solid::Difference(Box::new(solid(square)?), tails.clone()),
+        });
+        // The board that runs past loses the same, cut past its faces, its
+        // end and its edges where they are open.
+        let cut = reach_out(site.carry(square, 0, 1), site.own_box(1));
+        let carried: Vec<Solid> = tails
+            .iter()
+            .map(|tail| site.stance(0).solid(tail))
+            .collect::<Result<_, _>>()?;
+        lost.push(Piece {
+            label: "pin sockets",
+            solid: Solid::Difference(Box::new(solid(cut)?), carried),
         });
     }
-    Ok((tails, sockets))
+    Ok((kept, lost))
 }
 
-/// The slope worked out: 1 in 8 for a tail board of hardwood, 1 in 6
-/// otherwise.
-fn default_slope(site: &Site) -> (u32, u32) {
-    if site.parts[0].category == Category::Hardwood {
-        (1, 8)
-    } else {
-        (1, 6)
+/// The slope worked out for a tail board of `wood`: 1 in 8 in a hardwood,
+/// 1 in 6 in a softwood or a panel.
+const fn default_slope(wood: SpeciesKind) -> (u32, u32) {
+    match wood {
+        SpeciesKind::Hardwood => (1, 8),
+        SpeciesKind::Softwood | SpeciesKind::Panel => (1, 6),
     }
 }
 
@@ -454,13 +657,15 @@ impl JointKind for Dovetail {
     }
 
     fn name(&self) -> &'static str {
-        "Dovetail"
+        "Through dovetail"
     }
 
     fn about(&self) -> &'static str {
         "Tails flaring towards one board's end, held in sockets in the other's: the corner of \
-         a drawer or a chest, which nothing but its shape holds against a pull. Through, so \
-         that both show, unless set half-blind."
+         a drawer or a chest, which nothing but its shape holds against a pull. The tails go \
+         on the board whose end meets the other, or on the board that runs past it; a \
+         drawer's sides carry them. Both show at the corner. Laid out for cutting by hand: a \
+         jig sets its own spacing."
     }
 
     fn params(&self) -> &'static [Param] {
@@ -475,20 +680,24 @@ impl JointKind for Dovetail {
         let Ok(corner) = corner(site, WORDS) else {
             return Values::default();
         };
-        let thick = corner.thickness();
-        let depth = corner.depth();
+        let on_choice = match joint.setting(TAILS_ON) {
+            Some(Value::Choice(choice)) => choice.clone(),
+            _ => MEETS.to_owned(),
+        };
+        let on = usize::from(on_choice == MET);
+        let (thick, pins) = boards(&corner, on);
         let slope = match joint.setting(SLOPE) {
             Some(Value::Slope { rise, run }) => (*rise, *run),
-            _ => default_slope(site),
+            _ => default_slope(site.parts[on].wood),
         };
         let half_default = nearest_sixteenth(Length::from_nm(thick.nm() / 2)).max(QUARTER);
         let half = set_length(joint, HALF_PIN).unwrap_or(half_default);
         let pin_default = nearest_sixteenth(Length::from_nm(thick.nm() / 3)).max(EIGHTH);
         let pin = set_length(joint, PIN).unwrap_or(pin_default);
+        let room = i128::from(corner.width().nm() - 2 * half.nm() + pin.nm());
         let tails_default = {
-            let room = i128::from(corner.width().nm() - 2 * half.nm() + pin.nm());
-            let pitch = i128::from(thick.nm() + pin.nm());
-            if room <= 0 || pitch <= 0 {
+            let pitch = i128::from(PITCH.nm().max(thick.nm() + pin.nm()));
+            if room <= 0 {
                 1
             } else {
                 // The nearest count, a half going down.
@@ -497,18 +706,28 @@ impl JointKind for Dovetail {
                     .max(1)
             }
         };
+        // As many as fit with an 1/8 in tail between pins.
+        let tails_most = u32::try_from(room / i128::from(pin.nm() + EIGHTH.nm()).max(1))
+            .unwrap_or(1)
+            .max(tails_default);
         let tails = match joint.setting(TAILS) {
             Some(Value::Count(count)) => *count,
             _ => tails_default,
         };
         let half_blind = set_toggle(joint, HALF_BLIND).unwrap_or(false);
-        let lap_default = Length::from_nm(
-            depth.nm() - down_to_sixteenth(Length::from_nm(depth.nm() * 3 / 4)).nm(),
-        )
-        .max(SIXTEENTH);
+        let lap_default =
+            Length::from_nm(pins.nm() - down_to_sixteenth(Length::from_nm(pins.nm() * 3 / 4)).nm())
+                .max(SIXTEENTH);
         let lap = set_length(joint, LAP).unwrap_or(lap_default);
         let below = |length: Length| Length::from_nm(length.nm() - Length::SIXTY_FOURTH_INCH.nm());
         Values(vec![
+            Resolved {
+                key: TAILS_ON,
+                value: Value::Choice(on_choice),
+                set: joint.setting(TAILS_ON).is_some(),
+                limits: Limits::None,
+                applies: true,
+            },
             Resolved {
                 key: SLOPE,
                 value: Value::Slope {
@@ -525,7 +744,7 @@ impl JointKind for Dovetail {
                 set: joint.setting(TAILS).is_some(),
                 limits: Limits::Count {
                     least: 1,
-                    most: tails_default.saturating_mul(3).max(1),
+                    most: tails_most,
                 },
                 applies: true,
             },
@@ -561,8 +780,8 @@ impl JointKind for Dovetail {
                 value: Value::Length(lap),
                 set: set_length(joint, LAP).is_some(),
                 limits: Limits::Length {
-                    least: SIXTEENTH.min(below(depth)),
-                    most: below(depth).max(SIXTEENTH.min(below(depth))),
+                    least: SIXTEENTH.min(below(pins)),
+                    most: below(pins).max(SIXTEENTH.min(below(pins))),
                 },
                 applies: half_blind,
             },
@@ -573,7 +792,8 @@ impl JointKind for Dovetail {
         let Ok(corner) = corner(site, WORDS) else {
             return Vec::new();
         };
-        if let Err((says, about)) = layout(&corner, values) {
+        let parts = [site.parts[0].part, site.parts[1].part];
+        if let Err((says, about)) = layout(&corner, values, parts) {
             return vec![Finding {
                 level: Level::Wrong,
                 says,
@@ -582,13 +802,12 @@ impl JointKind for Dovetail {
         }
         let mut findings = Vec::new();
         let (rise, run) = values.slope(SLOPE).unwrap_or((1, 6));
-        if u64::from(rise) * 5 > u64::from(run) || u64::from(rise) * 8 < u64::from(run) {
+        if u64::from(rise) * 4 > u64::from(run) || u64::from(rise) * 8 < u64::from(run) {
             findings.push(Finding {
-                level: Level::Warning,
+                level: Level::Note,
                 says: says![format!(
-                    "A slope of {rise} in {run} is outside the usual 1 in 5 to 1 in 8: steeper, \
-                     the tails' corners are short-grained and split off; shallower, the tails \
-                     hold little more than a box joint's fingers."
+                    "A slope of {rise} in {run} is unusual: dovetails cut by hand run from 1 in \
+                     5 to 1 in 8, and a dovetail jig's 14 degree bit cuts about 1 in 4."
                 )],
                 about: SLOPE,
             });
@@ -611,32 +830,48 @@ impl JointKind for Dovetail {
 
     fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
         let corner = corner(site, WORDS)?;
-        let laid = layout(&corner, values).map_err(|(says, _)| says)?;
+        let parts = [site.parts[0].part, site.parts[1].part];
+        let laid = layout(&corner, values, parts).map_err(|(says, _)| says)?;
         let through = values.toggle(HALF_BLIND) != Some(true);
         let fault = |_| says!["Kerf could not build the dovetail. Please report it."];
-        let (tails, sockets) = pieces(site, &corner, &laid, through).map_err(fault)?;
+        let (kept, lost) = pieces(site, &corner, &laid, through).map_err(fault)?;
+        let (grows, step) = if laid.tails_on == 0 {
+            (
+                Length::from_nm(laid.long),
+                Step {
+                    moves: 0,
+                    along: corner.towards,
+                    travel: corner.thickness(),
+                },
+            )
+        } else {
+            (
+                corner.depth(),
+                Step {
+                    moves: 0,
+                    along: corner.n.reversed(),
+                    travel: corner.depth(),
+                },
+            )
+        };
         Ok(JointResult {
             cuts: [
                 PartCut {
                     grows: vec![Growth {
                         face: corner.end(),
-                        by: Length::from_nm(laid.long),
-                        keeps: tails,
+                        by: grows,
+                        keeps: kept,
                     }],
                     removes: Vec::new(),
                 },
                 PartCut {
                     grows: Vec::new(),
-                    removes: sockets,
+                    removes: lost,
                 },
             ],
             voids: Vec::new(),
             accessories: Vec::new(),
-            steps: vec![Step {
-                moves: 0,
-                along: corner.towards,
-                travel: corner.thickness(),
-            }],
+            steps: vec![step],
         })
     }
 
@@ -652,7 +887,8 @@ impl JointKind for Dovetail {
         vec![Variant {
             name: "Half-blind dovetail",
             about: "Dovetails whose sockets stop short of the outer face of the board with the \
-                    pins, so that the tails show only on the side: the front of a drawer.",
+                    pins, so that the tails show only on the other: the front of a drawer, \
+                    whose sides carry the tails. The front runs past the ends of the sides.",
             settings: vec![Setting::new(HALF_BLIND, Value::Toggle(true))],
             case: 1,
         }]
@@ -664,88 +900,122 @@ fn set(key: &str, value: Value) -> Setting {
 }
 
 /// The made-up joints of this kind. The first is its picture, and the
-/// second the half-blind entry's.
+/// second the half-blind entry's: short boards, so that the joint fills
+/// them. The tail board is the Side and the pin board the Front, Back or
+/// Front.
 fn cases(kind: &Dovetail) -> Vec<Case> {
     let board = stock("drawer-board", inches_64(384), inches_64(48));
-    let side = stock("drawer-side", inches_64(384), inches_64(32));
+    let half_side = stock("drawer-side", inches_64(384), inches_64(32));
     let thin = stock("thin", inches_64(128), inches_64(16));
     let heavy = stock("heavy", inches_64(768), inches_64(128));
     let odd = stock("odd", inches_64(383), inches_64(47));
-    let mut hard = stock("hard-board", inches_64(320), inches_64(48));
-    hard.category = Category::Hardwood;
+    let back = stock("drawer-back", inches_64(288), inches_64(32));
+    let low_side = stock("low-side", inches_64(320), inches_64(32));
+    let tall = stock("tall-front", inches_64(448), inches_64(48));
+    let side = |stock, length| Board::new("Side", stock, length);
+    let front = |stock, length| Board::new("Front", stock, length);
     let half_blind = || set(HALF_BLIND, Value::Toggle(true));
+    let on_the_side = || set(TAILS_ON, Value::Choice(MET.to_owned()));
+    let drawer = |settings| turned(kind, [side(&board, 384), front(&board, 384)], settings);
+    let long = |settings| turned(kind, [side(&board, 1280), front(&board, 768)], settings);
     vec![
         case(
             "a drawer corner of 3/4 in boards, through, defaults",
-            boxed(kind, [&board, &board], [384, 384], Vec::new()),
+            drawer(Vec::new()),
         ),
         case(
             "a drawer corner of 3/4 in boards, half-blind",
-            boxed(kind, [&board, &board], [384, 384], vec![half_blind()]),
+            drawer(vec![half_blind()]),
         ),
         case(
             "a 1/2 in drawer side into a 3/4 in front, half-blind",
-            boxed(kind, [&side, &board], [1024, 1280], vec![half_blind()]),
-        ),
-        case(
-            "thin boards",
-            boxed(kind, [&thin, &thin], [512, 384], Vec::new()),
-        ),
-        case(
-            "a chest of heavy boards",
-            boxed(kind, [&heavy, &heavy], [2560, 1920], Vec::new()),
-        ),
-        case(
-            "odd sizes, half-blind",
-            boxed(kind, [&odd, &odd], [1279, 767], vec![half_blind()]),
-        ),
-        case(
-            "hardwood boards, one in eight",
-            boxed(kind, [&hard, &hard], [1280, 768], Vec::new()),
-        ),
-        case(
-            "one tail",
-            boxed(
+            turned(
                 kind,
-                [&board, &board],
-                [1280, 768],
-                vec![set(TAILS, Value::Count(1))],
+                [side(&half_side, 1024), front(&board, 1280)],
+                vec![half_blind()],
             ),
         ),
         case(
-            "six tails, an odd nanometre to the middle pin",
-            boxed(
+            "the tails on the side, which runs past the front",
+            turned(
                 kind,
-                [&odd, &odd],
-                [1279, 767],
+                [front(&board, 384), side(&board, 384)],
+                vec![on_the_side()],
+            ),
+        ),
+        case(
+            "thin softwood boards, four tails",
+            of_wood(
+                turned(
+                    kind,
+                    [side(&thin, 512), front(&thin, 384)],
+                    vec![set(TAILS, Value::Count(4))],
+                ),
+                SpeciesKind::Softwood,
+            ),
+        ),
+        case(
+            "a chest of heavy boards",
+            turned(kind, [side(&heavy, 2560), front(&heavy, 1920)], Vec::new()),
+        ),
+        case(
+            "odd sizes, half-blind",
+            turned(
+                kind,
+                [side(&odd, 1279), front(&odd, 767)],
+                vec![half_blind()],
+            ),
+        ),
+        case(
+            "softwood boards, one in six",
+            of_wood(long(Vec::new()), SpeciesKind::Softwood),
+        ),
+        case(
+            "plywood boards, one in six",
+            of_wood(long(Vec::new()), SpeciesKind::Panel),
+        ),
+        case("one tail", long(vec![set(TAILS, Value::Count(1))])),
+        case(
+            "six tails, an odd nanometre to the middle pin",
+            turned(
+                kind,
+                [side(&odd, 1279), front(&odd, 767)],
                 vec![set(TAILS, Value::Count(6))],
             ),
         ),
         case(
-            "a steep slope, one in four",
-            boxed(
-                kind,
-                [&board, &board],
-                [1280, 768],
-                vec![set(SLOPE, Value::Slope { rise: 1, run: 4 })],
-            ),
+            "a jig's slope, one in four",
+            long(vec![set(SLOPE, Value::Slope { rise: 1, run: 4 })]),
+        ),
+        case(
+            "an unusual slope, one in three",
+            long(vec![set(SLOPE, Value::Slope { rise: 1, run: 3 })]),
         ),
         case(
             "the thinnest lap, 1/16 in",
-            boxed(
-                kind,
-                [&board, &board],
-                [1280, 768],
-                vec![half_blind(), set(LAP, Value::Length(inches_64(4)))],
-            ),
+            long(vec![half_blind(), set(LAP, Value::Length(inches_64(4)))]),
         ),
         case(
             "the thickest lap, 1/64 in short of the tail board's end",
-            boxed(
+            long(vec![half_blind(), set(LAP, Value::Length(inches_64(47)))]),
+        ),
+        case(
+            "a narrower back between the sides, above the bottom, the tails on the side",
+            turned(
                 kind,
-                [&board, &board],
-                [1280, 768],
-                vec![half_blind(), set(LAP, Value::Length(inches_64(47)))],
+                [
+                    Board::new("Back", &back, 1024).lifted(32),
+                    side(&low_side, 768),
+                ],
+                vec![on_the_side()],
+            ),
+        ),
+        case(
+            "a front taller than the side, standing past both its edges",
+            turned(
+                kind,
+                [side(&half_side, 1024), front(&tall, 768).lifted(-32)],
+                Vec::new(),
             ),
         ),
     ]
@@ -754,8 +1024,9 @@ fn cases(kind: &Dovetail) -> Vec<Case> {
 /// The made-up joints of this kind that must not fit.
 fn refusals(kind: &Dovetail) -> Vec<Refusal> {
     let board = stock("drawer-board", inches_64(384), inches_64(48));
-    let narrow = stock("narrow", inches_64(368), inches_64(48));
-    let with = |settings| boxed(kind, [&board, &board], [1280, 768], settings);
+    let side = |length| Board::new("Side", &board, length);
+    let front = |length| Board::new("Front", &board, length);
+    let with = |settings| turned(kind, [side(1280), front(768)], settings);
     vec![
         refusal(
             "a frame laid flat",
@@ -765,17 +1036,10 @@ fn refusals(kind: &Dovetail) -> Vec<Refusal> {
              stand both on edge, or choose a miter or a half lap.",
         ),
         refusal(
-            "a front narrower than the side",
-            boxed(kind, [&narrow, &board], [1280, 768], Vec::new()),
-            "The edges of Front and Side are not level along the corner: they are 1/4\" out \
-             on one side. A dovetail needs the two boards as wide as each other there, edge \
-             level with edge.",
-        ),
-        refusal(
-            "a side only as long as the front is thick",
-            boxed(kind, [&board, &board], [1280, 48], Vec::new()),
-            "Side is only as long as Front is thick, so the joint would cut it into loose \
-             pieces. Make Side longer.",
+            "a front only as long as the side is thick",
+            turned(kind, [side(1280), front(48)], Vec::new()),
+            "Front is only as long as Side is thick, so the joint would cut it into loose \
+             pieces. Make Front longer.",
         ),
         refusal(
             "no tails",
@@ -793,14 +1057,18 @@ fn refusals(kind: &Dovetail) -> Vec<Refusal> {
         ),
         refusal(
             "tails exactly as wide at their ends as the slope takes off them",
-            with(vec![set(TAILS, Value::Count(11))]),
+            with(vec![
+                set(TAILS, Value::Count(11)),
+                set(SLOPE, Value::Slope { rise: 1, run: 6 }),
+            ]),
             "The tails come out 1/4\" wide at their ends, and the slope takes 1/4\" off \
              them by the shoulder: make fewer tails, narrower pins or a gentler slope.",
         ),
         refusal(
             "a slope of one in one",
             with(vec![set(SLOPE, Value::Slope { rise: 1, run: 1 })]),
-            "A slope of 1 in 1 is steeper than one in one: the tails would be all flare.",
+            "A slope of 1 in 1 is as steep as one in one or steeper: the tails would be all \
+             flare.",
         ),
         refusal(
             "half pins of nothing",
@@ -808,13 +1076,28 @@ fn refusals(kind: &Dovetail) -> Vec<Refusal> {
             "The half pins at the edges must be wider than nothing.",
         ),
         refusal(
-            "a lap as thick as the side",
+            "a lap as thick as the front",
             with(vec![
                 set(HALF_BLIND, Value::Toggle(true)),
                 set(LAP, Value::Length(inches_64(48))),
             ]),
             "The lap must be more than nothing and less than the 3/4\" the board with the \
              pins is thick.",
+        ),
+        refusal(
+            "half-blind with the tails on the side, which runs past the front",
+            turned(
+                kind,
+                [front(384), side(384)],
+                vec![
+                    set(HALF_BLIND, Value::Toggle(true)),
+                    set(TAILS_ON, Value::Choice(MET.to_owned())),
+                ],
+            ),
+            "For a half-blind dovetail the board with the pins runs past the end of the board \
+             with the tails, to cover it with the lap. Here Side, with the tails, runs past \
+             Front: draw Front running past the end of Side, and keep the tails on the board \
+             whose end meets.",
         ),
     ]
 }

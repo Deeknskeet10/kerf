@@ -4,32 +4,34 @@
 
 //! The dovetail, worked by hand.
 //!
-//! Every case stands as `case_corner::boxed` puts it: a side standing on
-//! its edge along the world's +Y, its thickness along X from the origin,
-//! and a front on its edge along +X, its end on the side's inner face and
-//! its back face level with the side's far end. The front is the tail
-//! board and the side the pin board. The joint runs up the world's Z.
+//! Every case stands as `case_corner::turned` puts it: the board that
+//! meets, part 1, on its edge along the world's +X from the origin, its
+//! thickness along Y; the board it meets, part 2, on its edge along +Y,
+//! its thickness along X from the first's end, and the first's outer face
+//! level with the second's far end. The joint runs up the world's Z. The
+//! tail board is named Side, and the pin board Front or Back.
 //!
-//! The slope is a rise across the board for a run along it: 1 in 6 takes
-//! 1 in across off each side of a tail for every 6 in of its length. A
-//! tail is a trapezoid on the tail board's face, wide at its end and
-//! narrow at the shoulder, so that it cannot be drawn out along the tail
-//! board; it goes through the tail board's thickness, and the joint comes
-//! apart along the pin board's length.
+//! The slope is a rise across the board for a run along it: 1 in 8 takes
+//! 1 in across off each side of a tail for every 8 in of its length. The
+//! made-up wood is a hardwood, so 1 in 8 is worked out unless a case makes
+//! it a softwood. A tail is a trapezoid on its board's face, wide at its
+//! end and narrow at its shoulder; it goes through its board's thickness.
+//! A tail `wide` at its end, `long` and with `flare` taken off each side
+//! has a face of (wide + wide - 2 flare) / 2 x long = (wide - flare) x
+//! long, a whole number of nm2 as the flare is.
 //!
-//! The tails' corners are whole nanometres: the flare, how much the slope
-//! takes off each side over the tail's length, is rounded to the nearest
-//! nanometre once for the joint. The volumes here are judged on the mesh,
-//! against the figure worked by hand.
+//! The volumes here are judged on the mesh, against the figure worked by
+//! hand.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kerf_core::{Document, PartId, Setting, Value};
-use kerf_geom::{Solid, Volume, measure, part_blank};
-use kerf_joints::{Derived, Dovetail, JointKind, JointState, Level, Registry, derive};
+use kerf_core::{Axis, Document, PartId, Setting, Value};
+use kerf_geom::{Solid, Stance, Volume, measure, part_blank};
+use kerf_joints::made_up::{inches_64, joined, lying, part_at, plus, stock};
+use kerf_joints::{Derived, Dovetail, JointKind, JointState, Level, Registry, Worked, derive};
 
-const FRONT: PartId = PartId::new(1);
-const SIDE: PartId = PartId::new(2);
+const FIRST: PartId = PartId::new(1);
+const SECOND: PartId = PartId::new(2);
 
 fn case(name: &str) -> Document {
     Dovetail
@@ -38,6 +40,13 @@ fn case(name: &str) -> Document {
         .find(|case| case.name == name)
         .unwrap_or_else(|| panic!("no case {name}"))
         .document
+}
+
+fn worked(document: &Document) -> (Derived, Worked) {
+    let derived = derive(document, &Registry::builtin());
+    let worked = derived.joints.values().next().unwrap().clone();
+    assert_eq!(worked.state, JointState::Fits, "{:?}", worked.findings);
+    (derived, worked)
 }
 
 /// What a part loses from its blank, on the mesh.
@@ -49,11 +58,9 @@ fn removed(derived: &Derived, part: PartId) -> Volume {
         .less(measure(&derived.parts[&part].solid).unwrap().volume)
 }
 
-/// The trapezoid's area, in nm2, of a tail `wide` across at its end,
-/// `narrow` at its shoulder and `long` from one to the other, times the
-/// tail board's `thickness`: one tail's volume in nm3.
-fn tail(wide: i128, narrow: i128, long: i128, thickness: i128) -> i128 {
-    (wide + narrow) * long / 2 * thickness
+/// The tails' volume: each `(wide - flare) x long`, through `thickness`.
+fn tails(wide: &[i128], flare: i128, long: i128, thickness: i128) -> i128 {
+    wide.iter().map(|wide| (wide - flare) * long).sum::<i128>() * thickness
 }
 
 fn assert_removed(derived: &Derived, part: PartId, nm3: i128) {
@@ -65,163 +72,282 @@ fn assert_removed(derived: &Derived, part: PartId, nm3: i128) {
     );
 }
 
-/// Two boards 3/4 in thick and 6 in wide, through, as worked out:
+/// Two boards 3/4 in thick and 6 in (152,400,000 nm) wide, through, the
+/// tails on the side, which meets the front. As worked out:
 ///
-/// - the slope 1 in 6, the made-up stock being softwood boards;
+/// - the slope 1 in 8, the made-up wood being a hardwood;
 /// - half pins half the tail board's thickness, 3/8 in (9,525,000 nm);
 /// - pins a third of it, 1/4 in (6,350,000 nm);
-/// - tails as many as make each about as wide as the board is thick with
-///   its pin: (6 - 2 x 3/8 + 1/4) / (3/4 + 1/4) = 5.5, rounded down, 5.
+/// - tails 2 in apart: (6 - 2 x 3/8 + 1/4) / 2 = 2.75, nearest 3.
 ///
-/// At the tails' ends the width is shared as 3/8 + 5 tails + 4 pins of
-/// 1/4 + 3/8 in, so each tail is (6 - 3/4 - 1) / 5 = 0.85 in, 21,590,000
-/// nm, wide. The tails are as long as the side is thick, 3/4 in,
-/// 19,050,000 nm, and the slope takes 19,050,000 / 6 = 3,175,000 nm (1/8
-/// in) off each side over that, so each is 21,590,000 - 6,350,000 =
-/// 15,240,000 nm at the shoulder. One tail's face is (21,590,000 +
-/// 15,240,000) / 2 x 19,050,000 = 350,805,750,000,000 nm2, and through the
-/// front's 3/4 in it is 6.68e21 nm3, 6,682.85 mm3.
-///
-/// The side loses five sockets, each the tail's shape; the front grows
-/// 3/4 in past its end, 3/4 x 6 x 3/4 in of blank, and keeps the five
-/// tails, losing the rest.
+/// At the tails' ends the width is shared as 3/8 + 3 tails + 2 pins of
+/// 1/4 + 3/8 in, so the tails share 152,400,000 - 19,050,000 - 12,700,000
+/// = 120,650,000 nm: 40,216,666 each and 2 left, one to each end tail,
+/// 40,216,667 + 40,216,666 + 40,216,667. The tails are as long as the
+/// front is thick, 19,050,000 nm, and the flare is 19,050,000 / 8 =
+/// 2,381,250 nm. The tails hold (120,650,000 - 3 x 2,381,250) x
+/// 19,050,000 x 19,050,000 = 113,506,250 x 19,050,000^2 nm3, which the
+/// front loses; the side grows 3/4 x 6 x 3/4 in and loses the rest,
+/// (152,400,000 - 113,506,250) x 19,050,000^2 = 38,893,750 x 19,050,000^2.
 #[test]
-fn five_tails_through_three_quarter_boards() {
+fn three_tails_through_three_quarter_boards() {
     let document = case("a drawer corner of 3/4 in boards, through, defaults");
-    let derived = derive(&document, &Registry::builtin());
-    let worked = derived.joints.values().next().unwrap();
-    assert_eq!(worked.state, JointState::Fits);
+    let (derived, worked) = worked(&document);
     assert!(worked.findings.is_empty(), "{:?}", worked.findings);
     let values = worked.values.as_ref().unwrap();
-    assert_eq!(values.slope("slope"), Some((1, 6)));
-    assert_eq!(values.count("tails"), Some(5));
-    let one = tail(21_590_000, 15_240_000, 19_050_000, 19_050_000);
-    assert_removed(&derived, SIDE, 5 * one);
-    let growth: i128 = 19_050_000 * 152_400_000 * 19_050_000;
-    assert_removed(&derived, FRONT, growth - 5 * one);
+    assert_eq!(values.slope("slope"), Some((1, 8)));
+    assert_eq!(values.count("tails"), Some(3));
+    let held = tails(
+        &[40_216_667, 40_216_666, 40_216_667],
+        2_381_250,
+        19_050_000,
+        19_050_000,
+    );
+    assert_eq!(held, 113_506_250 * 19_050_000_i128.pow(2));
+    assert_removed(&derived, SECOND, held);
+    assert_removed(&derived, FIRST, 38_893_750 * 19_050_000_i128.pow(2));
     let result = worked.result.as_ref().unwrap();
     assert_eq!(result.cuts[0].grows[0].by.nm(), 19_050_000);
-    // It comes apart along the side's length, not along the front's.
+    // It comes apart along the front's length, not along the side's.
     assert_eq!(result.steps.len(), 1);
     assert_eq!(result.steps[0].travel.nm(), 19_050_000);
-    assert_eq!(result.steps[0].along.axis, kerf_core::Axis::Y);
+    assert_eq!(result.steps[0].along.axis, Axis::Y);
 }
 
-/// The same boards half-blind. The lap is what is left of the side's
-/// 3/4 in when the sockets go three quarters of it, 9/16 in, deep: 3/16
-/// in. The tails are 9/16 in, 14,287,500 nm, long, and the front grows
-/// that much. The slope takes 14,287,500 / 6 = 2,381,250 nm off each side,
-/// so a tail is 21,590,000 nm at its end and 16,827,500 at the shoulder:
-/// (21,590,000 + 16,827,500) / 2 x 14,287,500 nm2 of face, through the
-/// front's 3/4 in. The side keeps its outer face whole: it loses only the
-/// five sockets, which stop 3/16 in short of it.
+/// The same boards half-blind. The lap is what is left of the front's 3/4
+/// in when the sockets go three quarters of it, 9/16 in, deep: 3/16 in.
+/// The tails are 9/16 in, 14,287,500 nm, long, and the side grows that
+/// much. 14,287,500 / 8 = 1,785,937.5, so the flare is 1,785,938 nm, a
+/// half going up. The tails hold (120,650,000 - 3 x 1,785,938) x
+/// 14,287,500 x 19,050,000 = 115,292,186 x 14,287,500 x 19,050,000 nm3.
+/// The front keeps its outer face whole: it loses only the sockets.
 #[test]
-fn five_tails_half_blind() {
+fn three_tails_half_blind() {
     let document = case("a drawer corner of 3/4 in boards, half-blind");
-    let derived = derive(&document, &Registry::builtin());
-    let worked = derived.joints.values().next().unwrap();
-    assert_eq!(worked.state, JointState::Fits);
+    let (derived, worked) = worked(&document);
     let values = worked.values.as_ref().unwrap();
     assert_eq!(values.toggle("half-blind"), Some(true));
     assert_eq!(values.length("lap").unwrap().nm(), 4_762_500);
-    let one = tail(21_590_000, 16_827_500, 14_287_500, 19_050_000);
-    assert_removed(&derived, SIDE, 5 * one);
+    let held = tails(
+        &[40_216_667, 40_216_666, 40_216_667],
+        1_785_938,
+        14_287_500,
+        19_050_000,
+    );
+    assert_eq!(held, 115_292_186 * 14_287_500 * 19_050_000);
+    assert_removed(&derived, SECOND, held);
     let growth: i128 = 14_287_500 * 152_400_000 * 19_050_000;
-    assert_removed(&derived, FRONT, growth - 5 * one);
+    assert_removed(&derived, FIRST, growth - held);
     assert_eq!(
         worked.result.as_ref().unwrap().cuts[0].grows[0].by.nm(),
         14_287_500
     );
 }
 
-/// Boards 1/4 in thick and 2 in wide: half pins of half the 1/4 in, 1/8
-/// in, are raised to the 1/4 in an edge needs; pins of a third of it, to
-/// the nearest 1/16 in, 1/16 in, are raised to 1/8 in; and (2 - 1/2 +
-/// 1/8) / (1/4 + 1/8) = 4.33 tails, 4. Each tail is (2 - 1/2 - 3 x 1/8) /
-/// 4 = 9/32 in, 7,143,750 nm, wide at its end.
+/// Softwood boards 1/4 in thick and 2 in wide, four tails set, so 1 in 6:
+/// half pins of half the 1/4 in, 1/8 in, are raised to the 1/4 in an edge
+/// needs; pins of a third of it, to the nearest 1/16 in, 1/16 in, are
+/// raised to 1/8 in. Each tail is (2 - 1/2 - 3 x 1/8) / 4 = 9/32 in,
+/// 7,143,750 nm, wide at its end.
 ///
 /// The tails are 1/4 in, 6,350,000 nm, long, and 6,350,000 / 6 is
-/// 1,058,333.33...: the flare is rounded to 1,058,333 nm, the corners
-/// moved by a third of a nanometre. A tail is so 7,143,750 - 2,116,666 =
-/// 5,027,084 nm at its shoulder: (7,143,750 + 5,027,084) / 2 x 6,350,000
-/// = 38,642,397,950,000 nm2 of face, through 1/4 in.
+/// 1,058,333.33...: the flare is 1,058,333 nm, the corners moved by a
+/// third of a nanometre. Each tail's face is (7,143,750 - 1,058,333) x
+/// 6,350,000 = 6,085,417 x 6,350,000 nm2, through 1/4 in.
 #[test]
-fn four_tails_in_thin_boards_with_their_corners_moved_to_the_grid() {
-    let document = case("thin boards");
-    let derived = derive(&document, &Registry::builtin());
-    let worked = derived.joints.values().next().unwrap();
-    assert_eq!(worked.state, JointState::Fits);
+fn four_tails_in_thin_softwood_with_their_corners_moved_to_the_grid() {
+    let document = case("thin softwood boards, four tails");
+    let (derived, worked) = worked(&document);
     let values = worked.values.as_ref().unwrap();
-    assert_eq!(values.count("tails"), Some(4));
+    assert_eq!(values.slope("slope"), Some((1, 6)));
     assert_eq!(values.length("half-pin-width").unwrap().nm(), 6_350_000);
     assert_eq!(values.length("pin-width").unwrap().nm(), 3_175_000);
-    let one = tail(7_143_750, 5_027_084, 6_350_000, 6_350_000);
-    assert_eq!(one, 38_642_397_950_000 * 6_350_000);
-    assert_removed(&derived, SIDE, 4 * one);
+    let held = tails(&[7_143_750; 4], 1_058_333, 6_350_000, 6_350_000);
+    assert_eq!(held, 4 * 6_085_417 * 6_350_000_i128.pow(2));
+    assert_removed(&derived, SECOND, held);
     let growth: i128 = 6_350_000 * 50_800_000 * 6_350_000;
-    assert_removed(&derived, FRONT, growth - 4 * one);
+    assert_removed(&derived, FIRST, growth - held);
 }
 
-/// A hardwood board takes the shallower slope, 1 in 8.
+/// The slope follows the wood the tail board is made of: 1 in 8 in a
+/// hardwood, 1 in 6 in a softwood, and 1 in 6 in a panel.
 #[test]
-fn hardwood_takes_one_in_eight() {
-    let document = case("hardwood boards, one in eight");
-    let derived = derive(&document, &Registry::builtin());
-    let worked = derived.joints.values().next().unwrap();
-    assert_eq!(worked.values.as_ref().unwrap().slope("slope"), Some((1, 8)));
+fn the_slope_is_chosen_by_the_wood() {
+    let slope = |name| {
+        let (_, worked) = worked(&case(name));
+        worked.values.as_ref().unwrap().slope("slope")
+    };
+    assert_eq!(slope("one tail"), Some((1, 8)));
+    assert_eq!(slope("softwood boards, one in six"), Some((1, 6)));
+    assert_eq!(slope("plywood boards, one in six"), Some((1, 6)));
 }
 
-/// A slope steeper than 1 in 5 and one shallower than 1 in 8 are warned
-/// about; half pins under 1/4 in too.
+/// From 1 in 4 to 1 in 8 nothing is said. Outside it, a note that the
+/// slope is unusual, and no claim that it fails. Half pins under 1/4 in
+/// are warned about.
 #[test]
-fn slopes_and_half_pins_out_of_the_usual_are_warned_about() {
+fn slopes_out_of_the_usual_are_noted_and_thin_half_pins_warned_about() {
     let with = |settings: Vec<Setting>| {
-        let mut contents = case("a drawer corner of 3/4 in boards, through, defaults")
-            .contents()
-            .clone();
+        let mut contents = case("one tail").contents().clone();
         contents.joints[0].settings = settings;
         let document = Document::new(contents).unwrap();
-        let derived = derive(&document, &Registry::builtin());
-        let worked = derived.joints.values().next().unwrap().clone();
-        assert_eq!(worked.state, JointState::Fits);
+        let (_, worked) = worked(&document);
         worked
             .findings
             .iter()
-            .filter(|finding| finding.level == Level::Warning)
-            .map(|finding| finding.says.show(&document))
-            .collect::<Vec<String>>()
+            .map(|finding| (finding.level, finding.says.show(&document)))
+            .collect::<Vec<_>>()
     };
-    let steep = with(vec![Setting::new(
-        "slope",
-        Value::Slope { rise: 1, run: 4 },
-    )]);
-    assert_eq!(steep.len(), 1, "{steep:?}");
-    assert!(steep[0].contains("1 in 4"), "{}", steep[0]);
-    let shallow = with(vec![Setting::new(
-        "slope",
-        Value::Slope { rise: 1, run: 10 },
-    )]);
-    assert_eq!(shallow.len(), 1, "{shallow:?}");
+    let slope = |rise, run| vec![Setting::new("slope", Value::Slope { rise, run })];
+    assert!(with(slope(1, 4)).is_empty());
+    assert!(with(slope(1, 8)).is_empty());
+    let unusual = "is unusual: dovetails cut by hand run from 1 in 5 to 1 in 8, and a dovetail \
+                   jig's 14 degree bit cuts about 1 in 4.";
+    assert_eq!(
+        with(slope(1, 3)),
+        vec![(Level::Note, format!("A slope of 1 in 3 {unusual}"))]
+    );
+    assert_eq!(
+        with(slope(1, 9)),
+        vec![(Level::Note, format!("A slope of 1 in 9 {unusual}"))]
+    );
     let thin_edges = with(vec![Setting::new(
         "half-pin-width",
-        Value::Length(kerf_joints::made_up::inches_64(8)),
+        Value::Length(inches_64(8)),
     )]);
     assert_eq!(thin_edges.len(), 1, "{thin_edges:?}");
-    assert!(thin_edges[0].contains("1/8\""), "{}", thin_edges[0]);
-    assert!(
-        with(vec![Setting::new(
-            "slope",
-            Value::Slope { rise: 1, run: 5 }
-        )])
-        .is_empty()
-    );
+    assert_eq!(thin_edges[0].0, Level::Warning);
+    assert!(thin_edges[0].1.contains("1/8\""), "{}", thin_edges[0].1);
 }
 
-/// The kind lists one entry, the half-blind dovetail, whose picture is
-/// the half-blind case; the kind itself is the through dovetail, so the
-/// chooser does not show one joint twice.
+/// A back 1/2 in thick and 4 1/2 in wide between sides 1/2 in thick and
+/// 5 in wide, lifted 1/2 in so that its top is level with theirs, the
+/// tails on the side, which runs past the back. The joint runs over the
+/// back's 4 1/2 in, 114,300,000 nm.
+///
+/// The tail board is the side, 1/2 in: half pins 1/4 in (6,350,000), pins
+/// a sixth of an inch to the nearest 1/16, 3/16 in (4,762,500). Tails 2 in
+/// apart: (4 1/2 - 1/2 + 3/16) / 2 = 2.09, nearest 2. They share
+/// 114,300,000 - 12,700,000 - 4,762,500 = 96,837,500 nm, 48,418,750
+/// each. They are as long as the back is thick, 12,700,000 nm, and the
+/// flare is 12,700,000 / 8 = 1,587,500.
+///
+/// The tails hold (96,837,500 - 2 x 1,587,500) x 12,700,000 x 12,700,000
+/// = 93,662,500 x 12,700,000^2 nm3. The back grows 1/2 in over its 4 1/2
+/// in end, 114,300,000 x 12,700,000^2, keeps the pins and loses the tails'
+/// room, 93,662,500 x 12,700,000^2. The side loses the pins' room, the
+/// square less the tails: (114,300,000 - 93,662,500) x 12,700,000^2 =
+/// 20,637,500 x 12,700,000^2; its 1/2 in below the back is left whole.
+#[test]
+fn a_narrower_back_with_the_tails_on_the_side_that_runs_past() {
+    let document =
+        case("a narrower back between the sides, above the bottom, the tails on the side");
+    let (derived, worked) = worked(&document);
+    assert!(worked.findings.is_empty(), "{:?}", worked.findings);
+    let values = worked.values.as_ref().unwrap();
+    assert_eq!(values.count("tails"), Some(2));
+    assert_eq!(values.length("pin-width").unwrap().nm(), 4_762_500);
+    let held = tails(&[48_418_750; 2], 1_587_500, 12_700_000, 12_700_000);
+    assert_eq!(held, 93_662_500 * 12_700_000_i128.pow(2));
+    assert_removed(&derived, FIRST, held);
+    assert_removed(&derived, SECOND, 20_637_500 * 12_700_000_i128.pow(2));
+    // The back is drawn back off the side along its own length, its Z.
+    let step = &worked.result.as_ref().unwrap().steps[0];
+    assert_eq!(step.travel.nm(), 12_700_000);
+    assert_eq!(step.along.axis, Axis::Z);
+}
+
+/// A side 1/2 in thick and 6 in wide into a front 3/4 in thick and 7 in
+/// wide that stands 1/2 in below it. The joint runs over the side's 6 in.
+/// Half pins 1/4 in, pins 3/16 in, tails 2 in apart: (6 - 1/2 + 3/16) / 2
+/// = 2.84, nearest 3. They share 152,400,000 - 12,700,000 - 9,525,000 =
+/// 130,175,000 nm: 43,391,666 each and 2 left, to the end tails. They are
+/// 3/4 in long, the flare 2,381,250.
+///
+/// The tails hold (130,175,000 - 3 x 2,381,250) x 19,050,000 x 12,700,000
+/// = 123,031,250 x 19,050,000 x 12,700,000 nm3, which the front loses.
+/// The side grows 3/4 in over its 6 in end and loses the rest:
+/// (152,400,000 - 123,031,250) x 19,050,000 x 12,700,000 = 29,368,750 x
+/// 19,050,000 x 12,700,000.
+#[test]
+fn a_taller_front_is_jointed_where_it_overlaps_the_side() {
+    let document = case("a front taller than the side, standing past both its edges");
+    let (derived, _) = worked(&document);
+    let held = tails(
+        &[43_391_667, 43_391_666, 43_391_667],
+        2_381_250,
+        19_050_000,
+        12_700_000,
+    );
+    assert_eq!(held, 123_031_250 * 19_050_000 * 12_700_000);
+    assert_removed(&derived, SECOND, held);
+    assert_removed(&derived, FIRST, 29_368_750 * 19_050_000 * 12_700_000);
+}
+
+/// The tails on the board that meets, with the boards one way, cut the
+/// same solids as the tails on the board that runs past, with the boards
+/// the other way.
+///
+/// One way, as `turned` puts it: the side, 6 in long, along X from the
+/// origin, y from 5 1/4 to 6 in; the front, 6 in long, along Y from the
+/// origin, x from 6 to 6 3/4 in. The other way: the side runs past, 6 3/4
+/// in long, x from 0; the front is 5 1/4 in long, y from 0, its end on the
+/// side's inner face and its outer face level with the side's end.
+#[test]
+fn the_tails_on_either_board_cut_the_same_solids() {
+    let board = stock("drawer-board", inches_64(384), inches_64(48));
+    let along_x = lying(plus(Axis::Z), plus(Axis::X)).unwrap();
+    let along_y = lying(plus(Axis::Z), plus(Axis::Y)).unwrap();
+    let at = |x, y| kerf_core::Point3::new(inches_64(x), inches_64(y), inches_64(0));
+    let one_way = case("a drawer corner of 3/4 in boards, through, defaults");
+    let other_way = joined(
+        &Dovetail,
+        vec![board.clone()],
+        vec![
+            part_at(1, "Side", &board, inches_64(432), along_x, at(0, 336)),
+            part_at(2, "Front", &board, inches_64(336), along_y, at(384, 0)),
+        ],
+        vec![Setting::new("tails-on", Value::Choice("met".to_owned()))],
+    )
+    .unwrap();
+    let (one, worked_one) = worked(&one_way);
+    let (other, worked_other) = worked(&other_way);
+    // The front meets the side the other way: the tails are on the part
+    // that runs past.
+    assert_eq!(
+        worked_other.values.as_ref().unwrap().choice("tails-on"),
+        Some("met")
+    );
+    assert_eq!(
+        worked_one.values.as_ref().unwrap().choice("tails-on"),
+        Some("meets")
+    );
+    for part in [FIRST, SECOND] {
+        let in_world = |document: &Document, derived: &Derived| {
+            Stance::of(&document.part(part).unwrap().placement)
+                .unwrap()
+                .solid(&derived.parts[&part].solid)
+                .unwrap()
+        };
+        let (a, b) = (in_world(&one_way, &one), in_world(&other_way, &other));
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            let left = measure(&Solid::Difference(Box::new(x.clone()), vec![y.clone()]))
+                .unwrap()
+                .volume;
+            assert!(
+                left.is_nothing(),
+                "{part}: {left} of one is not in the other"
+            );
+        }
+    }
+}
+
+/// The kind is the through dovetail; its one entry is the half-blind
+/// dovetail, whose picture is the half-blind case, so the chooser does not
+/// show one joint twice.
 #[test]
 fn the_half_blind_dovetail_is_the_kinds_one_entry() {
+    assert_eq!(Dovetail.name(), "Through dovetail");
     let variants = Dovetail.variants();
     assert_eq!(variants.len(), 1);
     assert_eq!(variants[0].name, "Half-blind dovetail");
