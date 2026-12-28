@@ -115,9 +115,9 @@ fn what_is_not_there_is_refused_in_one_line() {
     let out = scratch.0.join("out.png");
     for (arguments, status, says) in [
         (
-            vec!["dovetail"],
+            vec!["no-such-joint"],
             1,
-            "there is no joint \"dovetail\"; the joints are: butt",
+            "there is no joint \"no-such-joint\"; the joints are: butt",
         ),
         (vec!["butt", "--case", "99"], 1, "has cases 1 to "),
         (vec!["butt", "--case", "0"], 1, "there is no case 0"),
