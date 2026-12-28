@@ -47,3 +47,14 @@ The SPEC's milestone 3 asks for the cut list and the shopping list as CSV and as
 - A CSV in fractional inches has three more columns than one in millimetres. That is the price of a file that reads the same in every spreadsheet.
 - A reader in a country that writes a comma for the decimal point may still see numbers as text, as with any CSV. The user guide says to import with the point.
 - An STL of a whole project is of little use to a printer, which wants one part at a time. One file for each part can be added when someone asks for it.
+
+## Settled while building it (2026-12-28)
+
+- **Parts that touch share faces in a model file, and an STL reader may join them.** At zero fit clearance a tenon's cheeks lie exactly on its mortise's walls. STL holds bare triangles, and a reader that joins corners by where they are, as FreeCAD's does, sees an edge shared by four facets there: it read the reference bench's 22 parts as 342 pieces. Each part's own shell in the file is closed and sound, which the check shows by cutting the file back into its parts. 3MF keeps each part's corners apart, and FreeCAD reads its 22 objects as 22 closed bodies. So 3MF is the file for another program, and what writes an STL says that touching parts may be read as one body.
+- **PDF text is set glyph by glyph, with no shaping,** which is how the app's window sets it. The library's shaping call takes one font and cannot fall back to another, and falling back is the firmer rule. A script that needs shaping prints as it shows on the screen.
+- **The PDF's fonts go one step past the window's.** After the window's own font come the emoji fonts of the same crate, in egui's order, so a name can print a character the window shows as missing. It is never the other way round.
+- **A table row taller than a page is split,** the one exception to rows staying whole. Only a line with very many names can be that tall.
+- **A number in a 3MF file is Rust's shortest form that reads back as the same number,** which never has an exponent. The core specification (1.4.0, `ST_Number`) allows that form.
+- **The model check compares within stated limits:** one part in ten thousand on volume and 0.001 mm on a box. FreeCAD holds a mesh in single precision, and a thin part far from the middle of the project differed by up to 2.6 parts in a hundred thousand.
+- **The spreadsheet is Gnumeric** (`nix/check-lists.sh`), an 18.9 MiB download against LibreOffice's several hundred. The check was shown to catch a planted formula, a planted `3/4` read as a date, and a length written with its unit in a number column.
+- **`kerf-io` holds floats in two places, and neither is a length it worked out:** a page's coordinates in points, and the corners `kerf-geom` hands it for a model file, from which an STL triangle's normal is taken.

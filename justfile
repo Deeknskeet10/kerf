@@ -52,3 +52,11 @@ spike-kernels table *args:
 # Build the STEP files in Nix and open both in FreeCAD (plan 6B). Needs `freecadcmd` on PATH; not part of `just flake-check`.
 spike-step:
     bash nix/spike-step.sh
+
+# Write the reference bench's lists as CSV and PDF and read them back in a spreadsheet program and a PDF reader (ADR 0016). Fetches Gnumeric and poppler with `nix shell`; not part of `just flake-check`.
+check-lists:
+    bash nix/check-lists.sh
+
+# Write the reference bench as STL and 3MF and open both in FreeCAD (ADR 0016). Needs `freecadcmd` on PATH; not part of `just flake-check`.
+check-model-files:
+    bash nix/check-model-files.sh
