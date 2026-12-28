@@ -29,8 +29,12 @@
 #             separately and must agree to within half of the last place
 #             the checking value is printed to, so a slip in either shows.
 #   cite      Where the row is: the source, its table (or the heading of
-#             the section, for a size given in the text), the page of the
-#             file counted from 1, and words that pick out the one row.
+#             the section, for a size given in the text), the page, and
+#             words that pick out the one row. The page is the page of the
+#             PDF file, counted from 1, which is what `pages` counts and
+#             what a PDF reader's page box takes. It is not always the
+#             number printed on the page: PS 1-22's Table 10 is on page 44
+#             of the file, printed as page 39.
 #
 #   A row may give its size in one of two other ways:
 #
