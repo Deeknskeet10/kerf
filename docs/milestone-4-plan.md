@@ -48,6 +48,14 @@ Which of these is a kind of its own and which is a named entry of another is set
 | Splined opposing double butt, rice dumpling (zongjiao sun) | Three parts to one joint. The loose tenon is the two-part form of the first. |
 | Kakushi kanawa, hakosen, daimochi, diagonal keyed splice, isuka, shiho isuka, shiho ari, shiho kama, sumi niho kama, yose ari, kama hozo kumi, kiguchi ari, corner mortise and tenon | In practice in Kumiki, and not named by the SPEC. Four of them (isuka, shiho isuka, shiho ari, shiho kama, with sumi niho kama a fifth) are cut on planes or sweeps that slant two ways, which Kerf's solids cannot hold (ADR 0022). A mortise and tenon at a corner is already what Kerf's own gives there. |
 
+Three more that are in neither the SPEC's table nor Kumiki's index, and that the woodworking review of the first group said a maker would look for (added on 2026-12-28):
+
+| Joint | Why it is out |
+| --- | --- |
+| A brace at 45 degrees into a post and a beam | The commonest joint in a timber frame after the plain tenon, and it does not stand square. Only parts that stand square can be joined (ADR 0013). |
+| Cope and stick, for a door's frame | Both parts are cut to a moulded profile. Section 7 of the SPEC leaves curved and profiled modelling out of version 1. The square form of the same frame is in: a groove, and a tenon with a haunch. |
+| Breadboard end | A tongue with several tenons across a top's end, pegged through slots so the top can move. It needs a slotted peg hole and a rule for how far a top moves, and no kind here has either. A candidate for the milestone after this one. |
+
 Already built in milestone 2, and so not on either list: butt (and the butt splice), miter, rabbet, dado, groove, the three half laps, and the mortise and tenon, blind and through.
 
 ## Decisions this milestone needs
