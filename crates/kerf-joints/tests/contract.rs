@@ -551,6 +551,54 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
         }
     }
 
+    // What a part grows into is the other part's wood: across the way it
+    // grows, every piece it keeps lies within the other's stored box. A
+    // piece past it would stand out in the air beside the other board, as
+    // fingers laid across a wider board's whole width would past a
+    // narrower board's edge. Along the way it grows a piece may stand past
+    // the other, as a through tenon left proud does.
+    for (place, part) in parts.iter().enumerate() {
+        let other = parts[1 - place];
+        let room = stance(document, other)
+            .extent(Extent {
+                min: stored(document, other).min(),
+                max: stored(document, other).max(),
+            })
+            .unwrap();
+        for growth in &result.cuts[place].grows {
+            let along = stance(document, *part)
+                .direction(growth.face.outward())
+                .axis;
+            for piece in &growth.keeps {
+                let solid = in_world(document, *part, &piece.solid);
+                let Some(bounds) = solid.bounds() else {
+                    continue;
+                };
+                for axis in kerf_core::Axis::ALL
+                    .into_iter()
+                    .filter(|axis| *axis != along)
+                {
+                    if bounds.min.along(axis) < room.min.along(axis)
+                        || bounds.max.along(axis) > room.max.along(axis)
+                    {
+                        fail(
+                            "growth within",
+                            format!(
+                                "{part} keeps a {} from {:?} to {:?} along the world's \
+                                 {axis:?}, past {other}'s stored box, from {:?} to {:?}",
+                                piece.label,
+                                bounds.min.along(axis),
+                                bounds.max.along(axis),
+                                room.min.along(axis),
+                                room.max.along(axis)
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     // 2. No gap that was not meant. The accessories are wood.
     let mut envelope: Vec<Solid> = parts
         .iter()
