@@ -104,7 +104,7 @@ fn the_lines_of_the_text_with_joints_are_where_the_tests_say() {
 /// is on, and is not opened as if it had said `kerf = 2`.
 #[test]
 fn a_file_of_format_1_that_holds_a_joint_is_refused() {
-    let old = joined_with("kerf = 3\n", "kerf = 1\n");
+    let old = joined_with("kerf = 4\n", "kerf = 1\n");
     assert_eq!(fault(&old), Fault::JointInFormat1 { line: 63 });
     assert_eq!(
         message(&old),
@@ -132,21 +132,21 @@ fn a_file_of_format_1_that_holds_a_joint_is_refused() {
     assert_eq!(from_text(&joined_text()).unwrap(), joined_document());
 }
 
-/// A file numbered 4 is from a newer Kerf, joints or no joints, and is
+/// A file numbered 5 is from a newer Kerf, joints or no joints, and is
 /// refused for that and for nothing in it.
 #[test]
-fn a_file_of_format_4_is_refused_as_newer_whatever_its_joints() {
-    let newer = joined_with("kerf = 3\n", "kerf = 4\n");
+fn a_file_of_format_5_is_refused_as_newer_whatever_its_joints() {
+    let newer = joined_with("kerf = 4\n", "kerf = 5\n");
     assert_eq!(
         fault(&newer),
         Fault::Newer {
-            found: "4".to_owned()
+            found: "5".to_owned()
         }
     );
     assert_eq!(
         message(&newer),
-        "cannot open the project: a newer Kerf wrote this file: it says `kerf = 4`, and this \
-         Kerf reads project files up to `kerf = 3`. Open it with a newer Kerf"
+        "cannot open the project: a newer Kerf wrote this file: it says `kerf = 5`, and this \
+         Kerf reads project files up to `kerf = 4`. Open it with a newer Kerf"
     );
 }
 

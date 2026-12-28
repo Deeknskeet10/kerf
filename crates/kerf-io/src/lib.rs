@@ -27,7 +27,7 @@
 //!
 //! # The format's number
 //!
-//! The first line of a file is `kerf = 3`: the number of the format,
+//! The first line of a file is `kerf = 4`: the number of the format,
 //! [`FORMAT`]. Any change to what a file holds raises the number, adds a
 //! step that brings a file of the old number up to date (in `read.rs`), and
 //! keeps a file of the old number under `tests/files/` with a test that
@@ -48,6 +48,12 @@
 //!    it has one (`docs/adr/0010-the-project-file.md`, 2026-12-27). The
 //!    step from 2 gives a file the saw a new project starts with, and its
 //!    stock stays without a rough thickness.
+//! 4. Milestone 3A: a part's group, `group = 1`, written straight after
+//!    its `layer` and only where the part is in a group
+//!    (`docs/adr/0018-groups-and-what-the-view-leaves-out.md`). A group's
+//!    number is a whole number that 64 bits hold, as a part's is. A file
+//!    of format 3 has no group, so the step from 3 changes the number
+//!    alone, and refuses a file of an older format that holds a `group`.
 //!
 //! # A joint in the file
 //!
@@ -108,4 +114,4 @@ pub const MIME_TYPE: &str = "application/x-kerf";
 
 /// The number of the file format this Kerf writes, and the newest it
 /// reads. It is the value of the `kerf` key on a file's first line.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;

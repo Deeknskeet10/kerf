@@ -14,7 +14,9 @@
 //! - A file with a fault in it is refused, with a message that says where
 //!   and what (`refused.rs`).
 //! - Joints, which came with format 2, are written, read back and refused
-//!   in the same way (`joints.rs` and `refused_joints.rs`).
+//!   in the same way (`joints.rs` and `refused_joints.rs`), and so are the
+//!   saw and a rough thickness, which came with format 3 (`format_3.rs`),
+//!   and a part's group, which came with format 4 (`format_4.rs`).
 //!
 //! The stock here is made up for the tests, as in `kerf-core`'s own tests:
 //! round metric sizes that no catalogue lists. Real sizes live in
@@ -25,6 +27,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod format_3;
+mod format_4;
 mod joints;
 mod refused;
 mod refused_joints;
@@ -34,9 +37,9 @@ use std::path::{Path, PathBuf};
 
 use kerf_core::{
     Angle, Arrangement, Axis, Category, Colour, Command, Contents, Dimension, Direction, Document,
-    Editor, Face, Grain, Joint, JointId, Layer, LayerId, Length, MAX_REACH, MAX_SIZE, Meeting,
-    Member, Orientation, Part, PartId, Placement, Point3, Saw, Setting, Side, Sizing, Species,
-    SpeciesId, SpeciesKind, Square, Stock, StockId, Turn, Units, Value, Visibility,
+    Editor, Face, Grain, GroupId, Joint, JointId, Layer, LayerId, Length, MAX_REACH, MAX_SIZE,
+    Meeting, Member, Orientation, Part, PartId, Placement, Point3, Saw, Setting, Side, Sizing,
+    Species, SpeciesId, SpeciesKind, Square, Stock, StockId, Turn, Units, Value, Visibility,
 };
 use kerf_io::{EXTENSION, FORMAT, MIME_TYPE, from_text, load, save, to_text};
 
@@ -208,7 +211,7 @@ fn degrees(millionths: i64) -> Angle {
 ///
 /// The Rail's own X points up the world's Z and its own Y along the world's
 /// X, and it has a width of its own, so it has the two keys the Leg lacks.
-const GOLDEN: &str = r##"kerf = 3
+const GOLDEN: &str = r##"kerf = 4
 units = "fractional-inches"
 default_species = "pine"
 saw_kerf = "1/8 in"
@@ -266,16 +269,22 @@ turns = [{ about = "z", degrees = "22.5" }]
 /// `default_species`. They came with format 3.
 pub(crate) const DEFAULT_SAW: &str = "saw_kerf = \"1/8 in\"\nallow_saw_kerf = true\n";
 
-/// A text of the newest format, with the saw a new project starts with,
-/// as a Kerf of the older format `number` wrote it: no saw lines, and its
-/// own number. The formats before 3 differ from 3 by the saw alone, so this
-/// holds for a text with no joints and no rough thickness, and for format
-/// 2 with joints.
+/// A text of the newest format, with the saw a new project starts with and
+/// no part in a group, as a Kerf of the older format `number` wrote it: its
+/// own number, and before format 3 no saw lines. Format 3 differs from 4
+/// by groups alone, and the formats before 3 differ from 3 by the saw
+/// alone, so this holds for a text with no groups, no joints and no rough
+/// thickness, and for format 2 and 3 with joints.
 pub(crate) fn in_format(text: &str, number: u32) -> String {
-    assert!(text.starts_with("kerf = 3\n"), "{text}");
+    assert!(text.starts_with("kerf = 4\n"), "{text}");
+    assert!(!text.contains("\ngroup = "), "{text}");
     assert_eq!(text.matches(DEFAULT_SAW).count(), 1, "{text}");
-    text.replacen(DEFAULT_SAW, "", 1)
-        .replacen("kerf = 3\n", &format!("kerf = {number}\n"), 1)
+    let text = if number < 3 {
+        text.replacen(DEFAULT_SAW, "", 1)
+    } else {
+        text.to_owned()
+    };
+    text.replacen("kerf = 4\n", &format!("kerf = {number}\n"), 1)
 }
 
 /// The document that [`GOLDEN`] holds, built by commands as the app builds
@@ -379,7 +388,7 @@ fn the_same_document_always_gives_the_same_bytes() {
 ///   in millimetres, and nothing is written `0 in`.
 /// - The colour 226, 201, 160 is e2, c9, a0: 14 x 16 + 2, 12 x 16 + 9,
 ///   10 x 16.
-const GOLDEN_RANGE: &str = r##"kerf = 3
+const GOLDEN_RANGE: &str = r##"kerf = 4
 units = "millimetres"
 default_species = "birch-ply"
 saw_kerf = "1/8 in"
@@ -556,11 +565,11 @@ fn the_text_of_a_range_reads_as_the_document_it_was_written_from() {
 fn the_names_a_file_goes_by_are_fixed() {
     assert_eq!(EXTENSION, "kerf");
     assert_eq!(MIME_TYPE, "application/x-kerf");
-    // Format 3 since the saw came into the file
-    // (`docs/adr/0010-the-project-file.md`, 2026-12-27).
-    assert_eq!(FORMAT, 3);
+    // Format 4 since a part's group came into the file
+    // (`docs/adr/0018-groups-and-what-the-view-leaves-out.md`).
+    assert_eq!(FORMAT, 4);
     // The format's number is the first thing in a file.
-    assert!(GOLDEN.starts_with("kerf = 3\n"));
+    assert!(GOLDEN.starts_with("kerf = 4\n"));
 }
 
 // ---------------------------------------------------------------------------
@@ -807,7 +816,7 @@ fn kept(name: &str) -> PathBuf {
 /// its own `kerf` line.
 ///
 /// (Until format 2 this test held the whole file, `kerf` line and all,
-/// against the writer. The writer now writes `kerf = 3`, so the two first
+/// against the writer. The writer now writes `kerf = 4`, so the two first
 /// lines are each held to their own number and the rest is held as
 /// before, but for the saw's two lines, which came with format 3 and which
 /// the writer puts after `default_species`.)
@@ -833,7 +842,7 @@ fn the_kept_file_of_format_1_opens() {
     assert_eq!(
         to_text(&opened)
             .replacen(DEFAULT_SAW, "", 1)
-            .strip_prefix("kerf = 3\n"),
+            .strip_prefix("kerf = 4\n"),
         Some(after_the_number)
     );
 
@@ -1326,7 +1335,7 @@ impl Dice {
             })
             .collect();
 
-        let parts: Vec<Part> = part_ids
+        let mut parts: Vec<Part> = part_ids
             .iter()
             .map(|id| {
                 let cut_from = self.pick(&stock);
@@ -1361,6 +1370,22 @@ impl Dice {
         // The joints are made last, so that everything else in the document
         // of a seed is what it was before a document held joints.
         let joints = self.joints(&part_ids);
+        // The groups after the joints, for the same reason. Two numbers,
+        // each small, anything, or at the very top of what 64 bits hold,
+        // and each part in neither or in one of them, so that a group
+        // often has several parts and a document often has two groups.
+        let mut group_numbers = Vec::new();
+        let groups = [
+            GroupId::new(self.number(&mut group_numbers)),
+            GroupId::new(self.number(&mut group_numbers)),
+        ];
+        for part in &mut parts {
+            part.group = match self.below(3) {
+                0 => None,
+                1 => Some(groups[0]),
+                _ => Some(groups[1]),
+            };
+        }
 
         Document::new(Contents {
             units,
@@ -1520,6 +1545,90 @@ fn joints_made_by_chance_are_saved_and_opened_as_they_were() {
     );
     assert!(bare_keys > 3, "{bare_keys} keys that stand bare");
     assert!(quoted_keys > 300, "{quoted_keys} keys in double quotes");
+}
+
+/// The same five hundred documents, for their groups: each part is read
+/// back in the group it was in, or in none, and the file has one `group`
+/// line for each part in a group and none for the others.
+///
+/// How many the dice should make, by hand. One document in four has no
+/// stock and so no parts; the other 375 have 0 to 5, some 62.5 documents
+/// of each count, 2.5 parts on average, so some 940 parts in all. Each
+/// part is in no group, the first or the second, a third each, so some 625
+/// parts are in a group. A group's number is past 63 bits one time in two
+/// (the very top of 64 bits one time in three, and any number one time in
+/// three, half of which is past 63 bits), so some 310 of those parts.
+///
+/// A document of n parts has no group of two or more only when each group
+/// has at most one part. Counting the ways (none, one in the first, one
+/// in the second, one in each) out of 3^n: for 2 parts 7 of 9, for 3 parts
+/// 1 + 3 + 3 + 6 = 13 of 27, for 4 parts 1 + 4 + 4 + 12 = 21 of 81, for 5
+/// parts 1 + 5 + 5 + 20 = 31 of 243. So a group of two or more is in
+/// 62.5 x (2/9 + 14/27 + 60/81 + 212/243) = 62.5 x 2.35 = some 147
+/// documents. Both groups are in use with the chance 1 - 2 x (2/3)^n +
+/// (1/3)^n: 2/9, 12/27, 50/81 and 180/243 for 2 to 5 parts, in 62.5 x 2.02
+/// = some 126 documents. The counts asked for below are well under those.
+#[test]
+fn groups_made_by_chance_are_saved_and_opened_as_they_were() {
+    let (mut grouped, mut large_numbers, mut shared, mut two_groups) = (0, 0, 0, 0);
+    for seed in 0..500 {
+        let document = Dice(seed).document();
+        let text = to_text(&document);
+        let opened = match from_text(&text) {
+            Ok(opened) => opened,
+            Err(error) => panic!("seed {seed}: {error}\n{text}"),
+        };
+        let groups_of = |document: &Document| -> Vec<(PartId, Option<GroupId>)> {
+            document
+                .parts()
+                .iter()
+                .map(|part| (part.id, part.group))
+                .collect()
+        };
+        assert_eq!(
+            groups_of(&opened),
+            groups_of(&document),
+            "seed {seed}:\n{text}"
+        );
+        let in_a_group: Vec<GroupId> = document
+            .parts()
+            .iter()
+            .filter_map(|part| part.group)
+            .collect();
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with("group = "))
+                .count(),
+            in_a_group.len(),
+            "seed {seed}:\n{text}"
+        );
+
+        grouped += in_a_group.len();
+        large_numbers += in_a_group
+            .iter()
+            .filter(|group| i64::try_from(group.get()).is_err())
+            .count();
+        let mut numbers = in_a_group.clone();
+        numbers.sort_unstable();
+        numbers.dedup();
+        two_groups += usize::from(numbers.len() == 2);
+        shared += usize::from(
+            numbers
+                .iter()
+                .any(|group| opened.group_members(*group).count() >= 2),
+        );
+    }
+    // The dice did reach the cases this test is for.
+    assert!(grouped > 400, "{grouped} parts in a group");
+    assert!(
+        large_numbers > 150,
+        "{large_numbers} parts in a group whose number is past 63 bits"
+    );
+    assert!(
+        shared > 100,
+        "{shared} documents with a group of two or more"
+    );
+    assert!(two_groups > 75, "{two_groups} documents with two groups");
 }
 
 /// A part's number may be anything 64 bits hold. 18,446,744,073,709,551,615

@@ -27,7 +27,7 @@ use crate::spelling::{
 /// document's order, keys in a fixed order, and a key is left out only where
 /// the document has nothing to say (a part that takes its stock's size has
 /// no `width`, a stock with no rough thickness has no `rough_thickness`, a
-/// part that stands square has no `turns`, a joint whose parts do not meet
+/// part in no group has no `group`, a part that stands square has no `turns`, a joint whose parts do not meet
 /// at a corner has no `end`, and a joint with nothing set has no
 /// `[joint.set]`). Lengths are written in their exact form, which
 /// does not depend on the project's units, so changing the units changes
@@ -167,6 +167,11 @@ fn part(file: &mut Lines, part: &Part) {
     file.key("stock", &quoted(part.stock.as_str()));
     file.key("species", &quoted(part.species.as_str()));
     file.key("layer", &part.layer.get().to_string());
+    // A part in no group has no `group`, so a file of a project with no
+    // groups is a file of format 3 under another number.
+    if let Some(group) = part.group {
+        file.key("group", &group.get().to_string());
+    }
     file.key("length", &length(part.length));
     // A side the part takes from its stock is not written: the stock's own
     // entry holds that size, and it must be written once.

@@ -511,6 +511,102 @@ fn each_ending_of_export() {
     assert_eq!(scratch.holds(), before, "a refusal writes nothing");
 }
 
+/// A group is a set of parts selected together and has no place in the
+/// lists (`docs/adr/0018-groups-and-what-the-view-leaves-out.md`). The
+/// reference bench with groups in it, saved by Kerf as format 4, gives the
+/// same cut list, shopping list and cutting layout as the sample, in
+/// every unit setting and for one layer, the same CSV and PDF bytes, and
+/// the same report from `validate --strict`. The groups are the four
+/// legs; the top with its edging and the vise jaw, all in the layer Top;
+/// and the shelf in Base with the vise block, of another species and
+/// stock, so that a group crosses a species, a stock and nothing else.
+#[test]
+fn groups_change_no_list_and_no_report() {
+    let scratch = Scratch::new("groups");
+    // The same file name as the sample's, so that what a command says of
+    // the file by its name is the same.
+    let grouped = scratch.file("reference-bench.kerf");
+    let mut document = kerf_io::load(&sample()).unwrap();
+    for (group, parts) in [
+        (1, &[1, 2, 3, 4][..]),
+        (2, &[15, 17, 18, 19, 20, 21][..]),
+        (3, &[16, 22][..]),
+    ] {
+        for part in parts {
+            document
+                .apply(kerf_core::Command::SetGroup {
+                    part: kerf_core::PartId::new(*part),
+                    group: Some(kerf_core::GroupId::new(group)),
+                })
+                .unwrap();
+        }
+    }
+    kerf_io::save(&grouped, &document).unwrap();
+    let text = fs::read_to_string(&grouped).unwrap();
+    assert!(text.starts_with("kerf = 4\n"), "{text}");
+    assert_eq!(text.matches("\ngroup = ").count(), 12, "{text}");
+
+    let on = |project: &PathBuf, command: &str, more: &[&str]| {
+        let mut arguments = vec![OsString::from(command), project.clone().into_os_string()];
+        arguments.extend(more.iter().map(OsString::from));
+        kerf_cli(&arguments)
+    };
+    for command in ["cut-list", "shopping-list", "layout"] {
+        for more in [
+            &[][..],
+            &["--units", "decimal-inches"][..],
+            &["--units", "millimetres"][..],
+            &["--layer", "Top"][..],
+            &["--allow-blade", "off"][..],
+        ] {
+            // The cut list takes no blade.
+            if command == "cut-list" && more.contains(&"--allow-blade") {
+                continue;
+            }
+            assert_eq!(
+                done(&on(&grouped, command, more)),
+                done(&on(&sample(), command, more)),
+                "{command} {more:?}"
+            );
+        }
+    }
+
+    for command in ["cut-list", "shopping-list"] {
+        let (with, without) = (scratch.file("with.csv"), scratch.file("without.csv"));
+        done(&on(&grouped, command, &["--csv", with.to_str().unwrap()]));
+        done(&on(
+            &sample(),
+            command,
+            &["--csv", without.to_str().unwrap()],
+        ));
+        assert_eq!(
+            fs::read(&with).unwrap(),
+            fs::read(&without).unwrap(),
+            "{command}"
+        );
+    }
+    let (with, without) = (scratch.file("with.pdf"), scratch.file("without.pdf"));
+    done(&on(&grouped, "export", &[with.to_str().unwrap()]));
+    done(&on(&sample(), "export", &[without.to_str().unwrap()]));
+    assert_eq!(fs::read(&with).unwrap(), fs::read(&without).unwrap());
+
+    // The report names the file as it was given, and says the same of it
+    // line for line after that.
+    let report = |project: &PathBuf| {
+        let said = done(&on(project, "validate", &["--strict"]));
+        let (first, rest) = said.split_once('\n').unwrap();
+        let named = format!("{}: ", project.display());
+        (
+            first.strip_prefix(&named).unwrap().to_owned(),
+            rest.to_owned(),
+        )
+    };
+    let (with, without) = (report(&grouped), report(&sample()));
+    assert_eq!(with, without);
+    assert_eq!(with.0, "22 parts in 2 layers");
+    assert!(with.1.ends_with("no warnings\n"), "{}", with.1);
+}
+
 #[test]
 fn what_a_model_should_hold() {
     let scratch = Scratch::new("expect");

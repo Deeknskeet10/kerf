@@ -441,9 +441,9 @@ fn noted_project(copy: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use kerf_core::{
-        Category, Colour, Command, Dimension, Editor, Face, Grain, Joint, JointId, Length, Meeting,
-        Member, Part, PartId, Placement, Point3, Setting, Species, SpeciesId, SpeciesKind, Stock,
-        StockId, Units, Value,
+        Category, Colour, Command, Dimension, Editor, Face, Grain, GroupId, Joint, JointId, Length,
+        Meeting, Member, Part, PartId, Placement, Point3, Setting, Species, SpeciesId, SpeciesKind,
+        Stock, StockId, Units, Value,
     };
 
     use super::*;
@@ -791,6 +791,53 @@ faces = ["front", "back"]
         );
     }
 
+    /// A copy is the project file with a note in front, and since format 4
+    /// the project file holds a part's group. So groups that were never
+    /// saved come back from a copy: the Leg and the Rail grouped in one
+    /// step, as the window groups, and the Stretcher in none. Each part in
+    /// a group has its `group` line straight after its `layer`.
+    #[test]
+    fn a_recovered_copy_keeps_its_groups() {
+        let folder = TestFolder::new("autosave-groups");
+        let mut editor = joined();
+        let group = editor.document().next_group_id();
+        assert_eq!(group, GroupId::new(1));
+        let grouping = Command::All(
+            [1, 2]
+                .map(|part| Command::SetGroup {
+                    part: PartId::new(part),
+                    group: Some(group),
+                })
+                .to_vec(),
+        );
+        assert!(editor.run("Group", grouping).unwrap());
+        let mut killed = Autosave::in_folder(folder.path().to_owned());
+        killed
+            .write(editor.document(), None, editor.state(), seconds(10))
+            .unwrap();
+        killed.end_badly();
+
+        let found = Autosave::in_folder(folder.path().to_owned())
+            .left_behind()
+            .unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        let text = fs::read_to_string(&found[0].copy).unwrap();
+        assert_eq!(
+            text.matches("\nlayer = 1\ngroup = 1\n").count(),
+            2,
+            "{text}"
+        );
+        assert_eq!(text.matches("\ngroup = ").count(), 2, "{text}");
+        let recovered = load(&found[0].copy).unwrap();
+        assert_eq!(recovered, *editor.document());
+        let members: Vec<u64> = recovered
+            .group_members(group)
+            .map(|part| part.id.get())
+            .collect();
+        assert_eq!(members, [1, 2]);
+        assert_eq!(recovered.part(PartId::new(3)).unwrap().group, None);
+    }
+
     #[test]
     fn a_copy_of_a_project_never_saved_says_so() {
         let folder = TestFolder::new("autosave-never-saved");
@@ -809,7 +856,7 @@ faces = ["front", "back"]
         assert!(
             text.starts_with(
                 "# A copy of unsaved work, written by Kerf. Kerf offers it when it next \
-                 starts.\n# The project was never saved.\nkerf = 3\n"
+                 starts.\n# The project was never saved.\nkerf = 4\n"
             ),
             "{text}"
         );

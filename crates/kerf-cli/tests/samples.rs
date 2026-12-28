@@ -49,7 +49,7 @@ fn each_sample_is_the_text_kerf_writes_for_it() {
             kerf_io::to_text(&document) == text,
             "{name} is not the text Kerf writes for it"
         );
-        assert!(text.starts_with("kerf = 3\n"), "{name}");
+        assert!(text.starts_with("kerf = 4\n"), "{name}");
         assert_eq!(document.saw(), Saw::default(), "{name}");
     }
 }

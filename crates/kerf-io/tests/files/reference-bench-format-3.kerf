@@ -1,0 +1,577 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The sample reference bench as the last Kerf of format 3 wrote it, kept so
+# that every later Kerf is tested against a real project of that format
+# (docs/adr/0018-groups-and-what-the-view-leaves-out.md). From the `kerf`
+# line on it is byte for byte `samples/reference-bench.kerf` as it stood before
+# format 4. Do not edit it and do not write it afresh: it must keep
+# opening as it is.
+#
+# It has no group, which came with format 4, and opens with no part in
+# one.
+kerf = 3
+units = "fractional-inches"
+default_species = "douglas-fir"
+saw_kerf = "1/8 in"
+allow_saw_kerf = true
+
+[[species]]
+key = "douglas-fir"
+name = "Douglas fir"
+kind = "softwood"
+colour = "#d6a06c"
+
+[[species]]
+key = "spf"
+name = "Spruce-pine-fir (SPF)"
+kind = "softwood"
+colour = "#e6ce9e"
+
+[[species]]
+key = "fir-plywood"
+name = "Fir plywood"
+kind = "panel"
+colour = "#e0b27c"
+
+[[species]]
+key = "hard-maple"
+name = "Hard maple"
+kind = "hardwood"
+colour = "#f0dcc6"
+
+[[species]]
+key = "walnut"
+name = "Walnut"
+kind = "hardwood"
+colour = "#604434"
+
+[[stock]]
+key = "4x4"
+name = "4x4"
+category = "dimension"
+width = "3 1/2 in"
+thickness = "3 1/2 in"
+suggested_length = "24 in"
+lengths = []
+grain = "along-length"
+species = ["douglas-fir", "southern-pine", "hem-fir", "spf", "western-red-cedar", "redwood"]
+source = "PS 20-25, Table 3, page 15: minimum dressed size, dry."
+
+[[stock]]
+key = "2x4"
+name = "2x4"
+category = "dimension"
+width = "3 1/2 in"
+thickness = "1 1/2 in"
+suggested_length = "24 in"
+lengths = ["96 in", "120 in", "144 in", "168 in", "192 in", "216 in"]
+grain = "along-length"
+species = ["spf", "douglas-fir", "southern-pine", "hem-fir", "western-red-cedar", "redwood"]
+source = "PS 20-25, Table 3, page 15: minimum dressed size, dry. FPL-GTR-282 chapter 6, Retail Yard Inventory, page 16: lengths often found in retail yards."
+
+[[stock]]
+key = "plywood-3/4"
+name = "3/4 plywood"
+category = "sheet"
+width = { suggested = "24 in", most = "48 in" }
+thickness = { least = "18.65 mm", most = "19.45 mm" }
+suggested_length = "24 in"
+lengths = ["96 in"]
+grain = "along-length"
+species = ["fir-plywood", "pine-plywood"]
+source = "PS 1-22, Table 10, page 44: the thinnest and the thickest a sanded panel may be, so measure your sheet. PS 1-22, Section 5.4, page 16: a 4 ft by 8 ft sheet."
+
+[[stock]]
+key = "hardwood-4/4"
+name = "4/4 hardwood"
+category = "hardwood"
+width = { suggested = "6 in" }
+thickness = "13/16 in"
+rough_thickness = "1 in"
+suggested_length = "24 in"
+lengths = ["48 in", "60 in", "72 in", "84 in", "96 in", "108 in", "120 in", "132 in", "144 in", "156 in", "168 in", "180 in", "192 in"]
+grain = "along-length"
+species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
+source = "FPL-GTR-282 chapter 6, Table 6-4, page 6: standard thickness, surfaced two sides, and the rough thickness it is sold and counted by. FPL-GTR-282 chapter 6, Standard Dimensions, page 3: standard lengths."
+
+[[stock]]
+key = "hardwood-8/4"
+name = "8/4 hardwood"
+category = "hardwood"
+width = { suggested = "6 in" }
+thickness = "1 3/4 in"
+rough_thickness = "2 in"
+suggested_length = "24 in"
+lengths = ["48 in", "60 in", "72 in", "84 in", "96 in", "108 in", "120 in", "132 in", "144 in", "156 in", "168 in", "180 in", "192 in"]
+grain = "along-length"
+species = ["red-oak", "white-oak", "hard-maple", "soft-maple", "cherry", "walnut", "ash", "poplar", "birch", "hickory", "beech", "alder"]
+source = "FPL-GTR-282 chapter 6, Table 6-4, page 6: standard thickness, surfaced two sides, and the rough thickness it is sold and counted by. FPL-GTR-282 chapter 6, Standard Dimensions, page 3: standard lengths."
+
+[[layer]]
+id = 1
+name = "Base"
+visibility = "shown"
+locked = false
+
+[[layer]]
+id = 2
+name = "Top"
+visibility = "shown"
+locked = false
+
+[[part]]
+id = 1
+name = "Leg"
+stock = "4x4"
+species = "douglas-fir"
+layer = 1
+length = "35 1/4 in"
+at = ["1 3/4 in", "1 3/4 in", "0 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 2
+name = "Leg"
+stock = "4x4"
+species = "douglas-fir"
+layer = 1
+length = "35 1/4 in"
+at = ["58 1/4 in", "1 3/4 in", "0 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 3
+name = "Leg"
+stock = "4x4"
+species = "douglas-fir"
+layer = 1
+length = "35 1/4 in"
+at = ["1 3/4 in", "22 1/4 in", "0 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 4
+name = "Leg"
+stock = "4x4"
+species = "douglas-fir"
+layer = 1
+length = "35 1/4 in"
+at = ["58 1/4 in", "22 1/4 in", "0 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 5
+name = "Long apron"
+stock = "2x4"
+species = "douglas-fir"
+layer = 1
+length = "53 in"
+at = ["3 1/2 in", "3/4 in", "33 1/2 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 6
+name = "Long apron"
+stock = "2x4"
+species = "douglas-fir"
+layer = 1
+length = "53 in"
+at = ["3 1/2 in", "23 1/4 in", "33 1/2 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 7
+name = "Short apron"
+stock = "2x4"
+species = "spf"
+layer = 1
+length = "17 in"
+at = ["3/4 in", "3 1/2 in", "33 1/2 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 8
+name = "Short apron"
+stock = "2x4"
+species = "spf"
+layer = 1
+length = "17 in"
+at = ["59 1/4 in", "3 1/2 in", "33 1/2 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 9
+name = "Long stretcher"
+stock = "2x4"
+species = "douglas-fir"
+layer = 1
+length = "53 in"
+at = ["3 1/2 in", "3/4 in", "7 3/4 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 10
+name = "Long stretcher"
+stock = "2x4"
+species = "douglas-fir"
+layer = 1
+length = "53 in"
+at = ["3 1/2 in", "23 1/4 in", "7 3/4 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 11
+name = "Short stretcher"
+stock = "2x4"
+species = "spf"
+layer = 1
+length = "17 in"
+at = ["3/4 in", "3 1/2 in", "7 3/4 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 12
+name = "Short stretcher"
+stock = "2x4"
+species = "spf"
+layer = 1
+length = "17 in"
+at = ["59 1/4 in", "3 1/2 in", "7 3/4 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 13
+name = "Cross rail"
+stock = "2x4"
+species = "spf"
+layer = 1
+length = "21 in"
+at = ["20 1/4 in", "1 1/2 in", "33 1/2 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 14
+name = "Cross rail"
+stock = "2x4"
+species = "spf"
+layer = 1
+length = "21 in"
+at = ["39 3/4 in", "1 1/2 in", "33 1/2 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 15
+name = "Top"
+stock = "plywood-3/4"
+species = "fir-plywood"
+layer = 2
+length = "60 in"
+width = "24 in"
+at = ["0 in", "12 in", "904.675 mm"]
+facing = ["+y", "+z"]
+
+[[part]]
+id = 16
+name = "Shelf"
+stock = "plywood-3/4"
+species = "fir-plywood"
+layer = 1
+length = "53 in"
+width = "24 in"
+at = ["3 1/2 in", "12 in", "250.625 mm"]
+facing = ["+y", "+z"]
+
+[[part]]
+id = 17
+name = "Long edging"
+stock = "hardwood-4/4"
+species = "hard-maple"
+layer = 2
+length = "60 in"
+width = "1 1/2 in"
+at = ["0 in", "-13/32 in", "894.95 mm"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 18
+name = "Long edging"
+stock = "hardwood-4/4"
+species = "hard-maple"
+layer = 2
+length = "60 in"
+width = "1 1/2 in"
+at = ["0 in", "24 13/32 in", "894.95 mm"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 19
+name = "Short edging"
+stock = "hardwood-4/4"
+species = "hard-maple"
+layer = 2
+length = "25 5/8 in"
+width = "1 1/2 in"
+at = ["-13/32 in", "-13/16 in", "894.95 mm"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 20
+name = "Short edging"
+stock = "hardwood-4/4"
+species = "hard-maple"
+layer = 2
+length = "25 5/8 in"
+width = "1 1/2 in"
+at = ["60 13/32 in", "-13/16 in", "894.95 mm"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 21
+name = "Vise jaw"
+stock = "hardwood-8/4"
+species = "walnut"
+layer = 2
+length = "18 in"
+width = "5 in"
+at = ["6 in", "-1 11/16 in", "850.5 mm"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 22
+name = "Vise block"
+stock = "2x4"
+species = "spf"
+layer = 1
+length = "9 1/2 in"
+at = ["6 in", "2 1/4 in", "33 1/2 in"]
+facing = ["+z", "-y"]
+
+[[joint]]
+id = 1
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [5, 1]
+faces = ["bottom", "right"]
+end = "top"
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 2
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [5, 2]
+faces = ["top", "left"]
+end = "top"
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 3
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [6, 3]
+faces = ["bottom", "right"]
+end = "top"
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 4
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [6, 4]
+faces = ["top", "left"]
+end = "top"
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 5
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [7, 1]
+faces = ["bottom", "front"]
+end = "top"
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 6
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [7, 3]
+faces = ["top", "back"]
+end = "top"
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 7
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [8, 2]
+faces = ["bottom", "front"]
+end = "top"
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 8
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "corner"
+parts = [8, 4]
+faces = ["top", "back"]
+end = "top"
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 9
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [9, 1]
+faces = ["bottom", "right"]
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 10
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [9, 2]
+faces = ["top", "left"]
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 11
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [10, 3]
+faces = ["bottom", "right"]
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 12
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [10, 4]
+faces = ["top", "left"]
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 13
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [11, 1]
+faces = ["bottom", "front"]
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 14
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [11, 3]
+faces = ["top", "back"]
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 15
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [12, 2]
+faces = ["bottom", "front"]
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 16
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [12, 4]
+faces = ["top", "back"]
+
+[joint.set]
+length = "2 1/2 in"
+
+[[joint]]
+id = 17
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [13, 5]
+faces = ["bottom", "back"]
+
+[joint.set]
+length = "1 1/8 in"
+
+[[joint]]
+id = 18
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [13, 6]
+faces = ["top", "front"]
+
+[joint.set]
+length = "1 1/8 in"
+
+[[joint]]
+id = 19
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [14, 5]
+faces = ["bottom", "back"]
+
+[joint.set]
+length = "1 1/8 in"
+
+[[joint]]
+id = 20
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [14, 6]
+faces = ["top", "front"]
+
+[joint.set]
+length = "1 1/8 in"

@@ -36,9 +36,9 @@ use std::borrow::Cow;
 use std::fmt;
 
 use kerf_core::{
-    Arrangement, Colour, Contents, Dimension, Document, Face, Joint, JointId, Layer, LayerId,
-    Length, Meeting, Member, ModelError, Orientation, ParseLengthError, Part, PartId, Placement,
-    Point3, Saw, Setting, Sizing, Species, SpeciesId, Square, Stock, StockId, Turn,
+    Arrangement, Colour, Contents, Dimension, Document, Face, GroupId, Joint, JointId, Layer,
+    LayerId, Length, Meeting, Member, ModelError, Orientation, ParseLengthError, Part, PartId,
+    Placement, Point3, Saw, Setting, Sizing, Species, SpeciesId, Square, Stock, StockId, Turn,
 };
 use serde::Deserialize;
 use serde::de::{self, IgnoredAny, MapAccess, Visitor};
@@ -269,7 +269,11 @@ type Step = for<'text> fn(DeTable<'text>, &Source<'_>) -> Result<DeTable<'text>,
 /// A step that adds or moves a value should keep the places the reader
 /// gave the values it leaves alone, so that a fault found later still names
 /// the right line.
-const STEPS: [Step; (FORMAT - 1) as usize] = [joints_came_with_format_2, saw_came_with_format_3];
+const STEPS: [Step; (FORMAT - 1) as usize] = [
+    joints_came_with_format_2,
+    saw_came_with_format_3,
+    groups_came_with_format_4,
+];
 
 /// The step from format 1 to format 2.
 ///
@@ -372,6 +376,48 @@ fn saw_came_with_format_3<'text>(
     Ok(tables)
 }
 
+/// The key that came with format 4: the group a `[[part]]` is in.
+const GROUP: &str = "group";
+
+/// The step from format 3 to format 4.
+///
+/// Format 4 added a part's group, a number a `[[part]]` holds only where
+/// the part is in one (`docs/adr/0018-groups-and-what-the-view-leaves-out.md`).
+/// A file of format 3 has no group, so it is already a file of format 4 in
+/// which no part is in a group, and what this step changes is the number
+/// alone, as the step from format 1 did.
+///
+/// As with the steps before it, a file of an older format is held to its
+/// format: one that holds a `group` was put together by hand or by a
+/// merge, and is refused for the first one in the text rather than read
+/// as if it had said `kerf = 4`. This step runs on a file of format 1 or 2
+/// as well, after the steps before it, so it holds those to their format
+/// in the same way.
+fn groups_came_with_format_4<'text>(
+    tables: DeTable<'text>,
+    source: &Source<'_>,
+) -> Result<DeTable<'text>, Fault> {
+    if let Some(DeValue::Array(parts)) = tables.get("part").map(Spanned::get_ref) {
+        // The parts are in the order of the text, so the first found is
+        // the one nearest the top.
+        let first = parts.iter().find_map(|table| match table.get_ref() {
+            DeValue::Table(table) => table.get_key_value(GROUP).map(|(key, _)| key.span().start),
+            _ => None,
+        });
+        if let Some(offset) = first {
+            return Err(Fault::CameLater {
+                place: Place {
+                    line: source.line(offset),
+                    list: Some("part"),
+                    key: GROUP.into(),
+                },
+                format: 4,
+            });
+        }
+    }
+    Ok(tables)
+}
+
 /// The file's tables in the newest format, given the format they were
 /// written in. `steps` is [`STEPS`]. It is passed in so that the tests can
 /// run made-up steps through this function: steps that move a value, which
@@ -426,8 +472,8 @@ const NUMBERS: [(&str, &[&str]); 3] = [
 /// bits hold with a sign is left for the layout to read, and so is any
 /// value that is not a whole number at all: what is wrong with those is
 /// said where they are read, as before. Only the places that take a whole
-/// number are looked at: the numbers of parts, layers and joints, a joint's
-/// `rules`, and what a joint sets.
+/// number are looked at: the numbers of parts, layers and joints, a part's
+/// group, a joint's `rules`, and what a joint sets.
 fn lists_and_numbers(file: &DeTable<'_>, source: &Source<'_>) -> Result<(), Fault> {
     for (key, value) in file {
         let Some(&list) = LISTS.iter().find(|list| **list == key.get_ref().as_ref()) else {
@@ -486,6 +532,15 @@ fn numbers_in(
                         found,
                     });
                 }
+            }
+        } else if list == "part" && name == GROUP {
+            // A group's number is read by [`RawGroup`], which takes what 64
+            // bits hold and no more.
+            if let Some(found) = past(value.get_ref(), u64::try_from) {
+                return Err(Fault::BadNumber {
+                    place: place(GROUP.into(), offset),
+                    found,
+                });
             }
         } else if list == "joint" && name == "rules" {
             if let Some(found) = past(value.get_ref(), i64::try_from) {
@@ -631,12 +686,89 @@ struct RawPart {
     stock: Option<Leaf>,
     species: Option<Leaf>,
     layer: Option<Spanned<Number>>,
+    group: Option<Spanned<RawGroup>>,
     length: Option<Leaf>,
     width: Option<Leaf>,
     thickness: Option<Leaf>,
     at: Option<Leaf>,
     facing: Option<Leaf>,
     turns: Option<Vec<Spanned<RawTurn>>>,
+}
+
+/// What a file holds where the number of a part's group belongs, of any
+/// kind, so that a value that is not a group's number is refused in Kerf's
+/// words and not the TOML reader's ([`Entry::group`]).
+///
+/// It has a reader of its own for the reason [`Number`] has: a group's
+/// number may be anything 64 bits hold, and the TOML reader's own value
+/// type stops at half of that. A number past what 64 bits hold is refused
+/// before this is read ([`lists_and_numbers`]).
+enum RawGroup {
+    /// A whole number, 0 or more.
+    Number(u64),
+    /// A whole number below zero.
+    Below(i64),
+    /// Any other value, in words, as [`described`] says it.
+    Other(String),
+}
+
+/// The key under which the TOML reader hands a date or a time over as a
+/// table of one key, with the date's text as its value.
+const DATETIME_KEY: &str = "$__toml_private_datetime";
+
+impl<'de> Deserialize<'de> for RawGroup {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct AnyValue;
+
+        impl<'de> Visitor<'de> for AnyValue {
+            type Value = RawGroup;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("any value")
+            }
+
+            fn visit_u64<E: de::Error>(self, number: u64) -> Result<RawGroup, E> {
+                Ok(RawGroup::Number(number))
+            }
+
+            fn visit_i64<E: de::Error>(self, number: i64) -> Result<RawGroup, E> {
+                Ok(u64::try_from(number).map_or(RawGroup::Below(number), RawGroup::Number))
+            }
+
+            fn visit_f64<E: de::Error>(self, number: f64) -> Result<RawGroup, E> {
+                Ok(RawGroup::Other(format!("the number {number:?}")))
+            }
+
+            fn visit_bool<E: de::Error>(self, flag: bool) -> Result<RawGroup, E> {
+                Ok(RawGroup::Other(flag.to_string()))
+            }
+
+            fn visit_str<E: de::Error>(self, text: &str) -> Result<RawGroup, E> {
+                Ok(RawGroup::Other(format!("the text {:?}", short(text))))
+            }
+
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut list: A) -> Result<RawGroup, A::Error> {
+                while list.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(RawGroup::Other("a list".to_owned()))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut table: A) -> Result<RawGroup, A::Error> {
+                let mut said = "a table".to_owned();
+                if let Some(key) = table.next_key::<String>()? {
+                    if key == DATETIME_KEY {
+                        let when = table.next_value::<String>()?;
+                        said = format!("the date or time {when}");
+                    } else {
+                        table.next_value::<IgnoredAny>()?;
+                    }
+                }
+                while table.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(RawGroup::Other(said))
+            }
+        }
+
+        deserializer.deserialize_any(AnyValue)
+    }
 }
 
 #[derive(Deserialize)]
@@ -751,6 +883,10 @@ const WORD: &str = "a word in double quotes";
 
 /// What a message says belongs where the number of a joint's rules is.
 const RULES: &str = "a whole number from 1 to 4294967295";
+
+/// What a message says belongs where the number of a part's group is. The
+/// largest is `u64::MAX`, which a test holds this text to.
+const GROUP_NUMBER: &str = "a whole number from 0 to 18446744073709551615";
 
 /// What a message says belongs where a length is.
 const LENGTH: &str = "a length in double quotes such as \"28 1/2 in\"";
@@ -936,6 +1072,7 @@ fn part(raw: Spanned<RawPart>, source: &Source<'_>) -> Result<Part, Fault> {
         stock: StockId::new(entry.text("stock", raw.stock, TEXT)?.0),
         species: SpeciesId::new(entry.text("species", raw.species, TEXT)?.0),
         layer: LayerId::new(entry.number("layer", raw.layer)?),
+        group: entry.group(raw.group)?,
         length: entry.size("length", raw.length)?,
         width: own("width", raw.width)?,
         thickness: own("thickness", raw.thickness)?,
@@ -946,7 +1083,6 @@ fn part(raw: Spanned<RawPart>, source: &Source<'_>) -> Result<Part, Fault> {
             // not in the one form the writer uses still reads.
             orientation: Orientation::new(entry.facing(raw.facing)?, entry.turns(raw.turns)?),
         },
-        group: None,
     })
 }
 
@@ -1150,6 +1286,31 @@ impl<'a> Entry<'a> {
 
     fn number(&self, key: &'static str, number: Option<Spanned<Number>>) -> Result<u64, Fault> {
         Ok(self.required(key, number)?.0.0)
+    }
+
+    /// The group a part is in, or `None` where the part has no `group`. A
+    /// group's number is a whole number that 64 bits hold, as a part's
+    /// own is, 0 among them: `kerf-core` takes any number for a group
+    /// (`Command::SetGroup`), so the file takes any that a document can
+    /// hold, and a document with a group of 0 can be saved and opened
+    /// again.
+    fn group(&self, group: Option<Spanned<RawGroup>>) -> Result<Option<GroupId>, Fault> {
+        let Some(group) = group else {
+            return Ok(None);
+        };
+        let place = self.place(GROUP, group.span().start);
+        match group.into_inner() {
+            RawGroup::Number(number) => Ok(Some(GroupId::new(number))),
+            RawGroup::Below(number) => Err(Fault::BadNumber {
+                place,
+                found: number.to_string(),
+            }),
+            RawGroup::Other(found) => Err(Fault::WrongKind {
+                place,
+                found,
+                wanted: GROUP_NUMBER,
+            }),
+        }
     }
 
     fn colour(&self, key: &'static str, leaf: Option<Leaf>) -> Result<Colour, Fault> {
@@ -1702,6 +1863,16 @@ mod tests {
 
         // The line break of another system is one line break.
         assert_eq!(Source("a\r\nb").line_and_column(3), (2, 1));
+    }
+
+    /// The largest number a group's number can be, as a message says it,
+    /// is the largest that 64 bits hold.
+    #[test]
+    fn a_groups_number_goes_up_to_what_64_bits_hold() {
+        assert_eq!(
+            GROUP_NUMBER,
+            format!("a whole number from 0 to {}", u64::MAX)
+        );
     }
 
     /// 60 characters are shown back as they are. Of 61, the first 60 are,

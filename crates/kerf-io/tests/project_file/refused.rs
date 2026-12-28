@@ -81,7 +81,7 @@ fn the_lines_of_the_golden_text_are_where_the_tests_say() {
     let lines: Vec<&str> = GOLDEN.lines().collect();
     // Line n of the file is at place n - 1 of the list.
     let line = |number: usize| lines[number - 1];
-    assert_eq!(line(1), "kerf = 3");
+    assert_eq!(line(1), "kerf = 4");
     assert_eq!(line(4), "saw_kerf = \"1/8 in\"");
     assert_eq!(line(5), "allow_saw_kerf = true");
     assert_eq!(line(2), "units = \"fractional-inches\"");
@@ -135,19 +135,19 @@ fn a_file_with_no_kerf_line_is_not_a_project() {
     assert_eq!(
         message("title = \"notes\"\n"),
         "cannot open the project: there is no `kerf` line, so this is not a Kerf project: a \
-         project file starts with `kerf = 3`"
+         project file starts with `kerf = 4`"
     );
 }
 
 #[test]
 fn a_kerf_line_that_is_not_a_whole_number_is_refused() {
     assert_eq!(
-        message(&golden_with("kerf = 3\n", "kerf = \"3\"\n")),
+        message(&golden_with("kerf = 4\n", "kerf = \"4\"\n")),
         "cannot open the project: line 1: `kerf` is text, where the number of the file's \
-         format belongs, as in `kerf = 3`"
+         format belongs, as in `kerf = 4`"
     );
     assert_eq!(
-        fault(&golden_with("kerf = 3\n", "kerf = 3.0\n")),
+        fault(&golden_with("kerf = 4\n", "kerf = 4.0\n")),
         Fault::FormatNotANumber {
             line: 1,
             found: "a number with a decimal point".to_owned(),
@@ -165,18 +165,18 @@ fn a_kerf_line_that_is_not_a_whole_number_is_refused() {
 /// A file from a newer Kerf is refused for being newer, and that is said
 /// before anything about the keys this Kerf does not know: the second text
 /// has two, either of which would otherwise be the fault. This Kerf reads
-/// up to format 3, so the first number it does not know is 4.
+/// up to format 4, so the first number it does not know is 5.
 #[test]
 fn a_file_from_a_newer_kerf_is_refused_as_newer() {
     assert_eq!(
-        message(&golden_with("kerf = 3\n", "kerf = 4\n")),
-        "cannot open the project: a newer Kerf wrote this file: it says `kerf = 4`, and this \
-         Kerf reads project files up to `kerf = 3`. Open it with a newer Kerf"
+        message(&golden_with("kerf = 4\n", "kerf = 5\n")),
+        "cannot open the project: a newer Kerf wrote this file: it says `kerf = 5`, and this \
+         Kerf reads project files up to `kerf = 4`. Open it with a newer Kerf"
     );
     assert_eq!(
-        fault("kerf = 4\nclearance = \"0 in\"\n[[panel]]\nkind = \"raised\"\n"),
+        fault("kerf = 5\nclearance = \"0 in\"\n[[panel]]\nkind = \"raised\"\n"),
         Fault::Newer {
-            found: "4".to_owned()
+            found: "5".to_owned()
         }
     );
     // One past what 32 bits hold, and a number too long for any number
@@ -202,7 +202,7 @@ fn a_file_from_a_newer_kerf_is_refused_as_newer() {
 #[test]
 fn a_file_of_a_format_no_kerf_wrote_is_refused() {
     assert_eq!(
-        message(&golden_with("kerf = 3\n", "kerf = 0\n")),
+        message(&golden_with("kerf = 4\n", "kerf = 0\n")),
         "cannot open the project: the file says `kerf = 0`, and no Kerf writes such a file: \
          the first format is `kerf = 1`"
     );
@@ -277,7 +277,7 @@ fn a_key_written_twice_is_refused() {
     );
     // The format's own line too.
     assert_eq!(
-        toml_fault(&golden_with("kerf = 3\n", "kerf = 3\nkerf = 3\n")),
+        toml_fault(&golden_with("kerf = 4\n", "kerf = 4\nkerf = 4\n")),
         (2, "duplicate key".to_owned())
     );
 }
@@ -359,8 +359,8 @@ fn a_key_kerf_does_not_know_is_refused_in_every_table() {
             "length = \"28 1/2 in\"\nlenght = \"30 in\"\n"
         )),
         "cannot open the project: line 38, column 1: unknown field `lenght`, expected one of \
-         `id`, `name`, `stock`, `species`, `layer`, `length`, `width`, `thickness`, `at`, \
-         `facing`, `turns`"
+         `id`, `name`, `stock`, `species`, `layer`, `group`, `length`, `width`, `thickness`, \
+         `at`, `facing`, `turns`"
     );
 }
 

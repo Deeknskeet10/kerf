@@ -965,12 +965,12 @@ fn the_kept_workbench_of_format_1_opens_as_the_sample_of_today() {
         .strip_prefix("kerf = 1\n")
         .expect("the kept file is of format 1");
     let sample = fs::read_to_string(sample_workbench()).unwrap();
-    // The sample is of format 3, and holds the saw's two lines, which came
+    // The sample is of format 4, and holds the saw's two lines, which came
     // with format 3 and which a file of format 1 lacks.
     let without_saw = sample.replacen(DEFAULT_SAW, "", 1);
     let joints = without_saw
-        .strip_prefix("kerf = 3\n")
-        .expect("the sample is of format 3")
+        .strip_prefix("kerf = 4\n")
+        .expect("the sample is of format 4")
         .strip_prefix(after_the_number)
         .expect("the sample is the kept file and then its joints");
     assert!(joints.starts_with("\n[[joint]]\n"), "{joints}");
@@ -1027,7 +1027,7 @@ fn the_kept_workbench_of_format_2_opens_as_the_sample_of_today() {
     assert_eq!(
         sample
             .replacen(DEFAULT_SAW, "", 1)
-            .strip_prefix("kerf = 3\n"),
+            .strip_prefix("kerf = 4\n"),
         Some(after_the_number)
     );
     assert_eq!(to_text(&old), sample);
@@ -1047,7 +1047,7 @@ fn a_project_from_format_1_takes_joints_once_it_is_open() {
     contents.joints.push(lap());
     let document = Document::new(contents).unwrap();
     let text = there_and_back(&document);
-    assert!(text.starts_with("kerf = 3\n"));
+    assert!(text.starts_with("kerf = 4\n"));
     assert_eq!(
         text,
         format!(

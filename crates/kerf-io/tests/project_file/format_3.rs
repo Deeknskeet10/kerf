@@ -49,7 +49,7 @@ fn golden_with(from: &str, to: &str) -> String {
 #[test]
 fn a_new_project_writes_its_saw_straight_after_the_default_species() {
     let lines: Vec<&str> = GOLDEN.lines().collect();
-    assert_eq!(lines[0], "kerf = 3");
+    assert_eq!(lines[0], "kerf = 4");
     assert_eq!(lines[2], "default_species = \"pine\"");
     assert_eq!(lines[3], "saw_kerf = \"1/8 in\"");
     assert_eq!(lines[4], "allow_saw_kerf = true");
@@ -400,7 +400,7 @@ fn the_stock_of_a_file_of_format_2_keeps_no_rough_thickness() {
     });
     let old = text
         .replacen(DEFAULT_SAW, "", 1)
-        .replacen("kerf = 3\n", "kerf = 2\n", 1);
+        .replacen("kerf = 4\n", "kerf = 2\n", 1);
     let opened = from_text(&old).unwrap();
     assert_eq!(
         opened
@@ -420,7 +420,7 @@ fn the_stock_of_a_file_of_format_2_keeps_no_rough_thickness() {
 fn a_file_of_an_older_format_with_a_key_of_format_3_is_refused() {
     for number in ["kerf = 2\n", "kerf = 1\n"] {
         let old =
-            golden_with(DEFAULT_SAW, "allow_saw_kerf = true\n").replacen("kerf = 3\n", number, 1);
+            golden_with(DEFAULT_SAW, "allow_saw_kerf = true\n").replacen("kerf = 4\n", number, 1);
         assert_eq!(
             fault(&old),
             Fault::CameLater {
@@ -431,7 +431,7 @@ fn a_file_of_an_older_format_with_a_key_of_format_3_is_refused() {
         );
     }
     let old =
-        golden_with(DEFAULT_SAW, "saw_kerf = \"1/8 in\"\n").replacen("kerf = 3\n", "kerf = 2\n", 1);
+        golden_with(DEFAULT_SAW, "saw_kerf = \"1/8 in\"\n").replacen("kerf = 4\n", "kerf = 2\n", 1);
     assert_eq!(
         message(&old),
         "cannot open the project: line 4: `saw_kerf` came with format 3, and the file's `kerf` \
@@ -441,7 +441,7 @@ fn a_file_of_an_older_format_with_a_key_of_format_3_is_refused() {
     let (_, text) = with_board(&board());
     let old = text
         .replacen(DEFAULT_SAW, "", 1)
-        .replacen("kerf = 3\n", "kerf = 2\n", 1);
+        .replacen("kerf = 4\n", "kerf = 2\n", 1);
     // Two lines fewer above it: the rough thickness is on line 17.
     assert_eq!(
         fault(&old),

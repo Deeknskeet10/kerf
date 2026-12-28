@@ -1,4 +1,4 @@
-kerf = 3
+kerf = 4
 units = "fractional-inches"
 default_species = "spf"
 saw_kerf = "1/8 in"
