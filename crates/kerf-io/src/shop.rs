@@ -337,9 +337,14 @@ pub struct Hardwood {
     /// thickness, or `None` where it has none and each part is counted on
     /// its own thickness to cut.
     pub rough_thickness: Option<Length>,
-    /// The volume: for each part the thickness counted on, times its width
-    /// to cut, times its length to cut. Net: nothing is added for waste.
+    /// The volume in the parts: for each part the thickness counted on,
+    /// times its width to cut, times its length to cut. Nothing is added
+    /// for waste.
     pub volume: Volume,
+    /// The longest length to cut among the parts.
+    pub longest: Length,
+    /// The widest width to cut among the parts.
+    pub widest: Length,
 }
 
 /// What the parts in a scope are cut from.
@@ -384,11 +389,15 @@ pub enum Buy {
     },
     /// By volume.
     Hardwood {
-        /// The volume, net.
+        /// The volume in the parts, with nothing added for waste.
         volume: Volume,
         /// The thickness it was counted on, or `None` where the stock has
         /// no rough thickness and the parts' own was used.
         rough_thickness: Option<Length>,
+        /// The longest length to cut among the parts.
+        longest: Length,
+        /// The widest width to cut among the parts.
+        widest: Length,
     },
 }
 

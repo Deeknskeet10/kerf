@@ -145,6 +145,53 @@ pub fn volume(units: Units, volume: Volume) -> String {
     }
 }
 
+/// The smallest volume the units show: 0.01 board feet in inches, 0.0001
+/// m³ in millimetres, as a bare number.
+#[must_use]
+pub const fn least_volume(units: Units) -> &'static str {
+    match units {
+        Units::FractionalInches | Units::DecimalInches => "0.01",
+        Units::Millimetres => "0.0001",
+    }
+}
+
+/// Whether a volume is something but shows as nothing in the units.
+#[must_use]
+pub fn under_least(units: Units, amount: Volume) -> bool {
+    let shown = match units {
+        Units::FractionalInches | Units::DecimalInches => amount.board_feet_hundredths(),
+        Units::Millimetres => amount.cubic_metres_ten_thousandths(),
+    };
+    amount.cubic_nm > 0 && shown == 0
+}
+
+/// The unit of hardwood's volume, said to be the parts': `board feet in
+/// the parts`, `m³ in the parts`.
+#[must_use]
+pub const fn in_the_parts_unit(units: Units) -> &'static str {
+    match units {
+        Units::FractionalInches | Units::DecimalInches => "board feet in the parts",
+        Units::Millimetres => "m³ in the parts",
+    }
+}
+
+/// Hardwood's volume as what is in the parts, which is not what a yard
+/// sells: `1.78 board feet in the parts`, `0.0042 m³ in the parts`. A
+/// volume that shows as nothing but is not nothing: `under 0.01 board feet
+/// in the parts`.
+#[must_use]
+pub fn in_the_parts(units: Units, amount: Volume) -> String {
+    if under_least(units, amount) {
+        format!("under {} {}", least_volume(units), in_the_parts_unit(units))
+    } else {
+        format!(
+            "{} {}",
+            volume_number(units, amount),
+            in_the_parts_unit(units)
+        )
+    }
+}
+
 /// A volume as a bare number: board feet to two places in inches, cubic
 /// metres to four in millimetres.
 #[must_use]
@@ -198,7 +245,7 @@ pub fn buy(document: &Document, line: &ShoppingLine) -> String {
             width,
             length,
         } => sheets(units, *count, *width, *length),
-        Buy::Hardwood { volume: amount, .. } => volume(units, *amount),
+        Buy::Hardwood { volume: amount, .. } => in_the_parts(units, *amount),
     }
 }
 
@@ -213,27 +260,32 @@ pub fn longest_part(document: &Document, stock: &StockId, longest: Length) -> St
     )
 }
 
-/// What a line of hardwood is counted on, and that it is net. `None` for
-/// any other line.
+/// What a line of hardwood is counted on, that it is the parts alone and
+/// more must be bought, and its longest and widest part: `the parts alone,
+/// at a rough thickness of 1": boards are sold whole, so buy more,
+/// allowing for ripping, jointing, end trim and defects. The longest part
+/// is 60", the widest 1 1/2".` `None` for any other line.
 #[must_use]
 pub fn counted_on(document: &Document, line: &ShoppingLine) -> Option<String> {
     let Buy::Hardwood {
-        rough_thickness, ..
+        rough_thickness,
+        longest,
+        widest,
+        ..
     } = &line.buy
     else {
         return None;
     };
+    let units = document.units();
     let on = match rough_thickness {
-        Some(rough) => format!(
-            "counted net on its rough thickness of {}",
-            length(document.units(), *rough)
-        ),
-        None => "counted net on the parts' own thickness, as the stock lists no rough thickness"
-            .to_owned(),
+        Some(rough) => format!("at a rough thickness of {}", length(units, *rough)),
+        None => "at their own thickness, as this stock lists no rough thickness".to_owned(),
     };
     Some(format!(
-        "{on}: nothing is added for waste, defects or boards wider than the parts, \
-         and a yard will sell more"
+        "the parts alone, {on}: boards are sold whole, so buy more, allowing for ripping, \
+         jointing, end trim and defects. The longest part is {}, the widest {}.",
+        length(units, *longest),
+        length(units, *widest)
     ))
 }
 
@@ -604,7 +656,7 @@ pub fn species_buys(
         said.push(format!("{} {sheets}", totals.sheets));
     }
     if let Some(amount) = totals.volume {
-        said.push(volume(units, amount));
+        said.push(in_the_parts(units, amount));
     }
     if said.is_empty() {
         said.push("nothing to buy".to_owned());

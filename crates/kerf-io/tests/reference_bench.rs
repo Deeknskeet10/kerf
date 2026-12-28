@@ -555,6 +555,9 @@ fn the_shopping_list_with_the_blade_allowed_for_and_left_out() {
                 Buy::Hardwood {
                     volume: maple,
                     rough_thickness: Some(inch(1, 0, 1)),
+                    // See `hardwood_names_its_longest_and_widest_part`.
+                    longest: inch(60, 0, 1),
+                    widest: inch(1, 1, 2),
                 },
             ),
             (
@@ -575,6 +578,8 @@ fn the_shopping_list_with_the_blade_allowed_for_and_left_out() {
                 Buy::Hardwood {
                     volume: walnut,
                     rough_thickness: Some(inch(2, 0, 1)),
+                    longest: inch(18, 0, 1),
+                    widest: inch(5, 0, 1),
                 },
             ),
         ];
@@ -728,4 +733,27 @@ fn a_board_is_short_by_what_its_cuts_take_beyond_its_left_over() {
     };
     assert_eq!(empty.cuts(), 0);
     assert_eq!(empty.short_by(off), None);
+}
+
+/// Hardwood is chosen board by board, so its line names its longest and
+/// widest part. Hard maple: the two rails 1 1/2 x 60 and the two of
+/// 1 1/2 x 25 5/8, so 60 long and 1 1/2 wide at most. Walnut: the one vise
+/// jaw, 5 x 18.
+#[test]
+fn hardwood_names_its_longest_and_widest_part() {
+    for allow_kerf in [true, false] {
+        let document = bench(allow_kerf);
+        let derived = derive(&document, &Registry::builtin());
+        let plan = plan(&document, &derived, &Scope::Project);
+        let maple = &plan.hardwood[0];
+        assert_eq!(
+            (maple.longest, maple.widest),
+            (inch(60, 0, 1), inch(1, 1, 2))
+        );
+        let walnut = &plan.hardwood[1];
+        assert_eq!(
+            (walnut.longest, walnut.widest),
+            (inch(18, 0, 1), inch(5, 0, 1))
+        );
+    }
 }

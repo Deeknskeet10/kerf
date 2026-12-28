@@ -85,12 +85,13 @@ fn what_to_buy() {
                 "2 of 120\" (10 ft)",
                 "141\" in all",
                 "2 sheets of 48\" x 96\"",
-                "1.78 board feet",
+                "1.78 board feet in the parts",
                 "1 of 168\" (14 ft)",
-                "1.25 board feet",
+                "1.25 board feet in the parts",
             ],
-            "counted net on its rough thickness of 1\": nothing is added for waste, defects \
-             or boards wider than the parts, and a yard will sell more",
+            "the parts alone, at a rough thickness of 1\": boards are sold whole, so buy more, \
+             allowing for ripping, jointing, end trim and defects. The longest part is 60\", \
+             the widest 1 1/2\".",
         ),
         (
             DECIMAL,
@@ -98,12 +99,13 @@ fn what_to_buy() {
                 "2 of 120\" (10 ft)",
                 "141\" in all",
                 "2 sheets of 48\" x 96\"",
-                "1.78 board feet",
+                "1.78 board feet in the parts",
                 "1 of 168\" (14 ft)",
-                "1.25 board feet",
+                "1.25 board feet in the parts",
             ],
-            "counted net on its rough thickness of 1\": nothing is added for waste, defects \
-             or boards wider than the parts, and a yard will sell more",
+            "the parts alone, at a rough thickness of 1\": boards are sold whole, so buy more, \
+             allowing for ripping, jointing, end trim and defects. The longest part is 60\", \
+             the widest 1.5\".",
         ),
         (
             MM,
@@ -111,12 +113,13 @@ fn what_to_buy() {
                 "2 of 3048 mm",
                 "3581.4 mm in all",
                 "2 sheets of 1219.2 mm x 2438.4 mm",
-                "0.0042 m³",
+                "0.0042 m³ in the parts",
                 "1 of 4267.2 mm",
-                "0.0029 m³",
+                "0.0029 m³ in the parts",
             ],
-            "counted net on its rough thickness of 25.4 mm: nothing is added for waste, \
-             defects or boards wider than the parts, and a yard will sell more",
+            "the parts alone, at a rough thickness of 25.4 mm: boards are sold whole, so buy \
+             more, allowing for ripping, jointing, end trim and defects. The longest part is \
+             1524 mm, the widest 38.1 mm.",
         ),
     ];
     for (units, buys, maple) in expected {

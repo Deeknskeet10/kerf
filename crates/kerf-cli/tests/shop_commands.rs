@@ -140,11 +140,11 @@ In all: 22 parts
 
 const SHOPPING_LIST: &str = r#"Shopping list
 
-  Stock         Buy                    Notes
+  Stock         Buy                           Notes
 
 Douglas fir
   2x4           2 of 120" (10 ft)
-  4x4           141" in all            the longest part is 35 1/4"; no lengths are listed for this stock
+  4x4           141" in all                   the longest part is 35 1/4"; no lengths are listed for this stock
   Douglas fir in all: 2 boards, 240" (20 ft); 141" of stock that lists no lengths
 
 Fir plywood
@@ -152,16 +152,16 @@ Fir plywood
   Fir plywood in all: 2 sheets
 
 Hard maple
-  4/4 hardwood  1.78 board feet        counted net on its rough thickness of 1": nothing is added for waste, defects or boards wider than the parts, and a yard will sell more
-  Hard maple in all: 1.78 board feet
+  4/4 hardwood  1.78 board feet in the parts  the parts alone, at a rough thickness of 1": boards are sold whole, so buy more, allowing for ripping, jointing, end trim and defects. The longest part is 60", the widest 1 1/2".
+  Hard maple in all: 1.78 board feet in the parts
 
 Spruce-pine-fir (SPF)
   2x4           1 of 168" (14 ft)
   Spruce-pine-fir (SPF) in all: 1 board, 168" (14 ft)
 
 Walnut
-  8/4 hardwood  1.25 board feet        counted net on its rough thickness of 2": nothing is added for waste, defects or boards wider than the parts, and a yard will sell more
-  Walnut in all: 1.25 board feet
+  8/4 hardwood  1.25 board feet in the parts  the parts alone, at a rough thickness of 2": boards are sold whole, so buy more, allowing for ripping, jointing, end trim and defects. The longest part is 18", the widest 5".
+  Walnut in all: 1.25 board feet in the parts
 
 Laid out for the saw: blade 1/8" wide, allowed for.
 Sheets are counted by ripping strips the length of the sheet, widest parts first, and fitting the strips across it. A tighter layout may need fewer.
@@ -182,15 +182,15 @@ Fir plywood, 3/4 plywood
   Sheet 2: a strip 24" wide for Shelf 53"
 
 Hard maple, 4/4 hardwood
-  1.78 board feet
-  counted net on its rough thickness of 1": nothing is added for waste, defects or boards wider than the parts, and a yard will sell more
+  1.78 board feet in the parts
+  the parts alone, at a rough thickness of 1": boards are sold whole, so buy more, allowing for ripping, jointing, end trim and defects. The longest part is 60", the widest 1 1/2".
 
 Spruce-pine-fir (SPF), 2x4
   Board 1, 168" (14 ft): Cross rail 23 1/4", Cross rail 23 1/4", Short apron 22", Short apron 22", Short stretcher 22", Short stretcher 22", Vise block 9 1/2"; 23 1/8" left over
 
 Walnut, 8/4 hardwood
-  1.25 board feet
-  counted net on its rough thickness of 2": nothing is added for waste, defects or boards wider than the parts, and a yard will sell more
+  1.25 board feet in the parts
+  the parts alone, at a rough thickness of 2": boards are sold whole, so buy more, allowing for ripping, jointing, end trim and defects. The longest part is 18", the widest 5".
 
 Laid out for the saw: blade 1/8" wide, allowed for.
 The ends of each board are taken as square and sound. If yours need trimming, buy longer.
@@ -225,37 +225,20 @@ fn the_cutting_layout_of_the_reference_bench() {
 
 /// With the blade left out: one sheet takes both strips (24 + 24 = 48),
 /// the SPF fits one board of 144 exactly, and the Douglas fir boards keep
-/// 120 - 116 = 4 each. The widest Buy cell, `2 sheets of 48" x 96"`, is
-/// 21 characters; `1 sheet of 48" x 96"` is 20, so the Notes column starts
-/// one character further left.
+/// 120 - 116 = 4 each. The widest Buy cell is still the hardwood's, so the
+/// Notes column does not move.
 #[test]
 fn with_the_blade_left_out() {
     let expected = with_lines(
         SHOPPING_LIST,
         &[
             (
-                "Buy                    Notes",
-                "Buy                   Notes",
-            ),
-            (
-                "141\" in all            the longest",
-                "141\" in all           the longest",
-            ),
-            (
-                "1.78 board feet        counted",
-                "1.78 board feet       counted",
-            ),
-            (
-                "1.25 board feet        counted",
-                "1.25 board feet       counted",
-            ),
-            (
                 "  3/4 plywood   2 sheets of 48\" x 96\"\n  Fir plywood in all: 2 sheets",
-                "  3/4 plywood   1 sheet of 48\" x 96\"  1 sheet is tight: see the cutting layout\n  Fir plywood in all: 1 sheet",
+                "  3/4 plywood   1 sheet of 48\" x 96\"          1 sheet is tight: see the cutting layout\n  Fir plywood in all: 1 sheet",
             ),
             (
                 "  2x4           1 of 168\" (14 ft)\n  Spruce-pine-fir (SPF) in all: 1 board, 168\" (14 ft)",
-                "  2x4           1 of 144\" (12 ft)     1 board is tight: see the cutting layout\n  Spruce-pine-fir (SPF) in all: 1 board, 144\" (12 ft)",
+                "  2x4           1 of 144\" (12 ft)             1 board is tight: see the cutting layout\n  Spruce-pine-fir (SPF) in all: 1 board, 144\" (12 ft)",
             ),
             ("allowed for.", "left out."),
         ],
@@ -331,7 +314,7 @@ fn in_millimetres() {
     for line in [
         "  2x4           2 of 3048 mm",
         "  2x4           1 of 4267.2 mm",
-        "  4/4 hardwood  0.0042 m³",
+        "  4/4 hardwood  0.0042 m³ in the parts",
         "Laid out for the saw: blade 3.175 mm wide, allowed for.",
     ] {
         assert!(bought.contains(line), "{line}\n{bought}");

@@ -80,6 +80,8 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
             buy: Buy::Hardwood {
                 volume: hardwood.volume,
                 rough_thickness: hardwood.rough_thickness,
+                longest: hardwood.longest,
+                widest: hardwood.widest,
             },
             left_out: Vec::new(),
             unsure: Vec::new(),

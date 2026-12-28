@@ -114,22 +114,29 @@ fn the_cut_list_in_millimetres() {
 }
 
 /// What the hardwood rows say after the thickness.
-const NET: &str = "nothing is added for waste, defects or boards wider than the parts, \
-                   and a yard will sell more";
+const BUY_MORE: &str = "boards are sold whole, so buy more, allowing for ripping, jointing, \
+                        end trim and defects.";
 
 #[test]
 fn the_shopping_list_in_fractional_inches() {
-    let maple = format!("\"counted net on its rough thickness of 1\"\": {NET}\"");
-    let walnut = format!("\"counted net on its rough thickness of 2\"\": {NET}\"");
+    // Maple: longest 60, widest 1 1/2; walnut: 18 and 5.
+    let maple = format!(
+        "\"the parts alone, at a rough thickness of 1\"\": {BUY_MORE} The longest part is \
+         60\"\", the widest 1 1/2\"\".\""
+    );
+    let walnut = format!(
+        "\"the parts alone, at a rough thickness of 2\"\": {BUY_MORE} The longest part is \
+         18\"\", the widest 5\"\".\""
+    );
     let expected = file(&[
         "Species,Stock,Quantity,Unit,Size,Notes,Size (in)",
         "Douglas fir,2x4,2,boards,\"120\"\"\",,120",
         "Douglas fir,4x4,141,inches in all,,\
          \"the longest part is 35 1/4\"\"; no lengths are listed for this stock\",",
         "Fir plywood,3/4 plywood,2,sheets,\"48\"\" x 96\"\"\",,48 x 96",
-        &format!("Hard maple,4/4 hardwood,1.78,board feet,,{maple},"),
+        &format!("Hard maple,4/4 hardwood,1.78,board feet in the parts,,{maple},"),
         "Spruce-pine-fir (SPF),2x4,1,boards,\"168\"\"\",,168",
-        &format!("Walnut,8/4 hardwood,1.25,board feet,,{walnut},"),
+        &format!("Walnut,8/4 hardwood,1.25,board feet in the parts,,{walnut},"),
     ]);
     assert_eq!(shopping_csv(&bench(Units::FractionalInches)), expected);
 }
@@ -142,8 +149,14 @@ fn the_shopping_list_in_decimal_inches_with_the_blade_left_out() {
         ..document.saw()
     };
     document.apply(Command::SetSaw(saw)).unwrap();
-    let maple = format!("\"counted net on its rough thickness of 1\"\": {NET}\"");
-    let walnut = format!("\"counted net on its rough thickness of 2\"\": {NET}\"");
+    let maple = format!(
+        "\"the parts alone, at a rough thickness of 1\"\": {BUY_MORE} The longest part is \
+         60\"\", the widest 1.5\"\".\""
+    );
+    let walnut = format!(
+        "\"the parts alone, at a rough thickness of 2\"\": {BUY_MORE} The longest part is \
+         18\"\", the widest 5\"\".\""
+    );
     // One sheet, and the SPF on one board of 144. Both are tight: the
     // sheet's one rip and the board's six cuts have nothing to spare.
     let expected = file(&[
@@ -152,9 +165,9 @@ fn the_shopping_list_in_decimal_inches_with_the_blade_left_out() {
         "Douglas fir,4x4,141,inches in all,,\
          \"the longest part is 35.25\"\"; no lengths are listed for this stock\"",
         "Fir plywood,3/4 plywood,1,sheets,48 x 96,1 sheet is tight: see the cutting layout",
-        &format!("Hard maple,4/4 hardwood,1.78,board feet,,{maple}"),
+        &format!("Hard maple,4/4 hardwood,1.78,board feet in the parts,,{maple}"),
         "Spruce-pine-fir (SPF),2x4,1,boards,144,1 board is tight: see the cutting layout",
-        &format!("Walnut,8/4 hardwood,1.25,board feet,,{walnut}"),
+        &format!("Walnut,8/4 hardwood,1.25,board feet in the parts,,{walnut}"),
     ]);
     assert_eq!(shopping_csv(&document), expected);
 }
@@ -168,13 +181,15 @@ fn the_shopping_list_in_millimetres() {
          the longest part is 895.35 mm; no lengths are listed for this stock",
         "Fir plywood,3/4 plywood,2,sheets,1219.2 x 2438.4,",
         &format!(
-            "Hard maple,4/4 hardwood,0.0042,cubic metres,,\
-             \"counted net on its rough thickness of 25.4 mm: {NET}\""
+            "Hard maple,4/4 hardwood,0.0042,m³ in the parts,,\
+             \"the parts alone, at a rough thickness of 25.4 mm: {BUY_MORE} The longest \
+             part is 1524 mm, the widest 38.1 mm.\""
         ),
         "Spruce-pine-fir (SPF),2x4,1,boards,4267.2,",
         &format!(
-            "Walnut,8/4 hardwood,0.0029,cubic metres,,\
-             \"counted net on its rough thickness of 50.8 mm: {NET}\""
+            "Walnut,8/4 hardwood,0.0029,m³ in the parts,,\
+             \"the parts alone, at a rough thickness of 50.8 mm: {BUY_MORE} The longest \
+             part is 457.2 mm, the widest 127 mm.\""
         ),
     ]);
     assert_eq!(shopping_csv(&bench(Units::Millimetres)), expected);

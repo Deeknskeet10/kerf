@@ -159,7 +159,9 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
 /// in fractional inches then the size again in decimal inches.
 ///
 /// Boards take one row for each length. The quantity is a bare number:
-/// boards, sheets, board feet or cubic metres as the Unit cell says, and
+/// boards, sheets, or board feet or cubic metres in the parts as the Unit
+/// cell says (a volume under the least figure shown is written as that
+/// figure, and its notes say "under"), and
 /// for a stock that lists no lengths the total length, in inches or
 /// millimetres as the Unit cell says.
 #[must_use]
@@ -185,6 +187,9 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
             (!exact && units != Units::FractionalInches).then(|| words::rounded(units))
         };
         let mut each: Vec<(String, String, String, String, Option<&str>)> = Vec::new();
+        // For hardwood under the least figure shown: `under 0.01 board feet
+        // in the parts`, first in its notes.
+        let mut under_note: Option<String> = None;
         match &line.buy {
             Buy::Boards(counts) if counts.is_empty() => {
                 each.push((
@@ -247,13 +252,20 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
                 ));
             }
             Buy::Hardwood { volume, .. } => {
-                let unit = match units {
-                    Units::FractionalInches | Units::DecimalInches => "board feet",
-                    Units::Millimetres => "cubic metres",
+                // A volume that shows as nothing is written as the least
+                // figure, and its notes say it is under that.
+                let (quantity, under) = if words::under_least(units, *volume) {
+                    (
+                        words::least_volume(units).to_owned(),
+                        Some(words::in_the_parts(units, *volume)),
+                    )
+                } else {
+                    (words::volume_number(units, *volume), None)
                 };
+                under_note = under;
                 each.push((
-                    words::volume_number(units, *volume),
-                    unit.to_owned(),
+                    quantity,
+                    words::in_the_parts_unit(units).to_owned(),
                     String::new(),
                     String::new(),
                     None,
@@ -263,7 +275,11 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
         for (place, (quantity, unit, size, decimal, note)) in each.into_iter().enumerate() {
             // The notes are the line's, said once, on its first row.
             let mut notes = if place == 0 {
-                words::shopping_notes(document, line)
+                under_note
+                    .take()
+                    .into_iter()
+                    .chain(words::shopping_notes(document, line))
+                    .collect()
             } else {
                 Vec::new()
             };

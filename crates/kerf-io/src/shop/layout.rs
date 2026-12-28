@@ -295,6 +295,16 @@ pub fn plan(document: &Document, derived: &Derived, scope: &Scope) -> Plan {
                     parts: group.iter().map(|cut| cut.part.id).collect(),
                     rough_thickness,
                     volume,
+                    longest: group
+                        .iter()
+                        .map(|cut| cut.to_cut.length)
+                        .max()
+                        .unwrap_or(Length::ZERO),
+                    widest: group
+                        .iter()
+                        .map(|cut| cut.to_cut.width)
+                        .max()
+                        .unwrap_or(Length::ZERO),
                 });
             }
             (Category::Sheet, Some((width, length))) => {

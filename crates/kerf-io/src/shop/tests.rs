@@ -663,7 +663,8 @@ fn a_sheet_with_no_size_is_totalled() {
 }
 
 /// Hardwood with no rough thickness is counted on the parts' own: 1 x 6 x
-/// 24 = 144 cubic inches, one board foot.
+/// 24 = 144 cubic inches, one board foot. The one part is the longest and
+/// the widest.
 #[test]
 fn hardwood_with_no_rough_thickness_is_counted_on_the_parts_own() {
     let mut hardwood = boards_of("hw", "Hardwood", Vec::new());
@@ -682,9 +683,9 @@ fn hardwood_with_no_rough_thickness_is_counted_on_the_parts_own() {
     assert_eq!(
         words::counted_on(&document, &list.lines[0]).as_deref(),
         Some(
-            "counted net on the parts' own thickness, as the stock lists no rough \
-             thickness: nothing is added for waste, defects or boards wider than the \
-             parts, and a yard will sell more"
+            "the parts alone, at their own thickness, as this stock lists no rough \
+             thickness: boards are sold whole, so buy more, allowing for ripping, jointing, \
+             end trim and defects. The longest part is 24\", the widest 6\"."
         )
     );
 }
@@ -706,4 +707,56 @@ fn parts_left_out_are_named() {
         Some("left out, longer than any length listed: Beam (part 1)")
     );
     assert_eq!(words::buy(&document, &list.lines[0]), "1 of 96\" (8 ft)");
+}
+
+/// A volume too small to show says it is under the least figure. One part
+/// 1 x 6 x 1/16 is 3/8 cubic inch: 0.375 / 144 = 0.0026 board feet, which
+/// is 0.00 to two places; and 0.375 x 16,387.064 = 6145.149 mm³, which is
+/// 0.0000 m³ to four places. The CSV writes the least figure and says
+/// "under" in the notes.
+#[test]
+fn a_volume_too_small_to_show_is_under_the_least_figure() {
+    let mut hardwood = boards_of("hw", "Hardwood", Vec::new());
+    hardwood.category = Category::Hardwood;
+    hardwood.thickness = Dimension::Fixed(inch(1, 0));
+    hardwood.width = Dimension::Free {
+        suggested: inch(6, 0),
+        most: None,
+    };
+    let parts = vec![a_part(
+        1,
+        "Peg",
+        &hardwood,
+        "w",
+        Length::from_nm(Length::NM_PER_INCH / 16),
+    )];
+    let mut document = project(vec![hardwood], vec![species("w", "Wood")], parts);
+    let made = plan(&document, &Derived::default(), &Scope::Project);
+    assert_eq!(made.hardwood[0].volume.board_feet_hundredths(), 0);
+    assert_eq!(made.hardwood[0].volume.cubic_metres_ten_thousandths(), 0);
+    let list = super::shopping_list(&document, &made);
+    assert_eq!(
+        words::buy(&document, &list.lines[0]),
+        "under 0.01 board feet in the parts"
+    );
+    let csv = super::csv::shopping_list_csv(&document, &list);
+    assert!(
+        csv.contains(
+            "Wood,Hardwood,0.01,board feet in the parts,,\"under 0.01 board feet in the parts; \
+             the parts alone"
+        ),
+        "{csv}"
+    );
+    document
+        .apply(kerf_core::Command::SetUnits(Units::Millimetres))
+        .unwrap();
+    assert_eq!(
+        words::buy(&document, &list.lines[0]),
+        "under 0.0001 m³ in the parts"
+    );
+    let csv = super::csv::shopping_list_csv(&document, &list);
+    assert!(
+        csv.contains("Wood,Hardwood,0.0001,m³ in the parts,,\"under 0.0001 m³ in the parts; "),
+        "{csv}"
+    );
 }
