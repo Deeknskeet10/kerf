@@ -25,8 +25,8 @@ use kerf_core::{Document, LayerId, Length, Point3, Visibility, demo};
 use kerf_geom::{Meshes, RigidMm};
 use kerf_joints::{Registry, derive};
 use kerf_render::{
-    Camera, Ground, Image, ImageSize, SceneBuilder, Shapes, Showing, render_offscreen,
-    render_scene_offscreen,
+    AccessoryShape, Camera, Ground, Image, ImageSize, Scene, SceneBuilder, Shapes, Showing,
+    render_offscreen, render_scene_offscreen,
 };
 
 use crate::demo::{blank, mesh};
@@ -126,7 +126,7 @@ pub fn shot_project(project: &Path, out: &Path, leave: &Leave) -> Result<String,
     })?;
     // The joints are worked out before any layer is hidden: hiding is for
     // the picture and changes no part's shape.
-    let shapes = shapes(&document);
+    let shapes = shapes(&document, &Registry::builtin());
     for layer in hidden {
         let command = kerf_core::Command::SetVisibility {
             layer,
@@ -162,7 +162,7 @@ pub fn shot_project(project: &Path, out: &Path, leave: &Leave) -> Result<String,
     Ok(format!(
         "wrote {}: {}{}, {} x {}, drawn by {}",
         out.display(),
-        drawn(project, scene.items.len(), document.parts().len()),
+        drawn(project, parts_drawn(&scene), document.parts().len()),
         troubled(marked),
         SIZE.width,
         SIZE.height,
@@ -228,8 +228,13 @@ fn left_out(document: &Document, leave: &Leave) -> Result<(Vec<LayerId>, Showing
 /// no mesh, and it is then handed none and drawn as its stored box. Either
 /// way it wears the trouble mark. A part that `derive` could not work out
 /// at all is handed nothing and drawn as its box.
-fn shapes(document: &Document) -> Shapes {
-    let derived = derive(document, &Registry::builtin());
+///
+/// What the joints bring with them is meshed the same way and handed over
+/// with the part it sits in (`docs/adr/0020-what-a-joint-brings-with-it.md`),
+/// as the app's shaper hands it. One with no solid, a screw, or whose
+/// solid has no mesh, is not drawn: it sits inside its part, which is.
+fn shapes(document: &Document, registry: &Registry) -> Shapes {
+    let derived = derive(document, registry);
     let mut meshes = Meshes::new();
     let mut shapes = Shapes::default();
     for (part, shaped) in &derived.parts {
@@ -245,7 +250,30 @@ fn shapes(document: &Document) -> Shapes {
             }
         }
     }
+    for fitted in derived.accessories(document) {
+        let Some(solid) = &fitted.accessory.solid else {
+            continue;
+        };
+        if let Ok(mesh) = meshes.mesh(solid) {
+            shapes.accessories.push(AccessoryShape {
+                part: fitted.part,
+                mesh,
+            });
+        }
+    }
     shapes
+}
+
+/// How many parts `scene` draws: its items' distinct numbers, since what a
+/// joint brings with it is drawn as an item of its own with the number of
+/// the part it sits in.
+fn parts_drawn(scene: &Scene) -> usize {
+    scene
+        .items
+        .iter()
+        .map(|item| item.id)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
 }
 
 /// What the line says of the parts drawn with the trouble mark: nothing
@@ -361,6 +389,43 @@ mod tests {
         assert!(matches!(png(&image), Err(CliError::Png(_))));
     }
 
+    /// A joint that brings a peg: the peg is handed over with the post it
+    /// sits in and drawn as an item of its own with the post's number, so
+    /// the scene has three items and draws two parts, and the picture with
+    /// it differs from the one without. A peg with no solid is not drawn.
+    #[test]
+    fn what_a_joint_brings_is_drawn_with_its_part_and_not_counted_as_one() {
+        use crate::made_up::{Pegged, as_pegged};
+        use kerf_joints::JointKind;
+        let document = as_pegged(&kerf_joints::Butt.cases()[0].document);
+        let registry = Registry::of(vec![Box::new(Pegged { bare: false })]);
+        let handed = shapes(&document, &registry);
+        assert_eq!(handed.accessories.len(), 1);
+        let second = document.joints()[0].meeting.parts()[1];
+        assert_eq!(handed.accessories[0].part, second);
+        let build = |shapes: &Shapes| {
+            SceneBuilder::new()
+                .build_with_shapes(&document, &Showing::default(), shapes, None)
+                .unwrap()
+        };
+        let with = build(&handed);
+        assert_eq!(with.items.len(), 3);
+        assert_eq!(parts_drawn(&with), 2);
+        let mut bare_shapes = handed.clone();
+        bare_shapes.accessories.clear();
+        let without = build(&bare_shapes);
+        assert_eq!(parts_drawn(&without), 2);
+        // Both seen from where the scene with the peg is framed.
+        let (lowest, highest) = with.bounds_mm().unwrap();
+        let camera = Camera::home(lowest, highest);
+        let one = render_scene_offscreen(&with, &camera, SIZE).unwrap();
+        let other = render_scene_offscreen(&without, &camera, SIZE).unwrap();
+        assert_ne!(one.image.rgba, other.image.rgba, "the peg does not show");
+
+        let registry = Registry::of(vec![Box::new(Pegged { bare: true })]);
+        assert!(shapes(&document, &registry).accessories.is_empty());
+    }
+
     /// A metre is 1,000 mm each way from the origin, and the ground is at
     /// Z = 0.
     #[test]
@@ -380,7 +445,7 @@ mod tests {
         for kind in registry.kinds() {
             for case in kind.cases() {
                 let document = &case.document;
-                let shapes = shapes(document);
+                let shapes = shapes(document, &registry);
                 assert!(shapes.troubled.is_empty(), "{}", case.name);
                 assert_eq!(shapes.meshes.len(), document.parts().len(), "{}", case.name);
                 let derived = derive(document, &registry);
@@ -406,7 +471,7 @@ mod tests {
         for kind in registry.kinds() {
             for refusal in kind.refusals() {
                 let document = &refusal.case.document;
-                let shapes = shapes(document);
+                let shapes = shapes(document, &registry);
                 let all: std::collections::BTreeSet<_> =
                     document.parts().iter().map(|part| part.id).collect();
                 assert_eq!(shapes.troubled, all, "{}", refusal.case.name);

@@ -29,6 +29,8 @@ mod error;
 mod files;
 mod joint_shot;
 mod lists;
+#[cfg(test)]
+mod made_up;
 mod shot;
 mod step;
 mod time;

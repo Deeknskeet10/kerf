@@ -19,7 +19,9 @@ use std::sync::Arc;
 use kerf_core::{Axis, Document, Length, PartId, Point3};
 use kerf_geom::{Extent, Stance, point_mm, rigid_mm, solid_mesh};
 use kerf_joints::{JointKind, JointState, Registry, derive};
-use kerf_render::{Camera, Ground, Image, Item, Look, Mark, Scene, render_scene_offscreen};
+use kerf_render::{
+    Camera, Ground, Image, Item, Look, Mark, Scene, accessory_colour, render_scene_offscreen,
+};
 
 use crate::error::CliError;
 use crate::files;
@@ -287,6 +289,66 @@ fn draw(
             troubled: false,
         });
     }
+    // What the joint brings with it, as the app's library picture draws it
+    // (`kerf-app`'s `joint_pictures`): in a shade of its part's wood, riding
+    // with the part it sits in; pulled apart, one that locks the joint is
+    // drawn out of its part first, as far as it travels and half the
+    // distance asked for beyond. One with no solid, a screw, is not drawn.
+    for accessory in &result.accessories {
+        let Some(solid) = &accessory.solid else {
+            continue;
+        };
+        let place = accessory.within & 1;
+        let Some(stored) = document.part(parts[place]) else {
+            continue;
+        };
+        let mut placement = stored.placement.clone();
+        let mut by = moved[place];
+        if let Some(apart) = apart
+            && accessory.locks
+            && let Some(stance) = Stance::of(&placement)
+        {
+            let way = stance.direction(accessory.out);
+            let far = accessory
+                .travel
+                .nm()
+                .checked_add(apart.nm() / 2)
+                .and_then(|far| {
+                    if way.positive {
+                        Some(far)
+                    } else {
+                        far.checked_neg()
+                    }
+                })
+                .ok_or(CliError::TooFarApart)?;
+            by = by
+                .checked_add(Point3::default().with(way.axis, Length::from_nm(far)))
+                .ok_or(CliError::TooFarApart)?;
+        }
+        placement.origin = placement
+            .origin
+            .checked_add(by)
+            .ok_or(CliError::TooFarApart)?;
+        let mesh = solid_mesh(solid)?;
+        if let (Some(own), Some(stance)) = (solid.bounds(), Stance::of(&placement))
+            && let Some(world) = stance.extent(own)
+        {
+            framed = Some(match framed {
+                None => world,
+                Some(so_far) => hull(so_far, world),
+            });
+        }
+        items.push(Item {
+            id: parts[place].get(),
+            mesh: Arc::new(mesh),
+            placement: rigid_mm(&placement),
+            colour: accessory_colour(SHADES[place]),
+            look: Look::Solid,
+            mark: Mark::None,
+            pickable: false,
+            troubled: false,
+        });
+    }
     let scene = Scene {
         items,
         ground: Some(Ground::for_units(document.units())),
@@ -488,6 +550,43 @@ mod tests {
         assert_ne!(bytes[1], bytes[3]);
         assert_ne!(bytes[2], bytes[3]);
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A joint that brings a peg is drawn with it: the picture differs from
+    /// the same joint whose peg has no solid, together and pulled apart,
+    /// and pulled apart the locking peg is drawn out of its post, so that
+    /// picture differs from the one together. The pictures are kept in
+    /// `KERF_PEG_PICTURES` where that is set, to be looked at.
+    #[test]
+    fn a_joint_is_drawn_with_what_it_brings() {
+        use crate::made_up::Pegged;
+        let folder =
+            std::env::temp_dir().join(format!("kerf-cli-joint-shot-peg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut drawn = Vec::new();
+        for bare in [false, true] {
+            let registry = Registry::of(vec![Box::new(Pegged { bare })]);
+            let kind = registry.kinds().next().unwrap();
+            for apart in [None, Some(Length::from_nm(50_800_000))] {
+                let out = folder.join(format!("bare-{bare}-apart-{}.png", apart.is_some()));
+                draw(&registry, kind, 1, apart, &out).unwrap();
+                drawn.push(std::fs::read(&out).unwrap());
+            }
+        }
+        if let Some(keep) = std::env::var_os("KERF_PEG_PICTURES") {
+            for entry in std::fs::read_dir(&folder).unwrap() {
+                let entry = entry.unwrap();
+                std::fs::copy(entry.path(), Path::new(&keep).join(entry.file_name())).unwrap();
+            }
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+        let [together, apart, bare_together, bare_apart] = drawn.as_slice() else {
+            panic!("four pictures");
+        };
+        assert_ne!(together, bare_together, "the peg does not show together");
+        assert_ne!(apart, bare_apart, "the peg does not show pulled apart");
+        assert_ne!(together, apart);
     }
 
     /// A folder that is not there is refused before anything is drawn.
