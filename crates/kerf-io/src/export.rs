@@ -79,9 +79,12 @@ pub enum ExportError {
         /// How many there are.
         count: usize,
     },
-    /// A name holds a character XML cannot hold. A document refuses such
-    /// names, so this comes only from a caller that did not check.
-    #[error("the part \"{}\" cannot be written: its name holds a control character", .name.escape_debug())]
+    /// A name holds a character XML cannot hold: a control character, or
+    /// U+FFFE or U+FFFF.
+    #[error(
+        "the part \"{}\" cannot be written: its name holds a character XML cannot hold",
+        .name.escape_debug()
+    )]
     ControlCharacter {
         /// The part.
         name: String,

@@ -124,7 +124,8 @@ pub(super) fn model(bodies: &[Body<'_>]) -> Result<String, ExportError> {
 }
 
 /// `name` made safe inside an XML attribute in quotation marks, or `None`
-/// if it holds a control character, which XML 1.0 cannot hold at all.
+/// if it holds a control character, or U+FFFE or U+FFFF, none of which
+/// XML 1.0 can hold at all.
 fn escaped(name: &str) -> Option<String> {
     let mut safe = String::with_capacity(name.len());
     for character in name.chars() {
@@ -138,6 +139,9 @@ fn escaped(name: &str) -> Option<String> {
             // reader turns them into spaces inside an attribute; a name
             // never holds them.
             control if control.is_control() => return None,
+            // Two characters XML 1.0 leaves out of its range: everything
+            // from U+E000 to U+10FFFF is allowed but these.
+            '\u{fffe}' | '\u{ffff}' => return None,
             other => safe.push(other),
         }
     }
@@ -318,6 +322,36 @@ mod tests {
             Err(ExportError::ControlCharacter {
                 name: "Leg\u{7}".to_owned()
             })
+        );
+    }
+
+    /// XML 1.0 holds every character from U+E000 to U+FFFD, and none of
+    /// U+FFFE and U+FFFF; U+FFFD and U+10000 are on either side of them and
+    /// are written as they are.
+    #[test]
+    fn a_name_with_a_character_xml_does_not_allow_is_refused() {
+        let mesh = tetrahedron();
+        for name in ["Leg\u{fffe}", "Leg\u{ffff}"] {
+            let refused = three_mf(&[Body { name, mesh: &mesh }]);
+            assert_eq!(
+                refused,
+                Err(ExportError::ControlCharacter {
+                    name: name.to_owned()
+                }),
+                "{name:?}"
+            );
+            assert_eq!(
+                refused.unwrap_err().to_string(),
+                format!(
+                    "the part \"{}\" cannot be written: its name holds a character XML cannot \
+                     hold",
+                    name.escape_debug()
+                )
+            );
+        }
+        assert_eq!(
+            escaped("a\u{fffd}\u{10000}"),
+            Some("a\u{fffd}\u{10000}".to_owned())
         );
     }
 }
