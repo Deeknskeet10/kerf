@@ -293,6 +293,9 @@ pub struct Extras<'a> {
     /// Parts drawn as ghosts over the project, as the array's copies are
     /// before they are made. They are in `joint_change`'s project.
     pub ghosted: Option<&'a BTreeSet<PartId>>,
+    /// The project with `joint_change` made, when the caller has already
+    /// worked it out, so that it is not worked out again in every frame.
+    pub made: Option<&'a Document>,
 }
 
 /// A point the tape measure has caught.
@@ -736,6 +739,7 @@ impl Viewport {
             now,
             measuring,
             ghosted,
+            made,
         } = extras;
         self.measuring = measuring;
         self.picking = Picking {
@@ -768,7 +772,7 @@ impl Viewport {
 
         // The scene the pointer is tried against is the project as it is
         // now, with the mark of the last frame's pointer.
-        self.sync_scene(session, shaper, joint_change, ghosted)?;
+        self.sync_scene(session, shaper, joint_change, ghosted, made)?;
 
         // Escape comes first. egui ends a drag itself when Escape is pressed,
         // so in that frame the pointer reports the drag as over: the tool
@@ -791,7 +795,7 @@ impl Viewport {
         // another change to show. A change that was just handed over stays
         // on show as it is: the app makes it once the frame is drawn.
         if !self.handed_over {
-            self.sync_scene(session, shaper, joint_change, ghosted)?;
+            self.sync_scene(session, shaper, joint_change, ghosted, made)?;
         }
         self.settle_camera(view_points);
 
@@ -1768,18 +1772,23 @@ impl Viewport {
         shaper: &mut Shaper,
         joint_change: Option<&Command>,
         ghosted: Option<&BTreeSet<PartId>>,
+        made: Option<&Document>,
     ) -> Result<(), AppError> {
         let preview = self.tool.preview();
         // A tool's change is the one on show while it is in hand. A value
         // typed in the joint's panel is shown otherwise, if the project
         // takes it; one it refuses shows the project as it is.
         let joint_change = joint_change.filter(|_| preview.is_none());
-        let joint_document = joint_change.and_then(|command| session.preview(command).ok());
+        let joint_document = match (joint_change, made) {
+            (Some(_), Some(made)) => Some(std::borrow::Cow::Borrowed(made)),
+            (Some(command), None) => session.preview(command).ok().map(std::borrow::Cow::Owned),
+            (None, _) => None,
+        };
         let joint_change = joint_change.filter(|_| joint_document.is_some());
         let document = preview.map_or_else(
             || {
                 joint_document
-                    .as_ref()
+                    .as_deref()
                     .unwrap_or_else(|| session.document())
             },
             |preview| &preview.document,

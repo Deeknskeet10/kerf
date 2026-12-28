@@ -13,9 +13,11 @@
 
 use eframe::egui;
 use kerf_core::units::{self, read};
-use kerf_core::{Axis, Command, Length, PartId};
+use std::collections::BTreeSet;
 
-use crate::session::{Session, SessionError, axis_name};
+use kerf_core::{Axis, Command, Document, Length, PartId};
+
+use crate::session::{Revision, Session, SessionError, axis_name};
 
 /// The dialog's heading.
 pub const HEADING: &str = "Array";
@@ -80,9 +82,18 @@ pub struct Checked {
     pub preview: Option<(Command, Vec<PartId>)>,
 }
 
-/// Checks what is typed, by the session's rules.
+/// Checks what is typed, by the session's rules. The window keeps the
+/// answer in a [`Remembered`]; tests ask for it directly.
+#[cfg(test)]
 #[must_use]
 pub fn check(session: &Session, asked: &Asked) -> Checked {
+    worked_out(session, asked).0
+}
+
+/// [`check`], with the project as the copies would leave it when they can
+/// be made.
+fn worked_out(session: &Session, asked: &Asked) -> (Checked, Option<Document>) {
+    let mut made = None;
     let mut checked = Checked::default();
     let count = match asked.count.trim().parse::<u32>() {
         Ok(count) => Some(count),
@@ -102,13 +113,14 @@ pub fn check(session: &Session, asked: &Asked) -> Checked {
         }
     };
     let (Some(count), Some(step)) = (count, step) else {
-        return checked;
+        return (checked, None);
     };
     match session.array_preview(count, step, asked.along) {
         Ok((command, copies)) => match session.preview(&command) {
-            Ok(_) => {
+            Ok(document) => {
                 checked.ready = Some((count, step, asked.along));
                 checked.preview = Some((command, copies));
+                made = Some(document);
             }
             Err(error) => checked.problem = Some(error.to_string()),
         },
@@ -120,7 +132,60 @@ pub fn check(session: &Session, asked: &Asked) -> Checked {
         }
         Err(error) => checked.problem = Some(error.to_string()),
     }
-    checked
+    (checked, made)
+}
+
+/// What the dialog's fields came to, kept until what is typed, the project
+/// or the selection changes. Working the copies out is the costly part of
+/// the dialog, a copy of the whole project with each copy in it, and a
+/// frame is drawn for every move of the pointer: it is done once for each
+/// change instead of each time the dialog and the view ask.
+#[derive(Debug, Default)]
+pub struct Remembered {
+    key: Option<(Asked, Revision, BTreeSet<PartId>)>,
+    checked: Checked,
+    made: Option<Document>,
+    /// How many times the copies were worked out, for tests.
+    #[cfg(test)]
+    pub works: usize,
+}
+
+impl Remembered {
+    /// What `asked` comes to in the session as it stands, worked out only
+    /// if it was not already.
+    pub fn check(&mut self, session: &Session, asked: &Asked) -> &Checked {
+        let key = (
+            asked.clone(),
+            session.revision(),
+            session.selection().clone(),
+        );
+        if self.key.as_ref() != Some(&key) {
+            let (checked, made) = worked_out(session, asked);
+            #[cfg(test)]
+            {
+                self.works += 1;
+            }
+            self.key = Some(key);
+            self.checked = checked;
+            self.made = made;
+        }
+        &self.checked
+    }
+
+    /// The copies to show as ghosts, the change that makes them and the
+    /// project it leaves, as last worked out.
+    #[must_use]
+    pub fn shown(&self) -> Option<(&Command, &[PartId], &Document)> {
+        let (command, copies) = self.checked.preview.as_ref()?;
+        Some((command, copies, self.made.as_ref()?))
+    }
+
+    /// Lets go of what was worked out, as the dialog closes.
+    pub fn forget(&mut self) {
+        self.key = None;
+        self.checked = Checked::default();
+        self.made = None;
+    }
 }
 
 /// What the user answered.
@@ -146,10 +211,11 @@ pub fn show(
     ctx: &egui::Context,
     session: &Session,
     asked: &mut Asked,
+    remembered: &mut Remembered,
     view: Option<egui::Rect>,
 ) -> Option<Answer> {
     let mut answer = None;
-    let checked = check(session, asked);
+    let checked = remembered.check(session, asked);
     let id = egui::Id::unique("kerf array");
     let area = match view {
         Some(view) => egui::Modal::default_area(id).anchor(

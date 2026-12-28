@@ -208,6 +208,71 @@ fn an_array_of_slats_is_asked_for_shown_and_made() {
 
 // ----- Groups ---------------------------------------------------------------
 
+/// The array's copies are worked out once for each change to what is
+/// typed, and not again in frames where nothing changed: with 200 copies
+/// of the sample workbench's 15 parts, 3000 parts, each working out copies
+/// the whole project. The time of a keystroke is printed.
+#[test]
+fn the_arrays_copies_are_worked_out_once_for_each_change() {
+    let folder = crate::test_folder::TestFolder::new("copies-array-once");
+    let file = folder.path().join("workbench.kerf");
+    std::fs::copy(super::start::workbench(), &file).expect("the sample is copied");
+    let copies = kerf_io::Autosave::in_folder(folder.path().join("copies"));
+    let (session, _) = crate::open_session(Some(&file), Some(copies)).expect("a session");
+    let mut bench = Bench::start(folder, session, super::Setup::default());
+    bench.harness.run();
+    let all: Vec<u64> = bench.parts().iter().map(|part| part.get()).collect();
+    assert_eq!(all.len(), 15);
+    select(&mut bench, &all);
+    bench.press_tool(offers::ARRAY);
+    bench.type_into(array::COUNT, "200");
+    bench.type_into(array::DISTANCE, "40");
+    assert!(
+        bench
+            .app()
+            .view()
+            .scene()
+            .is_some_and(|scene| scene.items.len() >= 3000),
+        "the copies are on show"
+    );
+
+    let before = bench.app().array_works();
+    let started = std::time::Instant::now();
+    bench.field(array::DISTANCE).type_text("0");
+    bench.harness.run();
+    let keystroke = started.elapsed();
+    assert_eq!(bench.shown_in(array::DISTANCE), "400");
+    assert_eq!(
+        bench.app().array_works(),
+        before + 1,
+        "one keystroke, one working out"
+    );
+    let started = std::time::Instant::now();
+    for step in 0..5 {
+        bench
+            .harness
+            .hover_at(bench.view_rect().center() + egui::vec2(step as f32, 0.0));
+        bench.harness.step();
+    }
+    let quiet = started.elapsed() / 5;
+    assert_eq!(
+        bench.app().array_works(),
+        before + 1,
+        "frames where nothing changed work nothing out"
+    );
+    println!(
+        "kerf-app: with 200 copies of 15 parts a keystroke took {} ms to settle, and a quiet \
+         frame {} ms ({} build)",
+        keystroke.as_millis(),
+        quiet.as_millis(),
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }
+    );
+}
+
 /// Ctrl+G groups; a click on a part of the group selects it all, and a
 /// second click the part alone; a drag on a part of the wholly selected
 /// group moves the group and keeps it selected; Properties says it is a

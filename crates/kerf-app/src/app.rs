@@ -222,6 +222,8 @@ pub struct KerfApp {
     /// given up.
     in_passing: Option<Status>,
     dialog: Dialog,
+    /// What the array's dialog asks for, worked out once for each change.
+    array_checked: array::Remembered,
     files: Box<dyn FileDialog>,
     /// The folder the file dialog was last used in, or was told to start
     /// in.
@@ -320,6 +322,7 @@ impl KerfApp {
             status,
             in_passing: None,
             dialog,
+            array_checked: array::Remembered::default(),
             files: Box::new(InAppDialog::default()),
             folder: options.folder,
             left_behind,
@@ -1168,7 +1171,16 @@ impl KerfApp {
                 ctx.request_repaint();
             }
             Dialog::Array(mut asked) => {
-                let answer = array::show(ctx, &self.session, &mut asked, self.view.room());
+                let answer = array::show(
+                    ctx,
+                    &self.session,
+                    &mut asked,
+                    &mut self.array_checked,
+                    self.view.room(),
+                );
+                if answer.is_some() {
+                    self.array_checked.forget();
+                }
                 match answer {
                     None => {
                         if self.dialog != Dialog::Array(asked.clone()) {
@@ -1372,6 +1384,7 @@ impl KerfApp {
             joining,
             measuring,
             dialog,
+            array_checked,
             ..
         } = self;
         let session: &Session = session;
@@ -1466,18 +1479,20 @@ impl KerfApp {
         // While the array's dialog is open and what it holds is good, its
         // copies are shown as ghosts before they are made.
         let array_shown = match dialog {
-            Dialog::Array(asked) => array::check(session, asked).preview,
+            Dialog::Array(asked) => {
+                array_checked.check(session, asked);
+                array_checked.shown()
+            }
             _ => None,
         };
-        let ghosts: Option<BTreeSet<PartId>> = array_shown
-            .as_ref()
-            .map(|(_, copies)| copies.iter().copied().collect());
+        let ghosts: Option<BTreeSet<PartId>> =
+            array_shown.map(|(_, copies, _)| copies.iter().copied().collect());
         let extras = Extras {
             shaper,
             joint_change: array_shown
-                .as_ref()
-                .map(|(command, _)| command)
+                .map(|(command, _, _)| command)
                 .or(joint_change.as_ref()),
+            made: array_shown.map(|(_, _, made)| made),
             now: &now,
             measuring: *measuring,
             ghosted: ghosts.as_ref(),
@@ -1578,6 +1593,11 @@ impl KerfApp {
     /// How many key presses and pieces of typed text the window has heard.
     pub const fn keys_heard(&self) -> usize {
         self.keys_heard
+    }
+
+    /// How many times the array's dialog has worked its copies out.
+    pub const fn array_works(&self) -> usize {
+        self.array_checked.works
     }
 
     /// The project that is open.
