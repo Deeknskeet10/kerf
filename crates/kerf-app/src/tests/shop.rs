@@ -338,7 +338,7 @@ fn the_lengths_a_stock_is_sold_in_are_typed_and_cleared() {
     // The catalogue lists none for a 4x4: four legs of 35 1/4 come to 141.
     assert_eq!(bench.shown_in(&field), "");
     assert!(bench.reads(NO_LENGTHS_HINT));
-    let in_all = "141\" in all";
+    let in_all = "4 pieces, 141\" in all (141 3/8\" with the 3 cuts between them)";
     assert!(bench.reads(in_all));
 
     bench.enter(&field, "96");
@@ -528,7 +528,7 @@ fn a_drag_in_hand_ends_when_a_list_is_shown() {
 fn a_click_lands_once_while_the_lines_change() {
     let mut bench = reference_bench("lists-click");
     bench.show_page(Page::ShoppingList);
-    let in_all = "141\" in all";
+    let in_all = "4 pieces, 141\" in all (141 3/8\" with the 3 cuts between them)";
     assert!(bench.reads(in_all));
 
     // The button goes down on the tick box. Before it comes up the

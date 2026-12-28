@@ -140,27 +140,27 @@ In all: 22 parts
 
 const SHOPPING_LIST: &str = r#"Shopping list
 
-  Stock         Buy                           Notes
+  Stock         Buy                                                            Notes
 
 Douglas fir
   2x4           2 of 120" (10 ft)
-  4x4           141" in all                   the longest part is 35 1/4"; no lengths are listed for this stock
-  Douglas fir in all: 2 boards, 240" (20 ft); 141" of stock that lists no lengths
+  4x4           4 pieces, 141" in all (141 3/8" with the 3 cuts between them)  the longest part is 35 1/4"; no lengths are listed for this stock, so it is not laid out
+  Douglas fir in all: 2 boards; 141" of 4x4
 
 Fir plywood
   3/4 plywood   2 sheets of 48" x 96"
   Fir plywood in all: 2 sheets
 
 Hard maple
-  4/4 hardwood  1.78 board feet in the parts  the parts alone, at a rough thickness of 1": boards are sold whole, so buy more, allowing for ripping, jointing, end trim and defects. The longest part is 60", the widest 1 1/2".
+  4/4 hardwood  1.78 board feet in the parts                                   the parts alone, at a rough thickness of 1": boards are sold whole, so buy more, allowing for ripping, jointing, end trim and defects. The longest part is 60", the widest 1 1/2".
   Hard maple in all: 1.78 board feet in the parts
 
 Spruce-pine-fir (SPF)
   2x4           1 of 168" (14 ft)
-  Spruce-pine-fir (SPF) in all: 1 board, 168" (14 ft)
+  Spruce-pine-fir (SPF) in all: 1 board
 
 Walnut
-  8/4 hardwood  1.25 board feet in the parts  the parts alone, at a rough thickness of 2": boards are sold whole, so buy more, allowing for ripping, jointing, end trim and defects. The longest part is 18", the widest 5".
+  8/4 hardwood  1.25 board feet in the parts                                   the parts alone, at a rough thickness of 2": boards are sold whole, so buy more, allowing for ripping, jointing, end trim and defects. The longest part is 18", the widest 5".
   Walnut in all: 1.25 board feet in the parts
 
 Laid out for the saw: blade 1/8" wide, allowed for.
@@ -174,8 +174,8 @@ Douglas fir, 2x4
   Board 2, 120" (10 ft): Long stretcher 58", Long stretcher 58"; 3 3/4" left over
 
 Douglas fir, 4x4
-  141" in all
-  the longest part is 35 1/4"; no lengths are listed for this stock
+  4 pieces, 141" in all (141 3/8" with the 3 cuts between them)
+  the longest part is 35 1/4"; no lengths are listed for this stock, so it is not laid out
 
 Fir plywood, 3/4 plywood
   Sheet 1: a strip 24" wide for Top 60"
@@ -225,20 +225,37 @@ fn the_cutting_layout_of_the_reference_bench() {
 
 /// With the blade left out: one sheet takes both strips (24 + 24 = 48),
 /// the SPF fits one board of 144 exactly, and the Douglas fir boards keep
-/// 120 - 116 = 4 each. The widest Buy cell is still the hardwood's, so the
-/// Notes column does not move.
+/// 120 - 116 = 4 each. The legs come to 141 with no cuts added, so the
+/// widest Buy cell is the hardwood's, `1.78 board feet in the parts`, 28
+/// characters, and the Notes column moves left to suit.
 #[test]
 fn with_the_blade_left_out() {
     let expected = with_lines(
         SHOPPING_LIST,
         &[
             (
+                "Buy                                                            Notes",
+                "Buy                           Notes",
+            ),
+            (
+                "4x4           4 pieces, 141\" in all (141 3/8\" with the 3 cuts between them)  the",
+                "4x4           4 pieces, 141\" in all         the",
+            ),
+            (
+                "1.78 board feet in the parts                                   the",
+                "1.78 board feet in the parts  the",
+            ),
+            (
+                "1.25 board feet in the parts                                   the",
+                "1.25 board feet in the parts  the",
+            ),
+            (
                 "  3/4 plywood   2 sheets of 48\" x 96\"\n  Fir plywood in all: 2 sheets",
                 "  3/4 plywood   1 sheet of 48\" x 96\"          1 sheet is tight: see the cutting layout\n  Fir plywood in all: 1 sheet",
             ),
             (
-                "  2x4           1 of 168\" (14 ft)\n  Spruce-pine-fir (SPF) in all: 1 board, 168\" (14 ft)",
-                "  2x4           1 of 144\" (12 ft)             1 board is tight: see the cutting layout\n  Spruce-pine-fir (SPF) in all: 1 board, 144\" (12 ft)",
+                "  2x4           1 of 168\" (14 ft)\n  Spruce-pine-fir (SPF) in all: 1 board",
+                "  2x4           1 of 144\" (12 ft)             1 board is tight: see the cutting layout\n  Spruce-pine-fir (SPF) in all: 1 board",
             ),
             ("allowed for.", "left out."),
         ],
@@ -251,6 +268,10 @@ fn with_the_blade_left_out() {
     let expected = with_lines(
         LAYOUT,
         &[
+            (
+                "4 pieces, 141\" in all (141 3/8\" with the 3 cuts between them)",
+                "4 pieces, 141\" in all",
+            ),
             (
                 "Long apron 58\"; 3 3/4\" left over",
                 "Long apron 58\"; 4\" left over",

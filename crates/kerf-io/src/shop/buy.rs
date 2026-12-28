@@ -5,7 +5,7 @@
 //! The shopping list, read off a plan (ADR 0015, "How each kind of stock
 //! is bought").
 
-use kerf_core::{Document, Length, SpeciesId};
+use kerf_core::{Document, Length, Saw, SpeciesId};
 
 use super::order::by_wood;
 use super::{Buy, BuyTotals, Plan, ShoppingLine, ShoppingList};
@@ -49,6 +49,8 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
             buy: Buy::InAll {
                 total: unlisted.total,
                 longest: unlisted.longest,
+                pieces: unlisted.pieces.len(),
+                with_cuts: with_cuts(unlisted.total, unlisted.pieces.len(), plan.saw),
             },
             left_out: Vec::new(),
             unsure: Vec::new(),
@@ -114,6 +116,15 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
     ShoppingList { lines }
 }
 
+/// `total` with the saw's allowance for each cut between `pieces` pieces,
+/// stopping at the most a length holds.
+fn with_cuts(total: Length, pieces: usize, saw: Saw) -> Length {
+    let cuts = i128::try_from(pieces.saturating_sub(1)).unwrap_or(i128::MAX);
+    let sum = i128::from(total.nm())
+        .saturating_add(cuts.saturating_mul(i128::from(saw.allowance().nm().max(0))));
+    Length::from_nm(i64::try_from(sum).unwrap_or(i64::MAX))
+}
+
 /// `one` and `other` added, stopping at the most a length holds.
 fn plus(one: Length, other: Length) -> Length {
     one.checked_add(other)
@@ -137,15 +148,17 @@ impl ShoppingList {
             let total = &mut totals[at].1;
             match &line.buy {
                 Buy::Boards(counts) => {
-                    for (each, count) in counts {
-                        total.boards += count;
-                        for _ in 0..*count {
-                            total.board_length = plus(total.board_length, *each);
-                        }
-                    }
+                    total.boards += counts.iter().map(|(_, count)| count).sum::<usize>();
                 }
                 Buy::InAll { total: length, .. } => {
-                    total.in_all = Some(plus(total.in_all.unwrap_or(Length::ZERO), *length));
+                    match total
+                        .in_all
+                        .iter_mut()
+                        .find(|(stock, _)| *stock == line.stock)
+                    {
+                        Some((_, sum)) => *sum = plus(*sum, *length),
+                        None => total.in_all.push((line.stock.clone(), *length)),
+                    }
                 }
                 Buy::Sheets { count, .. } => total.sheets += count,
                 Buy::Hardwood { volume, .. } => {

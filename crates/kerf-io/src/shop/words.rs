@@ -218,6 +218,26 @@ fn sheets(units: Units, count: usize, width: Length, long: Length) -> String {
     )
 }
 
+/// Stock with no lengths listed, by its pieces: `4 pieces, 141" in all`,
+/// and where the blade's allowance makes it more, ` (141 3/8" with the 3
+/// cuts between them)`; one piece, `1 piece, 35 1/4"`.
+fn in_all(units: Units, pieces: usize, total: Length, with_cuts: Length) -> String {
+    if pieces == 1 {
+        return format!("1 piece, {}", length(units, total));
+    }
+    let mut said = format!("{pieces} pieces, {} in all", length(units, total));
+    if with_cuts > total {
+        let cuts = pieces.saturating_sub(1);
+        let between = if cuts == 1 {
+            "the cut between them".to_owned()
+        } else {
+            format!("the {cuts} cuts between them")
+        };
+        said.push_str(&format!(" ({} with {between})", length(units, with_cuts)));
+    }
+    said
+}
+
 /// Why a stock has no layout: no lengths, or for a sheet no sheet size.
 fn nothing_listed(document: &Document, stock: &StockId) -> &'static str {
     match document.stock(stock).map(|stock| stock.category) {
@@ -226,8 +246,9 @@ fn nothing_listed(document: &Document, stock: &StockId) -> &'static str {
     }
 }
 
-/// What to buy: `2 of 120" (10 ft)`; `141" in all`; `2 sheets of 48" x
-/// 96"`; `1.78 board feet`. For a stock that lists no lengths the
+/// What to buy: `2 of 120" (10 ft)`; `4 pieces, 141" in all (141 3/8" with
+/// the 3 cuts between them)`; `2 sheets of 48" x 96"`; `1.78 board feet in
+/// the parts`. For a stock that lists no lengths the
 /// longest part is a note, [`longest_part`], and not said here.
 #[must_use]
 pub fn buy(document: &Document, line: &ShoppingLine) -> String {
@@ -239,7 +260,12 @@ pub fn buy(document: &Document, line: &ShoppingLine) -> String {
             .map(|(each, count)| format!("{count} of {}", board_length(units, *each)))
             .collect::<Vec<_>>()
             .join(", "),
-        Buy::InAll { total, .. } => format!("{} in all", length(units, *total)),
+        Buy::InAll {
+            total,
+            pieces,
+            with_cuts,
+            ..
+        } => in_all(units, *pieces, *total, *with_cuts),
         Buy::Sheets {
             count,
             width,
@@ -250,11 +276,12 @@ pub fn buy(document: &Document, line: &ShoppingLine) -> String {
 }
 
 /// The longest part of a stock with no layout, and why there is none:
-/// `the longest part is 35 1/4"; no lengths are listed for this stock`.
+/// `the longest part is 35 1/4"; no lengths are listed for this stock, so
+/// it is not laid out`.
 #[must_use]
 pub fn longest_part(document: &Document, stock: &StockId, longest: Length) -> String {
     format!(
-        "the longest part is {}; {}",
+        "the longest part is {}; {}, so it is not laid out",
         length(document.units(), longest),
         nothing_listed(document, stock)
     )
@@ -616,7 +643,8 @@ pub fn left_over(units: Units, board: &Board) -> String {
 
 /// A species' totals on the shopping list, one for each way it is bought,
 /// or `None` for a species the list does not hold: `Douglas fir in all: 2
-/// boards, 240" (20 ft); 141" of stock that lists no lengths`.
+/// boards; 141" of 4x4`. Boards are counted, not their lengths added up
+/// across stocks; stock bought by total length is named with its length.
 #[must_use]
 pub fn species_buys(
     document: &Document,
@@ -635,16 +663,13 @@ pub fn species_buys(
         } else {
             "boards"
         };
-        said.push(format!(
-            "{} {boards}, {}",
-            totals.boards,
-            board_length(units, totals.board_length)
-        ));
+        said.push(format!("{} {boards}", totals.boards));
     }
-    if let Some(in_all) = totals.in_all {
+    for (stock_id, total) in &totals.in_all {
         said.push(format!(
-            "{} of stock that lists no lengths",
-            length(units, in_all)
+            "{} of {}",
+            length(units, *total),
+            stock(document, stock_id)
         ));
     }
     if totals.sheets > 0 {

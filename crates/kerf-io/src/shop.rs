@@ -371,12 +371,18 @@ pub struct Plan {
 pub enum Buy {
     /// So many boards of each length, shortest length first.
     Boards(Vec<(Length, usize)>),
-    /// The stock lists no lengths: the total and the longest part.
+    /// The stock lists no lengths: the pieces, their total and the longest.
     InAll {
         /// The parts' lengths to cut, added up.
         total: Length,
         /// The longest of them.
         longest: Length,
+        /// How many pieces.
+        pieces: usize,
+        /// The total with the saw's allowance for each cut between two
+        /// pieces: equal to `total` with the blade not allowed for or one
+        /// piece. A sum past the most a length holds stops there.
+        with_cuts: Length,
     },
     /// So many sheets of this size.
     Sheets {
@@ -424,19 +430,20 @@ pub struct ShoppingLine {
 
 /// What one species comes to on the shopping list, for each way it is
 /// bought (ADR 0015: "Each species has its totals").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BuyTotals {
-    /// Boards bought by the piece, of every stock that lists lengths.
+    /// Boards bought by the piece, of every stock that lists lengths. Their
+    /// lengths are not added up: a foot of 2x4 and a foot of 2x6 are not
+    /// one total.
     pub boards: usize,
-    /// Their lengths added up. A sum past the most a length holds stops
-    /// there.
-    pub board_length: Length,
-    /// The total length of the parts cut from stock that lists no
-    /// lengths, or `None` where there are none.
-    pub in_all: Option<Length>,
+    /// For each stock that lists no lengths, the total length of its
+    /// parts, in the list's order. A sum past the most a length holds
+    /// stops there.
+    pub in_all: Vec<(StockId, Length)>,
     /// Sheets, of every size.
     pub sheets: usize,
-    /// Hardwood, net, or `None` where none is bought by volume.
+    /// Hardwood, the volume in the parts, or `None` where none is bought
+    /// by volume.
     pub volume: Option<Volume>,
 }
 

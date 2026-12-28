@@ -605,10 +605,10 @@ fn a_joint_that_does_not_fit_flags_its_parts_on_lines_of_their_own() {
         super::csv::shopping_list_csv(&document, &list),
         "\u{feff}Species,Stock,Quantity,Unit,Size,Notes,Size (in)\r\n\
          Made-up wood,Made-up post,30,inches in all,,\"the longest part is 30\"\"; no lengths \
-         are listed for this stock; Size not sure, because a joint does not fit: Post (part \
+         are listed for this stock, so it is not laid out; Size not sure, because a joint does not fit: Post (part \
          2). Each is counted without what that joint would add.\",\r\n\
          Made-up wood,Made-up rail,106,inches in all,,\"the longest part is 53\"\"; no lengths \
-         are listed for this stock; Size not sure, because a joint does not fit: Rail (part \
+         are listed for this stock, so it is not laid out; Size not sure, because a joint does not fit: Rail (part \
          1). Each is counted without what that joint would add.\",\r\n"
     );
 }
@@ -655,10 +655,10 @@ fn a_sheet_with_no_size_is_totalled() {
     assert!(made.sheets.is_empty());
     assert_eq!(made.unlisted.len(), 1);
     let list = super::shopping_list(&document, &made);
-    assert_eq!(words::buy(&document, &list.lines[0]), "30\" in all");
+    assert_eq!(words::buy(&document, &list.lines[0]), "1 piece, 30\"");
     assert_eq!(
         words::shopping_notes(&document, &list.lines[0]),
-        ["the longest part is 30\"; no sheet size is listed for this stock"]
+        ["the longest part is 30\"; no sheet size is listed for this stock, so it is not laid out"]
     );
 }
 

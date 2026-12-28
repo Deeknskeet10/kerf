@@ -83,7 +83,7 @@ fn what_to_buy() {
             FRACTIONAL,
             [
                 "2 of 120\" (10 ft)",
-                "141\" in all",
+                "4 pieces, 141\" in all (141 3/8\" with the 3 cuts between them)",
                 "2 sheets of 48\" x 96\"",
                 "1.78 board feet in the parts",
                 "1 of 168\" (14 ft)",
@@ -97,7 +97,7 @@ fn what_to_buy() {
             DECIMAL,
             [
                 "2 of 120\" (10 ft)",
-                "141\" in all",
+                "4 pieces, 141\" in all (141.375\" with the 3 cuts between them)",
                 "2 sheets of 48\" x 96\"",
                 "1.78 board feet in the parts",
                 "1 of 168\" (14 ft)",
@@ -111,7 +111,7 @@ fn what_to_buy() {
             MM,
             [
                 "2 of 3048 mm",
-                "3581.4 mm in all",
+                "4 pieces, 3581.4 mm in all (3590.925 mm with the 3 cuts between them)",
                 "2 sheets of 1219.2 mm x 2438.4 mm",
                 "0.0042 m³ in the parts",
                 "1 of 4267.2 mm",
@@ -141,7 +141,8 @@ fn what_to_buy() {
         assert_eq!(
             words::shopping_notes(&document, &list.lines[1]),
             [format!(
-                "the longest part is {longest}; no lengths are listed for this stock"
+                "the longest part is {longest}; no lengths are listed for this stock, so it is not \
+                 laid out"
             )]
         );
         assert_eq!(

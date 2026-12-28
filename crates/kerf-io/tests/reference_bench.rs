@@ -538,6 +538,14 @@ fn the_shopping_list_with_the_blade_allowed_for_and_left_out() {
                 Buy::InAll {
                     total: inch(141, 0, 1),
                     longest: inch(35, 1, 4),
+                    // Four legs; 141 + 3 x 1/8 = 141 3/8 with the three
+                    // cuts between them, or 141 with the blade left out.
+                    pieces: 4,
+                    with_cuts: if allow_kerf {
+                        inch(141, 3, 8)
+                    } else {
+                        inch(141, 0, 1)
+                    },
                 },
             ),
             (
@@ -754,6 +762,73 @@ fn hardwood_names_its_longest_and_widest_part() {
         assert_eq!(
             (walnut.longest, walnut.widest),
             (inch(18, 0, 1), inch(5, 0, 1))
+        );
+    }
+}
+
+/// What each species comes to. Douglas fir: the two boards of 2x4 are
+/// counted, not their lengths added, and the legs' 4 x 35 1/4 = 141 of 4x4
+/// is named with its stock. Fir plywood: 2 sheets with the blade, 1
+/// without. Hard maple and walnut: their volumes in the parts. SPF: one
+/// board.
+#[test]
+fn each_species_totals_its_boards_by_count_and_its_lengths_by_stock() {
+    use kerf_io::shop::BuyTotals;
+    let registry = Registry::builtin();
+    for allow_kerf in [true, false] {
+        let document = bench(allow_kerf);
+        let plan = plan(&document, &derive(&document, &registry), &Scope::Project);
+        let list = shopping_list(&document, &plan);
+        let totals: Vec<(String, BuyTotals)> = list
+            .species_totals()
+            .into_iter()
+            .map(|(species, totals)| (species.as_str().to_owned(), totals))
+            .collect();
+        let none = BuyTotals::default();
+        assert_eq!(
+            totals,
+            [
+                (
+                    "douglas-fir".to_owned(),
+                    BuyTotals {
+                        boards: 2,
+                        in_all: vec![(StockId::new("4x4"), inch(141, 0, 1))],
+                        ..none.clone()
+                    }
+                ),
+                (
+                    "fir-plywood".to_owned(),
+                    BuyTotals {
+                        sheets: if allow_kerf { 2 } else { 1 },
+                        ..none.clone()
+                    }
+                ),
+                (
+                    "hard-maple".to_owned(),
+                    BuyTotals {
+                        volume: Some(Volume {
+                            cubic_nm: CUBIC_INCH * 2055 / 8
+                        }),
+                        ..none.clone()
+                    }
+                ),
+                (
+                    "spf".to_owned(),
+                    BuyTotals {
+                        boards: 1,
+                        ..none.clone()
+                    }
+                ),
+                (
+                    "walnut".to_owned(),
+                    BuyTotals {
+                        volume: Some(Volume {
+                            cubic_nm: CUBIC_INCH * 180
+                        }),
+                        ..none.clone()
+                    }
+                ),
+            ]
         );
     }
 }
