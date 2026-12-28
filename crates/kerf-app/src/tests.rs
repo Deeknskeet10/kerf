@@ -41,6 +41,7 @@ mod tools;
 mod turning;
 mod view;
 mod woods;
+mod workbench;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;

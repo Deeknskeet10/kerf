@@ -105,7 +105,7 @@ fn rise(bench: &Bench, grabbed: [f64; 3], to: egui::Pos2) -> Length {
 }
 
 /// Where a handle was last painted.
-fn handle(bench: &Bench, end: End) -> egui::Pos2 {
+pub(super) fn handle(bench: &Bench, end: End) -> egui::Pos2 {
     let (_, [across, down]) = bench
         .app()
         .view()
@@ -141,7 +141,7 @@ fn let_go_and_get_what_was_shown(bench: &mut Bench, at: egui::Pos2) {
 
 /// Where a stock's row is in the library, for a press with the pointer. The
 /// row must be in sight as the library stands: nothing scrolls it there.
-fn row_in_sight(bench: &Bench, key: &str) -> egui::Pos2 {
+pub(super) fn row_in_sight(bench: &Bench, key: &str) -> egui::Pos2 {
     let name =
         crate::panels::library::row_text(&stock(bench, key), bench.session().document().units());
     let row = bench.harness.get_by_label(&name).rect();
