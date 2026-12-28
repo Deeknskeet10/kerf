@@ -40,3 +40,15 @@ A part's section is centred on its origin, and its origin is on the nanometre gr
 A part's length is not centred on anything. It runs from the origin, a whole number of nanometres. Turning Z over and standing the copy on the image of the original's top end is exact for every size, and everything a joint centres across a part's section is carried across unchanged.
 
 The first form was built and tested in `kerf-core` (round K1) before the contract's new clause ran it over odd sizes and failed. Nothing outside `kerf-core` had used it.
+
+## Ties (added 2026-12-28)
+
+Two stands are symmetric, and in each a joint has to pick a side by name. The mirror swaps the names top and bottom, so a choice made by name on the copy lands on the wrong side. The copy has to be told which way the original went.
+
+- **A butt that stands at a corner with both ends of the other part level.** The corner is taken at the top. The copy stores a corner at the image of that end, where the original stores a butt. A stored corner's end is used only while that end is level (ADR 0012), so wherever the parts are moved afterwards the two are worked out alike. This is why `kerf_joints::mirrored` takes the document: it has to see how the original stands.
+- **A mortise and tenon whose rail is exactly midway along the post.** The set-back is measured from the edge of the rail nearer an end of the post, and midway neither is. The kind has a yes/no setting, "Set back from the other edge", which applies only in that stand and is shown only there. Off is the rule there has always been. The mirror turns it over on the copy, whether or not the parts stand midway at the time, so the copy stays the image if they are moved midway later.
+- **The copy of a midway joint therefore stores a value the user did not set**, which ADR 0012 otherwise never does. It is on the panel where it applies, and "Work out" there takes it off again.
+- **A parameter can say that it is shown only where it applies** (`Param::only_where_it_applies`). Every other parameter is shown always and greyed where it does not apply, as before.
+- **Left as it is:** the words a miter gives when it refuses a rail as wide as the other part is long can name the other end on the copy. A joint that is refused cuts nothing.
+
+A rail centred on a leg is an ordinary design, and the first form of the clause had no such case. The suite's cases now hold both stands, and the clause runs over 345 mirrored cases.
