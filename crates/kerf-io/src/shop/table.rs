@@ -1,0 +1,383 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The lists as tables of words, for a page or a terminal: the same cells
+//! in the PDF and on the command line, so that both say what [`words`]
+//! says.
+//!
+//! A table has its columns, then its rows grouped by species, each group
+//! headed by the species and ended by its total, then the notes that
+//! belong at its foot. The layout is a list of sections, one for each
+//! species and stock, holding its boards to be drawn and lines of words.
+//!
+//! [`plain_text`] and [`layout_text`] set them out in columns of plain
+//! text, for `kerf-cli`. The PDF sets out the same tables on paper.
+
+use kerf_core::{Document, Length};
+
+use super::words;
+use super::{Board, Buy, CutList, Plan, ShoppingLine, ShoppingList};
+
+/// Which side of its column a cell keeps to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    /// Words.
+    Left,
+    /// Counts and sizes.
+    Right,
+}
+
+/// One column of a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Column {
+    /// Its heading.
+    pub heading: &'static str,
+    /// Which side its cells keep to.
+    pub align: Align,
+    /// Whether a long cell may be broken onto more lines between its
+    /// words. A size is never broken: `35 1/4"` on two lines misleads.
+    pub wraps: bool,
+}
+
+/// The rows of one species.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group {
+    /// The species' name.
+    pub heading: String,
+    /// The rows, each one cell for each column.
+    pub rows: Vec<Vec<String>>,
+    /// The species' total.
+    pub total: String,
+}
+
+/// A list as a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table {
+    /// Which list it is: [`words::CUT_LIST`] or [`words::SHOPPING_LIST`].
+    pub title: &'static str,
+    /// The columns.
+    pub columns: Vec<Column>,
+    /// The rows by species, in the list's order.
+    pub groups: Vec<Group>,
+    /// The total of the whole list, where it has one.
+    pub total: Option<String>,
+    /// What to say at the foot of the list.
+    pub notes: Vec<String>,
+}
+
+/// One thing in a section of the layout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Item {
+    /// A board, to be drawn, and what [`words::board`] says of it.
+    Board {
+        /// The words.
+        words: String,
+        /// The board.
+        board: Board,
+    },
+    /// A line of words: a sheet, a stock with no layout, hardwood, or the
+    /// parts left out.
+    Line(String),
+}
+
+/// The layout of one species cut from one stock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section {
+    /// The wood and the stock: [`words::wood`].
+    pub heading: String,
+    /// What it is cut into.
+    pub items: Vec<Item>,
+}
+
+/// The cutting layout, set out for reading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layout {
+    /// One section for each species and stock, in the shopping list's
+    /// order.
+    pub sections: Vec<Section>,
+    /// What the layout leaves between two parts on a board: the blade's
+    /// width where it is allowed for, and nothing where it is not.
+    pub cut: Length,
+    /// What to say at its foot.
+    pub notes: Vec<String>,
+}
+
+const fn column(heading: &'static str, align: Align, wraps: bool) -> Column {
+    Column {
+        heading,
+        align,
+        wraps,
+    }
+}
+
+/// The cut list as a table: Stock, Quantity, Names, Thickness, Width,
+/// Length to cut, Between shoulders, Layers and Notes, grouped by species
+/// with the number of parts of each, and the number in all.
+#[must_use]
+pub fn cut_list(document: &Document, list: &CutList) -> Table {
+    let units = document.units();
+    let columns = vec![
+        column("Stock", Align::Left, true),
+        column("Quantity", Align::Right, false),
+        column("Names", Align::Left, true),
+        column("Thickness", Align::Right, false),
+        column("Width", Align::Right, false),
+        column("Length to cut", Align::Right, false),
+        column("Between shoulders", Align::Right, false),
+        column("Layers", Align::Left, true),
+        column("Notes", Align::Left, true),
+    ];
+    let mut groups: Vec<Group> = Vec::new();
+    for line in &list.lines {
+        let [thickness, width, long] = words::size(units, line.to_cut);
+        let row = vec![
+            words::stock(document, &line.stock),
+            line.quantity().to_string(),
+            words::names(line),
+            thickness,
+            width,
+            long,
+            words::between_shoulders(units, line).unwrap_or_default(),
+            words::layers(document, line),
+            words::notes(units, line).join("; "),
+        ];
+        let heading = words::species(document, &line.species);
+        match groups.last_mut() {
+            Some(group) if group.heading == heading => group.rows.push(row),
+            _ => groups.push(Group {
+                heading,
+                rows: vec![row],
+                total: String::new(),
+            }),
+        }
+    }
+    // The groups are in the list's order of species, as the totals are.
+    for (group, (species, count)) in groups.iter_mut().zip(list.species_totals()) {
+        group.total = words::species_parts(document, &species, count);
+    }
+    Table {
+        title: words::CUT_LIST,
+        columns,
+        groups,
+        total: Some(words::all_parts(list.quantity())),
+        notes: Vec::new(),
+    }
+}
+
+/// What to say of a shopping line besides what to buy: its notes, less
+/// the longest part of a stock with no lengths, which [`words::buy`]
+/// already says.
+fn shopping_notes(document: &Document, line: &ShoppingLine) -> String {
+    let said_in_buy = match line.buy {
+        Buy::InAll { longest, .. } => Some(words::longest_part(document, &line.stock, longest)),
+        _ => None,
+    };
+    words::shopping_notes(document, line)
+        .into_iter()
+        .filter(|note| Some(note) != said_in_buy.as_ref())
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The shopping list as a table: Stock, Buy and Notes, grouped by species
+/// with each species' totals. At its foot, the saw the plan was laid out
+/// for, and how sheets were counted where any are bought.
+#[must_use]
+pub fn shopping_list(document: &Document, plan: &Plan, list: &ShoppingList) -> Table {
+    let columns = vec![
+        column("Stock", Align::Left, true),
+        column("Buy", Align::Left, true),
+        column("Notes", Align::Left, true),
+    ];
+    let mut groups: Vec<Group> = Vec::new();
+    for line in &list.lines {
+        let row = vec![
+            words::stock(document, &line.stock),
+            words::buy(document, line),
+            shopping_notes(document, line),
+        ];
+        let heading = words::species(document, &line.species);
+        match groups.last_mut() {
+            Some(group) if group.heading == heading => group.rows.push(row),
+            _ => groups.push(Group {
+                heading,
+                rows: vec![row],
+                total: words::species_buys(document, &line.species, list).unwrap_or_default(),
+            }),
+        }
+    }
+    let mut notes = vec![words::laid_out_for(document.units(), plan.saw)];
+    if list
+        .lines
+        .iter()
+        .any(|line| matches!(line.buy, Buy::Sheets { .. }))
+    {
+        notes.push(words::SHEETS_COUNTED.to_owned());
+    }
+    Table {
+        title: words::SHOPPING_LIST,
+        columns,
+        groups,
+        total: None,
+        notes,
+    }
+}
+
+/// The cutting layout: for each line of the shopping list, its boards to
+/// draw, its sheets as their strips, or the one line of a stock with no
+/// layout or of hardwood; and the parts left out. At its foot, the saw,
+/// the ends of a board, how sheets were counted, and the parts not sure
+/// of their size.
+#[must_use]
+pub fn layout(document: &Document, plan: &Plan, list: &ShoppingList) -> Layout {
+    let mut sections = Vec::new();
+    for line in &list.lines {
+        let mut items = Vec::new();
+        let same = |species: &kerf_core::SpeciesId, stock: &kerf_core::StockId| {
+            *species == line.species && *stock == line.stock
+        };
+        match &line.buy {
+            Buy::Boards(_) => {
+                if let Some(boards) = plan
+                    .boards
+                    .iter()
+                    .find(|each| same(&each.species, &each.stock))
+                {
+                    for (index, board) in boards.boards.iter().enumerate() {
+                        items.push(Item::Board {
+                            words: words::board(document, index + 1, board),
+                            board: board.clone(),
+                        });
+                    }
+                }
+            }
+            Buy::Sheets { .. } => {
+                if let Some(sheets) = plan
+                    .sheets
+                    .iter()
+                    .find(|each| same(&each.species, &each.stock))
+                {
+                    for (index, sheet) in sheets.sheets.iter().enumerate() {
+                        items.push(Item::Line(words::sheet(document, index + 1, sheet)));
+                    }
+                }
+            }
+            Buy::InAll { .. } => items.push(Item::Line(words::buy(document, line))),
+            Buy::Hardwood { .. } => {
+                items.push(Item::Line(words::buy(document, line)));
+                items.extend(words::counted_on(document, line).map(Item::Line));
+            }
+        }
+        items.extend(words::left_out(document, line).map(Item::Line));
+        sections.push(Section {
+            heading: words::wood(document, &line.species, &line.stock),
+            items,
+        });
+    }
+    let units = document.units();
+    let mut notes = vec![words::laid_out_for(units, plan.saw)];
+    if !plan.boards.is_empty() {
+        notes.push(words::BOARD_ENDS.to_owned());
+    }
+    if !plan.sheets.is_empty() {
+        notes.push(words::SHEETS_COUNTED.to_owned());
+    }
+    notes.extend(words::unsure(document, plan));
+    let cut = if plan.saw.allow_kerf {
+        plan.saw.kerf
+    } else {
+        Length::ZERO
+    };
+    Layout {
+        sections,
+        cut,
+        notes,
+    }
+}
+
+/// How many characters a cell takes in a terminal, taking each character
+/// as one.
+fn width(text: &str) -> usize {
+    text.chars().count()
+}
+
+/// `table` as plain text in aligned columns: its title, the headings, and
+/// each species with its rows and its total, the rows indented under it;
+/// then the total and the notes. Every line ends with its last character,
+/// never with spaces.
+#[must_use]
+pub fn plain_text(table: &Table) -> String {
+    let mut widths: Vec<usize> = table
+        .columns
+        .iter()
+        .map(|column| width(column.heading))
+        .collect();
+    for row in table.groups.iter().flat_map(|group| &group.rows) {
+        for (each, cell) in widths.iter_mut().zip(row) {
+            *each = (*each).max(width(cell));
+        }
+    }
+    let line = |cells: &[&str]| {
+        let mut text = String::from("  ");
+        for ((cell, column), wide) in cells.iter().zip(&table.columns).zip(&widths) {
+            let pad = " ".repeat(wide.saturating_sub(width(cell)));
+            match column.align {
+                Align::Left => {
+                    text.push_str(cell);
+                    text.push_str(&pad);
+                }
+                Align::Right => {
+                    text.push_str(&pad);
+                    text.push_str(cell);
+                }
+            }
+            text.push_str("  ");
+        }
+        text.trim_end().to_owned()
+    };
+    let mut lines = vec![table.title.to_owned(), String::new()];
+    let headings: Vec<&str> = table.columns.iter().map(|column| column.heading).collect();
+    lines.push(line(&headings));
+    for group in &table.groups {
+        lines.push(String::new());
+        lines.push(group.heading.clone());
+        for row in &group.rows {
+            let cells: Vec<&str> = row.iter().map(String::as_str).collect();
+            lines.push(line(&cells));
+        }
+        lines.push(format!("  {}", group.total));
+    }
+    if let Some(total) = &table.total {
+        lines.push(String::new());
+        lines.push(total.clone());
+    }
+    if !table.notes.is_empty() {
+        lines.push(String::new());
+        lines.extend(table.notes.iter().cloned());
+    }
+    lines.join("\n")
+}
+
+/// `layout` as plain text: its title, then each section's heading with
+/// its items indented under it, then the notes.
+#[must_use]
+pub fn layout_text(layout: &Layout) -> String {
+    let mut lines = vec![words::CUTTING_LAYOUT.to_owned()];
+    for section in &layout.sections {
+        lines.push(String::new());
+        lines.push(section.heading.clone());
+        for item in &section.items {
+            let said = match item {
+                Item::Board { words, .. } => words,
+                Item::Line(words) => words,
+            };
+            lines.push(format!("  {said}"));
+        }
+    }
+    if !layout.notes.is_empty() {
+        lines.push(String::new());
+        lines.extend(layout.notes.iter().cloned());
+    }
+    lines.join("\n")
+}

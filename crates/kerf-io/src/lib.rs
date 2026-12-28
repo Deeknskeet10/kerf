@@ -19,6 +19,9 @@
 //!   old file whole. [`write_in_one_step`] does that for any bytes, and
 //!   [`write_beside`] does the first half alone, for a command that writes
 //!   several files and wants all of them in place or none.
+//! - [`export`] makes the files Kerf writes for other programs: the model
+//!   as STL and 3MF, and the lists as a PDF
+//!   (`docs/adr/0016-files-for-other-programs.md`).
 //! - [`Autosave`] keeps a copy of unsaved work in the user's state folder,
 //!   and finds the copies that a run which ended badly left behind.
 //!
@@ -80,6 +83,7 @@
 
 mod autosave;
 mod error;
+pub mod export;
 mod files;
 mod read;
 pub mod shop;

@@ -5,10 +5,10 @@
 //! The shopping list, read off a plan (ADR 0015, "How each kind of stock
 //! is bought").
 
-use kerf_core::{Document, Length};
+use kerf_core::{Document, Length, SpeciesId};
 
 use super::order::by_wood;
-use super::{Buy, Plan, ShoppingLine, ShoppingList};
+use super::{Buy, BuyTotals, Plan, ShoppingLine, ShoppingList};
 
 /// So many boards of each length, shortest length first.
 fn counted(lengths: impl Iterator<Item = Length>) -> Vec<(Length, usize)> {
@@ -98,4 +98,47 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
         )
     });
     ShoppingList { lines }
+}
+
+/// `one` and `other` added, stopping at the most a length holds.
+fn plus(one: Length, other: Length) -> Length {
+    one.checked_add(other)
+        .unwrap_or_else(|| Length::from_nm(i64::MAX))
+}
+
+impl ShoppingList {
+    /// What each species comes to, for each way it is bought, in the
+    /// list's order of species.
+    #[must_use]
+    pub fn species_totals(&self) -> Vec<(SpeciesId, BuyTotals)> {
+        let mut totals: Vec<(SpeciesId, BuyTotals)> = Vec::new();
+        for line in &self.lines {
+            let at = match totals.iter().position(|(each, _)| *each == line.species) {
+                Some(at) => at,
+                None => {
+                    totals.push((line.species.clone(), BuyTotals::default()));
+                    totals.len() - 1
+                }
+            };
+            let total = &mut totals[at].1;
+            match &line.buy {
+                Buy::Boards(counts) => {
+                    for (each, count) in counts {
+                        total.boards += count;
+                        for _ in 0..*count {
+                            total.board_length = plus(total.board_length, *each);
+                        }
+                    }
+                }
+                Buy::InAll { total: length, .. } => {
+                    total.in_all = Some(plus(total.in_all.unwrap_or(Length::ZERO), *length));
+                }
+                Buy::Sheets { count, .. } => total.sheets += count,
+                Buy::Hardwood { volume, .. } => {
+                    total.volume = Some(total.volume.unwrap_or_default().plus(*volume));
+                }
+            }
+        }
+        totals
+    }
 }

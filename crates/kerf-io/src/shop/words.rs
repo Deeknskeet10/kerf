@@ -13,7 +13,7 @@ use kerf_core::units::show;
 use kerf_core::{Document, Length, PartId, PartSize, Saw, SpeciesId, StockId, Units};
 
 use super::order::{species_name, stock_name};
-use super::{Board, Buy, CutLine, Plan, Sheet, ShoppingLine, Volume};
+use super::{Board, Buy, CutLine, Piece, Plan, Sheet, ShoppingLine, Volume};
 
 /// A length as the units show it, with its `~` where it is not exact.
 #[must_use]
@@ -281,6 +281,16 @@ pub fn shopping_notes(document: &Document, line: &ShoppingLine) -> Vec<String> {
     said
 }
 
+/// A part on a board or a strip, by its name and length: `Long apron 58"`.
+#[must_use]
+pub fn piece(document: &Document, piece: &Piece) -> String {
+    format!(
+        "{} {}",
+        name(document, piece.part),
+        length(document.units(), piece.length)
+    )
+}
+
 /// A board in the layout: its number, its length, each part's name and
 /// length in order, and what is left over: `Board 1, 120" (10 ft): Long
 /// apron 58", Long apron 58"; 3 3/4" left over`.
@@ -290,20 +300,10 @@ pub fn board(document: &Document, number: usize, board: &Board) -> String {
     let pieces = board
         .pieces
         .iter()
-        .map(|piece| {
-            format!(
-                "{} {}",
-                name(document, piece.part),
-                length(units, piece.length)
-            )
-        })
+        .map(|each| piece(document, each))
         .collect::<Vec<_>>()
         .join(", ");
-    let left = if board.left_over.is_positive() {
-        format!("{} left over", length(units, board.left_over))
-    } else {
-        "nothing left over".to_owned()
-    };
+    let left = left_over(units, board);
     format!(
         "Board {number}, {}: {pieces}; {left}",
         board_length(units, board.length)
@@ -323,13 +323,7 @@ pub fn sheet(document: &Document, number: usize, sheet: &Sheet) -> String {
             let pieces = strip
                 .pieces
                 .iter()
-                .map(|piece| {
-                    format!(
-                        "{} {}",
-                        name(document, piece.part),
-                        length(units, piece.length)
-                    )
-                })
+                .map(|each| piece(document, each))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("a strip {} wide for {pieces}", length(units, strip.width))
@@ -366,6 +360,13 @@ pub fn saw(units: Units, saw: Saw) -> String {
     format!("blade {} wide, {allowed}", length(units, saw.kerf))
 }
 
+/// The saw a plan is for, as a sentence at the foot of a list: `Laid out
+/// for the saw: blade 1/8" wide, allowed for.`
+#[must_use]
+pub fn laid_out_for(units: Units, chosen: Saw) -> String {
+    format!("Laid out for the saw: {}.", saw(units, chosen))
+}
+
 /// The parts of a plan whose size to cut is not sure. `None` where every
 /// part's is.
 #[must_use]
@@ -384,6 +385,117 @@ pub fn unsure_parts(document: &Document, unsure: &[PartId]) -> Option<String> {
             parts(document, unsure)
         )
     })
+}
+
+/// The names of the three lists, as a page or a command heads them.
+pub const CUT_LIST: &str = "Cut list";
+/// See [`CUT_LIST`].
+pub const SHOPPING_LIST: &str = "Shopping list";
+/// See [`CUT_LIST`].
+pub const CUTTING_LAYOUT: &str = "Cutting layout";
+
+/// So many parts: `1 part`, `8 parts`.
+#[must_use]
+pub fn parts_count(count: usize) -> String {
+    if count == 1 {
+        "1 part".to_owned()
+    } else {
+        format!("{count} parts")
+    }
+}
+
+/// A species' total on the cut list: `Douglas fir: 8 parts`.
+#[must_use]
+pub fn species_parts(document: &Document, species_id: &SpeciesId, count: usize) -> String {
+    format!("{}: {}", species(document, species_id), parts_count(count))
+}
+
+/// The cut list's total: `In all: 22 parts`. Parts of different woods are
+/// counted together here and nowhere else: a count of pieces to cut is
+/// the same whatever they are cut from.
+#[must_use]
+pub fn all_parts(count: usize) -> String {
+    format!("In all: {}", parts_count(count))
+}
+
+/// A wood and the stock it is cut from: `Douglas fir, 2x4`.
+#[must_use]
+pub fn wood(document: &Document, species_id: &SpeciesId, stock_id: &StockId) -> String {
+    format!(
+        "{}, {}",
+        species(document, species_id),
+        stock(document, stock_id)
+    )
+}
+
+/// What is left of a board: `3 3/4" left over`, or `nothing left over`.
+#[must_use]
+pub fn left_over(units: Units, board: &Board) -> String {
+    if board.left_over.is_positive() {
+        format!("{} left over", length(units, board.left_over))
+    } else {
+        "nothing left over".to_owned()
+    }
+}
+
+/// A species' totals on the shopping list, one for each way it is bought,
+/// or `None` for a species the list does not hold: `Douglas fir in all: 2
+/// boards, 240" (20 ft); 141" of stock that lists no lengths`.
+#[must_use]
+pub fn species_buys(
+    document: &Document,
+    species_id: &SpeciesId,
+    list: &super::ShoppingList,
+) -> Option<String> {
+    let units = document.units();
+    let (_, totals) = list
+        .species_totals()
+        .into_iter()
+        .find(|(each, _)| each == species_id)?;
+    let mut said = Vec::new();
+    if totals.boards > 0 {
+        let boards = if totals.boards == 1 {
+            "board"
+        } else {
+            "boards"
+        };
+        said.push(format!(
+            "{} {boards}, {}",
+            totals.boards,
+            board_length(units, totals.board_length)
+        ));
+    }
+    if let Some(in_all) = totals.in_all {
+        said.push(format!(
+            "{} of stock that lists no lengths",
+            length(units, in_all)
+        ));
+    }
+    if totals.sheets > 0 {
+        let sheets = if totals.sheets == 1 {
+            "sheet"
+        } else {
+            "sheets"
+        };
+        said.push(format!("{} {sheets}", totals.sheets));
+    }
+    if let Some(amount) = totals.volume {
+        said.push(volume(units, amount));
+    }
+    if said.is_empty() {
+        said.push("nothing to buy".to_owned());
+    }
+    Some(format!(
+        "{} in all: {}",
+        species(document, species_id),
+        said.join("; ")
+    ))
+}
+
+/// Where a page is in a file: `page 2 of 5`.
+#[must_use]
+pub fn page(number: usize, of: usize) -> String {
+    format!("page {number} of {of}")
 }
 
 /// What a CSV says of a row whose numbers the units rounded.

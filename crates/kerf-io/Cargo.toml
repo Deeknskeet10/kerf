@@ -12,7 +12,16 @@ workspace = true
 
 [dependencies]
 dirs.workspace = true
+epaint_default_fonts.workspace = true
+# Named only to choose its pure-Rust backend for zip's deflate.
+flate2.workspace = true
 kerf-core.workspace = true
+# The model files are handed meshes that kerf-geom has already placed
+# (`docs/adr/0016-files-for-other-programs.md`).
+kerf-geom.workspace = true
+krilla.workspace = true
+skrifa.workspace = true
+zip.workspace = true
 # The lists read each part's blank and notes from `kerf_joints::derive`
 # (`docs/adr/0015-shop-lists-and-the-cutting-layout.md`).
 kerf-joints.workspace = true

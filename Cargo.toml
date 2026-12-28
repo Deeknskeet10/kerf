@@ -83,6 +83,22 @@ glam = "0.32"
 png = "0.18"
 pollster = "1.0"
 serde = { version = "1.0", features = ["derive"] }
+
+# The files Kerf writes for other programs (docs/adr/0016). Only kerf-io names
+# these. krilla writes the PDF of the lists, pure Rust, with no images: the
+# text is laid out glyph by glyph in kerf-io, so krilla's own shaping is not
+# built. skrifa, the version krilla reads fonts with, tells which font of the
+# window's has a character and how wide its glyph is.
+krilla = { version = "=0.8.2", default-features = false }
+skrifa = { version = "0.42", default-features = false, features = ["std"] }
+# The fonts the app's window draws with, at exactly the version of egui above,
+# so that a name that shows on the screen prints. The emoji fonts are the ones
+# egui falls back to when it is built with them.
+epaint_default_fonts = { version = "=0.38.1", features = ["monochrome_emoji_fonts"] }
+# 3MF is a zip archive. Deflate only, through flate2's pure-Rust backend: no
+# other method, no encryption, no clock.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 serde_json = "1.0"
 thiserror = "2.0"
 toml = "1.2"

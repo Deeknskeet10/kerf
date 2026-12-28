@@ -1,0 +1,288 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The PDF of the lists. What the pages say, read back by another program,
+//! is checked by `nix/check-lists.sh`; here, what can be seen from inside:
+//! the bytes repeat, the paper follows the units, a table that runs onto a
+//! second page heads it again, and no name stops the export.
+
+use kerf_core::{Command, Part, PartId, Units};
+use kerf_joints::{Registry, derive};
+
+use super::*;
+use crate::from_text;
+use crate::shop::{self, Scope};
+
+const SAMPLE: &str = include_str!("../../../../../samples/reference-bench.kerf");
+
+fn bench(units: Units) -> Document {
+    let mut document = from_text(SAMPLE).unwrap();
+    document.apply(Command::SetUnits(units)).unwrap();
+    document
+}
+
+fn lists(document: &Document) -> (CutList, Plan, ShoppingList) {
+    let derived = derive(document, &Registry::builtin());
+    let list = shop::cut_list(document, &derived, &Scope::Project);
+    let plan = shop::plan(document, &derived, &Scope::Project);
+    let shopping = shop::shopping_list(document, &plan);
+    (list, plan, shopping)
+}
+
+fn pdf(document: &Document) -> Vec<u8> {
+    let (list, plan, shopping) = lists(document);
+    lists_pdf(document, "reference-bench", &list, &plan, &shopping).unwrap()
+}
+
+fn set_out(document: &Document) -> Vec<Page> {
+    let fonts = Fonts::new().unwrap();
+    let (list, plan, shopping) = lists(document);
+    pages(&fonts, document, &list, &plan, &shopping).1
+}
+
+fn texts(page: &Page) -> Vec<&str> {
+    page.ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_same_project_gives_the_same_bytes() {
+    let document = bench(Units::FractionalInches);
+    let one = pdf(&document);
+    assert!(one.starts_with(b"%PDF-"));
+    assert_eq!(one, pdf(&document));
+}
+
+/// The file holds no time: krilla writes one only when given one, and the
+/// words a PDF dates itself with are not in it.
+#[test]
+fn the_file_holds_no_time() {
+    let bytes = pdf(&bench(Units::FractionalInches));
+    let text = String::from_utf8_lossy(&bytes);
+    for date in ["CreationDate", "ModDate", "CreateDate", "ModifyDate"] {
+        assert!(!text.contains(date), "{date}");
+    }
+}
+
+/// Letter is 612 x 792 points, 8 1/2 x 11 in at 72 to the inch; A4 is
+/// 210 x 297 mm, 595.2756 x 841.8898 points.
+#[test]
+fn the_paper_follows_the_units() {
+    for (units, paper) in [
+        (Units::FractionalInches, LETTER),
+        (Units::DecimalInches, LETTER),
+        (Units::Millimetres, A4),
+    ] {
+        assert_eq!(super::paper(units), paper);
+    }
+    let letter = String::from_utf8_lossy(&pdf(&bench(Units::FractionalInches))).into_owned();
+    assert!(letter.contains("/MediaBox[0 0 612 792]"), "Letter");
+    let a4 = String::from_utf8_lossy(&pdf(&bench(Units::Millimetres))).into_owned();
+    assert!(a4.contains("/MediaBox[0 0 595.2756 841.8898]"), "A4");
+}
+
+/// The lists in their order, each from a new page.
+#[test]
+fn the_lists_come_in_order_each_on_its_own_pages() {
+    let pages = set_out(&bench(Units::FractionalInches));
+    let lists: Vec<&str> = pages.iter().map(|page| page.list).collect();
+    assert_eq!(
+        lists,
+        [words::CUT_LIST, words::SHOPPING_LIST, words::CUTTING_LAYOUT]
+    );
+    let cut = texts(&pages[0]);
+    assert!(cut.contains(&"Douglas fir: 8 parts"), "{cut:?}");
+    assert!(cut.contains(&"In all: 22 parts"), "{cut:?}");
+    let layout = texts(&pages[2]);
+    assert!(layout.contains(&"Long apron 58\""), "{layout:?}");
+    assert!(layout.contains(&"3 3/4\" left over"), "{layout:?}");
+    assert!(layout.contains(&"120\" (10 ft)"), "{layout:?}");
+}
+
+/// The reference bench with 60 more vise blocks, each 1/64 in longer than
+/// the last, so that each is a line of its own: 70 lines of the cut list
+/// cannot fit on one page of 10-point lines and 8-point rows, and the
+/// second page starts again with the heading row.
+#[test]
+fn a_table_on_a_second_page_has_its_heading_row_again() {
+    let mut document = bench(Units::FractionalInches);
+    let block = document.part(PartId::new(22)).unwrap().clone();
+    for extra in 1..=60 {
+        let part = Part {
+            id: PartId::new(100 + extra),
+            length: Length::from_nm(block.length.nm() + i64::try_from(extra).unwrap() * 396_875),
+            ..block.clone()
+        };
+        let at = document.parts().len();
+        document.apply(Command::AddPart { part, at }).unwrap();
+    }
+    let pages = set_out(&document);
+    let cut: Vec<&Page> = pages
+        .iter()
+        .filter(|page| page.list == words::CUT_LIST)
+        .collect();
+    assert!(cut.len() >= 2, "{}", cut.len());
+    // The heading row is the first thing on each page: the same texts
+    // as on the first, which begin with the first column's heading.
+    let first = texts(cut[0]);
+    let heading: Vec<&str> = first
+        .iter()
+        .take_while(|text| **text != "Douglas fir")
+        .copied()
+        .collect();
+    assert_eq!(heading.first(), Some(&"Stock"));
+    assert!(heading.contains(&"Notes"), "{heading:?}");
+    // Every page that holds rows of the table; a page may hold only the
+    // total and the notes after the last row.
+    let mut with_rows = 0;
+    for page in &cut[1..] {
+        let said = texts(page);
+        if said.len() > heading.len() {
+            with_rows += 1;
+            assert_eq!(&said[..heading.len()], &heading[..]);
+        }
+    }
+    assert!(with_rows >= 1);
+    // No row is lost: every one of the 70 lines' quantities and the 60
+    // new lengths are on some page, each once.
+    let all: Vec<&str> = cut.iter().flat_map(|page| texts(page)).collect();
+    assert_eq!(all.iter().filter(|text| **text == "Vise block").count(), 61);
+    // The bottom of every page's body holds nothing.
+    let paper = super::paper(document.units());
+    for page in &pages {
+        for op in &page.ops {
+            if let Op::Text { y, .. } = op {
+                assert!(*y < paper.height - MARGIN - 10.0, "{y}");
+            }
+        }
+    }
+}
+
+/// A name in Greek, one with an emoji, one with a character no font has,
+/// and one long enough to wrap many times all export.
+#[test]
+fn any_name_exports() {
+    let mut document = bench(Units::Millimetres);
+    for (part, name) in [
+        (1, "Πόδι τραπεζιού".to_owned()),
+        (5, "Apron 🌲🪚".to_owned()),
+        (9, "Stretcher \u{10fffd}".to_owned()),
+        (22, "W".repeat(kerf_core::MAX_NAME_CHARS)),
+    ] {
+        document
+            .apply(Command::SetPartName {
+                part: PartId::new(part),
+                name,
+            })
+            .unwrap();
+    }
+    let bytes = pdf(&document);
+    assert!(bytes.starts_with(b"%PDF-"));
+    let all: Vec<String> = set_out(&document)
+        .iter()
+        .flat_map(|page| {
+            texts(page)
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(all.iter().any(|text| text.contains("Πόδι")), "{all:?}");
+    assert!(all.iter().any(|text| text.contains('🌲')), "{all:?}");
+}
+
+#[test]
+fn a_word_wider_than_its_column_is_cut_between_characters() {
+    let fonts = Fonts::new().unwrap();
+    let lines = wrap(&fonts, "a Longwordwithoutanyspaces b", 30.0, TEXT);
+    assert!(lines.len() > 2, "{lines:?}");
+    assert_eq!(
+        lines.concat().replace(' ', ""),
+        "aLongwordwithoutanyspacesb"
+    );
+    for line in &lines {
+        assert!(
+            fonts.width(line, TEXT) <= 30.0 || line.chars().count() == 1,
+            "{line}"
+        );
+    }
+    assert_eq!(wrap(&fonts, "", 30.0, TEXT), [""]);
+}
+
+/// A length along a bar: the longest board spans it all, half of it half,
+/// and nothing nothing, in whole thousandths of a point.
+#[test]
+fn a_length_along_a_bar_is_to_scale() {
+    let longest = Length::from_nm(168 * Length::NM_PER_INCH);
+    assert_eq!(along(longest, longest, 400.0), 400.0);
+    assert_eq!(
+        along(Length::from_nm(84 * Length::NM_PER_INCH), longest, 400.0),
+        200.0
+    );
+    assert_eq!(along(Length::ZERO, longest, 400.0), 0.0);
+    // 1/8 of 168 is 1/1344 of the bar: 400 / 1344 = 0.29761..., 0.297
+    // in whole thousandths.
+    assert_eq!(
+        along(Length::from_nm(Length::NM_PER_INCH / 8), longest, 400.0),
+        0.297
+    );
+}
+
+/// 150 more vise blocks of one size, each named for its number with a
+/// long name: one line of the cut list whose names run past a page. The
+/// row is split across pages, and every name is on one of them.
+#[test]
+fn a_row_taller_than_a_page_is_split_and_loses_nothing() {
+    let mut document = bench(Units::FractionalInches);
+    let block = document.part(PartId::new(22)).unwrap().clone();
+    for extra in 1..=150 {
+        let part = Part {
+            id: PartId::new(100 + extra),
+            name: format!("Block number {extra} of the long row of vise blocks"),
+            ..block.clone()
+        };
+        let at = document.parts().len();
+        document.apply(Command::AddPart { part, at }).unwrap();
+    }
+    let pages = set_out(&document);
+    let cut: Vec<&Page> = pages
+        .iter()
+        .filter(|page| page.list == words::CUT_LIST)
+        .collect();
+    assert!(cut.len() >= 2, "{}", cut.len());
+    // The names column's lines, page after page: they start where its
+    // heading starts.
+    let names_at = cut[0]
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            Op::Text { x, text, .. } if text == "Names" => Some(*x),
+            _ => None,
+        })
+        .unwrap();
+    let all = cut
+        .iter()
+        .flat_map(|page| &page.ops)
+        .filter_map(|op| match op {
+            // The heading row, drawn again on each page, is not a name.
+            Op::Text { x, text, .. } if (*x - names_at).abs() < 0.01 && text != "Names" => {
+                Some(text.as_str())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    for extra in 1..=150 {
+        assert!(
+            all.contains(&format!("Block number {extra} of the long row")),
+            "{extra}"
+        );
+    }
+    assert!(pdf(&document).starts_with(b"%PDF-"));
+}

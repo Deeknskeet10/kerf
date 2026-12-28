@@ -270,6 +270,24 @@ pub struct ShoppingLine {
     pub unsure: Vec<PartId>,
 }
 
+/// What one species comes to on the shopping list, for each way it is
+/// bought (ADR 0015: "Each species has its totals").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BuyTotals {
+    /// Boards bought by the piece, of every stock that lists lengths.
+    pub boards: usize,
+    /// Their lengths added up. A sum past the most a length holds stops
+    /// there.
+    pub board_length: Length,
+    /// The total length of the parts cut from stock that lists no
+    /// lengths, or `None` where there are none.
+    pub in_all: Option<Length>,
+    /// Sheets, of every size.
+    pub sheets: usize,
+    /// Hardwood, net, or `None` where none is bought by volume.
+    pub volume: Option<Volume>,
+}
+
 /// The shopping list: in the cut list's order of species and stock.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShoppingList {
@@ -282,6 +300,7 @@ pub mod csv;
 mod layout;
 mod list;
 mod order;
+pub mod table;
 mod volume;
 pub mod words;
 
