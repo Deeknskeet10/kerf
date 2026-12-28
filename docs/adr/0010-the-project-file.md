@@ -53,3 +53,13 @@ Milestone 3 lays parts out on boards with room for the blade, and counts hardwoo
 - **The step from format 2 gives the file the saw a new project starts with**, 1/8 in and allowed for, and changes nothing else. A stock in a file of format 2 has no rough thickness and keeps none: the file holds the project's own copy of its stock, and the catalogue of today is not read into it.
 - **A file of format 1 or 2 that holds a key of format 3 is refused for that key**, with its line and the format it came with. No Kerf wrote such a file. This is what the step from format 1 already does for a joint, and it keeps the rule that a key the file's format does not know is refused.
 - **`samples/workbench.kerf` as it stood in format 2 is kept as `crates/kerf-io/tests/files/workbench-format-2.kerf`**, with a test that opens it as today's sample. The two files of format 1 are unchanged and still open.
+
+## Format 4: a part's group (2026-12-28)
+
+Milestone 3A lets parts be grouped, and a group is stored on the part (ADR 0018). The file holds it, so the number went up.
+
+- **A `[[part]]` gains `group`, straight after `layer`, and only where the part is in one.** It is a whole number, and any whole number the document can hold, 0 included, as every other number in the file is.
+- **A group that is not a whole number of that size is refused in Kerf's own words**, with its line.
+- **The step from format 3 changes nothing.** A file of format 3 has no groups.
+- **A file of format 1, 2 or 3 that holds a `group` is refused for that key**, with its line and the format it came with, as a key of format 3 is in an older file.
+- **The two samples as they stood in format 3 are kept** as `crates/kerf-io/tests/files/workbench-format-3.kerf` and `reference-bench-format-3.kerf`, each with a test that opens it as today's sample. The samples were written again by Kerf's own writer, and only their first line changed.
