@@ -5,9 +5,9 @@
 //! `validate`: what a project holds, and what to look at before cutting.
 //!
 //! The report is lines of plain words, each whole by itself so that it can
-//! be searched for: the project, its units, each layer, each kind of stock,
-//! then one line for each note, one for each warning, and a last line that
-//! counts the warnings.
+//! be searched for: the project, its units, its saw, each layer, each kind
+//! of stock, then one line for each note, one for each warning, and a last
+//! line that counts the warnings.
 //!
 //! A warning is something the user should know before wood is cut. It is
 //! not always a fault: a part ripped narrower than its stock is a real step
@@ -85,7 +85,7 @@ pub fn validate(project: &Path, strict: bool) -> Result<Done, CliError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
     /// What the project holds: a line for the project, one for its units,
-    /// one for each layer and one for each kind of stock.
+    /// one for its saw, one for each layer and one for each kind of stock.
     pub holds: Vec<String>,
     /// What this check did not look at, a line each, without the word
     /// "note" in front. A note is not a warning: it is not counted as one,
@@ -109,6 +109,7 @@ impl Report {
                 count(document.layers().len(), "layer")
             )),
             format!("units: {}", units_in_words(document.units())),
+            saw_in_words(document),
         ];
         for layer in document.layers() {
             let mut state = Vec::new();
@@ -170,6 +171,22 @@ fn count(number: usize, thing: &str) -> String {
         1 => format!("1 {thing}"),
         _ => format!("{number} {thing}s"),
     }
+}
+
+/// The saw, as one line: its kerf in the project's units, with `~` before
+/// it where those units cannot write it exactly, and whether a cutting
+/// layout leaves room for it.
+fn saw_in_words(document: &Document) -> String {
+    let saw = document.saw();
+    let allowed = if saw.allow_kerf {
+        "allowed"
+    } else {
+        "not allowed"
+    };
+    format!(
+        "saw: a {} kerf, {allowed} for in cutting layouts",
+        kerf_core::units::show(saw.kerf, document.units())
+    )
 }
 
 const fn units_in_words(units: Units) -> &'static str {
@@ -502,6 +519,7 @@ mod tests {
             report.text(),
             "bench.kerf: 4 parts in 2 layers\n\
              units: millimetres\n\
+             saw: a 3.175 mm kerf, allowed for in cutting layouts\n\
              layer \"Frame\": 3 parts\n\
              layer \"Top\": 1 part (hidden, locked)\n\
              stock \"plank\": 3 parts\n\
@@ -514,19 +532,48 @@ mod tests {
 
     #[test]
     fn an_empty_project_is_no_parts_in_one_layer() {
-        for (units, words) in [
-            (Units::FractionalInches, "fractional inches"),
-            (Units::DecimalInches, "decimal inches"),
-            (Units::Millimetres, "millimetres"),
+        // A new project's saw has a kerf of 1/8 in: 0.125 in, and
+        // 25.4 / 8 = 3.175 mm. Each is exact in its units.
+        for (units, words, kerf) in [
+            (Units::FractionalInches, "fractional inches", "1/8\""),
+            (Units::DecimalInches, "decimal inches", "0.125\""),
+            (Units::Millimetres, "millimetres", "3.175 mm"),
         ] {
             assert_eq!(
                 report(&empty(units)).text(),
                 format!(
-                    "bench.kerf: no parts in 1 layer\nunits: {words}\nlayer \"Frame\": no \
-                     parts\nno warnings"
+                    "bench.kerf: no parts in 1 layer\nunits: {words}\nsaw: a {kerf} kerf, \
+                     allowed for in cutting layouts\nlayer \"Frame\": no parts\nno warnings"
                 )
             );
         }
+    }
+
+    /// A kerf the project's units cannot write exactly is shown rounded,
+    /// with `~`, and a saw that is not allowed for says so. 3 mm is
+    /// 3,000,000 nm. In 64ths of an inch, of 396,875 nm each: 7 are
+    /// 2,778,125 nm, 221,875 short; 8 are 3,175,000 nm, 175,000 over. So
+    /// the nearest is 8/64 = 1/8 in, and it is not 3 mm.
+    #[test]
+    fn the_saw_is_said_in_the_projects_units_and_marked_when_rounded() {
+        let mut document = empty(Units::FractionalInches);
+        document
+            .apply(kerf_core::Command::SetSaw(kerf_core::Saw {
+                kerf: Length::from_nm(3_000_000),
+                allow_kerf: false,
+            }))
+            .unwrap();
+        assert_eq!(
+            report(&document).holds[2],
+            "saw: a ~1/8\" kerf, not allowed for in cutting layouts"
+        );
+        document
+            .apply(Command::SetUnits(Units::Millimetres))
+            .unwrap();
+        assert_eq!(
+            report(&document).holds[2],
+            "saw: a 3 mm kerf, not allowed for in cutting layouts"
+        );
     }
 
     /// A file's name can hold a line break, and the report is still one
@@ -535,7 +582,7 @@ mod tests {
     fn a_file_name_with_a_line_break_stays_on_one_line() {
         let report = Report::of("my\nbench.kerf", &empty(Units::Millimetres));
         assert_eq!(report.holds[0], "my bench.kerf: no parts in 1 layer");
-        assert_eq!(report.text().lines().count(), 4);
+        assert_eq!(report.text().lines().count(), 5);
     }
 
     /// Each thing `size_notes` can say, said of the part it is about, in
@@ -729,6 +776,7 @@ mod tests {
             one.text(),
             "bench.kerf: 2 parts in 1 layer\n\
              units: millimetres\n\
+             saw: a 3.175 mm kerf, allowed for in cutting layouts\n\
              layer \"Frame\": 2 parts\n\
              stock \"plank\": 2 parts\n\
              note: 1 part stands at a free angle, and this check cannot say whether it passes \
@@ -833,6 +881,7 @@ mod tests {
             report.text(),
             "bench.kerf: 4 parts in 1 layer\n\
              units: millimetres\n\
+             saw: a 3.175 mm kerf, allowed for in cutting layouts\n\
              layer \"Frame\": 4 parts\n\
              stock \"post\": 2 parts\n\
              stock \"Offcut bin\" (offcuts): 1 part\n\

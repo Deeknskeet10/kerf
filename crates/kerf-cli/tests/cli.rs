@@ -1042,6 +1042,7 @@ fn validate_says_what_the_workbench_holds() {
         format!(
             "{}: 15 parts in 2 layers\n\
              units: fractional inches\n\
+             saw: a 1/8\" kerf, allowed for in cutting layouts\n\
              layer \"Base\": 14 parts\n\
              layer \"Top\": 1 part\n\
              stock \"4x4\": 4 parts\n\
@@ -1085,6 +1086,7 @@ fn validate_warns_about_parts_that_pass_through_each_other_and_strict_fails_them
     let holds = format!(
         "{}: 3 parts in 1 layer\n\
          units: millimetres\n\
+         saw: a 3.175 mm kerf, allowed for in cutting layouts\n\
          layer \"Frame\": 3 parts\n\
          stock \"plank\": 3 parts\n\
          note: no stocked lengths are listed for stock \"plank\": the lengths of the 3 parts \
@@ -1206,6 +1208,7 @@ fn validate_notes_a_part_at_a_free_angle_and_strict_still_passes() {
     let report = format!(
         "{}: 2 parts in 1 layer\n\
          units: millimetres\n\
+         saw: a 3.175 mm kerf, allowed for in cutting layouts\n\
          layer \"Frame\": 2 parts\n\
          stock \"plank\": 2 parts\n\
          note: no stocked lengths are listed for stock \"plank\": the lengths of the 2 parts \
