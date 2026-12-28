@@ -588,3 +588,144 @@ fn the_shopping_list_with_the_blade_allowed_for_and_left_out() {
         }
     }
 }
+
+/// Tight boards and sheets (ADR 0015, "Amended after the woodworking
+/// review"). With the blade left out the SPF board of 144 holds its seven
+/// parts, 144 in all, with nothing left: its 6 cuts take 6 x 1/8 = 3/4
+/// that the board does not have, so it is short by 3/4. Each Douglas fir
+/// board of 120 holds two parts of 58 with 4 left: its 1 cut takes 1/8,
+/// and 4 is more, so it is not tight. The one sheet holds two strips of 24
+/// across 48: its 1 rip takes 1/8 against nothing left, so it is tight by
+/// 1/8 and also uses the full width. Along the strips, the Top is 60 and
+/// the Shelf 53 of 96, one part on each, so no crosscut and no full
+/// length.
+///
+/// With the blade allowed for nothing is tight, and no sheet is full: each
+/// of the two sheets holds one strip of 24 across 48.
+#[test]
+fn tight_boards_and_sheets() {
+    use kerf_io::shop::StripMarks;
+
+    let registry = Registry::builtin();
+    let eighth = inch(0, 1, 8);
+
+    let document = bench(false);
+    let saw = document.saw();
+    assert_eq!(saw.kerf, eighth);
+    let off = plan(&document, &derive(&document, &registry), &Scope::Project);
+    let spf = boards(&off, "spf", "2x4");
+    assert_eq!(spf[0].cuts(), 6);
+    assert_eq!(spf[0].short_by(saw), Some(inch(0, 3, 4)));
+    for board in boards(&off, "douglas-fir", "2x4") {
+        assert_eq!(board.cuts(), 1);
+        assert_eq!(board.short_by(saw), None);
+    }
+    let sheets = plywood_sheets(&off);
+    let marks = sheets.marks(&sheets.sheets[0], saw);
+    assert_eq!(marks.rips, 1);
+    assert_eq!(marks.spare, Length::ZERO);
+    assert_eq!(marks.short_by, Some(eighth));
+    assert!(marks.full_width);
+    // 96 - 60 = 36 and 96 - 53 = 43 left along the two strips.
+    assert_eq!(
+        marks.strips,
+        [
+            StripMarks {
+                width: inch(24, 0, 1),
+                cuts: 0,
+                spare: inch(36, 0, 1),
+                short_by: None,
+                full_length: false,
+            },
+            StripMarks {
+                width: inch(24, 0, 1),
+                cuts: 0,
+                spare: inch(43, 0, 1),
+                short_by: None,
+                full_length: false,
+            },
+        ]
+    );
+    let list = shopping_list(&document, &off);
+    let tight: Vec<(&str, &str, usize)> = list
+        .lines
+        .iter()
+        .map(|line| (line.species.as_str(), line.stock.as_str(), line.tight))
+        .collect();
+    assert_eq!(
+        tight,
+        [
+            ("douglas-fir", "2x4", 0),
+            ("douglas-fir", "4x4", 0),
+            ("fir-plywood", "plywood-3/4", 1),
+            ("hard-maple", "hardwood-4/4", 0),
+            ("spf", "2x4", 1),
+            ("walnut", "hardwood-8/4", 0),
+        ]
+    );
+
+    let document = bench(true);
+    let saw = document.saw();
+    let on = plan(&document, &derive(&document, &registry), &Scope::Project);
+    for board in boards(&on, "spf", "2x4")
+        .iter()
+        .chain(boards(&on, "douglas-fir", "2x4"))
+    {
+        assert_eq!(board.short_by(saw), None);
+    }
+    let sheets = plywood_sheets(&on);
+    for sheet in &sheets.sheets {
+        // One strip of 24 across 48: 24 left, no rip.
+        let marks = sheets.marks(sheet, saw);
+        assert_eq!((marks.rips, marks.spare), (0, inch(24, 0, 1)));
+        assert!(!marks.any());
+    }
+    let list = shopping_list(&document, &on);
+    assert!(list.lines.iter().all(|line| line.tight == 0));
+}
+
+/// A board's cuts and how short it is, by hand. A blade 1/8 wide, not
+/// allowed for: three parts have 2 cuts, which take 1/4. With 1/8 left
+/// over the board is short by 1/8; with 1/4 it is not. Allowed for, or of
+/// no width, the blade never makes a board short. A board of no parts has
+/// no cut.
+#[test]
+fn a_board_is_short_by_what_its_cuts_take_beyond_its_left_over() {
+    let off = Saw {
+        kerf: inch(0, 1, 8),
+        allow_kerf: false,
+    };
+    let three = Board {
+        length: inch(96, 0, 1),
+        pieces: vec![
+            piece(1, inch(30, 0, 1)),
+            piece(2, inch(30, 0, 1)),
+            piece(3, inch(35, 7, 8)),
+        ],
+        left_over: inch(0, 1, 8),
+    };
+    assert_eq!(three.cuts(), 2);
+    assert_eq!(three.short_by(off), Some(inch(0, 1, 8)));
+    let roomy = Board {
+        left_over: inch(0, 1, 4),
+        ..three.clone()
+    };
+    assert_eq!(roomy.short_by(off), None);
+    let on = Saw {
+        allow_kerf: true,
+        ..off
+    };
+    assert_eq!(three.short_by(on), None);
+    let thin = Saw {
+        kerf: Length::ZERO,
+        ..off
+    };
+    assert_eq!(three.short_by(thin), None);
+    let empty = Board {
+        length: inch(96, 0, 1),
+        pieces: Vec::new(),
+        left_over: inch(96, 0, 1),
+    };
+    assert_eq!(empty.cuts(), 0);
+    assert_eq!(empty.short_by(off), None);
+}

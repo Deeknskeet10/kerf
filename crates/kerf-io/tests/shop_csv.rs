@@ -144,15 +144,16 @@ fn the_shopping_list_in_decimal_inches_with_the_blade_left_out() {
     document.apply(Command::SetSaw(saw)).unwrap();
     let maple = format!("\"counted net on its rough thickness of 1\"\": {NET}\"");
     let walnut = format!("\"counted net on its rough thickness of 2\"\": {NET}\"");
-    // One sheet, and the SPF on one board of 144.
+    // One sheet, and the SPF on one board of 144. Both are tight: the
+    // sheet's one rip and the board's six cuts have nothing to spare.
     let expected = file(&[
         "Species,Stock,Quantity,Unit,Size (in),Notes",
         "Douglas fir,2x4,2,boards,120,",
         "Douglas fir,4x4,141,inches in all,,\
          \"the longest part is 35.25\"\"; no lengths are listed for this stock\"",
-        "Fir plywood,3/4 plywood,1,sheets,48 x 96,",
+        "Fir plywood,3/4 plywood,1,sheets,48 x 96,1 sheet is tight: see the cutting layout",
         &format!("Hard maple,4/4 hardwood,1.78,board feet,,{maple}"),
-        "Spruce-pine-fir (SPF),2x4,1,boards,144,",
+        "Spruce-pine-fir (SPF),2x4,1,boards,144,1 board is tight: see the cutting layout",
         &format!("Walnut,8/4 hardwood,1.25,board feet,,{walnut}"),
     ]);
     assert_eq!(shopping_csv(&document), expected);

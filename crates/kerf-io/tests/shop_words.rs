@@ -246,3 +246,123 @@ fn the_saw_and_what_the_layout_takes_for_granted() {
          longer."
     );
 }
+
+/// The tight board and sheet of the blade left out, in words: the SPF
+/// board's 6 cuts take 6 x 1/8 = 3/4 (19.05 mm with a 3.175 mm blade) and
+/// it has nothing left; the sheet's 1 rip takes 1/8 against nothing left
+/// across its 48, which its two strips of 24 fill.
+#[test]
+fn a_tight_board_and_a_tight_full_sheet() {
+    let measure = "a sheet may be a little under its stated size, so measure yours";
+    for (units, board, rip) in [
+        (
+            FRACTIONAL,
+            "tight: the 6 cuts between these parts take 3/4\" with a 1/8\" blade, and this \
+             board has nothing to spare",
+            "tight: the rip between these strips takes 1/8\" with a 1/8\" blade, and this \
+             sheet has nothing to spare",
+        ),
+        (
+            MM,
+            "tight: the 6 cuts between these parts take 19.05 mm with a 3.175 mm blade, and \
+             this board has nothing to spare",
+            "tight: the rip between these strips takes 3.175 mm with a 3.175 mm blade, and \
+             this sheet has nothing to spare",
+        ),
+    ] {
+        let document = bench(units, false);
+        let (_, made, list) = lists(&document);
+        let saw = made.saw;
+        assert_eq!(
+            words::tight_board(units, &made.boards[1].boards[0], saw).as_deref(),
+            Some(board)
+        );
+        assert_eq!(
+            words::tight_board(units, &made.boards[0].boards[0], saw),
+            None
+        );
+        let sheets = &made.sheets[0];
+        let marks = sheets.marks(&sheets.sheets[0], saw);
+        assert_eq!(
+            words::sheet_marks(units, &marks, saw),
+            [
+                rip.to_owned(),
+                format!("uses the sheet's full width: {measure}")
+            ]
+        );
+        assert_eq!(
+            words::tight_count(&list.lines[2]).as_deref(),
+            Some("1 sheet is tight: see the cutting layout")
+        );
+        assert_eq!(
+            words::tight_count(&list.lines[4]).as_deref(),
+            Some("1 board is tight: see the cutting layout")
+        );
+        assert_eq!(words::tight_count(&list.lines[0]), None);
+    }
+}
+
+/// The other forms by hand, with a 1/8 blade left out: one cut with 1/16
+/// spare reads `the cut … takes 1/8"` and `has only 1/16" to spare`; a
+/// strip of 3 parts has 2 crosscuts, which take 1/4; a strip with nothing
+/// left along it uses the full length; two boards are `2 boards are tight`.
+#[test]
+fn the_other_forms_of_tight() {
+    use kerf_core::{Length, PartId};
+    use kerf_io::shop::{Board, Buy, Piece, SheetMarks, ShoppingLine, StripMarks};
+    let inch = |sixteenths: i64| Length::from_nm(sixteenths * Length::NM_PER_INCH / 16);
+    let saw = Saw {
+        kerf: inch(2),
+        allow_kerf: false,
+    };
+    let piece = |part: u64, length: Length| Piece {
+        part: PartId::new(part),
+        length,
+    };
+    let board = Board {
+        length: inch(16 * 96),
+        pieces: vec![piece(1, inch(16 * 48)), piece(2, inch(16 * 48 - 1))],
+        left_over: inch(1),
+    };
+    assert_eq!(
+        words::tight_board(FRACTIONAL, &board, saw).as_deref(),
+        Some(
+            "tight: the cut between these parts takes 1/8\" with a 1/8\" blade, and this board \
+             has only 1/16\" to spare"
+        )
+    );
+    let marks = SheetMarks {
+        rips: 0,
+        spare: inch(16 * 24),
+        short_by: None,
+        full_width: false,
+        strips: vec![StripMarks {
+            width: inch(16 * 24),
+            cuts: 2,
+            spare: Length::ZERO,
+            short_by: Some(inch(4)),
+            full_length: true,
+        }],
+    };
+    assert_eq!(
+        words::sheet_marks(FRACTIONAL, &marks, saw),
+        [
+            "tight: the 2 cuts along the 24\" strip take 1/4\" with a 1/8\" blade, and this \
+             strip has nothing to spare",
+            "the 24\" strip uses the sheet's full length: a sheet may be a little under its \
+             stated size, so measure yours",
+        ]
+    );
+    let line = ShoppingLine {
+        species: kerf_core::SpeciesId::new("spf"),
+        stock: kerf_core::StockId::new("2x4"),
+        buy: Buy::Boards(vec![(inch(16 * 96), 2)]),
+        left_out: Vec::new(),
+        unsure: Vec::new(),
+        tight: 2,
+    };
+    assert_eq!(
+        words::tight_count(&line).as_deref(),
+        Some("2 boards are tight: see the cutting layout")
+    );
+}

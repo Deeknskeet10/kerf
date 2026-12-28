@@ -217,8 +217,9 @@ pub fn shopping_list(document: &Document, plan: &Plan, list: &ShoppingList) -> T
 
 /// The cutting layout: for each line of the shopping list, its boards to
 /// draw, its sheets as their strips, or what to buy of a stock with no
-/// layout or of hardwood with its note; and the parts left out. At its foot, the saw,
-/// the ends of a board, how sheets were counted, and the parts not sure
+/// layout or of hardwood with its note; under a board or a sheet, where
+/// it is tight or used to its full size; and the parts left out. At its
+/// foot, the saw, the ends of a board, how sheets were counted, and the parts not sure
 /// of their size.
 #[must_use]
 pub fn layout(document: &Document, plan: &Plan, list: &ShoppingList) -> Layout {
@@ -240,6 +241,9 @@ pub fn layout(document: &Document, plan: &Plan, list: &ShoppingList) -> Layout {
                             words: words::board(document, index + 1, board),
                             board: board.clone(),
                         });
+                        items.extend(
+                            words::tight_board(document.units(), board, plan.saw).map(Item::Line),
+                        );
                     }
                 }
             }
@@ -251,6 +255,12 @@ pub fn layout(document: &Document, plan: &Plan, list: &ShoppingList) -> Layout {
                 {
                     for (index, sheet) in sheets.sheets.iter().enumerate() {
                         items.push(Item::Line(words::sheet(document, index + 1, sheet)));
+                        let marks = sheets.marks(sheet, plan.saw);
+                        items.extend(
+                            words::sheet_marks(document.units(), &marks, plan.saw)
+                                .into_iter()
+                                .map(Item::Line),
+                        );
                     }
                 }
             }

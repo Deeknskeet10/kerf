@@ -13,7 +13,7 @@ use kerf_core::units::show;
 use kerf_core::{Document, Length, PartId, PartSize, Saw, SpeciesId, StockId, Units};
 
 use super::order::{species_name, stock_name};
-use super::{Board, Buy, CutLine, Piece, Plan, Sheet, ShoppingLine, Volume};
+use super::{Board, Buy, CutLine, Piece, Plan, Sheet, SheetMarks, ShoppingLine, Volume};
 
 /// A length as the units show it, with its `~` where it is not exact.
 #[must_use]
@@ -273,6 +273,7 @@ pub fn shopping_notes(document: &Document, line: &ShoppingLine) -> Vec<String> {
     }
     said.extend(counted_on(document, line));
     said.extend(left_out(document, line));
+    said.extend(tight_count(line));
     said.extend(unsure_parts(document, &line.unsure));
     said
 }
@@ -327,6 +328,126 @@ pub fn sheet(document: &Document, number: usize, sheet: &Sheet) -> String {
         .collect::<Vec<_>>()
         .join("; ");
     format!("Sheet {number}: {strips}")
+}
+
+/// Cuts that take more than is spare for them: `tight: the 6 cuts between
+/// these parts take 3/4" with a 1/8" blade, and this board has nothing to
+/// spare`. `named` names them in the singular and the plural: `cut between
+/// these parts`, `cuts between these parts`.
+fn tight(
+    units: Units,
+    cuts: usize,
+    named: (&str, &str),
+    saw: Saw,
+    spare: Length,
+    holder: &str,
+) -> String {
+    let take = Length::from_nm(
+        i64::try_from(cuts)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(saw.kerf.nm()),
+    );
+    let taking = if cuts == 1 {
+        format!("the {} takes {}", named.0, length(units, take))
+    } else {
+        format!("the {cuts} {} take {}", named.1, length(units, take))
+    };
+    let spared = if spare.is_positive() {
+        format!("has only {} to spare", length(units, spare))
+    } else {
+        "has nothing to spare".to_owned()
+    };
+    format!(
+        "tight: {taking} with a {} blade, and this {holder} {spared}",
+        length(units, saw.kerf)
+    )
+}
+
+/// A board whose cuts between parts take more than it has left over,
+/// where the blade was not allowed for: `tight: the 6 cuts between these
+/// parts take 3/4" with a 1/8" blade, and this board has nothing to
+/// spare`. `None` for a board that is not tight.
+#[must_use]
+pub fn tight_board(units: Units, board: &Board, saw: Saw) -> Option<String> {
+    board.short_by(saw)?;
+    Some(tight(
+        units,
+        board.cuts(),
+        ("cut between these parts", "cuts between these parts"),
+        saw,
+        board.left_over,
+        "board",
+    ))
+}
+
+/// What a sheet stated as so wide or long may be under.
+const MEASURE: &str = "a sheet may be a little under its stated size, so measure yours";
+
+/// What to say of a sheet's marks, each a line of its own: tight across
+/// it (`tight: the rip between these strips takes 1/8" with a 1/8" blade,
+/// and this sheet has nothing to spare`), used to its full width (`uses
+/// the sheet's full width: a sheet may be a little under its stated size,
+/// so measure yours`), and for each strip, tight along it (`tight: the 2
+/// cuts along the 24" strip take 1/4" …, and this strip has only 1/2" to
+/// spare`) or used to its full length (`the 24" strip uses the sheet's
+/// full length: …`).
+#[must_use]
+pub fn sheet_marks(units: Units, marks: &SheetMarks, saw: Saw) -> Vec<String> {
+    let mut said = Vec::new();
+    if marks.short_by.is_some() {
+        said.push(tight(
+            units,
+            marks.rips,
+            ("rip between these strips", "rips between these strips"),
+            saw,
+            marks.spare,
+            "sheet",
+        ));
+    }
+    if marks.full_width {
+        said.push(format!("uses the sheet's full width: {MEASURE}"));
+    }
+    for strip in &marks.strips {
+        let width = length(units, strip.width);
+        if strip.short_by.is_some() {
+            said.push(tight(
+                units,
+                strip.cuts,
+                (
+                    &format!("cut along the {width} strip"),
+                    &format!("cuts along the {width} strip"),
+                ),
+                saw,
+                strip.spare,
+                "strip",
+            ));
+        }
+        if strip.full_length {
+            said.push(format!(
+                "the {width} strip uses the sheet's full length: {MEASURE}"
+            ));
+        }
+    }
+    said
+}
+
+/// On a shopping line, how many of its boards or sheets the layout marks:
+/// `1 board is tight: see the cutting layout`, `2 sheets are tight: see the
+/// cutting layout`. `None` where none is.
+#[must_use]
+pub fn tight_count(line: &ShoppingLine) -> Option<String> {
+    if line.tight == 0 {
+        return None;
+    }
+    let (one, many) = match line.buy {
+        Buy::Sheets { .. } => ("sheet", "sheets"),
+        _ => ("board", "boards"),
+    };
+    Some(if line.tight == 1 {
+        format!("1 {one} is tight: see the cutting layout")
+    } else {
+        format!("{} {many} are tight: see the cutting layout", line.tight)
+    })
 }
 
 /// A part's name alone, or its number where the document lacks it.

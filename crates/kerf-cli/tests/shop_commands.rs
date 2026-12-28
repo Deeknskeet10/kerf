@@ -251,11 +251,11 @@ fn with_the_blade_left_out() {
             ),
             (
                 "  3/4 plywood   2 sheets of 48\" x 96\"\n  Fir plywood in all: 2 sheets",
-                "  3/4 plywood   1 sheet of 48\" x 96\"\n  Fir plywood in all: 1 sheet",
+                "  3/4 plywood   1 sheet of 48\" x 96\"  1 sheet is tight: see the cutting layout\n  Fir plywood in all: 1 sheet",
             ),
             (
                 "  2x4           1 of 168\" (14 ft)\n  Spruce-pine-fir (SPF) in all: 1 board, 168\" (14 ft)",
-                "  2x4           1 of 144\" (12 ft)\n  Spruce-pine-fir (SPF) in all: 1 board, 144\" (12 ft)",
+                "  2x4           1 of 144\" (12 ft)     1 board is tight: see the cutting layout\n  Spruce-pine-fir (SPF) in all: 1 board, 144\" (12 ft)",
             ),
             ("allowed for.", "left out."),
         ],
@@ -278,12 +278,12 @@ fn with_the_blade_left_out() {
             ),
             (
                 "  Sheet 1: a strip 24\" wide for Top 60\"\n  Sheet 2: a strip 24\" wide for Shelf 53\"",
-                "  Sheet 1: a strip 24\" wide for Top 60\"; a strip 24\" wide for Shelf 53\"",
+                "  Sheet 1: a strip 24\" wide for Top 60\"; a strip 24\" wide for Shelf 53\"\n  tight: the rip between these strips takes 1/8\" with a 1/8\" blade, and this sheet has nothing to spare\n  uses the sheet's full width: a sheet may be a little under its stated size, so measure yours",
             ),
             ("Board 1, 168\" (14 ft)", "Board 1, 144\" (12 ft)"),
             (
                 "Vise block 9 1/2\"; 23 1/8\" left over",
-                "Vise block 9 1/2\"; nothing left over",
+                "Vise block 9 1/2\"; nothing left over\n  tight: the 6 cuts between these parts take 3/4\" with a 1/8\" blade, and this board has nothing to spare",
             ),
             ("allowed for.", "left out."),
         ],

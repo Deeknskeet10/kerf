@@ -35,6 +35,11 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
             buy: Buy::Boards(counted(boards.boards.iter().map(|board| board.length))),
             left_out: boards.too_long.iter().map(|piece| piece.part).collect(),
             unsure: Vec::new(),
+            tight: boards
+                .boards
+                .iter()
+                .filter(|board| board.short_by(plan.saw).is_some())
+                .count(),
         });
     }
     for unlisted in &plan.unlisted {
@@ -47,6 +52,7 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
             },
             left_out: Vec::new(),
             unsure: Vec::new(),
+            tight: 0,
         });
     }
     for sheets in &plan.sheets {
@@ -60,6 +66,11 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
             },
             left_out: sheets.too_big.clone(),
             unsure: Vec::new(),
+            tight: sheets
+                .sheets
+                .iter()
+                .filter(|sheet| sheets.marks(sheet, plan.saw).any())
+                .count(),
         });
     }
     for hardwood in &plan.hardwood {
@@ -72,6 +83,7 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
             },
             left_out: Vec::new(),
             unsure: Vec::new(),
+            tight: 0,
         });
     }
     // The parts not sure of their size, each on the line of its own wood,

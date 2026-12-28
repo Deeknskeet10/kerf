@@ -110,6 +110,55 @@ pub struct Board {
     pub left_over: Length,
 }
 
+/// How much `cuts` cuts of the saw's blade take more than the `spare` wood
+/// left for them, where the layout did not allow for the blade (ADR 0015,
+/// "Amended after the woodworking review"). `None` where the blade was
+/// allowed for, has no width, or fits in what is spare.
+fn short(cuts: usize, spare: Length, saw: Saw) -> Option<Length> {
+    if saw.allow_kerf || !saw.kerf.is_positive() || cuts == 0 {
+        return None;
+    }
+    let take = i128::try_from(cuts)
+        .unwrap_or(i128::MAX)
+        .saturating_mul(i128::from(saw.kerf.nm()));
+    let spare = i128::from(spare.nm().max(0));
+    (take > spare).then(|| Length::from_nm(i64::try_from(take - spare).unwrap_or(i64::MAX)))
+}
+
+/// What is left of `room` once `sizes` are laid side by side with one
+/// `allowance` between each two, never less than nothing.
+fn spare(room: Length, sizes: impl Iterator<Item = Length>, allowance: Length) -> Length {
+    let mut count: i128 = 0;
+    let mut used: i128 = 0;
+    for size in sizes {
+        used = used.saturating_add(i128::from(size.nm()));
+        count += 1;
+    }
+    let between = (count - 1)
+        .max(0)
+        .saturating_mul(i128::from(allowance.nm().max(0)));
+    let left = i128::from(room.nm()) - used.saturating_add(between);
+    // What is left is at most `room`, so it fits an `i64`.
+    Length::from_nm(i64::try_from(left.max(0)).unwrap_or(0))
+}
+
+impl Board {
+    /// The cuts between its parts: one fewer than its parts, and none for
+    /// a board with none.
+    #[must_use]
+    pub fn cuts(&self) -> usize {
+        self.pieces.len().saturating_sub(1)
+    }
+
+    /// Where the layout did not allow for the blade, how much the cuts
+    /// between the parts take more than the board has left over: `None`
+    /// where the blade was allowed for, has no width, or fits.
+    #[must_use]
+    pub fn short_by(&self, saw: Saw) -> Option<Length> {
+        short(self.cuts(), self.left_over, saw)
+    }
+}
+
 /// The boards for the parts of one species cut from one stock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Boards {
@@ -172,6 +221,96 @@ pub struct Sheets {
     pub sheets: Vec<Sheet>,
     /// Parts wider or longer than a sheet. They are on no sheet.
     pub too_big: Vec<PartId>,
+}
+
+/// What one strip of a sheet leaves for its crosscuts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StripMarks {
+    /// Its width.
+    pub width: Length,
+    /// The crosscuts between its parts: one fewer than its parts.
+    pub cuts: usize,
+    /// What is left of the sheet's length along it, as laid out.
+    pub spare: Length,
+    /// How much its crosscuts take more than `spare`, where the blade was
+    /// not allowed for; as [`Board::short_by`].
+    pub short_by: Option<Length>,
+    /// It uses the sheet's full length: nothing is left along it.
+    pub full_length: bool,
+}
+
+/// What one sheet leaves for its cuts, across it and along each strip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SheetMarks {
+    /// The rips between its strips: one fewer than its strips.
+    pub rips: usize,
+    /// What is left of the sheet's width, as laid out.
+    pub spare: Length,
+    /// How much the rips take more than `spare`, where the blade was not
+    /// allowed for; as [`Board::short_by`].
+    pub short_by: Option<Length>,
+    /// It uses the sheet's full width: nothing is left across it.
+    pub full_width: bool,
+    /// Each strip, in the sheet's order.
+    pub strips: Vec<StripMarks>,
+}
+
+impl SheetMarks {
+    /// Whether anything is marked: tight across or along a strip, or full
+    /// width or length.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.short_by.is_some()
+            || self.full_width
+            || self
+                .strips
+                .iter()
+                .any(|strip| strip.short_by.is_some() || strip.full_length)
+    }
+}
+
+impl Sheets {
+    /// What `sheet`, one of these, leaves for its cuts with `saw`: across
+    /// it, the rips between strips against what is left of its width;
+    /// along each strip, the crosscuts against what is left of its length;
+    /// and whether it is used to its full width or a strip to its full
+    /// length, which is marked whatever the switch says.
+    #[must_use]
+    pub fn marks(&self, sheet: &Sheet, saw: Saw) -> SheetMarks {
+        let allowance = saw.allowance();
+        let rips = sheet.strips.len().saturating_sub(1);
+        let across = spare(
+            self.width,
+            sheet.strips.iter().map(|strip| strip.width),
+            allowance,
+        );
+        let strips = sheet
+            .strips
+            .iter()
+            .map(|strip| {
+                let cuts = strip.pieces.len().saturating_sub(1);
+                let along = spare(
+                    self.length,
+                    strip.pieces.iter().map(|piece| piece.length),
+                    allowance,
+                );
+                StripMarks {
+                    width: strip.width,
+                    cuts,
+                    spare: along,
+                    short_by: short(cuts, along, saw),
+                    full_length: !strip.pieces.is_empty() && along == Length::ZERO,
+                }
+            })
+            .collect();
+        SheetMarks {
+            rips,
+            spare: across,
+            short_by: short(rips, across, saw),
+            full_width: !sheet.strips.is_empty() && across == Length::ZERO,
+            strips,
+        }
+    }
 }
 
 /// An amount of wood, exactly: so many cubic nanometres.
@@ -268,6 +407,10 @@ pub struct ShoppingLine {
     /// Parts of this species and stock whose size to cut is not sure,
     /// because a joint of theirs does not fit. In the document's order.
     pub unsure: Vec<PartId>,
+    /// How many of the line's boards or sheets are tight, or for a sheet
+    /// used to its full width or length: see [`Board::short_by`] and
+    /// [`Sheets::marks`].
+    pub tight: usize,
 }
 
 /// What one species comes to on the shopping list, for each way it is
