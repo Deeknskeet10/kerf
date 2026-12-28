@@ -56,6 +56,21 @@ pub(crate) const GHOST_EDGE: Stroke = Stroke {
     nearer_px: 2.0,
 };
 
+/// How much of what is behind it a face in the X-ray look covers: more
+/// than a ghost's, so that the wood's colour is still read, and little
+/// enough that a part behind or inside it shows.
+pub(crate) const XRAY_COVER: f64 = 0.3;
+
+/// Every edge of an item in the X-ray look, near or hidden: light, as a
+/// ghost's are, and plainer, since they are what the look is for. Nothing
+/// hides them.
+pub(crate) const XRAY_EDGE: Stroke = Stroke {
+    colour: [255, 255, 255],
+    cover: 0.7,
+    width_px: 1.25,
+    nearer_px: 2.0,
+};
+
 /// The colour marks are drawn in: a light blue, which no wood is.
 const ACCENT: [u8; 3] = [80, 190, 255];
 

@@ -1473,11 +1473,13 @@ impl Viewport {
                     selected: preview.selected.clone(),
                     hovered: None,
                     ghosted: preview.ghosted.clone(),
+                    ..Showing::default()
                 },
                 None => Showing {
                     selected: session.selection().clone(),
                     hovered: self.hovered,
                     ghosted: BTreeSet::new(),
+                    ..Showing::default()
                 },
             },
             ground: Ground::for_units(document.units()),
