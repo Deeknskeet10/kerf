@@ -13,8 +13,8 @@ mod common;
 
 use kerf_core::{Axis, Length, Point3};
 use kerf_geom::{
-    Cuboid, Kernel, ROUND_CORNERS, Slice, Solid, check_mesh, check_tree, round, round_area,
-    round_outline, round_slice, slice_area, slice_outline,
+    Cuboid, Kernel, ROUND_CORNERS, Slice, Solid, check_mesh, check_tree, lens, lens_area,
+    lens_outline, round, round_area, round_outline, round_slice, slice_area, slice_outline,
 };
 
 use common::kernels;
@@ -326,4 +326,110 @@ fn a_round_peg_fills_its_round_hole_on_both_kernels() {
             );
         }
     }
+}
+
+/// A lens of the 1,000 nm round, reaching 500 nm each side of its line:
+/// the slice worked out above, moved 500 nm back so that its cut side is
+/// on the line, and its mirror image in the line. The slice's thirteen
+/// corners moved by -500 in x are (500, 0), (481, +-195), (424, +-383),
+/// (331, +-556), (207, +-707), (56, +-831) and the two tips (0, +-861);
+/// the mirror image adds the eleven that are not tips with x negated: 24
+/// corners. Its area is twice the slice's, 2 x 607,580 = 1,215,160 nm2.
+#[test]
+fn a_lens_of_a_small_round_is_that_worked_by_hand() {
+    let outline = lens_outline([nm(0), nm(0)], nm(1000), 0, nm(500));
+    assert_eq!(outline.len(), 24);
+    let half: [[i64; 2]; 7] = [
+        [500, 0],
+        [481, 195],
+        [424, 383],
+        [331, 556],
+        [207, 707],
+        [56, 831],
+        [0, 861],
+    ];
+    let mut expected: Vec<[i64; 2]> = Vec::new();
+    for [x, y] in half {
+        for corner in [[x, y], [-x, y], [x, -y], [-x, -y]] {
+            if !expected.contains(&corner) {
+                expected.push(corner);
+            }
+        }
+    }
+    let mut got: Vec<[i64; 2]> = outline.iter().map(|[x, y]| [x.nm(), y.nm()]).collect();
+    expected.sort_unstable();
+    let in_order = got.clone();
+    got.sort_unstable();
+    assert_eq!(got, expected);
+    // Counter-clockwise from the corner on the first axis.
+    assert_eq!(in_order[0], [500, 0]);
+    assert_eq!(in_order[1], [481, 195]);
+    assert_eq!(in_order[6], [0, 861]);
+    assert_eq!(in_order[7], [-56, 831]);
+    assert_eq!(lens_area(nm(1000), nm(500)), 1_215_160);
+    // Across the other axis it is the same lens turned a quarter.
+    let mut turned: Vec<[i64; 2]> = lens_outline([nm(0), nm(0)], nm(1000), 1, nm(500))
+        .iter()
+        .map(|[x, y]| [y.nm(), -x.nm()])
+        .collect();
+    turned.sort_unstable();
+    assert_eq!(turned, expected);
+}
+
+/// Over the radii swept and halves from a sliver to nearly the radius,
+/// each way across: a lens is a convex prism by `Prism::new` and
+/// `check_tree`, the same lens mirrored in either axis through its
+/// centre, and holds on the kernel its area times its length.
+#[test]
+fn every_lens_is_convex_symmetric_and_of_its_area() {
+    for radius in radii().into_iter().step_by(11) {
+        let r = radius.nm();
+        for sixteenths in [1, 4, 8, 15] {
+            for across in [0, 1] {
+                let half = nm(r * sixteenths / 16 + 1);
+                let centre = [nm(1_000_001), nm(-2_000_003)];
+                let solid =
+                    lens(Axis::Y, centre, radius, across, half, nm(0), nm(3_175_000)).unwrap();
+                check_tree(&solid.to_mm()).unwrap();
+                let offsets: Vec<[i64; 2]> = lens_outline(centre, radius, across, half)
+                    .iter()
+                    .map(|[x, y]| [x.nm() - centre[0].nm(), y.nm() - centre[1].nm()])
+                    .collect();
+                let mut sorted = offsets.clone();
+                sorted.sort_unstable();
+                for map in [|[x, y]: [i64; 2]| [-x, y], |[x, y]: [i64; 2]| [x, -y]] {
+                    let mut image: Vec<[i64; 2]> = offsets.iter().map(|c| map(*c)).collect();
+                    image.sort_unstable();
+                    assert_eq!(image, sorted, "{radius:?} {half:?} {across}");
+                }
+                let bounds = solid.bounds().unwrap();
+                let wide = if across == 0 {
+                    bounds.max.z.nm() - bounds.min.z.nm()
+                } else {
+                    bounds.max.x.nm() - bounds.min.x.nm()
+                };
+                assert_eq!(wide, 2 * half.nm(), "{radius:?} {half:?} {across}");
+                assert!(lens_area(radius, half) < round_area(radius));
+            }
+        }
+    }
+    let kernel = kerf_geom::default_kernel();
+    let radius = nm(50_800_000);
+    let half = nm(11_500_000);
+    let solid = lens(
+        Axis::Z,
+        [nm(0), nm(0)],
+        radius,
+        0,
+        half,
+        nm(0),
+        nm(4_000_000),
+    )
+    .unwrap();
+    let measured = evaluate(&kernel, &solid);
+    let figure = lens_area(radius, half) as f64 * 4_000_000.0 / 1e18;
+    assert!(
+        (measured - figure).abs() <= 1e-9 * figure,
+        "{measured} against {figure}"
+    );
 }

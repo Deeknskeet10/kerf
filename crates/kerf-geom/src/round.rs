@@ -207,6 +207,100 @@ fn slice_offsets(radius: Length, slice: Slice) -> Vec<[i64; 2]> {
     found
 }
 
+/// The corners of a lens about the origin: the slice of a round of
+/// `radius` that reaches `half` past a line square to the outline's axis
+/// `across`, and its mirror image in that line, back to back. Each corner
+/// once, in the order they lie around the origin.
+fn lens_offsets(radius: Length, across: usize, half: Length) -> Vec<[i64; 2]> {
+    let line = radius.nm() - half.nm();
+    let slice = Slice {
+        across,
+        positive: true,
+        beyond: Length::from_nm(line),
+    };
+    let mut found: Vec<[i64; 2]> = Vec::new();
+    for corner in slice_offsets(radius, slice) {
+        let mut near = corner;
+        near[across] -= line;
+        let mut far = near;
+        far[across] = -near[across];
+        for one in [near, far] {
+            if !found.contains(&one) {
+                found.push(one);
+            }
+        }
+    }
+    // Around the origin, which lies inside: those above the first axis (or
+    // on it, ahead) first, then by the turn from one to the next.
+    let below = |[x, y]: [i64; 2]| y < 0 || (y == 0 && x < 0);
+    found.sort_by(|one, other| {
+        below(*one).cmp(&below(*other)).then_with(|| {
+            let turn = i128::from(one[0]) * i128::from(other[1])
+                - i128::from(one[1]) * i128::from(other[0]);
+            0.cmp(&turn)
+        })
+    });
+    found
+}
+
+/// The corners of a lens about `centre`, the shape of a biscuit: two
+/// slices of a round of `radius` back to back on the line through
+/// `centre` square to the outline's axis `across`, each reaching `half`
+/// from that line, counter-clockwise. The slice on the positive side is
+/// [`slice_outline`]'s, by its rule, with the line at `radius - half` from
+/// the round's centre; the other is its mirror image in the line, so the
+/// two meet at the same two tips and the lens is the same lens mirrored in
+/// either axis through its centre.
+#[must_use]
+pub fn lens_outline(
+    centre: [Length; 2],
+    radius: Length,
+    across: usize,
+    half: Length,
+) -> Vec<[Length; 2]> {
+    lens_offsets(radius, across, half)
+        .iter()
+        .map(|[x, y]| {
+            [
+                Length::from_nm(centre[0].nm() + x),
+                Length::from_nm(centre[1].nm() + y),
+            ]
+        })
+        .collect()
+}
+
+/// A lens: the outline of [`lens_outline`] pushed along `axis` from `from`
+/// to `to`.
+///
+/// # Errors
+///
+/// As for [`round_slice`]: `half` must be more than nothing and less than
+/// the radius, by enough that the slice is convex on the grid.
+pub fn lens(
+    axis: Axis,
+    centre: [Length; 2],
+    radius: Length,
+    across: usize,
+    half: Length,
+    from: Length,
+    to: Length,
+) -> Result<Solid, SolidError> {
+    Ok(Prism::new(axis, lens_outline(centre, radius, across, half), from, to)?.into())
+}
+
+/// The exact area of a lens, in square nanometres: twice the area of the
+/// slice it is made of, since its two halves are mirror images that share
+/// the cut side.
+#[must_use]
+pub fn lens_area(radius: Length, half: Length) -> i128 {
+    let slice = Slice {
+        across: 0,
+        positive: true,
+        beyond: Length::from_nm(radius.nm() - half.nm()),
+    };
+    2 * slice_area(radius, slice)
+}
+
 /// `numerator / denominator` to the nearest whole number, a half going away
 /// from zero. `denominator` is not zero.
 fn nearest(numerator: i128, denominator: i128) -> i128 {

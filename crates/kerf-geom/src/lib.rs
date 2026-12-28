@@ -57,8 +57,10 @@
 //!
 //! - [`round`] is a round, a 32-sided prism on the nanometre grid, for a
 //!   dowel, a peg and their holes, and [`round_area`] its area exactly.
-//!   [`round_slice`] is the part of a round beyond a line, for a biscuit
-//!   and its slot, and [`slice_area`] its area.
+//!   [`round_slice`] is the part of a round beyond a line, for a biscuit's
+//!   slot, and [`slice_area`] its area; [`lens`] is two slices back to
+//!   back, for the biscuit, and [`lens_area`] its area.
+//! - [`band`] is a straight cut on a slant, for a screw's pocket.
 
 mod kept;
 mod kernel;
@@ -71,6 +73,7 @@ mod part;
 mod place;
 mod prepare;
 mod round;
+mod slant;
 mod snap;
 mod solid;
 mod stance;
@@ -87,8 +90,10 @@ pub use part::{PartMeshError, part_blank, part_mesh};
 pub use place::{length_from_mm, mirrored_placement, point_from_mm, rigid_mm, turned_about};
 pub use prepare::{MAX_COORDINATE_MM, MAX_DEPTH, check_tree, cuboid_mesh, prism_mesh};
 pub use round::{
-    ROUND_CORNERS, Slice, round, round_area, round_outline, round_slice, slice_area, slice_outline,
+    ROUND_CORNERS, Slice, lens, lens_area, lens_outline, round, round_area, round_outline,
+    round_slice, slice_area, slice_outline,
 };
+pub use slant::{band, band_outline};
 pub use snap::{AxisSnap, SnapKind, SnapTarget, Snapped, snap_face, snap_move};
 pub use solid::{Cuboid, MAX_COORDINATE, Prism, Solid, SolidError, stock_blank};
 pub use stance::Stance;
