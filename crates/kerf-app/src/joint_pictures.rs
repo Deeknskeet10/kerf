@@ -143,13 +143,30 @@ pub fn draw(document: &Document, derived: &Derived) -> Result<kerf_render::Image
             .ok_or("the parts would be pulled too far")?;
     }
 
-    // Framed on the joint, not on the whole of two long parts.
+    // Framed on the joint, not on the whole of two long parts: on the box
+    // where the two parts meet as they stand together, grown on every side
+    // by its middle size (the thicker part's thickness at the least) and by
+    // how far the parts are pulled apart.
     let pulled = moved
         .iter()
         .map(|by| by.x.nm().abs() + by.y.nm().abs() + by.z.nm().abs())
         .max()
         .unwrap_or(0);
-    let reach = across.saturating_mul(2).saturating_add(pulled);
+    let meet = meeting_box(document, derived, parts).ok_or("the parts have no shape")?;
+    let mut sides = Axis::ALL.map(|axis| {
+        meet.max
+            .along(axis)
+            .nm()
+            .saturating_sub(meet.min.along(axis).nm())
+    });
+    sides.sort_unstable();
+    let thickest = parts
+        .iter()
+        .filter_map(|part| document.size_of(*part))
+        .map(|size| size.thickness.nm())
+        .max()
+        .unwrap_or(0);
+    let reach = sides[1].max(thickest).saturating_add(pulled);
     let mut framed: Option<Extent> = None;
     let mut items = Vec::new();
     for (place, part) in parts.into_iter().enumerate() {
@@ -180,7 +197,8 @@ pub fn draw(document: &Document, derived: &Derived) -> Result<kerf_render::Image
     }
     // What the joint brings with it rides with the part it sits in, as it
     // does when the joint is taken apart; one that locks the joint is drawn
-    // out of its part first, as far as it travels and a little more.
+    // half out of its part, so that it is seen both as a piece of its own
+    // and where it goes.
     for accessory in &result.accessories {
         let Some(solid) = &accessory.solid else {
             continue;
@@ -195,7 +213,7 @@ pub fn draw(document: &Document, derived: &Derived) -> Result<kerf_render::Image
             && let Some(stance) = Stance::of(&placement)
         {
             let way = stance.direction(accessory.out);
-            let far = accessory.travel.nm().saturating_add(apart / 2);
+            let far = accessory.travel.nm() / 2;
             by = by
                 .checked_add(Point3::default().with(
                     way.axis,
@@ -227,9 +245,14 @@ pub fn draw(document: &Document, derived: &Derived) -> Result<kerf_render::Image
     let framed = framed.ok_or("nothing to draw")?;
     let (mut lowest, mut highest) = (framed.min, framed.max);
     for axis in Axis::ALL {
-        let middle = worked.at.along(axis).nm();
-        let low = lowest.along(axis).nm().max(middle.saturating_sub(reach));
-        let high = highest.along(axis).nm().min(middle.saturating_add(reach));
+        let low = lowest
+            .along(axis)
+            .nm()
+            .max(meet.min.along(axis).nm().saturating_sub(reach));
+        let high = highest
+            .along(axis)
+            .nm()
+            .min(meet.max.along(axis).nm().saturating_add(reach));
         lowest = lowest.with(axis, Length::from_nm(low.min(high)));
         highest = highest.with(axis, Length::from_nm(high.max(low)));
     }
@@ -258,6 +281,26 @@ fn hull(one: Extent, other: Extent) -> Extent {
             .with(axis, one.max.along(axis).max(other.max.along(axis)));
     }
     found
+}
+
+/// The box where the two parts of a joint meet as they stand together,
+/// before they are pulled apart: the box common to the two parts' boxes.
+/// Where the two only touch, or stand a little apart, it is the box
+/// between them, flat or thin on that side.
+fn meeting_box(document: &Document, derived: &Derived, parts: [PartId; 2]) -> Option<Extent> {
+    let mut boxes = parts.into_iter().map(|part| {
+        let own = derived.parts.get(&part)?.solid.bounds()?;
+        Stance::of(&document.part(part)?.placement)?.extent(own)
+    });
+    let (one, other) = (boxes.next()??, boxes.next()??);
+    let mut found = one;
+    for axis in Axis::ALL {
+        let low = one.min.along(axis).max(other.min.along(axis));
+        let high = one.max.along(axis).min(other.max.along(axis));
+        found.min = found.min.with(axis, low.min(high));
+        found.max = found.max.with(axis, high.max(low));
+    }
+    Some(found)
 }
 
 /// How a part's frame stands in the world, if it stands square.

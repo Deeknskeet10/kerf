@@ -31,6 +31,7 @@ mod export;
 mod gallery;
 mod joints;
 mod keeping;
+mod library;
 mod measure;
 mod offers;
 #[cfg(target_os = "linux")]
