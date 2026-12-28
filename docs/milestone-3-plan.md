@@ -180,3 +180,12 @@ One writer for each crate at a time, each a subagent on Opus, and the main sessi
 - The STL and 3MF files opened in FreeCAD: bodies, volumes and bounding boxes.
 - Pictures of the window showing each list, looked at.
 - A format 2 project file still opens.
+
+## After the reviews (2026-12-28)
+
+The tables above stand: no number in them changed. The reviews added figures beside them, worked the same way, and changed some words (ADR 0015, last section).
+
+- **Douglas fir 4x4:** four pieces, 141 in all. With the blade allowed for, the three cuts between them add 3 × 1/8, so **141 3/8** with the cuts. With it not allowed for, 141.
+- **Tight boards, blade not allowed for:** the SPF board of 144 holds seven parts with nothing left. Six cuts between them take 6 × 1/8 = **3/4**, and the board has nothing to spare, so it is marked. Each Douglas fir board of 120 holds two parts with 4 left; one cut takes 1/8, so neither is marked.
+- **The sheet, blade not allowed for:** two strips of 24 fill the 48 across. One rip takes **1/8** with nothing to spare, so the sheet is marked, and marked again for using its full width. With the blade allowed for, each of the two sheets holds one strip and neither is marked.
+- **Hardwood:** the maple's longest part is 60 and its widest 1 1/2; the walnut's are 18 and 5. The volume reads "in the parts", and where this plan says "net" and "blade left out", the lists now say "in the parts" and "blade not allowed for".
