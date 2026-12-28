@@ -22,6 +22,7 @@ mod half_lap;
 mod housing;
 mod miter;
 mod mortise_and_tenon;
+mod pocket_screw;
 mod rabbet;
 
 /// Every kind by the name of its type. The crate's root re-exports this
@@ -37,6 +38,7 @@ pub mod named {
     pub use super::half_lap::HalfLap;
     pub use super::miter::Miter;
     pub use super::mortise_and_tenon::MortiseAndTenon;
+    pub use super::pocket_screw::PocketScrew;
     pub use super::rabbet::Rabbet;
 }
 
