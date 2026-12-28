@@ -69,6 +69,20 @@ pub fn check_picture_target(file: &Path) -> Result<(), CliError> {
     check_target(file)
 }
 
+/// [`check_target`] for any file a command writes from a project: a list,
+/// a CSV, a PDF or a model. It is never written over a project, by name,
+/// whether or not one is there yet.
+///
+/// # Errors
+///
+/// Returns an error that names the file and what is wrong with it.
+pub fn check_output_target(file: &Path) -> Result<(), CliError> {
+    if named_as_a_project(file) {
+        return Err(CliError::NotOverAProject(file.to_owned()));
+    }
+    check_target(file)
+}
+
 /// Whether `one` and `other` name the same place in the same folder, however
 /// the folder is written. Both folders must be there: a path that has
 /// passed [`check_target`], or a file that has been read.

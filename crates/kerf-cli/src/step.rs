@@ -156,7 +156,7 @@ fn entry(piece: &Piece, measured: &Measured) -> String {
 
 /// A list of numbers as JSON. The numbers are finite: [`measure`] returns
 /// none that is not.
-fn json_numbers<'a>(numbers: impl IntoIterator<Item = &'a f64>) -> String {
+pub(crate) fn json_numbers<'a>(numbers: impl IntoIterator<Item = &'a f64>) -> String {
     let written: Vec<_> = numbers
         .into_iter()
         .map(|number| format!("{number:?}"))
@@ -165,7 +165,7 @@ fn json_numbers<'a>(numbers: impl IntoIterator<Item = &'a f64>) -> String {
 }
 
 /// A text as JSON, with its quotation marks.
-fn json_text(text: &str) -> String {
+pub(crate) fn json_text(text: &str) -> String {
     let mut written = String::with_capacity(text.len() + 2);
     written.push('"');
     for character in text.chars() {

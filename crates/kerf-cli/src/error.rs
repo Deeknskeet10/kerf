@@ -167,6 +167,69 @@ pub enum CliError {
         .0.display()
     )]
     OverTheProject(PathBuf),
+    /// A file was to be written where a project is kept, by its name.
+    #[error(
+        "cannot write {}: its name says it is a Kerf project, and a list or a model is never \
+         written over one",
+        .0.display()
+    )]
+    NotOverAProject(PathBuf),
+    /// A file was to be written over the project it is made from.
+    #[error(
+        "cannot write {}: it is the project the file is made from, and would replace it",
+        .0.display()
+    )]
+    OverItsProject(PathBuf),
+    /// A change the command line asked for, refused by the document in its
+    /// own words, such as a blade wider than a saw cuts.
+    #[error("{0}")]
+    Refused(String),
+    /// `--layer` names a layer the project does not have.
+    #[error("{} has no layer named {name:?}; its layers are {known}", .file.display())]
+    NoSuchLayerOf {
+        /// The project.
+        file: PathBuf,
+        /// The name asked for.
+        name: String,
+        /// The names it has, each in quotation marks.
+        known: String,
+    },
+    /// `export` to a STEP file.
+    #[error(
+        "cannot write {}: STEP export is not offered yet; docs/adr/0004-step-route.md says why \
+         and what it waits for",
+        .0.display()
+    )]
+    NoStepYet(PathBuf),
+    /// `export` to a name whose ending says no file it writes.
+    #[error("cannot write {}: export writes files whose names end in {known}", .file.display())]
+    UnknownEnding {
+        /// The file asked for.
+        file: PathBuf,
+        /// The endings known.
+        known: &'static str,
+    },
+    /// A part whose finished solid cannot be worked out, so the model
+    /// cannot be written.
+    #[error("nothing was written: the shape of {part} cannot be worked out: {why}")]
+    NoModel {
+        /// The part, by name and number.
+        part: String,
+        /// Why.
+        why: String,
+    },
+    /// `export --expect` for a PDF.
+    #[error("--expect is for a model file, one whose name ends in .stl or .3mf")]
+    ExpectForAModel,
+    /// `export --expect` names the file the model is to go to.
+    #[error(
+        "cannot write {}: the model and the file for --expect are the same file",
+        .0.display()
+    )]
+    SameFile(PathBuf),
+    /// A file for another program could not be made.
+    #[error("{0}")]
+    Export(#[from] kerf_io::export::ExportError),
     /// The folder a file was to go into could not be looked up. The writing
     /// itself is `kerf-io`'s, and its failures are [`CliError::Project`].
     #[error("cannot write {}: {source}", .file.display())]

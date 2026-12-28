@@ -4,13 +4,16 @@
 
 //! The headless command-line program.
 //!
-//! `shot` and `validate` take a project file. `shot` without one, and the
-//! two `demo-` commands, work on the demo parts built into the program.
+//! `shot`, `validate`, `cut-list`, `shopping-list`, `layout` and `export`
+//! take a project file. `shot` without one, and the two `demo-` commands,
+//! work on the demo parts built into the program. The list commands print
+//! their list in several lines, and `export` says in one what it wrote.
 //!
 //! # Exit status
 //!
 //! - 0: the command did what it was asked, and says so on standard output:
-//!   in one line, or for `validate` in one line for each thing it reports.
+//!   in one line, or for `validate` in one line for each thing it reports,
+//!   and for a list command in the lines of the list.
 //! - 1: the command failed. One line on standard error says why, and no
 //!   file is written or changed. There are two exceptions. If the work was
 //!   done and only standard output could not be written, the files are in
@@ -25,6 +28,7 @@ mod demo;
 mod error;
 mod files;
 mod joint_shot;
+mod lists;
 mod shot;
 mod step;
 mod time;
@@ -110,6 +114,73 @@ enum Command {
         #[arg(long)]
         strict: bool,
     },
+    /// Print the cut list: every part at its size to cut, tenons included,
+    /// the same pieces of wood on one line, by species.
+    ///
+    /// With --csv, also write it as a CSV file for a spreadsheet. The
+    /// options change this run only: the project file is not changed.
+    CutList {
+        /// The project file.
+        project: PathBuf,
+        #[command(flatten)]
+        shown: Shown,
+        /// Also write the cut list as CSV to this file.
+        #[arg(long, value_name = "OUT")]
+        csv: Option<PathBuf>,
+    },
+    /// Print the shopping list: so many boards of each length, so many
+    /// sheets, so much hardwood, by species.
+    ///
+    /// With --csv, also write it as a CSV file for a spreadsheet. The
+    /// options change this run only: the project file is not changed.
+    ShoppingList {
+        /// The project file.
+        project: PathBuf,
+        #[command(flatten)]
+        shown: Shown,
+        #[command(flatten)]
+        saw: SawArgs,
+        /// Also write the shopping list as CSV to this file.
+        #[arg(long, value_name = "OUT")]
+        csv: Option<PathBuf>,
+    },
+    /// Print the cutting layout: which parts come out of which board.
+    ///
+    /// The options change this run only: the project file is not changed.
+    Layout {
+        /// The project file.
+        project: PathBuf,
+        #[command(flatten)]
+        shown: Shown,
+        #[command(flatten)]
+        saw: SawArgs,
+    },
+    /// Write the lists as a PDF, or the model as STL or 3MF.
+    ///
+    /// The name's ending chooses the file. .pdf: the cut list, the shopping
+    /// list and the cutting layout, on Letter paper in inches and A4 in
+    /// millimetres. .stl and .3mf: every part in scope as its finished
+    /// solid where it stands, in millimetres, at zero fit clearance; a part
+    /// in a hidden layer is in the model all the same, as it is wood to
+    /// cut. STL holds the model as one body of separate shells, as it has
+    /// no names; 3MF holds each part by its name. STEP is not offered yet
+    /// (docs/adr/0004-step-route.md). Nothing is written if a part's shape
+    /// cannot be worked out. The options change this run only: the
+    /// project file is not changed.
+    Export {
+        /// The project file.
+        project: PathBuf,
+        /// The file to write: its name ends in .pdf, .stl or .3mf.
+        out: PathBuf,
+        #[command(flatten)]
+        shown: Shown,
+        #[command(flatten)]
+        saw: SawArgs,
+        /// For a model, also write what the file should hold, for the
+        /// FreeCAD check (nix/check-model-files.sh).
+        #[arg(long, value_name = "JSON")]
+        expect: Option<PathBuf>,
+    },
     /// Save the demo part, with a tenon and a mortise, as a STEP file.
     ///
     /// Lengths are written like "24 in", "1 1/2 in" or "38.1 mm".
@@ -170,6 +241,44 @@ enum Command {
     Timings,
 }
 
+/// Which parts a list covers and how it shows them, for this run only.
+#[derive(Debug, Clone, Default, clap::Args)]
+struct Shown {
+    /// List only the parts in the layer of this name. May be given more
+    /// than once.
+    #[arg(long, value_name = "NAME")]
+    layer: Vec<String>,
+    /// Show the lists in these units.
+    #[arg(long, value_name = "UNITS")]
+    units: Option<lists::UnitsArg>,
+}
+
+/// The saw a layout is worked out for, for this run only.
+#[derive(Debug, Clone, Default, clap::Args)]
+struct SawArgs {
+    /// The width of the saw's blade, such as "1/8 in" or "3 mm".
+    #[arg(long, value_name = "LENGTH", value_parser = length, allow_hyphen_values = true)]
+    blade: Option<Length>,
+    /// Whether the layout leaves one blade width for every cut.
+    #[arg(long, value_name = "SWITCH")]
+    allow_blade: Option<lists::Switch>,
+}
+
+/// What a list command changes for this run.
+fn run_of(shown: Shown, saw: SawArgs) -> lists::Run {
+    lists::Run {
+        layers: shown.layer,
+        units: shown.units,
+        blade: saw.blade,
+        allow_blade: saw.allow_blade,
+    }
+}
+
+/// A command that did its work and has several lines to say.
+const fn said(said: String) -> Done {
+    Done { said, failed: None }
+}
+
 /// A length as the user typed it, read by the one parser Kerf has.
 fn length(text: &str) -> Result<Length, ParseLengthError> {
     text.parse()
@@ -216,6 +325,42 @@ fn run(command: Command) -> Result<Done, CliError> {
             ghost,
         } => shot::shot_project(&project, &out, &shot::Leave { hide, ghost }).map(Done::line)?,
         Command::Validate { project, strict } => validate::validate(&project, strict)?,
+        Command::CutList {
+            project,
+            shown,
+            csv,
+        } => said(lists::cut_list(
+            &project,
+            &run_of(shown, SawArgs::default()),
+            csv.as_deref(),
+        )?),
+        Command::ShoppingList {
+            project,
+            shown,
+            saw,
+            csv,
+        } => said(lists::shopping_list(
+            &project,
+            &run_of(shown, saw),
+            csv.as_deref(),
+        )?),
+        Command::Layout {
+            project,
+            shown,
+            saw,
+        } => said(lists::layout(&project, &run_of(shown, saw))?),
+        Command::Export {
+            project,
+            out,
+            shown,
+            saw,
+            expect,
+        } => Done::line(lists::export(
+            &project,
+            &out,
+            &run_of(shown, saw),
+            expect.as_deref(),
+        )?),
         Command::DemoStep {
             out,
             length,
