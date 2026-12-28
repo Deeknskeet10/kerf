@@ -13,11 +13,10 @@ workspace = true
 [dependencies]
 dirs.workspace = true
 kerf-core.workspace = true
+# The lists read each part's blank and notes from `kerf_joints::derive`
+# (`docs/adr/0015-shop-lists-and-the-cutting-layout.md`).
+kerf-joints.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 
-[dev-dependencies]
-# The joint contract's save-and-load check runs over the registry
-# (tests/joint_contract.rs).
-kerf-joints.workspace = true

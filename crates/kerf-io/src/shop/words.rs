@@ -1,0 +1,388 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What the lists say, in words: the one place that turns them into text,
+//! so that the app, the command line, the CSV and the PDF say a thing the
+//! same way.
+//!
+//! Every length goes through `kerf_core::units::show` with the project's
+//! units, and keeps its `~` where the units cannot show it exactly.
+
+use kerf_core::units::show;
+use kerf_core::{Document, Length, PartId, PartSize, Saw, SpeciesId, StockId, Units};
+
+use super::order::{species_name, stock_name};
+use super::{Board, Buy, CutLine, Plan, Sheet, ShoppingLine, Volume};
+
+/// A length as the units show it, with its `~` where it is not exact.
+#[must_use]
+pub fn length(units: Units, length: Length) -> String {
+    show(length, units).to_string()
+}
+
+/// The name a species is shown by.
+#[must_use]
+pub fn species(document: &Document, species: &SpeciesId) -> String {
+    species_name(document, species).to_owned()
+}
+
+/// The name a stock is shown by.
+#[must_use]
+pub fn stock(document: &Document, stock: &StockId) -> String {
+    stock_name(document, stock).to_owned()
+}
+
+/// A part by its name and number: `Leg (part 1)`.
+#[must_use]
+pub fn part(document: &Document, part: PartId) -> String {
+    match document.part(part) {
+        Some(found) => format!("{} (part {})", found.name, part.get()),
+        None => format!("part {}", part.get()),
+    }
+}
+
+/// The names on a line: one name alone when every part has it (`Leg`),
+/// and otherwise each with its count (`Long apron (2), Long stretcher
+/// (2)`).
+#[must_use]
+pub fn names(line: &CutLine) -> String {
+    match line.names.as_slice() {
+        [(name, _)] => name.clone(),
+        named => named
+            .iter()
+            .map(|(name, count)| format!("{name} ({count})"))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
+/// The layers a line's parts are in, by name, in the document's order.
+#[must_use]
+pub fn layers(document: &Document, line: &CutLine) -> String {
+    line.layers
+        .iter()
+        .map(|id| {
+            document
+                .layer(*id)
+                .map_or_else(|| format!("layer {}", id.get()), |layer| layer.name.clone())
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A size to cut as three cells: thickness, width and length.
+#[must_use]
+pub fn size(units: Units, size: PartSize) -> [String; 3] {
+    [
+        length(units, size.thickness),
+        length(units, size.width),
+        length(units, size.length),
+    ]
+}
+
+/// The length between shoulders: the stored length, where a joint makes
+/// the length to cut longer. `None` where the two are the same.
+#[must_use]
+pub fn between_shoulders(units: Units, line: &CutLine) -> Option<String> {
+    (line.stored.length != line.to_cut.length).then(|| length(units, line.stored.length))
+}
+
+/// What the flag on a line means, in plain words.
+pub const NOT_SURE: &str = "size not sure: a joint of this part does not fit, \
+     so the size to cut is missing what that joint would add";
+
+/// What to say about a line: its size notes, the width or thickness it is
+/// drawn at where a joint makes the blank larger, and the flag.
+#[must_use]
+pub fn notes(units: Units, line: &CutLine) -> Vec<String> {
+    let mut said: Vec<String> = line.notes.iter().map(|note| note.describe(units)).collect();
+    if line.stored.width != line.to_cut.width {
+        said.push(format!(
+            "drawn {} wide, cut {} wide for its joints",
+            length(units, line.stored.width),
+            length(units, line.to_cut.width)
+        ));
+    }
+    if line.stored.thickness != line.to_cut.thickness {
+        said.push(format!(
+            "drawn {} thick, cut {} thick for its joints",
+            length(units, line.stored.thickness),
+            length(units, line.to_cut.thickness)
+        ));
+    }
+    if line.unsure {
+        said.push(NOT_SURE.to_owned());
+    }
+    said
+}
+
+/// A board's length for buying: as the units show it, and in inches also
+/// in feet where it is a whole number of feet: `120" (10 ft)`.
+#[must_use]
+pub fn board_length(units: Units, board: Length) -> String {
+    let shown = length(units, board);
+    let foot = 12 * Length::NM_PER_INCH;
+    match units {
+        Units::FractionalInches | Units::DecimalInches
+            if board.is_positive() && board.nm() % foot == 0 =>
+        {
+            format!("{shown} ({} ft)", board.nm() / foot)
+        }
+        _ => shown,
+    }
+}
+
+/// A volume as the units buy it: `1.78 board feet` in inches, `0.0042 m³`
+/// in millimetres.
+#[must_use]
+pub fn volume(units: Units, volume: Volume) -> String {
+    match units {
+        Units::FractionalInches | Units::DecimalInches => {
+            format!("{} board feet", volume_number(units, volume))
+        }
+        Units::Millimetres => format!("{} m³", volume_number(units, volume)),
+    }
+}
+
+/// A volume as a bare number: board feet to two places in inches, cubic
+/// metres to four in millimetres.
+#[must_use]
+pub fn volume_number(units: Units, volume: Volume) -> String {
+    match units {
+        Units::FractionalInches | Units::DecimalInches => {
+            let hundredths = volume.board_feet_hundredths();
+            format!("{}.{:02}", hundredths / 100, hundredths % 100)
+        }
+        Units::Millimetres => {
+            let parts = volume.cubic_metres_ten_thousandths();
+            format!("{}.{:04}", parts / 10_000, parts % 10_000)
+        }
+    }
+}
+
+/// So many sheets of a size: `2 sheets of 48" x 96"`.
+fn sheets(units: Units, count: usize, width: Length, long: Length) -> String {
+    let sheet = if count == 1 { "sheet" } else { "sheets" };
+    format!(
+        "{count} {sheet} of {} x {}",
+        length(units, width),
+        length(units, long)
+    )
+}
+
+/// Why a stock has no layout: no lengths, or for a sheet no sheet size.
+fn nothing_listed(document: &Document, stock: &StockId) -> &'static str {
+    match document.stock(stock).map(|stock| stock.category) {
+        Some(kerf_core::Category::Sheet) => "no sheet size is listed for this stock",
+        _ => "no lengths are listed for this stock",
+    }
+}
+
+/// What to buy: `2 of 120" (10 ft)`; `141" in all, the longest part
+/// 35 1/4": no lengths are listed for this stock`; `2 sheets of 48" x
+/// 96"`; `1.78 board feet`.
+#[must_use]
+pub fn buy(document: &Document, line: &ShoppingLine) -> String {
+    let units = document.units();
+    match &line.buy {
+        Buy::Boards(counts) if counts.is_empty() => "no boards".to_owned(),
+        Buy::Boards(counts) => counts
+            .iter()
+            .map(|(each, count)| format!("{count} of {}", board_length(units, *each)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        Buy::InAll { total, longest } => format!(
+            "{} in all, {}",
+            length(units, *total),
+            longest_part(document, &line.stock, *longest)
+        ),
+        Buy::Sheets {
+            count,
+            width,
+            length,
+        } => sheets(units, *count, *width, *length),
+        Buy::Hardwood { volume: amount, .. } => volume(units, *amount),
+    }
+}
+
+/// The longest part of a stock with no layout, and why there is none:
+/// `the longest part 35 1/4": no lengths are listed for this stock`.
+#[must_use]
+pub fn longest_part(document: &Document, stock: &StockId, longest: Length) -> String {
+    format!(
+        "the longest part {}: {}",
+        length(document.units(), longest),
+        nothing_listed(document, stock)
+    )
+}
+
+/// What a line of hardwood is counted on, and that it is net. `None` for
+/// any other line.
+#[must_use]
+pub fn counted_on(document: &Document, line: &ShoppingLine) -> Option<String> {
+    let Buy::Hardwood {
+        rough_thickness, ..
+    } = &line.buy
+    else {
+        return None;
+    };
+    let on = match rough_thickness {
+        Some(rough) => format!(
+            "counted net on its rough thickness of {}",
+            length(document.units(), *rough)
+        ),
+        None => "counted net on the parts' own thickness, as the stock lists no rough thickness"
+            .to_owned(),
+    };
+    Some(format!(
+        "{on}: nothing is added for waste, defects or boards wider than the parts, \
+         and a yard will sell more"
+    ))
+}
+
+/// The parts a line leaves out, named: `left out, longer than any length
+/// listed: Rail (part 1)`. `None` where it leaves none out.
+#[must_use]
+pub fn left_out(document: &Document, line: &ShoppingLine) -> Option<String> {
+    if line.left_out.is_empty() {
+        return None;
+    }
+    let why = match line.buy {
+        Buy::Sheets { .. } => "too big for a sheet",
+        _ => "longer than any length listed",
+    };
+    Some(format!(
+        "left out, {why}: {}",
+        parts(document, &line.left_out)
+    ))
+}
+
+/// Parts by name and number, in the order given.
+fn parts(document: &Document, ids: &[PartId]) -> String {
+    ids.iter()
+        .map(|id| part(document, *id))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// What to say of one line of the shopping list besides what to buy:
+/// how hardwood is counted, a stock with no layout, the parts left out.
+#[must_use]
+pub fn shopping_notes(document: &Document, line: &ShoppingLine) -> Vec<String> {
+    let mut said = Vec::new();
+    if let Buy::InAll { longest, .. } = line.buy {
+        said.push(longest_part(document, &line.stock, longest));
+    }
+    said.extend(counted_on(document, line));
+    said.extend(left_out(document, line));
+    said
+}
+
+/// A board in the layout: its number, its length, each part's name and
+/// length in order, and what is left over: `Board 1, 120" (10 ft): Long
+/// apron 58", Long apron 58"; 3 3/4" left over`.
+#[must_use]
+pub fn board(document: &Document, number: usize, board: &Board) -> String {
+    let units = document.units();
+    let pieces = board
+        .pieces
+        .iter()
+        .map(|piece| {
+            format!(
+                "{} {}",
+                name(document, piece.part),
+                length(units, piece.length)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let left = if board.left_over.is_positive() {
+        format!("{} left over", length(units, board.left_over))
+    } else {
+        "nothing left over".to_owned()
+    };
+    format!(
+        "Board {number}, {}: {pieces}; {left}",
+        board_length(units, board.length)
+    )
+}
+
+/// A sheet in the layout: its number, and each strip with its width and
+/// its parts: `Sheet 1: a strip 24" wide for Top 60"; a strip 24" wide for
+/// Shelf 53"`.
+#[must_use]
+pub fn sheet(document: &Document, number: usize, sheet: &Sheet) -> String {
+    let units = document.units();
+    let strips = sheet
+        .strips
+        .iter()
+        .map(|strip| {
+            let pieces = strip
+                .pieces
+                .iter()
+                .map(|piece| {
+                    format!(
+                        "{} {}",
+                        name(document, piece.part),
+                        length(units, piece.length)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("a strip {} wide for {pieces}", length(units, strip.width))
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    format!("Sheet {number}: {strips}")
+}
+
+/// A part's name alone, or its number where the document lacks it.
+fn name(document: &Document, id: PartId) -> String {
+    document
+        .part(id)
+        .map_or_else(|| format!("part {}", id.get()), |found| found.name.clone())
+}
+
+/// How the sheets were counted.
+pub const SHEETS_COUNTED: &str = "Sheets are counted by ripping strips the length of the sheet, \
+     widest parts first, and fitting the strips across it. A tighter layout may need fewer.";
+
+/// What the layout takes the ends of a board to be.
+pub const BOARD_ENDS: &str = "The ends of each board are taken as square and sound. \
+     If yours need trimming, buy longer.";
+
+/// The saw the layout is for: `blade 1/8" wide, allowed for` or `blade
+/// 1/8" wide, left out`.
+#[must_use]
+pub fn saw(units: Units, saw: Saw) -> String {
+    let allowed = if saw.allow_kerf {
+        "allowed for"
+    } else {
+        "left out"
+    };
+    format!("blade {} wide, {allowed}", length(units, saw.kerf))
+}
+
+/// The parts of a plan whose size to cut is not sure. `None` where every
+/// part's is.
+#[must_use]
+pub fn unsure(document: &Document, plan: &Plan) -> Option<String> {
+    (!plan.unsure.is_empty()).then(|| {
+        format!(
+            "Size not sure, because a joint does not fit: {}. Each is laid out without \
+             what that joint would add.",
+            parts(document, &plan.unsure)
+        )
+    })
+}
+
+/// What a CSV says of a row whose numbers the units rounded.
+#[must_use]
+pub const fn rounded(units: Units) -> &'static str {
+    match units {
+        Units::FractionalInches => "rounded to the nearest 1/64 in",
+        Units::DecimalInches => "rounded to the nearest 0.0001 in",
+        Units::Millimetres => "rounded to the nearest 0.001 mm",
+    }
+}

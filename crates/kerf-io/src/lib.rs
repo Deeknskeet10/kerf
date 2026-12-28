@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Project files: writing, reading, saving in one step, and copies of
-//! unsaved work. Exports, cut lists and stock packing come in milestone 3.
+//! unsaved work, and in [`shop`] the cut list, the cutting layout and the
+//! shopping list.
 //!
 //! A project is one TOML file (`docs/adr/0010-the-project-file.md`). This
 //! crate owns its layout. `kerf-core` holds what a project is and has no
@@ -81,6 +82,7 @@ mod autosave;
 mod error;
 mod files;
 mod read;
+pub mod shop;
 mod spelling;
 mod write;
 
