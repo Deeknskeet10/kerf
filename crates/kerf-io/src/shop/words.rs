@@ -104,6 +104,29 @@ pub fn unsure_length(text: &str) -> String {
 pub const FINISHED_SIZES: &str = "Sizes are finished sizes. From rough lumber, cut each part long \
      and wide first, then bring it to these sizes.";
 
+/// What `~` in front of a size means, as a sentence at the foot of a list
+/// that shows one: `A size marked ~ is rounded to the nearest 1/64".`
+///
+/// The step is the one `kerf_core::units::show` rounds to in each
+/// setting, written as the setting writes a length: 1/64 in in fractional
+/// inches, 0.0001 in in decimal inches (its fourth and last decimal
+/// place) and 0.001 mm in millimetres (its third). Each of those is shown
+/// exactly, with no `~` of its own.
+#[must_use]
+pub fn rounded_sizes(units: Units) -> String {
+    let step = match units {
+        Units::FractionalInches => Length::SIXTY_FOURTH_INCH,
+        // 25,400,000 / 10,000 = 2,540 nm, with nothing left over.
+        Units::DecimalInches => Length::from_nm(Length::NM_PER_INCH / 10_000),
+        // 1,000,000 / 1,000 = 1,000 nm.
+        Units::Millimetres => Length::from_nm(Length::NM_PER_MM / 1_000),
+    };
+    format!(
+        "A size marked ~ is rounded to the nearest {}.",
+        length(units, step)
+    )
+}
+
 /// Notes as one cell: each after a semicolon, or after a space where the
 /// note before ends a sentence.
 #[must_use]

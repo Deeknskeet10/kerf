@@ -106,6 +106,10 @@ fn failed(output: &Output, says: &str) -> String {
     complained
 }
 
+/// The plywood comes at 18.65 mm, 46.99... sixty-fourths of an inch, shown
+/// `~47/64"`, so the cut list ends by saying what the mark means. The
+/// shopping list and the layout show only whole eighths of an inch, and
+/// say nothing of it.
 const CUT_LIST: &str = r#"Cut list
 
   Stock         Quantity  Names                                 Thickness   Width  Length to cut  Between shoulders  Layers  Notes
@@ -138,6 +142,7 @@ Walnut
 In all: 22 parts
 
 Sizes are finished sizes. From rough lumber, cut each part long and wide first, then bring it to these sizes.
+A size marked ~ is rounded to the nearest 1/64".
 "#;
 
 const SHOPPING_LIST: &str = r#"Shopping list
@@ -373,6 +378,7 @@ Walnut
 In all: 6 parts
 
 Sizes are finished sizes. From rough lumber, cut each part long and wide first, then bring it to these sizes.
+A size marked ~ is rounded to the nearest 1/64".
 "#;
     assert_eq!(done(&on_sample("cut-list", &["--layer", "Top"])), expected);
     // Both layers are every part.

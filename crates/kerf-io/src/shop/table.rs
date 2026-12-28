@@ -111,11 +111,130 @@ const fn column(heading: &'static str, align: Align, wraps: bool) -> Column {
     }
 }
 
+/// Every text a table shows: its cells, headings, totals and notes.
+fn table_texts(table: &Table) -> impl Iterator<Item = &str> {
+    table
+        .groups
+        .iter()
+        .flat_map(|group| {
+            std::iter::once(&group.heading)
+                .chain(group.rows.iter().flatten())
+                .chain(std::iter::once(&group.total))
+        })
+        .chain(&table.total)
+        .chain(&table.notes)
+        .map(String::as_str)
+}
+
+/// Every text a layout shows: its headings, its lines and its notes.
+fn layout_texts(layout: &Layout) -> impl Iterator<Item = &str> {
+    layout
+        .sections
+        .iter()
+        .flat_map(|section| {
+            std::iter::once(section.heading.as_str()).chain(section.items.iter().map(|item| {
+                match item {
+                    Item::Board { words, .. } | Item::Line(words) => words.as_str(),
+                }
+            }))
+        })
+        .chain(layout.notes.iter().map(String::as_str))
+}
+
+/// Whether any of `texts` holds a `~`.
+fn holds_a_mark<'a>(mut texts: impl Iterator<Item = &'a str>) -> bool {
+    texts.any(|text| text.contains('~'))
+}
+
+/// Whether the name of a species, a stock, a layer or a part holds a `~`.
+/// A name is the user's own text, and may hold one that is no size's.
+fn names_hold_a_mark(document: &Document) -> bool {
+    let held = document.contents();
+    let marked = |name: &String| name.contains('~');
+    held.species.iter().map(|one| &one.name).any(marked)
+        || held.stock.iter().map(|one| &one.name).any(marked)
+        || held.layers.iter().map(|one| &one.name).any(marked)
+        || held.parts.iter().map(|one| &one.name).any(marked)
+}
+
+/// `document` with each `~` in a name made a `-`, or `None` where the
+/// document so changed is refused, which no rule of names does today.
+///
+/// The names change nothing else in a list: the same document with other
+/// names gives the same sizes. So a list built from this document holds a
+/// `~` only where a size has one.
+fn plain_names(document: &Document) -> Option<Document> {
+    let mut contents = document.contents().clone();
+    let plain = |name: &mut String| *name = name.replace('~', "-");
+    contents
+        .species
+        .iter_mut()
+        .for_each(|one| plain(&mut one.name));
+    contents
+        .stock
+        .iter_mut()
+        .for_each(|one| plain(&mut one.name));
+    contents
+        .layers
+        .iter_mut()
+        .for_each(|one| plain(&mut one.name));
+    contents
+        .parts
+        .iter_mut()
+        .for_each(|one| plain(&mut one.name));
+    Document::new(contents).ok()
+}
+
+/// Whether a list shows a size with `~`, the mark of one the units could
+/// not show exactly. `marked` is whether the list built from `document`
+/// holds a `~` anywhere, and `rebuilt` builds it again from another
+/// document and says the same of it.
+///
+/// A list with no `~` at all shows no such size. One with a `~` shows one
+/// unless every `~` is in a name, so where a name holds one the list is
+/// built again with plain names ([`plain_names`]). Where that cannot be
+/// done, the list is said to show one: a sentence too many is better than
+/// a mark left unexplained.
+fn shows_a_rounded_size(
+    document: &Document,
+    marked: bool,
+    rebuilt: impl Fn(&Document) -> bool,
+) -> bool {
+    if !marked {
+        return false;
+    }
+    if !names_hold_a_mark(document) {
+        return true;
+    }
+    plain_names(document).is_none_or(|plain| rebuilt(&plain))
+}
+
 /// The cut list as a table: Stock, Quantity, Names, Thickness, Width,
 /// Length to cut, Between shoulders, Layers and Notes, grouped by species
-/// with the number of parts of each, and the number in all.
+/// with the number of parts of each, and the number in all. At its foot,
+/// where it holds hardwood, that its sizes are finished sizes, and where it
+/// shows a size with `~`, what the mark means ([`words::rounded_sizes`]).
 #[must_use]
 pub fn cut_list(document: &Document, list: &CutList) -> Table {
+    let mut table = cut_list_alone(document, list);
+    let marked = holds_a_mark(table_texts(&table));
+    if shows_a_rounded_size(document, marked, |plain| {
+        // A line holds its parts' names as the document gave them.
+        let mut plain_list = list.clone();
+        for line in &mut plain_list.lines {
+            for (name, _) in &mut line.names {
+                *name = name.replace('~', "-");
+            }
+        }
+        holds_a_mark(table_texts(&cut_list_alone(plain, &plain_list)))
+    }) {
+        table.notes.push(words::rounded_sizes(document.units()));
+    }
+    table
+}
+
+/// The cut list as [`cut_list`] sets it out, without the sentence on `~`.
+fn cut_list_alone(document: &Document, list: &CutList) -> Table {
     let units = document.units();
     let columns = vec![
         column("Stock", Align::Left, true),
@@ -207,9 +326,23 @@ fn shopping_notes(document: &Document, line: &ShoppingLine) -> (String, Option<S
 
 /// The shopping list as a table: Stock, Buy and Notes, grouped by species
 /// with each species' totals. At its foot, the saw the plan was laid out
-/// for, and how sheets were counted where any are bought.
+/// for, how sheets were counted where any are bought, and what `~` means
+/// where it shows a size with one.
 #[must_use]
 pub fn shopping_list(document: &Document, plan: &Plan, list: &ShoppingList) -> Table {
+    let mut table = shopping_list_alone(document, plan, list);
+    let marked = holds_a_mark(table_texts(&table));
+    if shows_a_rounded_size(document, marked, |plain| {
+        holds_a_mark(table_texts(&shopping_list_alone(plain, plan, list)))
+    }) {
+        table.notes.push(words::rounded_sizes(document.units()));
+    }
+    table
+}
+
+/// The shopping list as [`shopping_list`] sets it out, without the
+/// sentence on `~`.
+fn shopping_list_alone(document: &Document, plan: &Plan, list: &ShoppingList) -> Table {
     let columns = vec![
         column("Stock", Align::Left, true),
         column("Buy", Align::Left, true),
@@ -259,10 +392,24 @@ pub fn shopping_list(document: &Document, plan: &Plan, list: &ShoppingList) -> T
 /// draw, its sheets as their strips, or what to buy of a stock with no
 /// layout or of hardwood with its note; under a board or a sheet, where
 /// it is tight or used to its full size; and the parts left out. At its
-/// foot, the saw, the ends of a board, how sheets were counted, and the parts not sure
-/// of their size.
+/// foot, the saw, the ends of a board, how sheets were counted, the parts
+/// not sure of their size, and what `~` means where it shows a size with
+/// one.
 #[must_use]
 pub fn layout(document: &Document, plan: &Plan, list: &ShoppingList) -> Layout {
+    let mut laid = layout_alone(document, plan, list);
+    let marked = holds_a_mark(layout_texts(&laid));
+    if shows_a_rounded_size(document, marked, |plain| {
+        holds_a_mark(layout_texts(&layout_alone(plain, plan, list)))
+    }) {
+        laid.notes.push(words::rounded_sizes(document.units()));
+    }
+    laid
+}
+
+/// The cutting layout as [`layout`] sets it out, without the sentence on
+/// `~`.
+fn layout_alone(document: &Document, plan: &Plan, list: &ShoppingList) -> Layout {
     let mut sections = Vec::new();
     for line in &list.lines {
         let mut items = Vec::new();
