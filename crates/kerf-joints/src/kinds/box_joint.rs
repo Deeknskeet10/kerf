@@ -5,15 +5,15 @@
 //! The box joint, or finger joint: two boards at the corner of a box,
 //! their ends cut into square fingers that interlock.
 //!
-//! The corner is laid out as `super::case_corner` says. Along the joint the
-//! boards' width is shared out into an odd number of fingers, side by
-//! side, each going right through the corner square: the board that meets
-//! grows past its end by the other's thickness and keeps its fingers
-//! there; the other board loses a slot from its end, right through its
-//! thickness, for each of them, and keeps its own fingers between. Every
-//! solid is a box. The slots run out through the other board's two faces,
-//! its end, and its edges at the ends of the joint, and are cut
-//! [`crate::REACH`] past each.
+//! The corner is laid out as `super::case_corner` says. Along the joint,
+//! where the two boards' widths overlap, the width is laid out in an odd
+//! number of fingers side by side, each going right through the corner
+//! square: the board that meets grows past its end by the other's
+//! thickness and keeps its fingers there; the other board loses a slot
+//! from its end, right through its thickness, for each of them, and keeps
+//! its own fingers between. Every solid is a box. The slots run out
+//! through the other board's two faces, its end, and its edges where they
+//! are the ends of the joint, and are cut [`crate::REACH`] past each.
 //!
 //! Glue holds it: "Because the fingers multiply the gluing surface area,
 //! box joints are super strong" (Craig Bentzley, "Box Joint Basics",
@@ -28,8 +28,8 @@
 //! commit `48d8048`) divides the width into five fingers by default, or
 //! marks fingers of a set width from one face and leaves the remainder at
 //! the far face, and its first board "keeps the first finger". No code is
-//! ported: here the count is always odd and the widths are spread evenly,
-//! for the reasons below.
+//! ported: here the leftover is shared between both edges, for the reasons
+//! below.
 //!
 //! # The finger's width
 //!
@@ -43,29 +43,42 @@
 //! Woodsmith, read on 28 December 2026 at
 //! <https://www.woodsmith.com/article/perfect-fitting-finger-joints-making-the-joints/>).
 //! So the width worked out is the thinner board's thickness, to the
-//! nearest 1/16 in. A finger narrower than half the thinner board's
-//! thickness, finer than the finest of those two, is warned about: that
-//! line is Kerf's own reading of them. A slot narrower than 1/8 in is
-//! warned about as well: a box joint jig takes cutters "from 1/8" (the
-//! kerf thickness of a standard blade)" (Ken Burton, "Essential Box Joint
+//! nearest 1/16 in, but no more than 3/4 in: a box joint jig's fence takes
+//! "any cutter width, from 1/8" (the kerf thickness of a standard blade)
+//! up to 13/16" (the widest dado setup)" (Ken Burton, "Essential Box Joint
 //! Jig", Woodcraft, 15 June 2018, read on 28 December 2026 at
-//! <https://www.woodcraft.com/blogs/shop-knowledge-guides/essential-box-joint-jig/>).
+//! <https://www.woodcraft.com/blogs/shop-knowledge-guides/essential-box-joint-jig/>),
+//! and 3/4 in is the widest whole 1/16 in under that which stock is
+//! commonly as thick as. Fingers set wider than 13/16 in get a note that
+//! they are cut by hand or on a bandsaw; set narrower than 1/8 in, a
+//! warning that no usual cutter is that narrow. Fingers narrower than half
+//! the width worked out for the boards, finer than the finest of Meraj's
+//! and Perkins's, are warned about: that line is Kerf's own reading of
+//! them.
 //!
 //! # A width the fingers do not divide
 //!
-//! "Plan your project so that two opposing sides (usually the longest)
-//! start and end with a full finger" (Bentzley, as above), and "odd
-//! segment counts help when the goal is bilateral symmetry with a finger
-//! at each edge" (Meraj, as above), who for a width the fingers do not
-//! divide says to "round to the nearest whole count". So the count is the
-//! odd number nearest to the width over the finger's width (an exact half
-//! going up), and the width is shared among them evenly, to the nanometre
-//! and the same read from either edge (`super::case_corner::even_shares`).
-//! A board then has a whole finger at both edges, and which board it is
-//! is a setting: the board that meets, by default, or the board it meets.
-//! Where the width set does not divide the joint, a note says what the
-//! fingers come out at. With both edges alike, the layout has no hand and
-//! the mirrored copy keeps every setting (`docs/adr/0017-a-mirrored-copy.md`).
+//! A box joint is cut with a jig whose key and cutter are one width, so
+//! every finger is the width set. "Plan your project so that two opposing
+//! sides (usually the longest) start and end with a full finger"
+//! (Bentzley, as above), and "odd segment counts help when the goal is
+//! bilateral symmetry with a finger at each edge" (Meraj, as above). Where
+//! the width does not divide, Meraj says: "The practical version adds
+//! symmetry: choose a whole count, then place any leftover as equal end
+//! offsets", and "If it lands between counts, pick the nearest count that
+//! keeps the outer pins equal and avoids a skinny edge finger".
+//!
+//! So the count is the largest odd number of fingers that the width holds
+//! whole, and every finger is the width set except the two at the edges,
+//! which share what is left over equally and are so never narrower than
+//! the rest: between one and two fingers wide each. Where the leftover is
+//! an odd number of nanometres, the odd one goes to the middle finger, so
+//! that the layout reads the same from either edge. A note then names the
+//! two nearest widths of board that the fingers would divide. The fingers
+//! at the edges are one board's, a setting: the board whose end meets the
+//! other, by default, or the board that runs past it. With both edges
+//! alike, the layout has no hand and the mirrored copy keeps every setting
+//! (`docs/adr/0017-a-mirrored-copy.md`).
 //!
 //! # Not warned about
 //!
@@ -73,7 +86,7 @@
 //! warns against it. A board whose grain runs across its length: Kerf's
 //! stock has no such grain.
 
-use kerf_core::{Joint, Length, Value};
+use kerf_core::{Joint, Length, Setting, Value};
 
 use crate::boxes::{reach_out, solid};
 use crate::made_up::{inches_64, stock};
@@ -82,7 +95,7 @@ use crate::{
     PartCut, Piece, Refusal, Resolved, Says, Site, Step, Values, says,
 };
 
-use super::case_corner::{Corner, boxed, corner, even_shares, flat};
+use super::case_corner::{Board, Corner, corner, flat, turned};
 use super::{SIXTEENTH, WHOLE, case, nearest_sixteenth, refusal, set_length};
 
 /// What the box joint is called in its refusals, and what its ends are cut
@@ -103,11 +116,11 @@ const MET: &str = "met";
 const OUTER_CHOICES: &[Choice] = &[
     Choice {
         key: MEETS,
-        label: "On the board that meets",
+        label: "On the board whose end meets",
     },
     Choice {
         key: MET,
-        label: "On the board it meets",
+        label: "On the board that runs past",
     },
 ];
 
@@ -115,9 +128,9 @@ const PARAMS: &[Param] = &[
     Param {
         key: FINGER,
         label: "Finger width",
-        help: "How wide each finger is meant to be. The width of the joint is shared out into \
-               the odd number of fingers nearest to it, so that one board has a whole finger at \
-               both edges. As wide as the stock is thick is usual.",
+        help: "How wide each finger is: the width of the cutter. The two fingers at the edges \
+               share what the width of the joint leaves over, so they are never narrower. As \
+               wide as the stock is thick is usual, up to 3/4 in.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -125,45 +138,66 @@ const PARAMS: &[Param] = &[
     Param {
         key: OUTER,
         label: "Fingers at the edges",
-        help: "Which board has the whole fingers at both edges of the joint. Usually the longer \
-               sides of a box.",
+        help: "Which board has the fingers at both edges of the joint: the board whose end meets \
+               the other, or the board that runs past it. Usually the longer sides of a box.",
         group: "",
         kind: ParamKind::Choice(OUTER_CHOICES),
         only_where_it_applies: false,
     },
 ];
 
-/// 1/8 in, the narrowest slot a box joint jig cuts (Burton).
+/// 1/8 in, the narrowest usual cutter (Burton).
 const EIGHTH: Length = Length::from_nm(2 * SIXTEENTH.nm());
 
-/// The fingers as they come out: how many, each one's width along the
-/// joint, and which board has those at the edges (0 for the one that
-/// meets).
+/// 3/4 in, the widest finger worked out.
+const WIDEST_WORKED_OUT: Length = Length::from_nm(12 * SIXTEENTH.nm());
+
+/// 13/16 in, the widest dado set, so the widest jig cut (Burton).
+const WIDEST_DADO: Length = Length::from_nm(13 * SIXTEENTH.nm());
+
+/// The fingers as they come out: each one's width along the joint, and
+/// which board has those at the edges (0 for the one that meets).
 struct Fingers {
     widths: Vec<i64>,
     outer: usize,
 }
 
-/// The fingers of a joint `width` wide with fingers meant to be `finger`
-/// wide: the odd number nearest to `width / finger`, an exact half going
-/// up, shared evenly. `None` for a finger of nothing or less.
+/// The fingers of a joint `width` wide with fingers `finger` wide: the
+/// largest odd count the width holds whole, all `finger` wide but the two
+/// at the edges, which share the rest equally, an odd nanometre going to
+/// the middle finger. `None` for a finger of nothing or less, or one the
+/// width holds fewer than three of.
 fn fingers(width: Length, finger: Length, outer: usize) -> Option<Fingers> {
     if !finger.is_positive() {
         return None;
     }
-    // The odd count nearest to w / f is 2 round((w / f - 1) / 2) + 1, and
-    // round(x) = floor(x + 1/2), which comes to 2 floor(w / 2f) + 1. Both
-    // are within a document's reach, so twice the finger fits in 64 bits.
-    let pairs = width.nm().div_euclid(2 * finger.nm());
-    let count = usize::try_from(2 * pairs + 1).ok()?;
-    // An odd count always has a middle piece to take an odd nanometre.
-    let widths = even_shares(width.nm(), count)?;
+    let whole = width.nm().div_euclid(finger.nm());
+    let count = if whole % 2 == 0 { whole - 1 } else { whole };
+    if count < 3 {
+        return None;
+    }
+    let inner = count - 2;
+    let rest = width.nm() - inner * finger.nm();
+    let edge = rest / 2;
+    let mut widths = vec![finger.nm(); usize::try_from(count).ok()?];
+    let last = widths.len() - 1;
+    widths[0] = edge;
+    widths[last] = edge;
+    widths[last / 2] += rest % 2;
     Some(Fingers { widths, outer })
 }
 
 /// Which board has the fingers at the edges, by the setting.
 fn outer_of(values: &Values) -> usize {
     usize::from(values.choice(OUTER) == Some(MET))
+}
+
+/// The finger worked out for these boards.
+fn worked_out(corner: &Corner) -> Length {
+    let thinner = corner.thickness().min(corner.depth());
+    nearest_sixteenth(thinner)
+        .max(SIXTEENTH)
+        .min(WIDEST_WORKED_OUT)
 }
 
 impl JointKind for BoxJoint {
@@ -197,9 +231,7 @@ impl JointKind for BoxJoint {
         let Ok(corner) = corner(site, WORDS) else {
             return Values::default();
         };
-        let thinner = corner.thickness().min(corner.depth());
-        let finger =
-            set_length(joint, FINGER).unwrap_or_else(|| nearest_sixteenth(thinner).max(SIXTEENTH));
+        let finger = set_length(joint, FINGER).unwrap_or_else(|| worked_out(&corner));
         let outer = match joint.setting(OUTER) {
             Some(Value::Choice(choice)) => choice.clone(),
             _ => MEETS.to_owned(),
@@ -211,7 +243,7 @@ impl JointKind for BoxJoint {
                 set: set_length(joint, FINGER).is_some(),
                 limits: Limits::Length {
                     least: SIXTEENTH.min(corner.width()),
-                    most: Length::from_nm(corner.width().nm() / 2),
+                    most: Length::from_nm(corner.width().nm() / 3),
                 },
                 applies: true,
             },
@@ -241,68 +273,85 @@ impl JointKind for BoxJoint {
         if !finger.is_positive() {
             return wrong(says!["The fingers must be wider than nothing."]);
         }
-        if 2 * finger.nm() > width.nm() {
+        let Some(laid) = fingers(width, finger, outer_of(values)) else {
             return wrong(says![
                 "Fingers ",
                 finger,
-                " wide leave room for only one across the ",
+                " wide leave room for fewer than three across the ",
                 width,
                 " of the joint: make them ",
-                Length::from_nm(width.nm() / 2),
+                Length::from_nm(width.nm() / 3),
                 " wide or less."
             ]);
-        }
-        let Some(laid) = fingers(width, finger, outer_of(values)) else {
-            return Vec::new();
         };
-        let narrowest = Length::from_nm(laid.widths.iter().copied().min().unwrap_or(0));
         let mut findings = Vec::new();
-        let (one, other) = (site.parts[0].part, site.parts[1].part);
-        let thinner = corner.thickness().min(corner.depth());
-        let thin_board = if corner.thickness() <= corner.depth() {
-            one
-        } else {
-            other
-        };
-        if narrowest < EIGHTH {
+        let usual = worked_out(&corner);
+        if finger < EIGHTH {
             findings.push(Finding {
                 level: Level::Warning,
                 says: says![
-                    "The fingers come out ",
-                    narrowest,
-                    " wide, narrower than 1/8\", the kerf of a standard saw blade: no box \
-                     joint cutter makes slots that narrow."
+                    "The fingers are ",
+                    finger,
+                    " wide, narrower than the narrowest usual cutter, 1/8\", the kerf of a \
+                     standard saw blade."
                 ],
                 about: FINGER,
             });
-        } else if 2 * narrowest.nm() < thinner.nm() {
+        } else if 2 * finger.nm() < usual.nm() {
             findings.push(Finding {
                 level: Level::Warning,
                 says: says![
-                    "The fingers come out ",
-                    narrowest,
-                    " wide, less than half as wide as ",
-                    thin_board,
-                    " is thick: fingers that thin break off easily and are slow to cut."
+                    "The fingers are ",
+                    finger,
+                    " wide, less than half the ",
+                    usual,
+                    " worked out for boards this thick: fingers that thin break off easily \
+                     and are slow to cut."
+                ],
+                about: FINGER,
+            });
+        }
+        if finger > WIDEST_DADO {
+            findings.push(Finding {
+                level: Level::Note,
+                says: says![
+                    "Fingers ",
+                    finger,
+                    " wide are wider than the widest dado set, 13/16\": they are cut by hand \
+                     or on a bandsaw, not on a box joint jig."
                 ],
                 about: FINGER,
             });
         }
         let count = laid.widths.len();
-        if i64::try_from(count).unwrap_or(1) * finger.nm() != width.nm() {
-            let edges = if laid.outer == 0 { one } else { other };
+        let edge = Length::from_nm(laid.widths[0]);
+        if edge != finger {
+            let fingers = i64::try_from(count).unwrap_or(0);
+            let below = Length::from_nm(fingers * finger.nm());
+            let above = Length::from_nm((fingers + 2) * finger.nm());
+            let (one, other) = (site.own_box(0), site.box_in(1, 0));
+            let level = one.min.along(corner.t) == other.min.along(corner.t)
+                && one.max.along(corner.t) == other.max.along(corner.t);
+            let what = if level {
+                "make the boards "
+            } else {
+                "make the stretch where the boards overlap "
+            };
             findings.push(Finding {
                 level: Level::Note,
                 says: says![
                     format!("{count} fingers of "),
                     finger,
-                    " do not make the ",
-                    width,
-                    " of the joint, so they are spread evenly, about ",
-                    narrowest,
-                    format!(" each: {count} fingers, with a whole one of "),
-                    edges,
-                    " at both edges."
+                    " leave ",
+                    edge,
+                    " at each edge: ",
+                    what,
+                    below,
+                    " or ",
+                    above,
+                    " wide for fingers all ",
+                    finger,
+                    "."
                 ],
                 about: WHOLE,
             });
@@ -386,7 +435,12 @@ fn pieces(
     Ok((kept, slots))
 }
 
-/// The made-up joints of this kind.
+fn set_finger(finger: i64) -> Vec<Setting> {
+    vec![Setting::new(FINGER, Value::Length(inches_64(finger)))]
+}
+
+/// The made-up joints of this kind. The first is its picture: short
+/// boards, so that the joint fills it.
 fn cases(kind: &BoxJoint) -> Vec<Case> {
     // Made-up stock on the 1/64 in grid.
     let three_quarter = stock("box-board", inches_64(240), inches_64(48));
@@ -395,67 +449,90 @@ fn cases(kind: &BoxJoint) -> Vec<Case> {
     let heavy = stock("heavy", inches_64(640), inches_64(128));
     let odd = stock("odd", inches_64(239), inches_64(47));
     let half_wide = stock("half-wide", inches_64(240), inches_64(32));
-    let set = |finger: i64| {
-        vec![kerf_core::Setting::new(
-            FINGER,
-            Value::Length(inches_64(finger)),
-        )]
-    };
-    let on_the_side = vec![kerf_core::Setting::new(
-        OUTER,
-        Value::Choice(MET.to_owned()),
-    )];
+    let back = stock("back", inches_64(144), inches_64(48));
+    let tall = stock("tall", inches_64(320), inches_64(48));
+    let front = |stock, length| Board::new("Front", stock, length);
+    let side = |stock, length| Board::new("Side", stock, length);
+    let on_the_side = vec![Setting::new(OUTER, Value::Choice(MET.to_owned()))];
     vec![
         case(
             "a box corner of 3/4 in boards, defaults",
-            boxed(
+            turned(
                 kind,
-                [&three_quarter, &three_quarter],
-                [256, 256],
+                [front(&three_quarter, 256), side(&three_quarter, 256)],
                 Vec::new(),
             ),
         ),
         case(
             "a drawer of 1/2 in boards, eleven fingers",
-            boxed(kind, [&half, &half], [1024, 1280], Vec::new()),
+            turned(kind, [front(&half, 1024), side(&half, 1280)], Vec::new()),
         ),
         case(
-            "thin boards, nine fingers spread evenly",
-            boxed(kind, [&thin, &thin], [512, 384], Vec::new()),
+            "thin boards, the leftover in the edge fingers",
+            turned(kind, [front(&thin, 512), side(&thin, 384)], Vec::new()),
         ),
         case(
-            "a chest of heavy boards",
-            boxed(kind, [&heavy, &heavy], [2560, 1920], Vec::new()),
+            "a chest of heavy boards, the fingers 3/4 in",
+            turned(kind, [front(&heavy, 2560), side(&heavy, 1920)], Vec::new()),
+        ),
+        case(
+            "heavy boards with fingers 1 in, cut by hand",
+            turned(
+                kind,
+                [front(&heavy, 2560), side(&heavy, 1920)],
+                set_finger(64),
+            ),
         ),
         case(
             "odd sizes",
-            boxed(kind, [&odd, &odd], [1279, 767], Vec::new()),
+            turned(kind, [front(&odd, 1279), side(&odd, 767)], Vec::new()),
         ),
         case(
             "a thinner side, the fingers as wide as it is thick",
-            boxed(kind, [&three_quarter, &half_wide], [1280, 768], Vec::new()),
+            turned(
+                kind,
+                [front(&three_quarter, 1280), side(&half_wide, 768)],
+                Vec::new(),
+            ),
         ),
         case(
             "the edge fingers on the side",
-            boxed(
+            turned(
                 kind,
-                [&three_quarter, &three_quarter],
-                [1280, 768],
+                [front(&three_quarter, 1280), side(&three_quarter, 768)],
                 on_the_side,
             ),
         ),
         case(
             "the widest fingers, three across",
-            boxed(
+            turned(
                 kind,
-                [&three_quarter, &three_quarter],
-                [1280, 768],
-                set(120),
+                [front(&three_quarter, 1280), side(&three_quarter, 768)],
+                set_finger(80),
             ),
         ),
         case(
             "the narrowest fingers, 1/16 in",
-            boxed(kind, [&thin, &thin], [512, 384], set(4)),
+            turned(kind, [front(&thin, 512), side(&thin, 384)], set_finger(4)),
+        ),
+        case(
+            "a narrower back above the bottom, its top level with the side's",
+            turned(
+                kind,
+                [
+                    Board::new("Back", &back, 1024).lifted(96),
+                    side(&three_quarter, 768),
+                ],
+                Vec::new(),
+            ),
+        ),
+        case(
+            "a front taller than the side, standing past both its edges",
+            turned(
+                kind,
+                [front(&tall, 1024).lifted(-32), side(&three_quarter, 768)],
+                Vec::new(),
+            ),
         ),
     ]
 }
@@ -463,51 +540,77 @@ fn cases(kind: &BoxJoint) -> Vec<Case> {
 /// The made-up joints of this kind that must not fit.
 fn refusals(kind: &BoxJoint) -> Vec<Refusal> {
     let board = stock("box-board", inches_64(240), inches_64(48));
-    let narrow = stock("narrow", inches_64(224), inches_64(48));
-    let set = |finger: i64| {
-        vec![kerf_core::Setting::new(
-            FINGER,
-            Value::Length(inches_64(finger)),
-        )]
-    };
-    let flat = flat(kind, &board);
+    let low = stock("low", inches_64(96), inches_64(48));
+    let front = |length| Board::new("Front", &board, length);
+    let side = |length| Board::new("Side", &board, length);
     vec![
         refusal(
             "a frame laid flat",
-            flat,
+            flat(kind, &board),
             "Rail and Stile meet across their widths, as in a frame laid flat. A box joint's \
              fingers run through the boards' thickness, as at the corner of a box: stand both \
              on edge, or choose a miter or a half lap.",
         ),
         refusal(
-            "a front narrower than the side",
-            boxed(kind, [&narrow, &board], [1280, 768], Vec::new()),
-            "The edges of Front and Side are not level along the corner: they are 1/4\" out \
-             on one side. A box joint needs the two boards as wide as each other there, edge \
-             level with edge.",
-        ),
-        refusal(
-            "fingers more than half the width",
-            boxed(kind, [&board, &board], [1280, 768], set(121)),
-            "Fingers 1 57/64\" wide leave room for only one across the 3 3/4\" of the joint: \
-             make them 1 7/8\" wide or less.",
-        ),
-        refusal(
             "a side only as long as the front is thick",
-            boxed(kind, [&board, &board], [1280, 48], Vec::new()),
+            turned(kind, [front(1280), side(48)], Vec::new()),
             "Side is only as long as Front is thick, so the joint would cut it into loose \
              pieces. Make Side longer.",
         ),
         refusal(
             "a side shorter than the front is thick",
-            boxed(kind, [&board, &board], [1280, 32], Vec::new()),
+            turned(kind, [front(1280), side(32)], Vec::new()),
             "Side is 1/4\" shorter than Front is thick, so it does not reach the inside \
              corner. Make Side longer.",
         ),
         refusal(
+            "fingers too wide for three",
+            turned(kind, [front(1280), side(768)], set_finger(81)),
+            "Fingers 1 17/64\" wide leave room for fewer than three across the 3 3/4\" of the \
+             joint: make them 1 1/4\" wide or less.",
+        ),
+        refusal(
             "fingers of nothing",
-            boxed(kind, [&board, &board], [1280, 768], set(0)),
+            turned(kind, [front(1280), side(768)], set_finger(0)),
             "The fingers must be wider than nothing.",
         ),
+        refusal(
+            "a front too low for three fingers",
+            turned(
+                kind,
+                [Board::new("Front", &low, 1280), side(768)],
+                Vec::new(),
+            ),
+            "Fingers 3/4\" wide leave room for fewer than three across the 1 1/2\" of the \
+             joint: make them 1/2\" wide or less.",
+        ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2 in (50,800,000 nm) in 1/4 in (6,350,000 nm) fingers: 8 whole, so
+    /// 7, five of 1/4 in and 2 - 5/4 = 3/4 in left for the two edges, 3/8
+    /// in (9,525,000 nm) each. 11 nm in 3 nm fingers: 3 whole, 3 fingers,
+    /// one of 3 and 8 left: 4 each. 12 nm in 3: 4 whole, 3 fingers, 9 left,
+    /// 4 each and 1 to the middle. 8 nm in 3: 2 whole, too few.
+    #[test]
+    fn every_finger_is_the_width_set_but_the_edges() {
+        let laid = |width, finger| {
+            fingers(Length::from_nm(width), Length::from_nm(finger), 0).map(|laid| laid.widths)
+        };
+        assert_eq!(
+            laid(50_800_000, 6_350_000),
+            Some(vec![
+                9_525_000, 6_350_000, 6_350_000, 6_350_000, 6_350_000, 6_350_000, 9_525_000
+            ])
+        );
+        assert_eq!(laid(11, 3), Some(vec![4, 3, 4]));
+        assert_eq!(laid(12, 3), Some(vec![4, 4, 4]));
+        assert_eq!(laid(13, 3), Some(vec![5, 3, 5]));
+        assert_eq!(laid(8, 3), None);
+        assert_eq!(laid(8, 0), None);
+    }
 }

@@ -130,9 +130,13 @@ pub enum Size {
 /// shopping list, a made one on the cut list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Accessory {
-    /// What it is, as one or two plain words in lower case: `dowel`,
-    /// `loose tenon`. A fixed word of the kind of joint. The lists count
-    /// together the accessories with the same label, source and size.
+    /// What it is, in lower case: its plain name first, `dowel` or
+    /// `loose tenon`, then, after a comma, what its size as a length does
+    /// not say and a buyer needs, such as a screw's gauge, thread and head:
+    /// `pocket screw, #8 coarse thread, Maxi-Loc head`. Its words say which
+    /// box to buy (`docs/adr/0020-what-a-joint-brings-with-it.md`). A fixed text of the
+    /// kind of joint. The lists count together the accessories with the
+    /// same label, source and size.
     pub label: &'static str,
     /// Whether it is bought or made.
     pub source: Source,
