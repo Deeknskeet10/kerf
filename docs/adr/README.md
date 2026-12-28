@@ -20,3 +20,6 @@ One short file per decision that is hard to reverse: context, decision, conseque
 | [0014](0014-the-joint-contract.md) | The joint contract | Accepted |
 | [0015](0015-shop-lists-and-the-cutting-layout.md) | The cut list, the shopping list and the cutting layout | Accepted |
 | [0016](0016-files-for-other-programs.md) | Files Kerf writes for other programs: CSV, PDF, STL and 3MF | Accepted |
+| [0017](0017-a-mirrored-copy.md) | A mirrored copy is a turned copy, and how joints reflect | Accepted |
+| [0018](0018-groups-and-what-the-view-leaves-out.md) | Groups, and what the view leaves out (hide, isolate, X-ray) | Accepted |
+| [0019](0019-what-the-window-offers.md) | One table for menus, toolbar and right-click menus; the desktop's file chooser | Accepted; the chooser's crate is recorded when built |

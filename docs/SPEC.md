@@ -134,12 +134,12 @@ Cut list grouped by species, stock and identical parts, with quantity, finished 
 **Done when** a hand-calculated reference project matches exactly, including tenon lengths, kerf (with the allowance on and with it off) and a total for each species in a mixed-wood design; no layout exceeds its board or mixes species; CSV opens correctly in a spreadsheet in both unit systems; and FreeCAD opens the STEP export with every part named, in place and the right volume.
 
 ### 3A. Interface rework
-Added by the user on 2026-12-27: "lets ensure we have a milestone for UI/UX rework, adding quick action buttons for example". It is numbered 3A so that the later milestones keep the numbers other documents use. It comes after milestone 3 because by then placing, joining and shop output all exist, and one pass can cover them together. The list below is a first draft for the user to change.
+Added by the user on 2026-12-27: "lets ensure we have a milestone for UI/UX rework, adding quick action buttons for example". It is numbered 3A so that the later milestones keep the numbers other documents use. It comes after milestone 3 because by then placing, joining and shop output all exist, and one pass can cover them together. The user gave the go-ahead on 2026-12-28 without changing the first draft of this list; the plan (`docs/milestone-3a-plan.md`) then added the rest of section 1's "always available" list and moved four items of shop data to milestone 5.
 
-- Quick-action buttons: a toolbar for the tools and commands used most (join, duplicate, turn, delete, undo and redo, the units, the view), each with a picture, its name and its shortcut on hover.
-- A right-click menu on a part, a joint and a layer.
+- Quick-action buttons: a toolbar for the tools and commands used most (join, measure, duplicate, mirror, array, turn, delete, undo and redo, group, hide and isolate, the view), each with a picture, its name and its shortcut on hover.
+- A right-click menu on a part, a joint, a layer and the empty view.
 - The desktop's own file chooser where one is available, with Kerf's in-window dialog as the fallback.
-- Mirror, groups and the X-ray view from section 1's "always available" list.
+- Mirror, linear array, groups, hide, isolate, the X-ray view and measuring, from section 1's "always available" list.
 - The rough spots listed in each milestone's result document under "Smaller", and the user's own list from using the app.
 
 **Done when** every action that works on the selection can be reached from a button or the right-click menu as well as from the menu bar; an automated UI test builds the section 1 workbench by pointer alone; and each item on the user's own list is fixed or given a milestone.
@@ -151,6 +151,8 @@ The milestone 4 joints, in small groups, each reviewed by `joinery-reviewer`.
 
 ### 5. Panels and presentation
 Sheet layout that respects grain and kerf, exploded view by layer and by assembly direction, stepping through layers in build order, dimensioned part drawings, material appearance.
+
+Placed here by the milestone 3A plan on 2026-12-28, for the user to move: stock added by the user, lengths for the stock that lists none, a note when a slightly smaller part would save a board or a sheet, and a waste allowance for hardwood that the user sets.
 
 **Done when** the workbench test in section 1 passes from start to finish.
 
