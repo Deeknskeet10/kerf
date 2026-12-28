@@ -236,18 +236,41 @@ fn the_saw_and_what_the_layout_takes_for_granted() {
         ..on
     };
     assert_eq!(words::saw(FRACTIONAL, on), "blade 1/8\" wide, allowed for");
-    assert_eq!(words::saw(FRACTIONAL, off), "blade 1/8\" wide, left out");
+    assert_eq!(
+        words::saw(FRACTIONAL, off),
+        "blade 1/8\" wide, not allowed for"
+    );
     assert_eq!(words::saw(DECIMAL, on), "blade 0.125\" wide, allowed for");
-    assert_eq!(words::saw(MM, off), "blade 3.175 mm wide, left out");
+    assert_eq!(words::saw(MM, off), "blade 3.175 mm wide, not allowed for");
+    assert_eq!(
+        words::laid_out_for(FRACTIONAL, on),
+        "Laid out for the saw: blade 1/8\" wide, allowed for."
+    );
+    assert_eq!(
+        words::laid_out_for(FRACTIONAL, off),
+        "Laid out for the saw: blade 1/8\" wide, not allowed for. Each cut between two parts \
+         still takes that much from its board."
+    );
     assert_eq!(
         words::SHEETS_COUNTED,
-        "Sheets are counted by ripping strips the length of the sheet, widest parts first, \
-         and fitting the strips across it. A tighter layout may need fewer."
+        "Sheets are counted by ripping each sheet lengthwise into strips, each as wide as its \
+         widest part, and crosscutting the parts from each strip. No part is turned. A better \
+         layout may need fewer sheets."
     );
     assert_eq!(
         words::BOARD_ENDS,
-        "The ends of each board are taken as square and sound. If yours need trimming, buy \
-         longer."
+        "No end trim is allowed for. If a board's end is split or out of square, cut it off \
+         first and check that the board still holds its parts, or buy the next length up."
+    );
+    assert_eq!(
+        words::FINISHED_SIZES,
+        "Sizes are finished sizes. From rough lumber, cut each part long and wide first, then \
+         bring it to these sizes."
+    );
+    assert_eq!(
+        words::NOT_SURE,
+        "size not sure: a joint of this part does not fit, so this size leaves out anything \
+         that joint would add. Do not cut this part until the joint fits."
     );
 }
 

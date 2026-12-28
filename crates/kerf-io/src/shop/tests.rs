@@ -574,13 +574,24 @@ fn a_joint_that_does_not_fit_flags_its_parts_on_lines_of_their_own() {
         words::notes(Units::FractionalInches, &list.lines[1]),
         [words::NOT_SURE]
     );
+    // Shown as text, an unsure line's length to cut carries a mark; the
+    // sound rail's does not.
+    let cut_table = super::table::cut_list(&document, &list);
+    let lengths: Vec<&str> = cut_table
+        .groups
+        .iter()
+        .flat_map(|group| &group.rows)
+        .map(|row| row[5].as_str())
+        .collect();
+    assert_eq!(lengths, ["30\" ?", "53\" ?", "53\""]);
+    assert_eq!(words::unsure_length("55 1/2\""), "55 1/2\" ?");
     let made = plan(&document, &derived, &Scope::Project);
     assert_eq!(made.unsure, [PartId::new(1), PartId::new(2)]);
     assert_eq!(
         words::unsure(&document, &made).as_deref(),
         Some(
             "Size not sure, because a joint does not fit: Rail (part 1), Post (part 2). \
-             Each is laid out without what that joint would add."
+             Each is laid out without anything that joint would add."
         )
     );
     // The flagged parts are in the plan like any other: the made-up stock
@@ -605,11 +616,32 @@ fn a_joint_that_does_not_fit_flags_its_parts_on_lines_of_their_own() {
         super::csv::shopping_list_csv(&document, &list),
         "\u{feff}Species,Stock,Quantity,Unit,Size,Notes,Size (in)\r\n\
          Made-up wood,Made-up post,30,inches in all,,\"the longest part is 30\"\"; no lengths \
-         are listed for this stock, so it is not laid out; Size not sure, because a joint does not fit: Post (part \
-         2). Each is counted without what that joint would add.\",\r\n\
+         are listed for this stock, so it is not laid out\",\r\n\
+         Made-up wood,Made-up post,,,,\"Size not sure, because a joint does not fit: Post (part \
+         2). Each is counted without anything that joint would add.\",\r\n\
          Made-up wood,Made-up rail,106,inches in all,,\"the longest part is 53\"\"; no lengths \
-         are listed for this stock, so it is not laid out; Size not sure, because a joint does not fit: Rail (part \
-         1). Each is counted without what that joint would add.\",\r\n"
+         are listed for this stock, so it is not laid out\",\r\n\
+         Made-up wood,Made-up rail,,,,\"Size not sure, because a joint does not fit: Rail (part \
+         1). Each is counted without anything that joint would add.\",\r\n"
+    );
+    // In the shopping table the sentence takes a row of its own, so that it
+    // never follows a semicolon.
+    let bought = super::table::shopping_list(&document, &made, &list);
+    let rows = &bought.groups[0].rows;
+    assert_eq!(rows.len(), 4);
+    assert_eq!(
+        rows[0][2],
+        "the longest part is 30\"; no lengths are listed for this stock, so it is not laid out"
+    );
+    assert_eq!(
+        rows[1],
+        [
+            String::new(),
+            String::new(),
+            "Size not sure, because a joint does not fit: Post (part 2). Each is counted \
+             without anything that joint would add."
+                .to_owned()
+        ]
     );
 }
 
@@ -704,7 +736,7 @@ fn parts_left_out_are_named() {
     assert_eq!(list.lines[0].left_out, [PartId::new(1)]);
     assert_eq!(
         words::left_out(&document, &list.lines[0]).as_deref(),
-        Some("left out, longer than any length listed: Beam (part 1)")
+        Some("not laid out, longer than any length listed: Beam (part 1). Buy it separately.")
     );
     assert_eq!(words::buy(&document, &list.lines[0]), "1 of 96\" (8 ft)");
 }

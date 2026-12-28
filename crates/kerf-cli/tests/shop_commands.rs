@@ -136,6 +136,8 @@ Walnut
   Walnut: 1 part
 
 In all: 22 parts
+
+Sizes are finished sizes. From rough lumber, cut each part long and wide first, then bring it to these sizes.
 "#;
 
 const SHOPPING_LIST: &str = r#"Shopping list
@@ -164,7 +166,7 @@ Walnut
   Walnut in all: 1.25 board feet in the parts
 
 Laid out for the saw: blade 1/8" wide, allowed for.
-Sheets are counted by ripping strips the length of the sheet, widest parts first, and fitting the strips across it. A tighter layout may need fewer.
+Sheets are counted by ripping each sheet lengthwise into strips, each as wide as its widest part, and crosscutting the parts from each strip. No part is turned. A better layout may need fewer sheets.
 "#;
 
 const LAYOUT: &str = r#"Cutting layout
@@ -193,8 +195,8 @@ Walnut, 8/4 hardwood
   the parts alone, at a rough thickness of 2": boards are sold whole, so buy more, allowing for ripping, jointing, end trim and defects. The longest part is 18", the widest 5".
 
 Laid out for the saw: blade 1/8" wide, allowed for.
-The ends of each board are taken as square and sound. If yours need trimming, buy longer.
-Sheets are counted by ripping strips the length of the sheet, widest parts first, and fitting the strips across it. A tighter layout may need fewer.
+No end trim is allowed for. If a board's end is split or out of square, cut it off first and check that the board still holds its parts, or buy the next length up.
+Sheets are counted by ripping each sheet lengthwise into strips, each as wide as its widest part, and crosscutting the parts from each strip. No part is turned. A better layout may need fewer sheets.
 "#;
 
 /// `expected` with each `(from, to)` line replaced, the lines found
@@ -257,7 +259,10 @@ fn with_the_blade_left_out() {
                 "  2x4           1 of 168\" (14 ft)\n  Spruce-pine-fir (SPF) in all: 1 board",
                 "  2x4           1 of 144\" (12 ft)             1 board is tight: see the cutting layout\n  Spruce-pine-fir (SPF) in all: 1 board",
             ),
-            ("allowed for.", "left out."),
+            (
+                "wide, allowed for.",
+                "wide, not allowed for. Each cut between two parts still takes that much from its board.",
+            ),
         ],
     );
     assert_eq!(
@@ -289,7 +294,10 @@ fn with_the_blade_left_out() {
                 "Vise block 9 1/2\"; 23 1/8\" left over",
                 "Vise block 9 1/2\"; nothing left over\n  tight: the 6 cuts between these parts take 3/4\" with a 1/8\" blade, and this board has nothing to spare",
             ),
-            ("allowed for.", "left out."),
+            (
+                "wide, allowed for.",
+                "wide, not allowed for. Each cut between two parts still takes that much from its board.",
+            ),
         ],
     );
     assert_eq!(
@@ -363,6 +371,8 @@ Walnut
   Walnut: 1 part
 
 In all: 6 parts
+
+Sizes are finished sizes. From rough lumber, cut each part long and wide first, then bring it to these sizes.
 "#;
     assert_eq!(done(&on_sample("cut-list", &["--layer", "Top"])), expected);
     // Both layers are every part.

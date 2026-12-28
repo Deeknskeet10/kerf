@@ -89,8 +89,34 @@ pub fn between_shoulders(units: Units, line: &CutLine) -> Option<String> {
 }
 
 /// What the flag on a line means, in plain words.
-pub const NOT_SURE: &str = "size not sure: a joint of this part does not fit, \
-     so the size to cut is missing what that joint would add";
+pub const NOT_SURE: &str = "size not sure: a joint of this part does not fit, so this size \
+     leaves out anything that joint would add. Do not cut this part until the joint fits.";
+
+/// A length to cut that is not sure, marked so wherever it is shown as
+/// text: `55 1/2" ?`.
+#[must_use]
+pub fn unsure_length(text: &str) -> String {
+    format!("{text} ?")
+}
+
+/// What the cut list says at its foot where it holds hardwood, which is
+/// milled from rough boards cut long and wide first.
+pub const FINISHED_SIZES: &str = "Sizes are finished sizes. From rough lumber, cut each part long \
+     and wide first, then bring it to these sizes.";
+
+/// Notes as one cell: each after a semicolon, or after a space where the
+/// note before ends a sentence.
+#[must_use]
+pub fn join_notes(notes: &[String]) -> String {
+    let mut joined = String::new();
+    for note in notes {
+        if !joined.is_empty() {
+            joined.push_str(if joined.ends_with('.') { " " } else { "; " });
+        }
+        joined.push_str(note);
+    }
+    joined
+}
 
 /// What to say about a line: its size notes, the width or thickness it is
 /// drawn at where a joint makes the blank larger, and the flag.
@@ -316,19 +342,19 @@ pub fn counted_on(document: &Document, line: &ShoppingLine) -> Option<String> {
     ))
 }
 
-/// The parts a line leaves out, named: `left out, longer than any length
-/// listed: Rail (part 1)`. `None` where it leaves none out.
+/// The parts a line leaves out, named: `not laid out, longer than any
+/// length listed: Rail (part 1). Buy it separately.` `None` where it leaves none out.
 #[must_use]
 pub fn left_out(document: &Document, line: &ShoppingLine) -> Option<String> {
     if line.left_out.is_empty() {
         return None;
     }
     let why = match line.buy {
-        Buy::Sheets { .. } => "too big for a sheet",
+        Buy::Sheets { .. } => "larger than a sheet",
         _ => "longer than any length listed",
     };
     Some(format!(
-        "left out, {why}: {}",
+        "not laid out, {why}: {}. Buy it separately.",
         parts(document, &line.left_out)
     ))
 }
@@ -537,21 +563,23 @@ fn name(document: &Document, id: PartId) -> String {
 }
 
 /// How the sheets were counted.
-pub const SHEETS_COUNTED: &str = "Sheets are counted by ripping strips the length of the sheet, \
-     widest parts first, and fitting the strips across it. A tighter layout may need fewer.";
+pub const SHEETS_COUNTED: &str = "Sheets are counted by ripping each sheet lengthwise into strips, \
+     each as wide as its widest part, and crosscutting the parts from each strip. No part is \
+     turned. A better layout may need fewer sheets.";
 
-/// What the layout takes the ends of a board to be.
-pub const BOARD_ENDS: &str = "The ends of each board are taken as square and sound. \
-     If yours need trimming, buy longer.";
+/// That the layout allows no end trim, and what to do about a bad end.
+pub const BOARD_ENDS: &str = "No end trim is allowed for. If a board's end is split or out of \
+     square, cut it off first and check that the board still holds its parts, or buy the next \
+     length up.";
 
 /// The saw the layout is for: `blade 1/8" wide, allowed for` or `blade
-/// 1/8" wide, left out`.
+/// 1/8" wide, not allowed for`.
 #[must_use]
 pub fn saw(units: Units, saw: Saw) -> String {
     let allowed = if saw.allow_kerf {
         "allowed for"
     } else {
-        "left out"
+        "not allowed for"
     };
     format!("blade {} wide, {allowed}", length(units, saw.kerf))
 }
@@ -560,7 +588,11 @@ pub fn saw(units: Units, saw: Saw) -> String {
 /// for the saw: blade 1/8" wide, allowed for.`
 #[must_use]
 pub fn laid_out_for(units: Units, chosen: Saw) -> String {
-    format!("Laid out for the saw: {}.", saw(units, chosen))
+    let mut said = format!("Laid out for the saw: {}.", saw(units, chosen));
+    if !chosen.allow_kerf {
+        said.push_str(" Each cut between two parts still takes that much from its board.");
+    }
+    said
 }
 
 /// The parts of a plan whose size to cut is not sure. `None` where every
@@ -572,7 +604,9 @@ pub fn unsure(document: &Document, plan: &Plan) -> Option<String> {
 
 /// These parts of one shopping line, said to be not sure of their size:
 /// `Size not sure, because a joint does not fit: Rail (part 2). Each is
-/// counted without what that joint would add.` `None` for no parts.
+/// counted without anything that joint would add.` `None` for no parts.
+/// It starts a sentence, so it never follows a semicolon: a table gives
+/// it a line of its own.
 #[must_use]
 pub fn unsure_parts(document: &Document, unsure: &[PartId]) -> Option<String> {
     unsure_as(document, unsure, "counted")
@@ -584,7 +618,7 @@ fn unsure_as(document: &Document, unsure: &[PartId], done: &str) -> Option<Strin
     (!unsure.is_empty()).then(|| {
         format!(
             "Size not sure, because a joint does not fit: {}. Each is {done} without \
-             what that joint would add.",
+             anything that joint would add.",
             parts(document, unsure)
         )
     })

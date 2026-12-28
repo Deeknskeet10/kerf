@@ -146,7 +146,7 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
             words::layers(document, line),
         ];
         row.extend(main);
-        row.push(notes.join("; "));
+        row.push(words::join_notes(&notes));
         if units == Units::FractionalInches {
             row.extend(extra);
         }
@@ -158,7 +158,8 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
 /// The shopping list as CSV: Species, Stock, Quantity, Unit, Size, Notes;
 /// in fractional inches then the size again in decimal inches.
 ///
-/// Boards take one row for each length. The quantity is a bare number:
+/// Boards take one row for each length. Parts not sure of their size are
+/// said on a row of their own under their line, with nothing to buy on it. The quantity is a bare number:
 /// boards, sheets, or board feet or cubic metres in the parts as the Unit
 /// cell says (a volume under the least figure shown is written as that
 /// figure, and its notes say "under"), and
@@ -180,6 +181,7 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
     for line in &list.lines {
         let species = words::species(document, &line.species);
         let stock = words::stock(document, &line.stock);
+        let unsure = words::unsure_parts(document, &line.unsure);
         // Each row: quantity, unit, size, size in decimal inches, and what
         // to say where a bare number in it was rounded. In fractional
         // inches a size cell carries its own `~`.
@@ -274,20 +276,35 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
         }
         for (place, (quantity, unit, size, decimal, note)) in each.into_iter().enumerate() {
             // The notes are the line's, said once, on its first row.
-            let mut notes = if place == 0 {
+            let mut notes: Vec<String> = if place == 0 {
                 under_note
                     .take()
                     .into_iter()
-                    .chain(words::shopping_notes(document, line))
+                    .chain(
+                        words::shopping_notes(document, line)
+                            .into_iter()
+                            .filter(|said| Some(said) != unsure.as_ref()),
+                    )
                     .collect()
             } else {
                 Vec::new()
             };
             notes.extend(note.map(str::to_owned));
             let mut row = vec![species.clone(), stock.clone(), quantity, unit, size];
-            row.push(notes.join("; "));
+            row.push(words::join_notes(&notes));
             if units == Units::FractionalInches {
                 row.push(decimal);
+            }
+            rows.push(row);
+        }
+        // The parts not sure of their size start a sentence, so they take
+        // a row of their own under the line, with nothing to buy on it.
+        if let Some(said) = unsure {
+            let mut row = vec![species.clone(), stock.clone(), String::new(), String::new()];
+            row.push(String::new());
+            row.push(said);
+            if units == Units::FractionalInches {
+                row.push(String::new());
             }
             rows.push(row);
         }

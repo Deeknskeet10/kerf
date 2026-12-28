@@ -137,10 +137,14 @@ pub fn cut_list(document: &Document, list: &CutList) -> Table {
             words::names(line),
             thickness,
             width,
-            long,
+            if line.unsure {
+                words::unsure_length(&long)
+            } else {
+                long
+            },
             words::between_shoulders(units, line).unwrap_or_default(),
             words::layers(document, line),
-            words::notes(units, line).join("; "),
+            words::join_notes(&words::notes(units, line)),
         ];
         let heading = words::species(document, &line.species);
         match groups.last_mut() {
@@ -161,14 +165,31 @@ pub fn cut_list(document: &Document, list: &CutList) -> Table {
         columns,
         groups,
         total: Some(words::all_parts(list.quantity())),
-        notes: Vec::new(),
+        // Hardwood is milled from rough boards, so its sizes are finished.
+        notes: list
+            .lines
+            .iter()
+            .any(|line| {
+                document
+                    .stock(&line.stock)
+                    .is_some_and(|stock| stock.category == kerf_core::Category::Hardwood)
+            })
+            .then(|| words::FINISHED_SIZES.to_owned())
+            .into_iter()
+            .collect(),
     }
 }
 
-/// What to say of a shopping line besides what to buy: its notes in one
-/// cell.
-fn shopping_notes(document: &Document, line: &ShoppingLine) -> String {
-    words::shopping_notes(document, line).join("; ")
+/// What to say of a shopping line besides what to buy, in one cell, and
+/// apart from it the parts not sure of their size, which start a sentence
+/// and so take a row of their own.
+fn shopping_notes(document: &Document, line: &ShoppingLine) -> (String, Option<String>) {
+    let unsure = words::unsure_parts(document, &line.unsure);
+    let notes: Vec<String> = words::shopping_notes(document, line)
+        .into_iter()
+        .filter(|note| Some(note) != unsure.as_ref())
+        .collect();
+    (words::join_notes(&notes), unsure)
 }
 
 /// The shopping list as a table: Stock, Buy and Notes, grouped by species
@@ -183,17 +204,19 @@ pub fn shopping_list(document: &Document, plan: &Plan, list: &ShoppingList) -> T
     ];
     let mut groups: Vec<Group> = Vec::new();
     for line in &list.lines {
-        let row = vec![
+        let (notes, unsure) = shopping_notes(document, line);
+        let mut rows = vec![vec![
             words::stock(document, &line.stock),
             words::buy(document, line),
-            shopping_notes(document, line),
-        ];
+            notes,
+        ]];
+        rows.extend(unsure.map(|said| vec![String::new(), String::new(), said]));
         let heading = words::species(document, &line.species);
         match groups.last_mut() {
-            Some(group) if group.heading == heading => group.rows.push(row),
+            Some(group) if group.heading == heading => group.rows.extend(rows),
             _ => groups.push(Group {
                 heading,
-                rows: vec![row],
+                rows,
                 total: words::species_buys(document, &line.species, list).unwrap_or_default(),
             }),
         }
