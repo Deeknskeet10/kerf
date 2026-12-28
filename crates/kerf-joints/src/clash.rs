@@ -5,10 +5,17 @@
 //! Finished parts that share space (`docs/adr/0013-what-a-joint-does-to-a-part.md`).
 //!
 //! Two tenons that meet inside a leg, or two parts standing in one place
-//! with no joint between them. The pairs are narrowed down exactly, on the
-//! world boxes of the blanks; the space a pair shares is then measured
-//! with the kernel, except for two plain boxes, which need none. A joint's
-//! own sizes never depend on this.
+//! with no joint between them. A part's accessories are taken with it
+//! (`docs/adr/0020-what-a-joint-brings-with-it.md`): a dowel that runs into
+//! a third part, or into another joint's dowel, is a clash as two tenons
+//! are, and is said as the part it sits in.
+//!
+//! The pairs are narrowed down exactly, on the world boxes of the blanks
+//! and the accessories; the space a pair shares is then measured with the
+//! kernel, except for two plain boxes, which need none. A joint's own
+//! sizes never depend on this.
+
+use std::collections::BTreeMap;
 
 use kerf_core::{Axis, Document, PartId};
 use kerf_geom::{Extent, Solid, Stance, Volume, measure, overlaps};
@@ -65,7 +72,9 @@ struct Standing<'a> {
     id: PartId,
     stance: Stance,
     shaped: &'a Shaped,
-    /// The blank's box in the world.
+    /// The solids of the accessories that sit in it, in its own frame.
+    accessories: Vec<Solid>,
+    /// The box in the world of the blank and of every accessory in it.
     world: Extent,
     /// The stored box in the world.
     stored: Extent,
@@ -87,6 +96,12 @@ fn blank_box(stored: Extent, shaped: &Shaped) -> Extent {
 pub fn clashes(document: &Document, derived: &Derived) -> Clashes {
     let mut result = Clashes::default();
     let mut standing = Vec::new();
+    let mut carried: BTreeMap<PartId, Vec<Solid>> = BTreeMap::new();
+    for fitted in derived.accessories(document) {
+        if let Some(solid) = &fitted.accessory.solid {
+            carried.entry(fitted.part).or_default().push(solid.clone());
+        }
+    }
     for part in document.parts() {
         let (Some(shaped), Some(size)) = (derived.parts.get(&part.id), document.size_of(part.id))
         else {
@@ -103,15 +118,22 @@ pub fn clashes(document: &Document, derived: &Derived) -> Clashes {
             min: stored.min(),
             max: stored.max(),
         };
-        let (Some(world), Some(stored)) =
+        let (Some(mut world), Some(stored)) =
             (stance.extent(blank_box(own, shaped)), stance.extent(own))
         else {
             continue;
         };
+        let accessories = carried.remove(&part.id).unwrap_or_default();
+        for bounds in accessories.iter().filter_map(Solid::bounds) {
+            if let Some(there) = stance.extent(bounds) {
+                world = hull(world, there);
+            }
+        }
         standing.push(Standing {
             id: part.id,
             stance,
             shaped,
+            accessories,
             world,
             stored,
         });
@@ -151,15 +173,23 @@ pub fn clashes(document: &Document, derived: &Derived) -> Clashes {
 
 /// The space two parts share, if it is more than nothing.
 fn shared_volume(one: &Standing<'_>, other: &Standing<'_>) -> Result<Option<Volume>, String> {
-    if let (Solid::Cuboid(_), Solid::Cuboid(_)) = (&one.shaped.solid, &other.shaped.solid) {
+    let plain = |part: &Standing<'_>| {
+        matches!(part.shaped.solid, Solid::Cuboid(_)) && part.accessories.is_empty()
+    };
+    if plain(one) && plain(other) {
         // Two plain boxes: the space they share is the box their boxes
         // share, exactly.
         return Ok(shared(one.world, other.world).map(|both| Volume::from_nm3(volume(both))));
     }
     let placed = |part: &Standing<'_>| {
-        part.shaped
-            .solid
-            .moved(part.stance.facing, part.stance.origin)
+        let own = if part.accessories.is_empty() {
+            part.shaped.solid.clone()
+        } else {
+            let mut all = vec![part.shaped.solid.clone()];
+            all.extend(part.accessories.iter().cloned());
+            Solid::Union(all)
+        };
+        own.moved(part.stance.facing, part.stance.origin)
             .map_err(|error| error.to_string())
     };
     let both = Solid::Intersection(vec![placed(one)?, placed(other)?]);
@@ -187,6 +217,20 @@ fn inside(
                 .find(|part| part.id == *third)
                 .is_some_and(|part| holds(part.stored, both))
         })
+}
+
+/// The box round two boxes.
+fn hull(one: Extent, other: Extent) -> Extent {
+    let mut found = one;
+    for axis in Axis::ALL {
+        found.min = found
+            .min
+            .with(axis, one.min.along(axis).min(other.min.along(axis)));
+        found.max = found
+            .max
+            .with(axis, one.max.along(axis).max(other.max.along(axis)));
+    }
+    found
 }
 
 /// Whether the box `outer` holds the box `inner`.

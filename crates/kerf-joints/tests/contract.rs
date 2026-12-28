@@ -18,6 +18,15 @@
 //! from the same blank, grown past the faces that are the images of the
 //! ones grown before.
 //!
+//! And what milestone 4 added (ADR 0014, "Accessories, named entries and
+//! rounds"): every accessory is held as a finished part is in checks 1, 2
+//! and 4 and in the mirror; check 5 draws the locking ones first, holds
+//! each to being a lock, runs the steps with the others riding, then draws
+//! those out; an accessory's size is its solid's; a round's volume is its
+//! outline's area times its length; and every named entry has its picture
+//! among its kind's cases, with its settings, under a name of its own.
+//! Check 6 compares each joint's whole result, accessories and all.
+//!
 //! Every failure is collected, with the kind, the case and the check, and
 //! the test fails once at the end with all of them, so that a fault shows
 //! which checks it breaks.
@@ -25,9 +34,16 @@
 // A test file: its helpers may unwrap, as its tests may (`clippy.toml`).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kerf_core::{Document, Length, Meeting, Orientation, PartId, Point3, Square};
-use kerf_geom::{Cuboid, Extent, Solid, Stance, Volume, box_volume, measure, part_blank};
-use kerf_joints::{Case, Deed, Derived, JointKind, JointResult, JointState, Registry, derive};
+#[path = "contract/pegged.rs"]
+mod pegged;
+
+use kerf_core::{Direction, Document, Length, Meeting, Orientation, PartId, Point3, Square};
+use kerf_geom::{
+    Cuboid, Extent, Solid, Stance, Volume, box_volume, measure, part_blank, round_area,
+};
+use kerf_joints::{
+    Case, Deed, Derived, JointKind, JointResult, JointState, Registry, Size, Step, derive,
+};
 
 /// 10 mm, how far past its travel a part that comes away is checked.
 const PAST: Length = Length::from_nm(10 * Length::NM_PER_MM);
@@ -103,6 +119,258 @@ fn the_result(
     }
 }
 
+/// An accessory of a case, as it stands in the world.
+struct Held {
+    label: &'static str,
+    /// The place of the part it sits in.
+    within: usize,
+    locks: bool,
+    solid: Option<Solid>,
+    /// The way it is drawn out, in the world.
+    out: Direction,
+    travel: i64,
+}
+
+/// `solid` moved `by` nanometres along the world direction `way`.
+fn shifted(solid: &Solid, way: Direction, by: i64) -> Solid {
+    let offset = Point3::default().with(
+        way.axis,
+        Length::from_nm(if way.positive { by } else { -by }),
+    );
+    solid.moved(Square::IDENTITY, offset).unwrap()
+}
+
+/// The places along a travel at which a moving solid is checked: eight
+/// even steps and 10 mm past the end.
+fn places(travel: i64) -> Vec<i64> {
+    let mut found: Vec<i64> = (0..=8).map(|eighth| travel * eighth / 8).collect();
+    found.push(travel + PAST.nm());
+    found
+}
+
+/// Whether `one` and `other` share more than nothing. A union of nothing
+/// shares nothing.
+fn share(one: &[Solid], other: &[Solid]) -> Volume {
+    if one.is_empty() || other.is_empty() {
+        return Volume::ZERO;
+    }
+    volume(&Solid::Intersection(vec![
+        Solid::Union(one.to_vec()),
+        Solid::Union(other.to_vec()),
+    ]))
+}
+
+/// Check 5 with the accessories (ADR 0014, "Accessories"): the locking
+/// accessories come out first, in order, each sharing nothing with what
+/// is still there; each of them is a lock, the first step running into
+/// it; the steps run with every other accessory riding with its part;
+/// then each of those comes out of its part.
+fn comes_apart(
+    steps: &[Step],
+    ways: &[Direction],
+    finished: &[Solid],
+    held: &[Held],
+    fail: &mut impl FnMut(&str, String),
+) {
+    let check = "5 comes apart";
+    // A lock must be a lock: with it in, the first step runs into it.
+    if let (Some(first), Some(way)) = (steps.first(), ways.first()) {
+        let mover = first.moves;
+        for accessory in held.iter().filter(|accessory| accessory.locks) {
+            let Some(solid) = &accessory.solid else {
+                continue;
+            };
+            let riders: Vec<Solid> = held
+                .iter()
+                .filter(|other| other.within == mover && !other.locks)
+                .filter_map(|other| other.solid.clone())
+                .chain([finished[mover].clone()])
+                .collect();
+            let runs_into = places(first.travel.nm()).into_iter().any(|by| {
+                if accessory.within == mover {
+                    share(&[shifted(solid, *way, by)], &[finished[1 - mover].clone()])
+                        .is_something()
+                } else {
+                    let moved: Vec<Solid> = riders
+                        .iter()
+                        .map(|rider| shifted(rider, *way, by))
+                        .collect();
+                    share(&moved, std::slice::from_ref(solid)).is_something()
+                }
+            });
+            if !runs_into {
+                fail(
+                    check,
+                    format!(
+                        "the {} is said to lock, and the first step does not run into it",
+                        accessory.label
+                    ),
+                );
+            }
+        }
+    }
+
+    // The locks come out, in order.
+    let mut out = vec![false; held.len()];
+    for (number, accessory) in held.iter().enumerate() {
+        if !accessory.locks {
+            continue;
+        }
+        if let Some(solid) = &accessory.solid {
+            let rest: Vec<Solid> = finished
+                .iter()
+                .cloned()
+                .chain(
+                    held.iter()
+                        .enumerate()
+                        .filter(|(other, _)| *other != number && !out[*other])
+                        .filter_map(|(_, other)| other.solid.clone()),
+                )
+                .collect();
+            for by in places(accessory.travel) {
+                let shared = share(&[shifted(solid, accessory.out, by)], &rest);
+                if !shared.is_nothing() {
+                    fail(
+                        check,
+                        format!(
+                            "the {} shares {shared} {by} nm along its way out",
+                            accessory.label
+                        ),
+                    );
+                }
+            }
+        }
+        out[number] = true;
+    }
+
+    // The steps, every other accessory riding with its part. Each part's
+    // wood is kept where it now stands.
+    let mut groups: [Vec<Solid>; 2] = [vec![finished[0].clone()], vec![finished[1].clone()]];
+    let mut riders: Vec<(usize, Solid)> = Vec::new();
+    for (number, accessory) in held.iter().enumerate() {
+        if let (false, Some(solid)) = (out[number], &accessory.solid) {
+            groups[accessory.within].push(solid.clone());
+            riders.push((number, solid.clone()));
+        }
+    }
+    let mut moved_by: [Vec<(Direction, i64)>; 2] = [Vec::new(), Vec::new()];
+    for (number, (step, way)) in steps.iter().zip(ways).enumerate() {
+        let mover = step.moves;
+        let travel = step.travel.nm();
+        let moved = |by: i64| -> Vec<Solid> {
+            groups[mover]
+                .iter()
+                .map(|solid| shifted(solid, *way, by))
+                .collect()
+        };
+        for by in places(travel) {
+            let shared = share(&moved(by), &groups[1 - mover]);
+            if !shared.is_nothing() {
+                fail(
+                    check,
+                    format!("step {number}: {shared} shared {by} nm along the way"),
+                );
+            }
+        }
+        // Having travelled that far it is held by nothing: across each of
+        // the two other axes it can move 1 mm one way or the other and
+        // still share nothing. A travel too short leaves it held.
+        let there = moved(travel);
+        for axis in kerf_core::Axis::ALL
+            .into_iter()
+            .filter(|axis| *axis != way.axis)
+        {
+            let free = [true, false].into_iter().any(|positive| {
+                let across: Vec<Solid> = there
+                    .iter()
+                    .map(|solid| shifted(solid, Direction { axis, positive }, ACROSS.nm()))
+                    .collect();
+                share(&across, &groups[1 - mover]).is_nothing()
+            });
+            if !free {
+                fail(
+                    check,
+                    format!(
+                        "step {number}: after {travel} nm it is still held across {axis:?}: \
+                         1 mm either way shares wood"
+                    ),
+                );
+            }
+        }
+        groups[mover] = moved(travel + PAST.nm());
+        moved_by[mover].push((*way, travel + PAST.nm()));
+    }
+
+    // Each accessory that rode comes out of its part, wherever the parts
+    // now stand.
+    let parts_now: Vec<Solid> = (0..2).map(|place| groups[place][0].clone()).collect();
+    for (number, solid) in riders {
+        let accessory = &held[number];
+        let mut there = solid;
+        for (way, by) in &moved_by[accessory.within] {
+            there = shifted(&there, *way, *by);
+        }
+        for by in places(accessory.travel) {
+            let shared = share(&[shifted(&there, accessory.out, by)], &parts_now);
+            if !shared.is_nothing() {
+                fail(
+                    check,
+                    format!(
+                        "the {} shares {shared} {by} nm along its way out of its part",
+                        accessory.label
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/// Why an accessory's size is not its solid's, if it is not: the extents
+/// of the solid along its own axes are the sizes the lists print
+/// (ADR 0020). A round is so long along its axis and its diameter across
+/// both others; a flat piece's three extents are its width, thickness and
+/// length in some order, its width the larger across; a long one's
+/// longest extent is its length. A size known by a name has nothing to
+/// hold.
+fn size_fault(accessory: &kerf_joints::Accessory) -> Option<String> {
+    let solid = accessory.solid.as_ref()?;
+    let Some(bounds) = solid.bounds() else {
+        return Some("its solid holds nothing".to_owned());
+    };
+    let extent = |axis: kerf_core::Axis| bounds.max.along(axis).nm() - bounds.min.along(axis).nm();
+    let mut extents: Vec<i64> = kerf_core::Axis::ALL.into_iter().map(extent).collect();
+    let found = |extents: &[i64]| format!("its solid is {extents:?} nm");
+    match accessory.size {
+        Size::Named(_) => None,
+        Size::Round { diameter, length } => {
+            let along = match solid {
+                Solid::Prism(prism) => prism.axis(),
+                _ => return Some("a round that is not one prism".to_owned()),
+            };
+            let across: Vec<i64> = kerf_core::Axis::ALL
+                .into_iter()
+                .filter(|axis| *axis != along)
+                .map(extent)
+                .collect();
+            (extent(along) != length.nm() || across.iter().any(|size| *size != diameter.nm()))
+                .then(|| format!("{:?}, and {}", accessory.size, found(&extents)))
+        }
+        Size::Flat {
+            width,
+            thickness,
+            length,
+        } => {
+            let mut sizes = vec![width.nm(), thickness.nm(), length.nm()];
+            sizes.sort_unstable();
+            extents.sort_unstable();
+            (sizes != extents || width < thickness)
+                .then(|| format!("{:?}, and {}", accessory.size, found(&extents)))
+        }
+        Size::Long { length } => (extents.iter().max() != Some(&length.nm()))
+            .then(|| format!("{:?}, and {}", accessory.size, found(&extents))),
+    }
+}
+
 fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &mut Report) {
     let document = &case.document;
     let derived = derive(document, registry);
@@ -117,13 +385,52 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
         .collect();
     let mut fail = |check: &str, what: String| report.fail(kind, &case.name, check, what);
 
-    // 1. No overlap.
-    let shared = volume(&Solid::Intersection(finished.clone()));
-    if !shared.is_nothing() {
-        fail("1 no overlap", format!("the finished parts share {shared}"));
+    // Every accessory, where it stands in the world.
+    let held: Vec<Held> = result
+        .accessories
+        .iter()
+        .map(|accessory| {
+            let part = parts[accessory.within];
+            Held {
+                label: accessory.label,
+                within: accessory.within,
+                locks: accessory.locks,
+                solid: accessory
+                    .solid
+                    .as_ref()
+                    .map(|solid| in_world(document, part, solid)),
+                out: stance(document, part).direction(accessory.out),
+                travel: accessory.travel.nm(),
+            }
+        })
+        .collect();
+    // Every solid that is wood of the joint: the two finished parts, then
+    // each accessory that has a shape, with a name for a report.
+    let mut wood: Vec<(String, Solid)> = parts
+        .iter()
+        .zip(&finished)
+        .map(|(part, solid)| (part.to_string(), solid.clone()))
+        .collect();
+    for (number, accessory) in held.iter().enumerate() {
+        if let Some(solid) = &accessory.solid {
+            wood.push((format!("{} {number}", accessory.label), solid.clone()));
+        }
     }
 
-    // 2. No gap that was not meant.
+    // 1. No overlap: no two of the parts and accessories share space.
+    for (place, (one, one_solid)) in wood.iter().enumerate() {
+        for (other, other_solid) in &wood[place + 1..] {
+            let shared = volume(&Solid::Intersection(vec![
+                one_solid.clone(),
+                other_solid.clone(),
+            ]));
+            if !shared.is_nothing() {
+                fail("1 no overlap", format!("{one} and {other} share {shared}"));
+            }
+        }
+    }
+
+    // 2. No gap that was not meant. The accessories are wood.
     let mut envelope: Vec<Solid> = parts
         .iter()
         .map(|part| in_world(document, *part, &stored(document, *part).into()))
@@ -135,7 +442,9 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
             }
         }
     }
-    let gap = volume(&Solid::Union(envelope)).less(volume(&Solid::Union(finished.clone())));
+    let all_wood: Vec<Solid> = wood.iter().map(|(_, solid)| solid.clone()).collect();
+    envelope.extend(all_wood[2..].iter().cloned());
+    let gap = volume(&Solid::Union(envelope)).less(volume(&Solid::Union(all_wood.clone())));
     let voids: Vec<Solid> = result
         .voids
         .iter()
@@ -147,17 +456,17 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
     if !gap.equals(declared) {
         fail(
             "2 no gap",
-            format!("the envelope less the finished parts is {gap}, the declared voids {declared}"),
+            format!(
+                "the envelope less the finished parts and the accessories is {gap}, the \
+                 declared voids {declared}"
+            ),
         );
     }
     for void in &voids {
-        for part in &finished {
-            let inside = volume(&Solid::Intersection(vec![void.clone(), part.clone()]));
+        for (name, solid) in &wood {
+            let inside = volume(&Solid::Intersection(vec![void.clone(), solid.clone()]));
             if !inside.is_nothing() {
-                fail(
-                    "2 no gap",
-                    format!("a void shares {inside} with a finished part"),
-                );
+                fail("2 no gap", format!("a void shares {inside} with {name}"));
             }
         }
     }
@@ -190,12 +499,47 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
             );
         }
     }
+    // A round's figure is its outline's area, from `kerf-geom`, times its
+    // length (ADR 0022).
+    for accessory in &result.accessories {
+        if let (Size::Round { diameter, length }, Some(solid)) = (accessory.size, &accessory.solid)
+        {
+            let figure = Volume::from_nm3(
+                round_area(Length::from_nm(diameter.nm() / 2)) * i128::from(length.nm()),
+            );
+            let measured = volume(solid);
+            if !measured.equals(figure) {
+                fail(
+                    "3 removed volume",
+                    format!(
+                        "the {} holds {measured}, and a round of its size {figure}",
+                        accessory.label
+                    ),
+                );
+            }
+        }
+    }
 
-    // 4. Sound solids, each in one piece.
+    // 4. Sound solids, each in one piece: the parts and the accessories.
     for part in parts {
         let measured = measure(&derived.parts[&part].solid).unwrap();
         if !(measured.sound && measured.pieces == 1 && measured.volume.is_something()) {
             fail("4 sound", format!("{part}: {measured:?}"));
+        }
+    }
+    for accessory in &result.accessories {
+        if let Some(solid) = &accessory.solid {
+            let measured = measure(solid).unwrap();
+            if !(measured.sound && measured.pieces == 1 && measured.volume.is_something()) {
+                fail("4 sound", format!("the {}: {measured:?}", accessory.label));
+            }
+        }
+    }
+
+    // The size the lists print is the solid's.
+    for accessory in &result.accessories {
+        if let Some(fault) = size_fault(accessory) {
+            fail("size", format!("the {}: {fault}", accessory.label));
         }
     }
 
@@ -203,55 +547,12 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
     if result.steps.is_empty() {
         fail("5 comes apart", "no steps".to_owned());
     }
-    let mut placed = finished.clone();
-    for (number, step) in result.steps.iter().enumerate() {
-        let mover = step.moves;
-        let world = stance(document, parts[mover]).direction(step.along);
-        let shifted = |by: i64| {
-            let offset = Point3::default().with(
-                world.axis,
-                Length::from_nm(if world.positive { by } else { -by }),
-            );
-            placed[mover].moved(Square::IDENTITY, offset).unwrap()
-        };
-        let travel = step.travel.nm();
-        let mut places: Vec<i64> = (0..=8).map(|eighth| travel * eighth / 8).collect();
-        places.push(travel + PAST.nm());
-        for by in places {
-            let both = Solid::Intersection(vec![shifted(by), placed[1 - mover].clone()]);
-            let shared = volume(&both);
-            if !shared.is_nothing() {
-                fail(
-                    "5 comes apart",
-                    format!("step {number}: {shared} shared {by} nm along the way"),
-                );
-            }
-        }
-        // Having travelled that far it is held by nothing: across each of
-        // the two other axes it can move 1 mm one way or the other and
-        // still share nothing. A travel too short leaves it held.
-        let there = shifted(travel);
-        for axis in kerf_core::Axis::ALL
-            .into_iter()
-            .filter(|axis| *axis != world.axis)
-        {
-            let free = [ACROSS.nm(), -ACROSS.nm()].into_iter().any(|by| {
-                let offset = Point3::default().with(axis, Length::from_nm(by));
-                let moved = there.moved(Square::IDENTITY, offset).unwrap();
-                volume(&Solid::Intersection(vec![moved, placed[1 - mover].clone()])).is_nothing()
-            });
-            if !free {
-                fail(
-                    "5 comes apart",
-                    format!(
-                        "step {number}: after {travel} nm it is still held across {axis:?}: \
-                         1 mm either way shares wood"
-                    ),
-                );
-            }
-        }
-        placed[mover] = shifted(travel + PAST.nm());
-    }
+    let ways: Vec<Direction> = result
+        .steps
+        .iter()
+        .map(|step| stance(document, parts[step.moves]).direction(step.along))
+        .collect();
+    comes_apart(&result.steps, &ways, &finished, &held, &mut fail);
 
     // 6. Moved and turned together.
     let turned_and_moved = [
@@ -302,11 +603,16 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
             }
         }
     }
+    for accessory in &result.accessories {
+        if accessory.label.is_empty() {
+            fail("labels", "an accessory has no label".to_owned());
+        }
+    }
 }
 
-#[test]
-fn every_kind_keeps_the_contract_on_every_case() {
-    let registry = Registry::builtin();
+/// Checks 1 to 6 over every case of every kind of `registry`: the failures,
+/// and how many cases were run.
+fn case_failures(registry: &Registry) -> (Vec<String>, usize) {
     let mut report = Report {
         failures: Vec::new(),
     };
@@ -315,15 +621,21 @@ fn every_kind_keeps_the_contract_on_every_case() {
         let cases = kind.cases();
         assert!(!cases.is_empty(), "{} gives no cases", kind.key());
         for case in &cases {
-            check_case(&registry, kind, case, &mut report);
+            check_case(registry, kind, case, &mut report);
             count += 1;
         }
     }
+    (report.failures, count)
+}
+
+#[test]
+fn every_kind_keeps_the_contract_on_every_case() {
+    let (failures, count) = case_failures(&Registry::builtin());
     assert!(
-        report.failures.is_empty(),
+        failures.is_empty(),
         "{} failures over {count} cases:\n{}",
-        report.failures.len(),
-        report.failures.join("\n")
+        failures.len(),
+        failures.join("\n")
     );
     eprintln!("the contract held over {count} cases");
 }
@@ -418,8 +730,20 @@ fn turned(case: &Case, turns: [Option<kerf_core::Axis>; 2]) -> Case {
 /// minute.
 #[test]
 fn every_kind_keeps_the_contract_with_its_parts_turned_in_place() {
+    let (failures, count) = turned_failures(&Registry::builtin());
+    assert!(
+        failures.is_empty(),
+        "{} failures over {count} turned cases:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    eprintln!("the contract held over {count} turned cases");
+}
+
+/// Checks 1 to 6 over every case of `registry` turned in place each of
+/// the fifteen ways: the failures, and how many were run.
+fn turned_failures(registry: &Registry) -> (Vec<String>, usize) {
     use kerf_core::Axis;
-    let registry = Registry::builtin();
     let mut report = Report {
         failures: Vec::new(),
     };
@@ -432,31 +756,31 @@ fn every_kind_keeps_the_contract_with_its_parts_turned_in_place() {
                     if first.is_none() && second.is_none() {
                         continue;
                     }
-                    check_case(&registry, kind, &turned(case, [first, second]), &mut report);
+                    check_case(registry, kind, &turned(case, [first, second]), &mut report);
                     count += 1;
                 }
             }
         }
     }
-    assert!(
-        report.failures.is_empty(),
-        "{} failures over {count} turned cases:\n{}",
-        report.failures.len(),
-        report.failures.join("\n")
-    );
-    eprintln!("the contract held over {count} turned cases");
+    (report.failures, count)
 }
 
 #[test]
 fn every_kind_refuses_what_it_must_with_the_words_expected() {
-    let registry = Registry::builtin();
+    let failures = refusal_failures(&Registry::builtin());
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Every refusal of every kind of `registry`, held to its words: the
+/// failures.
+fn refusal_failures(registry: &Registry) -> Vec<String> {
     let mut failures = Vec::new();
     for kind in registry.kinds() {
         let refusals = kind.refusals();
         assert!(!refusals.is_empty(), "{} gives no refusals", kind.key());
         for refusal in refusals {
             let document = &refusal.case.document;
-            let derived = derive(document, &registry);
+            let derived = derive(document, registry);
             let joint = &document.joints()[0];
             let worked = &derived.joints[&joint.id];
             match &worked.state {
@@ -485,7 +809,7 @@ fn every_kind_refuses_what_it_must_with_the_words_expected() {
             }
         }
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    failures
 }
 
 /// Where the mirror stands for `case`, square to `across`: 10 mm and 7 nm
@@ -594,6 +918,63 @@ fn check_mirrored(
             one.findings, other.findings
         ));
     }
+    // The accessories, one for one: the same label, source, size, part,
+    // travel and lock, drawn out along the image of the way, and each
+    // solid the mirror image of the original's.
+    let parts = joint.meeting.parts();
+    let listed = |worked: &kerf_joints::Worked| {
+        worked
+            .result
+            .as_ref()
+            .map_or_else(Vec::new, |result| result.accessories.clone())
+    };
+    let (originals, copies) = (listed(one), listed(other));
+    if originals.len() != copies.len() {
+        fail(format!(
+            "{} accessories become {}",
+            originals.len(),
+            copies.len()
+        ));
+    }
+    for (was, is) in originals.iter().zip(&copies) {
+        let label = was.label;
+        if (
+            was.label, was.source, was.size, was.within, was.travel, was.locks,
+        ) != (is.label, is.source, is.size, is.within, is.travel, is.locks)
+        {
+            fail(format!("the {label} becomes {is:?}"));
+        }
+        let part = parts[was.within];
+        let mut way = stance(document, part).direction(was.out);
+        if way.axis == across {
+            way = way.reversed();
+        }
+        if stance(&copy, part).direction(is.out) != way {
+            fail(format!("the {label} comes out another way"));
+        }
+        match (&was.solid, &is.solid) {
+            (None, None) => {}
+            (Some(was_solid), Some(is_solid)) => {
+                let image = in_world(document, part, was_solid)
+                    .mirrored(across, at)
+                    .unwrap();
+                let shape = in_world(&copy, part, is_solid);
+                for (from, less, what) in [
+                    (&image, &shape, "of the mirror image is not in the copy"),
+                    (&shape, &image, "of the copy is not in the mirror image"),
+                ] {
+                    let left = volume(&Solid::Difference(
+                        Box::new(from.clone()),
+                        vec![less.clone()],
+                    ));
+                    if !left.is_nothing() {
+                        fail(format!("{left} {what} of the {label}"));
+                    }
+                }
+            }
+            _ => fail(format!("the {label} has a shape on one side only")),
+        }
+    }
     for part in joint.meeting.parts() {
         let (was, is) = (&derived.parts[&part], &again.parts[&part]);
         // The same piece of wood to cut, grown past the faces that are the
@@ -658,7 +1039,19 @@ fn check_mirrored(
 /// wood to cut.
 #[test]
 fn every_kind_keeps_the_contract_in_a_mirror() {
-    let registry = Registry::builtin();
+    let (failures, count) = mirror_failures(&Registry::builtin());
+    assert!(
+        failures.is_empty(),
+        "{} failures over {count} mirrored cases:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    eprintln!("the mirror clause held over {count} mirrored cases");
+}
+
+/// The mirror clause over every case of `registry`: the failures, and
+/// how many were run.
+fn mirror_failures(registry: &Registry) -> (Vec<String>, usize) {
     let mut report = Report {
         failures: Vec::new(),
     };
@@ -666,18 +1059,91 @@ fn every_kind_keeps_the_contract_in_a_mirror() {
     for kind in registry.kinds() {
         for case in &with_butts(kind) {
             for across in kerf_core::Axis::ALL {
-                check_mirrored(&registry, kind, case, across, &mut report);
+                check_mirrored(registry, kind, case, across, &mut report);
                 count += 1;
             }
         }
     }
+    (report.failures, count)
+}
+
+/// The named entries (ADR 0021, held by ADR 0014): every entry of a kind
+/// names one of its cases as its picture, that case's joint holds every
+/// setting of the entry, and no two entries or kinds in the registry have
+/// the same name.
+fn entry_failures(registry: &Registry) -> Vec<String> {
+    let mut failures = Vec::new();
+    let mut names: Vec<&'static str> = Vec::new();
+    for kind in registry.kinds() {
+        names.push(kind.name());
+        let cases = kind.cases();
+        for variant in kind.variants() {
+            names.push(variant.name);
+            let Some(case) = cases.get(variant.case) else {
+                failures.push(format!(
+                    "{} / {}: its picture is case {}, and the kind has {}",
+                    kind.key(),
+                    variant.name,
+                    variant.case,
+                    cases.len()
+                ));
+                continue;
+            };
+            let joint = &case.document.joints()[0];
+            for setting in &variant.settings {
+                if joint.setting(&setting.key) != Some(&setting.value) {
+                    failures.push(format!(
+                        "{} / {}: its picture, \"{}\", does not hold {} = {:?}",
+                        kind.key(),
+                        variant.name,
+                        case.name,
+                        setting.key,
+                        setting.value
+                    ));
+                }
+            }
+        }
+    }
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    for pair in sorted.windows(2) {
+        if pair[0] == pair[1] {
+            failures.push(format!("two entries or kinds are named \"{}\"", pair[0]));
+        }
+    }
+    failures
+}
+
+#[test]
+fn every_named_entry_has_its_picture_and_a_name_of_its_own() {
+    let failures = entry_failures(&Registry::builtin());
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The whole widened suite over a kind made up to bring a peg that locks
+/// and a dowel that does not (`contract/pegged.rs`): checks 1 to 6 on its
+/// cases as they stand and turned in place, its refusal, the mirror
+/// clause, the size rule, the round's figure and its named entry. Before
+/// any real kind had an accessory this is what showed the suite's new
+/// checks could pass; the faults planted in it to show they could fail
+/// are in the report of milestone 4's ground work, not in the tree.
+#[test]
+fn a_made_up_kind_with_a_peg_and_a_dowel_keeps_the_widened_contract() {
+    let registry = Registry::of(vec![Box::new(pegged::PeggedStub)]);
+    let (mut failures, cases) = case_failures(&registry);
+    let (turned, turned_count) = turned_failures(&registry);
+    let (mirrored, mirrored_count) = mirror_failures(&registry);
+    failures.extend(turned);
+    failures.extend(mirrored);
+    failures.extend(refusal_failures(&registry));
+    failures.extend(entry_failures(&registry));
     assert!(
-        report.failures.is_empty(),
-        "{} failures over {count} mirrored cases:\n{}",
-        report.failures.len(),
-        report.failures.join("\n")
+        failures.is_empty(),
+        "{} failures over {cases} cases, {turned_count} turned and {mirrored_count} \
+         mirrored:\n{}",
+        failures.len(),
+        failures.join("\n")
     );
-    eprintln!("the mirror clause held over {count} mirrored cases");
 }
 
 /// The mirror clause by hand, so that it is not only the code agreeing

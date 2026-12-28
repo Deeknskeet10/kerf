@@ -164,3 +164,148 @@ fn tenons_that_meet_inside_a_leg() {
     assert!(found.found.is_empty(), "{found:?}");
     assert!(found.unmeasured.is_empty());
 }
+
+/// A kind for the test below: it cuts nothing and brings a peg 3/8 in
+/// across that sits in the part that meets and stands 1 in proud of its
+/// upper edge (its +X, upright for the rail of `rail_and_post`), halfway
+/// along it.
+struct ProudPeg;
+
+impl kerf_joints::JointKind for ProudPeg {
+    fn key(&self) -> &'static str {
+        "proud-peg"
+    }
+    fn rules(&self) -> u32 {
+        1
+    }
+    fn name(&self) -> &'static str {
+        "Proud peg"
+    }
+    fn about(&self) -> &'static str {
+        "A peg standing proud of an edge, for tests."
+    }
+    fn params(&self) -> &'static [kerf_joints::Param] {
+        &[]
+    }
+    fn accepts(&self, _site: &kerf_joints::Site) -> Result<(), kerf_joints::Says> {
+        Ok(())
+    }
+    fn resolve(&self, _site: &kerf_joints::Site, _joint: &kerf_core::Joint) -> kerf_joints::Values {
+        kerf_joints::Values::default()
+    }
+    fn check(
+        &self,
+        _site: &kerf_joints::Site,
+        _values: &kerf_joints::Values,
+    ) -> Vec<kerf_joints::Finding> {
+        Vec::new()
+    }
+    fn cut(
+        &self,
+        site: &kerf_joints::Site,
+        _values: &kerf_joints::Values,
+    ) -> Result<kerf_joints::JointResult, kerf_joints::Says> {
+        let own = site.own_box(0);
+        let middle = Length::from_nm((own.min.z.nm() + own.max.z.nm()) / 2);
+        let peg = kerf_geom::round(
+            Axis::X,
+            [Length::ZERO, middle],
+            inches_64(12),
+            own.max.x,
+            Length::from_nm(own.max.x.nm() + inches_64(64).nm()),
+        )
+        .unwrap();
+        Ok(kerf_joints::JointResult {
+            cuts: Default::default(),
+            voids: Vec::new(),
+            accessories: vec![kerf_joints::Accessory {
+                label: "peg",
+                source: kerf_joints::Source::Made,
+                size: kerf_joints::Size::Round {
+                    diameter: inches_64(24),
+                    length: inches_64(64),
+                },
+                within: 0,
+                solid: Some(peg),
+                out: kerf_core::Face::Right.outward(),
+                travel: inches_64(64),
+                locks: false,
+            }],
+            steps: vec![kerf_joints::Step {
+                moves: 0,
+                along: kerf_core::Face::Top.outward(),
+                travel: Length::ZERO,
+            }],
+        })
+    }
+    fn cases(&self) -> Vec<kerf_joints::Case> {
+        Vec::new()
+    }
+    fn refusals(&self) -> Vec<kerf_joints::Refusal> {
+        Vec::new()
+    }
+}
+
+/// An accessory is taken with the part it sits in. The rail of
+/// `rail_and_post`, its upper edge 26 in up, joined to the post by the
+/// proud peg, which stands from 26 to 27 in up halfway along the rail.
+/// A shelf 6 in wide and 3/4 in thick lies flat on the rail's upper edge,
+/// over the whole rail: the peg runs through its 3/4 in, and the rail and
+/// the shelf clash by that much of the peg, the round's area from
+/// `kerf-geom` times 3/4 in. Raised 1 1/4 in, the shelf is clear of the
+/// peg, and nothing clashes.
+#[test]
+fn an_accessory_that_runs_into_a_third_part_clashes() {
+    let (rail, post) = (rail(), post());
+    let shelf = stock("shelf", inches_64(384), inches_64(48));
+    let scene = |raised: i64| {
+        let mut parts = rail_and_post(
+            &rail,
+            &post,
+            inches_64(1280),
+            inches_64(1920),
+            inches_64(1664),
+            false,
+        );
+        parts.push(made_up::part_at(
+            3,
+            "Shelf",
+            &shelf,
+            inches_64(1280),
+            lying(plus(Axis::Y), plus(Axis::X)).unwrap(),
+            Point3::new(inches_64(112), inches_64(-192), inches_64(1664 + raised)),
+        ));
+        let loose = made_up::document(
+            vec![rail.clone(), post.clone(), shelf.clone()],
+            parts,
+            Vec::new(),
+        )
+        .unwrap();
+        let meeting = detect(&loose, PartId::new(1), PartId::new(2)).unwrap();
+        let mut contents = loose.contents().clone();
+        contents.joints.push(new_joint(&loose, &ProudPeg, meeting));
+        Document::new(contents).unwrap()
+    };
+    let registry = Registry::of(vec![Box::new(ProudPeg)]);
+
+    let on_the_rail = scene(0);
+    let found = clashes(&on_the_rail, &derive(&on_the_rail, &registry));
+    assert_eq!(found.found.len(), 1, "{found:?}");
+    let clash = &found.found[0];
+    assert_eq!(clash.parts, [PartId::new(1), PartId::new(3)]);
+    let figure = kerf_geom::round_area(inches_64(12)) * i128::from(inches_64(48).nm());
+    assert!(
+        clash.volume.equals(Volume::from_nm3(figure)),
+        "{} against {}",
+        clash.volume,
+        Volume::from_nm3(figure)
+    );
+    assert_eq!(
+        clash.says().show(&on_the_rail),
+        "Rail and Shelf run into each other."
+    );
+
+    let raised = scene(80);
+    let found = clashes(&raised, &derive(&raised, &registry));
+    assert!(found.found.is_empty(), "{found:?}");
+}
