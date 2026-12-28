@@ -42,13 +42,17 @@
 //! meet and what was set are the original's. A joint to a part that is not
 //! copied is not.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kerf_core::{
-    Angle, Axis, Command, Document, Joint, JointId, Length, Part, PartId, PartSize, Placement,
-    Point3,
+    Angle, Axis, Command, Document, GroupId, Joint, JointId, Length, Part, PartId, PartSize,
+    Placement, Point3,
 };
-use kerf_geom::{Extent, bounds_mm, extent, middle, overlaps, point_from_mm, turned_about};
+use kerf_geom::{
+    Extent, bounds_mm, extent, length_from_mm, middle, mirrored_placement, overlaps, point_from_mm,
+    turned_about,
+};
+use kerf_joints::Registry;
 
 use super::SessionError;
 use super::joints::copied_meeting;
@@ -238,60 +242,281 @@ pub fn copies(
     }
     let shift = shift.ok_or(SessionError::NoRoom)?;
 
-    let first = document.next_part_id().get();
-    let mut numbers = BTreeSet::new();
-    let mut pairs = Vec::with_capacity(originals.len());
+    let mut numbers = Numbers::of(document);
     let mut commands = Vec::with_capacity(originals.len());
-    for (place, original) in originals.iter().enumerate() {
-        let number = u64::try_from(place)
-            .ok()
-            .and_then(|place| first.checked_add(place))
-            .map(PartId::new)
-            .ok_or(SessionError::TooFar)?;
+    let copies = copy_set(
+        &originals,
+        &mut numbers,
+        |original| {
+            original
+                .placement
+                .moved_by(shift)
+                .ok_or(SessionError::TooFar)
+        },
+        Joint::clone,
+        document,
+        &mut commands,
+    )?;
+    Ok((Command::All(commands), copies.into_iter().collect()))
+}
+
+/// The numbers the next copies take, and where in the document's lists
+/// they go: each set of copies takes the next ones, so that several sets
+/// can be made in one step.
+#[derive(Debug, Clone, Copy)]
+pub struct Numbers {
+    part: u64,
+    joint: u64,
+    group: u64,
+    parts_at: usize,
+    joints_at: usize,
+}
+
+impl Numbers {
+    /// The first free numbers of `document`.
+    pub fn of(document: &Document) -> Self {
+        Self {
+            part: document.next_part_id().get(),
+            joint: document.next_joint_id().get(),
+            group: document.next_group_id().get(),
+            parts_at: document.parts().len(),
+            joints_at: document.joints().len(),
+        }
+    }
+}
+
+/// One set of copies of `originals`, added to `commands`, and the copies'
+/// numbers in the originals' order.
+///
+/// - Each copy is its original but for its number, its place, which
+///   `place` gives, and its group.
+/// - **Copies of grouped parts are grouped among themselves** (ADR 0018):
+///   the copies of the selected members of one group share one new group
+///   number if there are two or more of them, and a lone copy has none. A
+///   copy is never in its original's group.
+/// - Every joint whose two parts are both copied is copied with them, as
+///   `carry` gives it (as it is, or mirrored), with a number of its own and
+///   the copies' numbers. A joint to a part that is not copied is not.
+///
+/// # Errors
+///
+/// What `place` refuses, and [`SessionError::TooFar`] when the numbers run
+/// out.
+pub fn copy_set(
+    originals: &[&Part],
+    numbers: &mut Numbers,
+    place: impl Fn(&Part) -> Result<Placement, SessionError>,
+    carry: impl Fn(&Joint) -> Joint,
+    document: &Document,
+    commands: &mut Vec<Command>,
+) -> Result<Vec<PartId>, SessionError> {
+    // A new number for each group that has two copies or more.
+    let mut members: BTreeMap<GroupId, usize> = BTreeMap::new();
+    for original in originals {
+        if let Some(group) = original.group {
+            *members.entry(group).or_default() += 1;
+        }
+    }
+    let mut regrouped: BTreeMap<GroupId, GroupId> = BTreeMap::new();
+    for (group, count) in members {
+        if count >= 2 {
+            regrouped.insert(group, GroupId::new(numbers.group));
+            numbers.group = numbers.group.checked_add(1).ok_or(SessionError::TooFar)?;
+        }
+    }
+
+    let mut pairs = Vec::with_capacity(originals.len());
+    for original in originals {
+        let number = PartId::new(numbers.part);
+        numbers.part = numbers.part.checked_add(1).ok_or(SessionError::TooFar)?;
         let mut copy = (*original).clone();
         copy.id = number;
-        copy.placement = original
-            .placement
-            .moved_by(shift)
-            .ok_or(SessionError::TooFar)?;
-        numbers.insert(number);
+        copy.placement = place(original)?;
+        copy.group = original
+            .group
+            .and_then(|group| regrouped.get(&group).copied());
         pairs.push((original.id, number));
         commands.push(Command::AddPart {
             part: copy,
-            at: document.parts().len() + place,
+            at: numbers.parts_at,
         });
+        numbers.parts_at += 1;
     }
 
-    // Every joint whose two parts are both copied is copied with them, with
-    // a number of its own and the copies' numbers. A joint to a part that
-    // is not copied stays with the original.
     let copy_of = |part: PartId| {
         pairs
             .iter()
             .find(|(original, _)| *original == part)
             .map(|(_, copy)| *copy)
     };
-    let first_joint = document.next_joint_id().get();
-    let mut joined = 0_u64;
     for joint in document.joints() {
-        let Some(meeting) = copied_meeting(&joint.meeting, copy_of) else {
+        if copied_meeting(&joint.meeting, copy_of).is_none() {
+            continue;
+        }
+        let carried = carry(joint);
+        let Some(meeting) = copied_meeting(&carried.meeting, copy_of) else {
             continue;
         };
-        let id = first_joint
-            .checked_add(joined)
-            .map(JointId::new)
-            .ok_or(SessionError::TooFar)?;
-        let at =
-            document.joints().len() + usize::try_from(joined).map_err(|_| SessionError::TooFar)?;
+        let id = JointId::new(numbers.joint);
+        numbers.joint = numbers.joint.checked_add(1).ok_or(SessionError::TooFar)?;
         commands.push(Command::AddJoint {
             joint: Joint {
                 id,
                 meeting,
-                ..joint.clone()
+                ..carried
             },
-            at,
+            at: numbers.joints_at,
         });
-        joined += 1;
+        numbers.joints_at += 1;
     }
-    Ok((Command::All(commands), numbers))
+    Ok(pairs.into_iter().map(|(_, copy)| copy).collect())
+}
+
+// ----- Mirror and array ------------------------------------------------------
+
+/// The highest point of a part along `axis`: exact for a part that stands
+/// square. For one at a free angle the float box's top, to the nearest
+/// nanometre, and one nanometre more, so that it is never below the true
+/// top and a mirrored copy never overlaps its original.
+fn top_along(size: PartSize, placement: &Placement, axis: Axis) -> Option<Length> {
+    if let Some(exact) = extent(size, placement) {
+        return Some(exact.max.along(axis));
+    }
+    let (_, highest) = bounds_mm(size, placement);
+    let index = match axis {
+        Axis::X => 0,
+        Axis::Y => 1,
+        Axis::Z => 2,
+    };
+    length_from_mm(highest[index])?.checked_add(Length::from_nm(1))
+}
+
+/// The command that makes mirrored copies of `parts` in a plane square to
+/// `across`, standing against them on its high side (ADR 0017), and the
+/// copies' numbers.
+///
+/// The plane is at the highest point of the parts along `across`, so the
+/// copies touch the originals and do not overlap them. Each copy stands
+/// where [`kerf_geom::mirrored_placement`] puts it; each joint between two
+/// of the parts is copied through [`kerf_joints::mirrored`]. Grouped parts'
+/// copies are grouped among themselves ([`copy_set`]).
+///
+/// # Errors
+///
+/// [`SessionError::NoSuchPart`], [`SessionError::NothingSelected`] for no
+/// parts, [`SessionError::NoBox`], and [`SessionError::TooFar`] for a copy
+/// beyond the document's reach.
+pub fn mirrored(
+    document: &Document,
+    registry: &Registry,
+    parts: &[PartId],
+    across: Axis,
+) -> Result<(Command, Vec<PartId>), SessionError> {
+    let held = held(document, parts)?;
+    let mut at: Option<Length> = None;
+    for (part, size) in &held {
+        let top = top_along(*size, &part.placement, across).ok_or(SessionError::NoBox)?;
+        at = Some(at.map_or(top, |at| at.max(top)));
+    }
+    let at = at.ok_or(SessionError::NothingSelected)?;
+    let originals: Vec<&Part> = held.iter().map(|(part, _)| *part).collect();
+    let mut numbers = Numbers::of(document);
+    let mut commands = Vec::new();
+    let copies = copy_set(
+        &originals,
+        &mut numbers,
+        |original| {
+            let length = document
+                .size_of(original.id)
+                .ok_or(SessionError::NoBox)?
+                .length;
+            mirrored_placement(&original.placement, length, across, at).ok_or(SessionError::TooFar)
+        },
+        |joint| kerf_joints::mirrored(registry, document, joint),
+        document,
+        &mut commands,
+    )?;
+    Ok((Command::All(commands), copies))
+}
+
+/// The fewest copies an array makes.
+pub const LEAST_COPIES: u32 = 1;
+/// The most copies an array makes in one step.
+pub const MOST_COPIES: u32 = 200;
+
+/// How far `parts` reach along `axis`, end to end: the distance that makes
+/// an array's copies touch.
+///
+/// # Errors
+///
+/// [`SessionError::NoSuchPart`], [`SessionError::NothingSelected`], and
+/// [`SessionError::NoBox`].
+pub fn reach_along(
+    document: &Document,
+    parts: &[PartId],
+    axis: Axis,
+) -> Result<Length, SessionError> {
+    let boxes = held(document, parts)?
+        .into_iter()
+        .map(|(part, size)| box_at(size, &part.placement))
+        .collect::<Option<Vec<_>>>()
+        .ok_or(SessionError::NoBox)?;
+    let all = round_all(&boxes).ok_or(SessionError::NothingSelected)?;
+    all.max
+        .along(axis)
+        .checked_sub(all.min.along(axis))
+        .ok_or(SessionError::TooFar)
+}
+
+/// The command that makes `count` copies of `parts` in a row along
+/// `along`, each `step` beyond the one before, from a point of one to the
+/// same point of the next, and the copies' numbers. Each copy is a set of
+/// its own: the joints among the parts are copied with each, and each
+/// set's grouped parts are grouped among themselves.
+///
+/// # Errors
+///
+/// [`SessionError::CopiesOutOfRange`] for fewer than [`LEAST_COPIES`] or
+/// more than [`MOST_COPIES`], [`SessionError::NoDistance`] for a step of
+/// nothing, [`SessionError::TooFar`] for a copy out of reach, and what
+/// [`copy_set`] refuses.
+pub fn arrayed(
+    document: &Document,
+    parts: &[PartId],
+    count: u32,
+    step: Length,
+    along: Axis,
+) -> Result<(Command, Vec<PartId>), SessionError> {
+    if !(LEAST_COPIES..=MOST_COPIES).contains(&count) {
+        return Err(SessionError::CopiesOutOfRange {
+            asked: count,
+            least: LEAST_COPIES,
+            most: MOST_COPIES,
+        });
+    }
+    if step == Length::ZERO {
+        return Err(SessionError::NoDistance);
+    }
+    let held = held(document, parts)?;
+    if held.is_empty() {
+        return Err(SessionError::NothingSelected);
+    }
+    let originals: Vec<&Part> = held.iter().map(|(part, _)| *part).collect();
+    let mut numbers = Numbers::of(document);
+    let mut commands = Vec::new();
+    let mut copies = Vec::new();
+    let mut shift = Length::ZERO;
+    for _ in 0..count {
+        shift = shift.checked_add(step).ok_or(SessionError::TooFar)?;
+        let by = Point3::default().with(along, shift);
+        copies.extend(copy_set(
+            &originals,
+            &mut numbers,
+            |original| original.placement.moved_by(by).ok_or(SessionError::TooFar),
+            Joint::clone,
+            document,
+            &mut commands,
+        )?);
+    }
+    Ok((Command::All(commands), copies))
 }
