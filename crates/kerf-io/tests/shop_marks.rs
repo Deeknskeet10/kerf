@@ -104,6 +104,7 @@ fn the_cut_list_of_the_bench_says_what_the_mark_means() {
             cut.notes,
             [
                 words::FINISHED_SIZES.to_owned(),
+                words::SHEETS_AT_THE_LEAST.to_owned(),
                 words::rounded_sizes(units)
             ],
             "{units:?}"
@@ -118,7 +119,8 @@ fn the_cut_list_of_the_bench_says_what_the_mark_means() {
 /// The bench's shopping list and layout show only sizes that are whole
 /// eighths of an inch, exact in every setting, so neither says a word of
 /// the mark. Nor does the cut list of the layer Base in millimetres: its
-/// plywood is 18.65 mm exactly, and it has no hardwood.
+/// plywood is 18.65 mm exactly, and it has no hardwood. It holds the
+/// Shelf, a sheet part, so it says that sheets vary (`shop_sheets.rs`).
 #[test]
 fn a_list_with_no_rounded_size_does_not_say_what_the_mark_means() {
     for units in [FRACTIONAL, DECIMAL, MM] {
@@ -137,7 +139,9 @@ fn a_list_with_no_rounded_size_does_not_say_what_the_mark_means() {
     let printed = table::plain_text(&cut);
     assert!(printed.contains("18.65 mm"), "{printed}");
     assert!(!printed.contains('~'), "{printed}");
-    assert!(cut.notes.is_empty(), "{:?}", cut.notes);
+    // The Shelf is a sheet part, so the list says that sheets vary, and
+    // nothing else.
+    assert_eq!(cut.notes, [words::SHEETS_AT_THE_LEAST], "{:?}", cut.notes);
 }
 
 /// A blade of 3 mm in fractional inches: 3 mm is 3,000,000 / 396,875 =
@@ -184,7 +188,9 @@ fn a_mark_in_a_name_is_not_a_rounded_size() {
     for name in ["Leg ~2", "~Douglas fir", "~2x4", "Base ~"] {
         assert!(printed.contains(name), "{name}: {printed}");
     }
-    assert!(cut.notes.is_empty(), "{:?}", cut.notes);
+    // The Shelf is a sheet part, so the list says that sheets vary, and
+    // nothing else.
+    assert_eq!(cut.notes, [words::SHEETS_AT_THE_LEAST], "{:?}", cut.notes);
     let sentence = words::rounded_sizes(MM);
     assert!(!buy.notes.contains(&sentence), "{:?}", buy.notes);
     assert!(!laid.notes.contains(&sentence), "{:?}", laid.notes);
@@ -192,5 +198,12 @@ fn a_mark_in_a_name_is_not_a_rounded_size() {
     // The same names with a rounded size among the sizes: the hardwood of
     // the whole project, ~20.638 mm. The sentence is there once.
     let (cut, _, _) = tables(&document, &Scope::Project);
-    assert_eq!(cut.notes, [words::FINISHED_SIZES.to_owned(), sentence]);
+    assert_eq!(
+        cut.notes,
+        [
+            words::FINISHED_SIZES.to_owned(),
+            words::SHEETS_AT_THE_LEAST.to_owned(),
+            sentence
+        ]
+    );
 }

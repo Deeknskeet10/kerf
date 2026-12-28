@@ -104,6 +104,22 @@ pub fn unsure_length(text: &str) -> String {
 pub const FINISHED_SIZES: &str = "Sizes are finished sizes. From rough lumber, cut each part long \
      and wide first, then bring it to these sizes.";
 
+/// What the cut list says at its foot where a part on it is cut from sheet
+/// stock and listed at the least its stock's range of thickness allows:
+/// that sheets vary, and to measure and cut the joints that take the sheet
+/// to fit it. A sheet sold as 3/4 may come from 18.65 mm to 19.45 mm (PS
+/// 1-22, Table 10), and every sheet in the catalogue is listed at the
+/// least of such a range until the user gives what it measures.
+pub const SHEETS_AT_THE_LEAST: &str = "Sheets vary in thickness: a sheet part you have not \
+     measured is listed at the thinnest its sheet may come. Measure your sheet and cut dados, \
+     grooves and rabbets to fit it.";
+
+/// What the cut list says at its foot where it holds a part cut from sheet
+/// stock and none is listed at the least of a range: every such part was
+/// measured, or its stock gives one thickness.
+pub const SHEETS_VARY: &str = "Sheets vary in thickness. Measure your sheet and cut dados, \
+     grooves and rabbets to fit it.";
+
 /// What `~` in front of a size means, as a sentence at the foot of a list
 /// that shows one: `A size marked ~ is rounded to the nearest 1/64".`
 ///

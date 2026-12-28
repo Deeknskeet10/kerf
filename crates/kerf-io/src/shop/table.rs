@@ -14,7 +14,7 @@
 //! [`plain_text`] and [`layout_text`] set them out in columns of plain
 //! text, for `kerf-cli`. The PDF sets out the same tables on paper.
 
-use kerf_core::{Document, Length};
+use kerf_core::{Dimension, Document, Length};
 
 use super::words;
 use super::{Board, Buy, CutList, Plan, ShoppingLine, ShoppingList};
@@ -308,8 +308,32 @@ fn cut_list_alone(document: &Document, list: &CutList) -> Table {
             })
             .then(|| words::FINISHED_SIZES.to_owned())
             .into_iter()
+            .chain(sheets_vary(document, list).map(str::to_owned))
             .collect(),
     }
+}
+
+/// What the cut list says of its sheets' thickness, or `None` where it
+/// holds no part cut from sheet stock: [`words::SHEETS_AT_THE_LEAST`]
+/// where a sheet part is listed at the least of its stock's range, which
+/// is where a part that takes its sheet as it comes is drawn, and
+/// [`words::SHEETS_VARY`] otherwise.
+fn sheets_vary(document: &Document, list: &CutList) -> Option<&'static str> {
+    let mut sheets = list.lines.iter().filter_map(|line| {
+        document
+            .stock(&line.stock)
+            .filter(|stock| stock.category == kerf_core::Category::Sheet)
+            .map(|stock| (line, stock))
+    });
+    let first = sheets.next()?;
+    let at_the_least = std::iter::once(first).chain(sheets).any(|(line, stock)| {
+        matches!(stock.thickness, Dimension::Range { least, .. } if line.stored.thickness == least)
+    });
+    Some(if at_the_least {
+        words::SHEETS_AT_THE_LEAST
+    } else {
+        words::SHEETS_VARY
+    })
 }
 
 /// What to say of a shopping line besides what to buy, in one cell, and
