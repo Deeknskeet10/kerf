@@ -1,3 +1,638 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The board rule, the strip rule, the order of the lists, the flag and
+//! the notes, each held to arithmetic done by hand in the comments.
+//!
+//! Every stock here is made up and says so in its source; none is a size a
+//! mill sells by (`AGENTS.md`).
+
+use kerf_core::{
+    Category, Colour, Contents, Dimension, Document, Grain, Layer, LayerId, Length, MAX_SIZE,
+    Orientation, Part, PartId, Placement, Point3, Saw, SizeNote, Sizing, Species, SpeciesId,
+    SpeciesKind, Stock, StockId, Units,
+};
+use kerf_joints::made_up::{self, inches_64};
+use kerf_joints::{Derived, MortiseAndTenon, Registry, derive};
+
+use super::{Board, Piece, Scope, cut_list, lay_out, plan, words};
+use crate::shop::count_sheets;
+
+/// `whole` inches and `sixty_fourths` of one.
+const fn inch(whole: i64, sixty_fourths: i64) -> Length {
+    inches_64(whole * 64 + sixty_fourths)
+}
+
+const EIGHTH: Length = inch(0, 8);
+
+fn piece(part: u64, length: Length) -> Piece {
+    Piece {
+        part: PartId::new(part),
+        length,
+    }
+}
+
+fn board(length: Length, pieces: Vec<Piece>, left_over: Length) -> Board {
+    Board {
+        length,
+        pieces,
+        left_over,
+    }
+}
+
+// ---------------------------------------------------------------- boards
+
+/// Four parts of 24 on a stock sold only in 96.
+///
+/// Blade left out: 24 x 4 = 96, which a board of 96 holds; left over
+/// 96 - 96 = 0.
+///
+/// Blade 1/8 allowed for: four parts need 96 + 3/8, more than 96. Three
+/// take 72 + 2/8 = 72 1/4, so the fourth starts a second board. Left over
+/// on the first 96 - 72 1/4 - 1/8 = 23 5/8, on the second 96 - 24 - 1/8 =
+/// 71 7/8.
+#[test]
+fn four_parts_of_24_on_a_board_of_96_with_the_blade_left_out_and_allowed_for() {
+    let pieces: Vec<Piece> = (1..=4).map(|part| piece(part, inch(24, 0))).collect();
+    let lengths = [inch(96, 0)];
+    let (boards, too_long) = lay_out(&pieces, &lengths, Length::ZERO);
+    assert!(too_long.is_empty());
+    assert_eq!(boards, [board(inch(96, 0), pieces.clone(), Length::ZERO)]);
+
+    let (boards, too_long) = lay_out(&pieces, &lengths, EIGHTH);
+    assert!(too_long.is_empty());
+    assert_eq!(
+        boards,
+        [
+            board(inch(96, 0), pieces[..3].to_vec(), inch(23, 40)),
+            board(inch(96, 0), pieces[3..].to_vec(), inch(71, 56)),
+        ]
+    );
+}
+
+/// Parts that fill a board exactly with the blade allowed for: 47 15/16
+/// twice and one cut, 95 56/64 + 8/64 = 96. The board holds them, and what
+/// is left, 96 - 96 - 1/8, is less than nothing, so it is nothing.
+#[test]
+fn parts_that_fill_a_board_exactly_leave_nothing() {
+    let pieces = [piece(1, inch(47, 60)), piece(2, inch(47, 60))];
+    let (boards, _) = lay_out(&pieces, &[inch(96, 0)], EIGHTH);
+    assert_eq!(boards, [board(inch(96, 0), pieces.to_vec(), Length::ZERO)]);
+}
+
+/// Left over less than one blade width is nothing: one part of 95 15/16 on
+/// a board of 96 leaves 96 - 95 15/16 - 1/8 = -1/16, so nothing. One of
+/// 95 3/4 leaves 96 - 95 3/4 - 1/8 = 1/8.
+#[test]
+fn less_than_a_blade_width_left_over_is_nothing() {
+    let (boards, _) = lay_out(&[piece(1, inch(95, 60))], &[inch(96, 0)], EIGHTH);
+    assert_eq!(boards[0].left_over, Length::ZERO);
+    let (boards, _) = lay_out(&[piece(1, inch(95, 48))], &[inch(96, 0)], EIGHTH);
+    assert_eq!(boards[0].left_over, EIGHTH);
+}
+
+/// A blade of no width with the switch on allows nothing, so four parts of
+/// 24 fit a board of 96 as with the switch off.
+#[test]
+fn a_kerf_of_nothing_with_the_switch_on_allows_nothing() {
+    let saw = Saw {
+        kerf: Length::ZERO,
+        allow_kerf: true,
+    };
+    assert_eq!(saw.allowance(), Length::ZERO);
+    let pieces: Vec<Piece> = (1..=4).map(|part| piece(part, inch(24, 0))).collect();
+    let (boards, _) = lay_out(&pieces, &[inch(96, 0)], saw.allowance());
+    assert_eq!(boards.len(), 1);
+    assert_eq!(boards[0].left_over, Length::ZERO);
+}
+
+/// Equal length bought: fewer boards wins. Two parts of 48, sold in 48
+/// and 96, blade left out. From 48: two boards of 48, 96 bought. From 96:
+/// both on one board of 96, 96 bought. Equal, and one board is fewer.
+#[test]
+fn among_equal_lengths_bought_the_fewer_boards_win() {
+    let pieces = [piece(1, inch(48, 0)), piece(2, inch(48, 0))];
+    let (boards, _) = lay_out(&pieces, &[inch(48, 0), inch(96, 0)], Length::ZERO);
+    assert_eq!(boards, [board(inch(96, 0), pieces.to_vec(), Length::ZERO)]);
+}
+
+/// Equal length and equal boards: the try from the shorter length wins.
+/// Parts 60 (1), 40 (2), 40 (3), 20 (4), sold in 60, 80, 100 and 120,
+/// blade left out.
+///
+/// - From 60: 60 | 40, 20 | 40. Cut down: 60, 60, 60. 180 bought.
+/// - From 80: 60, then 40 does not fit (100) and starts a board, 40 fits
+///   the second (80), 20 fits the first (80). 80 and 80: 160, two boards.
+/// - From 100: 60, 40 (100) | 40, 20 (60). Cut down: 100 and 60: 160, two
+///   boards.
+/// - From 120: 60, 40, 20 (120) | 40. 120 and 60: 180.
+///
+/// 80 and 100 tie on 160 and two boards; 80 is the shorter.
+#[test]
+fn among_equal_plans_the_one_from_the_shorter_length_wins() {
+    let pieces = [
+        piece(1, inch(60, 0)),
+        piece(2, inch(40, 0)),
+        piece(3, inch(40, 0)),
+        piece(4, inch(20, 0)),
+    ];
+    let lengths = [inch(60, 0), inch(80, 0), inch(100, 0), inch(120, 0)];
+    let (boards, _) = lay_out(&pieces, &lengths, Length::ZERO);
+    assert_eq!(
+        boards,
+        [
+            board(inch(80, 0), vec![pieces[0], pieces[3]], Length::ZERO),
+            board(inch(80, 0), vec![pieces[1], pieces[2]], Length::ZERO),
+        ]
+    );
+}
+
+/// A part of 100 on a stock sold in 96 alone is listed apart, and the rest
+/// go on: the part of 50 takes one board of 96, with 96 - 50 - 1/8 =
+/// 45 7/8 left.
+#[test]
+fn a_part_longer_than_every_length_is_listed_apart() {
+    let pieces = [piece(1, inch(100, 0)), piece(2, inch(50, 0))];
+    let (boards, too_long) = lay_out(&pieces, &[inch(96, 0)], EIGHTH);
+    assert_eq!(too_long, [pieces[0]]);
+    assert_eq!(boards, [board(inch(96, 0), vec![pieces[1]], inch(45, 56))]);
+}
+
+/// No parts, no boards. No lengths: every part is too long for any.
+#[test]
+fn no_parts_and_no_lengths() {
+    assert_eq!(
+        lay_out(&[], &[inch(96, 0)], EIGHTH),
+        (Vec::new(), Vec::new())
+    );
+    let pieces = [piece(1, inch(10, 0))];
+    assert_eq!(lay_out(&pieces, &[], EIGHTH), (Vec::new(), pieces.to_vec()));
+}
+
+/// Longest first, and the lower part number first among equals, whatever
+/// order they are given in.
+#[test]
+fn pieces_go_on_longest_first_and_by_number_among_equals() {
+    let pieces = [
+        piece(9, inch(10, 0)),
+        piece(3, inch(30, 0)),
+        piece(5, inch(10, 0)),
+    ];
+    let (boards, _) = lay_out(&pieces, &[inch(96, 0)], Length::ZERO);
+    let order: Vec<u64> = boards[0].pieces.iter().map(|on| on.part.get()).collect();
+    assert_eq!(order, [3, 5, 9]);
+}
+
+/// The ADR's rule can buy more than one board for each part would. Parts
+/// of 20 (1), 9 (2) and 1 1/2 (3), sold in 2, 10 and 20, blade left out.
+/// Only 20 holds the longest part, so there is one try: 20 | 9, 1 1/2
+/// (10 1/2), and the second board is cut down to the shortest length that
+/// holds 10 1/2, which is 20. 40 bought. One board each would be 20 + 10 +
+/// 2 = 32. This pins what the rule does; the report asks about it.
+#[test]
+fn the_rule_can_buy_more_than_one_board_for_each_part() {
+    let pieces = [
+        piece(1, inch(20, 0)),
+        piece(2, inch(9, 0)),
+        piece(3, inch(1, 32)),
+    ];
+    let lengths = [inch(2, 0), inch(10, 0), inch(20, 0)];
+    let (boards, _) = lay_out(&pieces, &lengths, Length::ZERO);
+    let bought: i64 = boards.iter().map(|on| on.length.nm()).sum();
+    assert_eq!(bought, inch(40, 0).nm());
+}
+
+/// A kerf as wide as the widest a project holds, 1, between parts of 1/16
+/// on a board of 2: two take 1/16 + 1 + 1/16 = 1 1/8, three 2 3/16. So two
+/// on the first board and one on a second, and nothing panics.
+#[test]
+fn a_kerf_wider_than_a_part() {
+    let pieces: Vec<Piece> = (1..=3).map(|part| piece(part, inch(0, 4))).collect();
+    let (boards, _) = lay_out(&pieces, &[inch(2, 0)], Saw::WIDEST);
+    assert_eq!(boards.len(), 2);
+    assert_eq!(boards[0].pieces.len(), 2);
+    // 2 - 1 1/8 - 1 = less than nothing.
+    assert_eq!(boards[0].left_over, Length::ZERO);
+}
+
+/// Lengths at the most a document holds, many of them: no sum overflows.
+#[test]
+fn the_largest_lengths_do_not_overflow() {
+    let pieces: Vec<Piece> = (1..=1000).map(|part| piece(part, MAX_SIZE)).collect();
+    let (boards, too_long) = lay_out(&pieces, &[MAX_SIZE], Saw::WIDEST);
+    assert!(too_long.is_empty());
+    assert_eq!(boards.len(), 1000);
+    // A length below nothing is no board, and a kerf below nothing none.
+    let (boards, too_long) = lay_out(
+        &pieces[..2],
+        &[Length::from_nm(-1), Length::ZERO],
+        Length::from_nm(-5),
+    );
+    assert!(boards.is_empty());
+    assert_eq!(too_long.len(), 2);
+}
+
+// ---------------------------------------------------------------- strips
+
+fn wide(part: u64, width: Length, length: Length) -> (Piece, Length) {
+    (piece(part, length), width)
+}
+
+/// A part exactly as wide and as long as a sheet of 48 by 96 takes it all.
+#[test]
+fn a_part_the_size_of_the_sheet_takes_one_sheet() {
+    let (sheets, too_big) = count_sheets(
+        &[wide(1, inch(48, 0), inch(96, 0))],
+        inch(48, 0),
+        inch(96, 0),
+        EIGHTH,
+    );
+    assert!(too_big.is_empty());
+    assert_eq!(sheets.len(), 1);
+    assert_eq!(sheets[0].strips.len(), 1);
+    assert_eq!(sheets[0].strips[0].width, inch(48, 0));
+}
+
+/// A part 12 by 30 goes on the strip that a part 24 by 60 started: 24 is
+/// at least 12, and along it 60 + 1/8 + 30 = 90 1/8 is within 96.
+#[test]
+fn a_narrower_part_shares_a_wider_parts_strip() {
+    let (sheets, _) = count_sheets(
+        &[
+            wide(2, inch(12, 0), inch(30, 0)),
+            wide(1, inch(24, 0), inch(60, 0)),
+        ],
+        inch(48, 0),
+        inch(96, 0),
+        EIGHTH,
+    );
+    assert_eq!(sheets.len(), 1);
+    let strips = &sheets[0].strips;
+    assert_eq!(strips.len(), 1);
+    assert_eq!(strips[0].width, inch(24, 0));
+    assert_eq!(
+        strips[0].pieces,
+        [piece(1, inch(60, 0)), piece(2, inch(30, 0))]
+    );
+}
+
+/// A part 49 wide or 97 long does not come out of a sheet 48 by 96, and is
+/// listed apart; the part that does fit takes one sheet.
+#[test]
+fn a_part_too_wide_or_too_long_for_the_sheet_is_listed_apart() {
+    let (sheets, too_big) = count_sheets(
+        &[
+            wide(1, inch(49, 0), inch(10, 0)),
+            wide(2, inch(10, 0), inch(97, 0)),
+            wide(3, inch(10, 0), inch(10, 0)),
+        ],
+        inch(48, 0),
+        inch(96, 0),
+        EIGHTH,
+    );
+    assert_eq!(too_big, [PartId::new(1), PartId::new(2)]);
+    assert_eq!(sheets.len(), 1);
+}
+
+/// Three strips of 16 across a sheet of 48: 16 x 3 + 2 x 1/8 = 48 1/4 with
+/// the blade, so two on the first sheet and one on a second; without it,
+/// exactly 48 and one sheet. Each strip holds one part 16 by 90, because
+/// two would need 180.
+#[test]
+fn strips_fill_a_sheet_across_by_the_board_rule() {
+    let parts: Vec<(Piece, Length)> = (1..=3)
+        .map(|part| wide(part, inch(16, 0), inch(90, 0)))
+        .collect();
+    let (sheets, _) = count_sheets(&parts, inch(48, 0), inch(96, 0), EIGHTH);
+    assert_eq!(sheets.len(), 2);
+    assert_eq!(sheets[0].strips.len(), 2);
+    let (sheets, _) = count_sheets(&parts, inch(48, 0), inch(96, 0), Length::ZERO);
+    assert_eq!(sheets.len(), 1);
+}
+
+// ------------------------------------------------------- made-up projects
+
+const MADE_UP: &str = "Made up for Kerf's list tests. Not a size any mill sells by.";
+
+fn species(key: &str, name: &str) -> Species {
+    Species {
+        id: SpeciesId::new(key),
+        name: name.to_owned(),
+        kind: SpeciesKind::Softwood,
+        colour: Colour::new(200, 160, 120),
+    }
+}
+
+fn boards_of(key: &str, name: &str, lengths: Vec<Length>) -> Stock {
+    Stock {
+        id: StockId::new(key),
+        name: name.to_owned(),
+        category: Category::Dimension,
+        width: Dimension::Fixed(inch(3, 32)),
+        thickness: Dimension::Fixed(inch(1, 32)),
+        suggested_length: inch(24, 0),
+        lengths,
+        grain: Grain::AlongLength,
+        species: Vec::new(),
+        source: MADE_UP.to_owned(),
+        rough_thickness: None,
+    }
+}
+
+fn a_part(id: u64, name: &str, stock: &Stock, species: &str, length: Length) -> Part {
+    let mut part = Part::of_stock(
+        PartId::new(id),
+        name,
+        stock,
+        SpeciesId::new(species),
+        LayerId::new(1),
+        Placement {
+            origin: Point3::default(),
+            orientation: Orientation::default(),
+        },
+    );
+    part.length = length;
+    part
+}
+
+fn project(stock: Vec<Stock>, species: Vec<Species>, parts: Vec<Part>) -> Document {
+    Document::new(Contents {
+        units: Units::FractionalInches,
+        default_species: species[0].id.clone(),
+        stock,
+        species,
+        layers: vec![Layer::new(LayerId::new(1), "Parts")],
+        parts,
+        joints: Vec::new(),
+        saw: Saw::default(),
+    })
+    .unwrap()
+}
+
+/// The order of lines: species by name and not by key (the key `a` is
+/// Walnut, the key `z` Alder, so Alder comes first), then stock by name
+/// with numbers by value: 2x4 before 2x10, 4/4 before 10/4.
+#[test]
+fn lines_come_by_species_name_then_stock_name_with_numbers_by_value() {
+    let stock = vec![
+        boards_of("s-2x10", "2x10", Vec::new()),
+        boards_of("s-2x4", "2x4", Vec::new()),
+        boards_of("s-10/4", "10/4", Vec::new()),
+        boards_of("s-4/4", "4/4", Vec::new()),
+    ];
+    let woods = vec![species("a", "Walnut"), species("z", "alder")];
+    let parts = vec![
+        a_part(1, "One", &stock[0], "a", inch(10, 0)),
+        a_part(2, "Two", &stock[1], "a", inch(10, 0)),
+        a_part(3, "Three", &stock[2], "z", inch(10, 0)),
+        a_part(4, "Four", &stock[3], "z", inch(10, 0)),
+    ];
+    let document = project(stock, woods, parts);
+    let list = cut_list(&document, &Derived::default(), &Scope::Project);
+    let order: Vec<(&str, &str)> = list
+        .lines
+        .iter()
+        .map(|line| (line.species.as_str(), line.stock.as_str()))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("z", "s-4/4"),
+            ("z", "s-10/4"),
+            ("a", "s-2x4"),
+            ("a", "s-2x10")
+        ]
+    );
+    // The same order in the plan and the shopping list.
+    let made = plan(&document, &Derived::default(), &Scope::Project);
+    let laid: Vec<&str> = made
+        .unlisted
+        .iter()
+        .map(|each| each.stock.as_str())
+        .collect();
+    assert_eq!(laid, ["s-4/4", "s-10/4", "s-2x4", "s-2x10"]);
+}
+
+/// Within a stock: longest first, then widest, thickest, and the lowest
+/// part number. Parts 3 and 1 are 10 long, 2 is 20; 4 is 10 long but
+/// ripped narrower, so it comes after 1 and 3, which share a line.
+#[test]
+fn within_a_stock_longest_widest_thickest_then_lowest_number() {
+    let stock = vec![boards_of("b", "Board", Vec::new())];
+    let mut ripped = a_part(4, "Ripped", &stock[0], "w", inch(10, 0));
+    ripped.width = Sizing::Own(inch(2, 0));
+    let parts = vec![
+        a_part(3, "Short", &stock[0], "w", inch(10, 0)),
+        a_part(2, "Long", &stock[0], "w", inch(20, 0)),
+        ripped,
+        a_part(1, "Short", &stock[0], "w", inch(10, 0)),
+    ];
+    let document = project(stock, vec![species("w", "Wood")], parts);
+    let derived = derive(&document, &Registry::builtin());
+    let list = cut_list(&document, &derived, &Scope::Project);
+    let lines: Vec<Vec<u64>> = list
+        .lines
+        .iter()
+        .map(|line| line.parts.iter().map(|id| id.get()).collect())
+        .collect();
+    assert_eq!(lines, [vec![2], vec![3, 1], vec![4]]);
+    assert_eq!(list.lines[1].names, [("Short".to_owned(), 2)]);
+}
+
+/// A part ripped from 3 1/2 to 2 carries the note to its line, and the
+/// words say it.
+#[test]
+fn a_size_note_reaches_the_line() {
+    let stock = vec![boards_of("b", "Board", Vec::new())];
+    let mut ripped = a_part(1, "Ripped", &stock[0], "w", inch(10, 0));
+    ripped.width = Sizing::Own(inch(2, 0));
+    let document = project(stock, vec![species("w", "Wood")], vec![ripped]);
+    let derived = derive(&document, &Registry::builtin());
+    let list = cut_list(&document, &derived, &Scope::Project);
+    let line = &list.lines[0];
+    assert_eq!(
+        line.notes,
+        [SizeNote::Ripped {
+            from: inch(3, 32),
+            to: inch(2, 0)
+        }]
+    );
+    assert_eq!(line.to_cut.width, inch(2, 0));
+    assert_eq!(
+        words::notes(Units::FractionalInches, line),
+        ["ripped from 3 1/2\" to 2\" wide"]
+    );
+    assert_eq!(
+        words::notes(Units::Millimetres, line),
+        ["ripped from 88.9 mm to 50.8 mm wide"]
+    );
+}
+
+/// A rail with a mortise and tenon into a post, and then the post moved
+/// 10 in away, so that the joint no longer fits: both parts are flagged,
+/// the rail is cut at its stored 53 with no tenon, and a loose rail of the
+/// same size (part 3) is on a line of its own.
+#[test]
+fn a_joint_that_does_not_fit_flags_its_parts_on_lines_of_their_own() {
+    let rail = made_up::stock("rail", inch(3, 32), inch(1, 32));
+    let post = made_up::stock("post", inch(3, 32), inch(3, 32));
+    let parts = made_up::rail_and_post(&rail, &post, inch(53, 0), inch(30, 0), inch(28, 0), false);
+    let joined = made_up::joined(
+        &MortiseAndTenon,
+        vec![rail.clone(), post.clone()],
+        parts,
+        Vec::new(),
+    )
+    .unwrap();
+    // Joined, the rail grows past its 53 at both ends.
+    let sound = derive(&joined, &Registry::builtin());
+    assert!(sound.parts[&PartId::new(1)].blank.length > inch(53, 0));
+    assert!(!sound.parts[&PartId::new(1)].unsure);
+
+    let mut contents = joined.contents().clone();
+    let away = &mut contents.parts[1].placement.origin.x;
+    *away = Length::from_nm(away.nm() - inch(10, 0).nm());
+    contents.parts.push(made_up::part(
+        3,
+        "Rail",
+        &rail,
+        inch(53, 0),
+        made_up::STANDING,
+        Point3::new(inch(200, 0), Length::ZERO, Length::ZERO),
+    ));
+    let document = Document::new(contents).unwrap();
+    let derived = derive(&document, &Registry::builtin());
+    let list = cut_list(&document, &derived, &Scope::Project);
+    // "Made-up post" before "Made-up rail"; the flagged rail is part 1.
+    let lines: Vec<(Vec<u64>, bool, Length)> = list
+        .lines
+        .iter()
+        .map(|line| {
+            (
+                line.parts.iter().map(|id| id.get()).collect(),
+                line.unsure,
+                line.to_cut.length,
+            )
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (vec![2], true, inch(30, 0)),
+            (vec![1], true, inch(53, 0)),
+            (vec![3], false, inch(53, 0)),
+        ]
+    );
+    assert_eq!(
+        words::notes(Units::FractionalInches, &list.lines[1]),
+        [words::NOT_SURE]
+    );
+    let made = plan(&document, &derived, &Scope::Project);
+    assert_eq!(made.unsure, [PartId::new(1), PartId::new(2)]);
+    assert_eq!(
+        words::unsure(&document, &made).as_deref(),
+        Some(
+            "Size not sure, because a joint does not fit: Rail (part 1), Post (part 2). \
+             Each is laid out without what that joint would add."
+        )
+    );
+    // The flagged parts are in the plan like any other: the made-up stock
+    // lists no lengths, so all three are in its totals.
+    let counted: usize = made.unlisted.iter().map(|each| each.pieces.len()).sum();
+    assert_eq!(counted, 3);
+}
+
+/// A part the derived project does not hold is listed at its stored size.
+/// A scope naming a layer or a part that is not there lists nothing.
+#[test]
+fn odd_scopes_and_a_missing_part_give_lists_not_panics() {
+    let stock = vec![boards_of("b", "Board", vec![inch(96, 0)])];
+    let parts = vec![a_part(1, "One", &stock[0], "w", inch(10, 0))];
+    let document = project(stock, vec![species("w", "Wood")], parts);
+    let list = cut_list(&document, &Derived::default(), &Scope::Project);
+    assert_eq!(list.lines[0].to_cut.length, inch(10, 0));
+    assert!(!list.lines[0].unsure);
+    for scope in [
+        Scope::Layers(vec![LayerId::new(9)]),
+        Scope::Parts(vec![PartId::new(9)]),
+        Scope::Parts(Vec::new()),
+    ] {
+        assert!(
+            cut_list(&document, &Derived::default(), &scope)
+                .lines
+                .is_empty()
+        );
+        let made = plan(&document, &Derived::default(), &scope);
+        assert!(made.boards.is_empty() && made.unlisted.is_empty());
+        assert!(super::shopping_list(&document, &made).lines.is_empty());
+    }
+}
+
+/// A sheet stock with no most width cannot be counted in sheets: its parts
+/// are totalled as stock with no lengths, and the words say why.
+#[test]
+fn a_sheet_with_no_size_is_totalled() {
+    let mut sheet = boards_of("panel", "Panel", vec![inch(96, 0)]);
+    sheet.category = Category::Sheet;
+    sheet.width = Dimension::Free {
+        suggested: inch(24, 0),
+        most: None,
+    };
+    let parts = vec![a_part(1, "Door", &sheet, "w", inch(30, 0))];
+    let document = project(vec![sheet], vec![species("w", "Wood")], parts);
+    let made = plan(&document, &Derived::default(), &Scope::Project);
+    assert!(made.sheets.is_empty());
+    assert_eq!(made.unlisted.len(), 1);
+    let list = super::shopping_list(&document, &made);
+    assert_eq!(
+        words::buy(&document, &list.lines[0]),
+        "30\" in all, the longest part 30\": no sheet size is listed for this stock"
+    );
+}
+
+/// Hardwood with no rough thickness is counted on the parts' own: 1 x 6 x
+/// 24 = 144 cubic inches, one board foot.
+#[test]
+fn hardwood_with_no_rough_thickness_is_counted_on_the_parts_own() {
+    let mut hardwood = boards_of("hw", "Hardwood", Vec::new());
+    hardwood.category = Category::Hardwood;
+    hardwood.thickness = Dimension::Fixed(inch(1, 0));
+    hardwood.width = Dimension::Free {
+        suggested: inch(6, 0),
+        most: None,
+    };
+    let parts = vec![a_part(1, "Rail", &hardwood, "w", inch(24, 0))];
+    let document = project(vec![hardwood], vec![species("w", "Wood")], parts);
+    let made = plan(&document, &Derived::default(), &Scope::Project);
+    assert_eq!(made.hardwood[0].rough_thickness, None);
+    assert_eq!(made.hardwood[0].volume.board_feet_hundredths(), 100);
+    let list = super::shopping_list(&document, &made);
+    assert_eq!(
+        words::counted_on(&document, &list.lines[0]).as_deref(),
+        Some(
+            "counted net on the parts' own thickness, as the stock lists no rough \
+             thickness: nothing is added for waste, defects or boards wider than the \
+             parts, and a yard will sell more"
+        )
+    );
+}
+
+/// Parts too long for a board are named in the shopping list.
+#[test]
+fn parts_left_out_are_named() {
+    let stock = vec![boards_of("b", "Board", vec![inch(96, 0)])];
+    let parts = vec![
+        a_part(1, "Beam", &stock[0], "w", inch(100, 0)),
+        a_part(2, "Rail", &stock[0], "w", inch(50, 0)),
+    ];
+    let document = project(stock, vec![species("w", "Wood")], parts);
+    let made = plan(&document, &Derived::default(), &Scope::Project);
+    let list = super::shopping_list(&document, &made);
+    assert_eq!(list.lines[0].left_out, [PartId::new(1)]);
+    assert_eq!(
+        words::left_out(&document, &list.lines[0]).as_deref(),
+        Some("left out, longer than any length listed: Beam (part 1)")
+    );
+    assert_eq!(words::buy(&document, &list.lines[0]), "1 of 96\" (8 ft)");
+}
