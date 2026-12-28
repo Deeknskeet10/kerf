@@ -101,14 +101,15 @@ impl Face {
     }
 
     /// The name this face has on a part's mirrored copy
-    /// (`docs/adr/0017-a-mirrored-copy.md`): right and left change places,
-    /// the other four keep their names.
+    /// (`docs/adr/0017-a-mirrored-copy.md`): the copy's own Z is turned
+    /// over, so top and bottom change places, and the four sides keep their
+    /// names.
     #[must_use]
     pub const fn mirrored(self) -> Self {
         match self {
-            Self::Right => Self::Left,
-            Self::Left => Self::Right,
-            Self::Front | Self::Back | Self::Top | Self::Bottom => self,
+            Self::Top => Self::Bottom,
+            Self::Bottom => Self::Top,
+            Self::Right | Self::Left | Self::Front | Self::Back => self,
         }
     }
 
@@ -181,18 +182,18 @@ mod tests {
         }
     }
 
-    /// ADR 0017: a mirrored copy has its own X turned over, so the side at
-    /// its high X is the image of the original's side at the low X. Right
-    /// and left change names; front, back, top and bottom keep theirs.
+    /// ADR 0017: a mirrored copy has its own Z turned over, so the end at
+    /// its high Z is the image of the original's end at the low Z. Top and
+    /// bottom change names; right, left, front and back keep theirs.
     #[test]
-    fn a_mirrored_copy_swaps_right_and_left_and_nothing_else() {
+    fn a_mirrored_copy_swaps_top_and_bottom_and_nothing_else() {
         let table = [
-            (Face::Right, Face::Left),
-            (Face::Left, Face::Right),
+            (Face::Right, Face::Right),
+            (Face::Left, Face::Left),
             (Face::Front, Face::Front),
             (Face::Back, Face::Back),
-            (Face::Top, Face::Top),
-            (Face::Bottom, Face::Bottom),
+            (Face::Top, Face::Bottom),
+            (Face::Bottom, Face::Top),
         ];
         for (face, image) in table {
             assert_eq!(face.mirrored(), image, "{face}");

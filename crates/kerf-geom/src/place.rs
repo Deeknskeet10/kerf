@@ -223,6 +223,46 @@ pub fn turned_about(
     })
 }
 
+/// The placement of the mirrored copy of a part `length` long that stands
+/// at `placement`, for the mirror square to `across` at `at`
+/// (`docs/adr/0017-a-mirrored-copy.md`).
+///
+/// The copy's own Z is turned over and its origin is the image of the
+/// original's top end ([`Placement::mirrored`]). Exact when the part stands
+/// square: the top end is then worked out in whole nanometres
+/// ([`Placement::top_end`]). When a free turn tilts the part's length, the
+/// top end is the origin plus the length along the turned Z, worked out in
+/// floats and rounded to the nearest nanometre, a half going away from
+/// zero, as [`turned_about`] rounds. The copy can then stand up to a
+/// nanometre from the true image along each axis; mirroring it back can
+/// leave it a nanometre from where it was.
+///
+/// `None` if a distance does not fit, or the copy's origin is beyond a
+/// document's reach.
+#[must_use]
+pub fn mirrored_placement(
+    placement: &Placement,
+    length: Length,
+    across: Axis,
+    at: Length,
+) -> Option<Placement> {
+    let top_end = match placement.top_end(length) {
+        Some(exact) => exact,
+        None if placement.orientation.as_square().is_some() => return None,
+        None => {
+            let rows = rotation(&placement.orientation);
+            let along = nm_f64(length);
+            let mut top = placement.origin;
+            for axis in Axis::ALL {
+                let step = nearest_nm(rows[index(axis)][index(Axis::Z)] * along)?;
+                top = top.with(axis, placement.origin.along(axis).checked_add(step)?);
+            }
+            top
+        }
+    };
+    placement.mirrored(across, at, top_end)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -615,64 +655,144 @@ mod tests {
         }
     }
 
-    /// ADR 0017: the mirrored copy of a part is the same box, turned. Write
-    /// M for the mirror square to `across` at `at` (it sends the world
-    /// coordinate along `across` to 2 * at - it) and S for the turn-over of
-    /// the part's own X. Then each corner of the copy, placed by
-    /// `placement.mirrored(across, at)`, is M of the original's corner with
-    /// the opposite own x: copy(c) = M(original(S c)).
-    ///
-    /// By hand, for a part square with the world at (10, 0, 0) mm, 90 mm
-    /// wide, 30 thick and 600 long, in a mirror square to X at 100 mm: the
-    /// copy's origin is at 2 * 100 - 10 = 190 mm and it faces as the
-    /// original does, so its corner (+45, +15, 600) is at
-    /// (190 + 45, 15, 600) = (235, 15, 600) mm. The original's corner
-    /// (-45, +15, 600) is at (10 - 45, 15, 600) = (-35, 15, 600) mm, and its
-    /// image is at 2 * 100 - (-35) = 235 mm along X: the same point.
-    ///
-    /// Then the same for every one of the 24 facings, with no free turn,
-    /// with one, and with two, at origins off the mirror on every axis, in
-    /// all three mirrors, to within 1e-9 mm. The corners are a few
-    /// hundred millimetres out, where a float is good to about 1e-13 mm.
-    #[test]
-    fn a_mirrored_placement_puts_the_box_where_its_mirror_image_is() {
-        let (width, thickness, length) = (90.0, 30.0, 600.0);
-        let corners: Vec<[f64; 3]> = [-1.0, 1.0]
-            .into_iter()
-            .flat_map(|x: f64| {
-                [-1.0, 1.0].into_iter().flat_map(move |y: f64| {
-                    [0.0, length].map(|z| [x * width / 2.0, y * thickness / 2.0, z])
-                })
-            })
-            .collect();
-        assert_eq!(corners.len(), 8);
-        let turned_over = |corner: [f64; 3]| [-corner[0], corner[1], corner[2]];
-        let mirror = |point: [f64; 3], across: Axis, at: f64| {
-            let mut image = point;
-            image[index(across)] = 2.0 * at - point[index(across)];
-            image
-        };
-        let close = |found: [f64; 3], expected: [f64; 3], what: &dyn Fn() -> String| {
-            for (found, expected) in found.into_iter().zip(expected) {
-                assert!((found - expected).abs() <= 1e-9, "{}", what());
+    /// The eight corners of a part's own box as `kerf-geom` builds it, and
+    /// for each the corner at the same width and thickness and the other
+    /// end of the length: the one the copy's corner is the image of, for
+    /// the copy's own Z is turned over (ADR 0017).
+    fn corners_and_partners(size: kerf_core::PartSize) -> Vec<(Point3, Point3)> {
+        let blank = crate::part_blank(size).unwrap();
+        let (min, max) = (blank.min(), blank.max());
+        let mut found = Vec::new();
+        for x in [min.x, max.x] {
+            for y in [min.y, max.y] {
+                for z in [min.z, max.z] {
+                    let partner = Length::from_nm(size.length.nm() - z.nm());
+                    found.push((Point3::new(x, y, z), Point3::new(x, y, partner)));
+                }
             }
+        }
+        found
+    }
+
+    /// `point` in the mirror square to `across` at `at`, exactly.
+    fn mirror_point(point: Point3, across: Axis, at: Length) -> Point3 {
+        point.with(
+            across,
+            Length::from_nm(2 * at.nm() - point.along(across).nm()),
+        )
+    }
+
+    /// The case the first rule got wrong, by hand. A part 3 nm wide, 5 nm
+    /// thick and 7 nm long, square to the world at the origin: its box runs
+    /// from -1 to 2 across X (the odd half nanometre goes to the high
+    /// side), -2 to 3 across Y, and 0 to 7 up Z. Its image in the mirror
+    /// square to X at 10 nm runs from 2 * 10 - 2 = 18 to 2 * 10 + 1 = 21
+    /// across X.
+    ///
+    /// The copy stands on the image of the top end, (0, 0, 7): (20, 0, 7),
+    /// on a half turn about Y, so its own x goes to 20 - x and its own z to
+    /// 7 - z. Its box runs from 20 - 2 = 18 to 20 + 1 = 21 across X, from
+    /// -2 to 3 across Y, and from 7 - 7 = 0 to 7 up Z: the image, to the
+    /// nanometre. Turning X over instead, as first written, put it from 19
+    /// to 22.
+    #[test]
+    fn a_mirrored_copy_of_an_odd_part_is_its_image_to_the_nanometre() {
+        let size = kerf_core::PartSize {
+            width: Length::from_nm(3),
+            thickness: Length::from_nm(5),
+            length: Length::from_nm(7),
         };
-
-        // By hand.
-        let square = Placement::at(Point3::from_nm(10_000_000, 0, 0));
-        let copy = square.mirrored(X, Length::from_nm(100_000_000)).unwrap();
-        assert_eq!(copy.origin, Point3::from_nm(190_000_000, 0, 0));
+        let copy =
+            mirrored_placement(&Placement::default(), size.length, X, Length::from_nm(10)).unwrap();
+        assert_eq!(copy.origin, Point3::from_nm(20, 0, 7));
         assert_eq!(
-            rigid_mm(&copy).apply([45.0, 15.0, 600.0]),
-            [235.0, 15.0, 600.0]
+            copy.orientation.as_square(),
+            Some(Square::IDENTITY.turned(Y, 2))
         );
+        let stance = crate::Stance::of(&copy).unwrap();
+        let blank = crate::part_blank(size).unwrap();
         assert_eq!(
-            rigid_mm(&square).apply([-45.0, 15.0, 600.0]),
-            [-35.0, 15.0, 600.0]
+            (blank.min(), blank.max()),
+            (Point3::from_nm(-1, -2, 0), Point3::from_nm(2, 3, 7))
         );
+        let placed = stance
+            .extent(crate::Extent {
+                min: blank.min(),
+                max: blank.max(),
+            })
+            .unwrap();
+        assert_eq!(
+            (placed.min, placed.max),
+            (Point3::from_nm(18, -2, 0), Point3::from_nm(21, 3, 7))
+        );
+    }
 
-        let turn_lists: [&[(Axis, i32)]; 3] = [&[], &[(Z, 30)], &[(X, -17), (Y, 40)]];
-        let origin = Point3::from_nm(123_456_789, -45_600_000, 789_000_000);
+    /// For a part that stands square, exactly, in nanometres: each corner of
+    /// the mirrored copy's own box is the mirror image of the original's
+    /// corner at the other end of the length. Widths, thicknesses, lengths
+    /// and origins are odd numbers of nanometres (63, 41 and 1601 64ths of
+    /// an inch; 1/64 in is 396,875 nm), for every one of the 24 facings, in
+    /// all three mirrors, at three places each, one of them odd.
+    #[test]
+    fn a_mirrored_copy_standing_square_is_its_image_exactly() {
+        let size = kerf_core::PartSize {
+            width: Length::from_nm(63 * 396_875),
+            thickness: Length::from_nm(41 * 396_875),
+            length: Length::from_nm(1601 * 396_875),
+        };
+        assert_eq!(size.width.nm() % 2, 1);
+        assert_eq!(size.thickness.nm() % 2, 1);
+        assert_eq!(size.length.nm() % 2, 1);
+        let origin = Point3::from_nm(123_456_789, -45_600_001, 789_000_003);
+        let mut cases = 0;
+        for square in Square::all() {
+            let placement = Placement {
+                origin,
+                orientation: Orientation::from_square(square),
+            };
+            let original = crate::Stance::of(&placement).unwrap();
+            for across in Axis::ALL {
+                for at in [0, 250_000_000, -333_333_333].map(Length::from_nm) {
+                    let copy = mirrored_placement(&placement, size.length, across, at).unwrap();
+                    let image = crate::Stance::of(&copy).unwrap();
+                    for (corner, partner) in corners_and_partners(size) {
+                        assert_eq!(
+                            image.point(corner).unwrap(),
+                            mirror_point(original.point(partner).unwrap(), across, at),
+                            "{corner:?} of {square:?} across {across:?} at {at:?}"
+                        );
+                    }
+                    // And back: the mirror of the copy is the original.
+                    assert_eq!(
+                        mirrored_placement(&copy, size.length, across, at),
+                        Some(placement.clone())
+                    );
+                    cases += 1;
+                }
+            }
+        }
+        // 24 facings, 3 mirrors, 3 places for each.
+        assert_eq!(cases, 24 * 3 * 3);
+    }
+
+    /// At a free angle the top end is worked out in floats and rounded to
+    /// the nanometre, so the copy can stand up to a nanometre from the true
+    /// image along each axis: each corner is checked to within 1e-6 mm, one
+    /// nanometre, and 1e-9 mm more for the floats of the check itself,
+    /// which over a few hundred millimetres are good to about 1e-13 mm. A
+    /// part square to the world with a free turn about each axis, and with
+    /// two, on every facing.
+    #[test]
+    fn a_mirrored_copy_at_a_free_angle_is_its_image_to_within_a_nanometre() {
+        let size = kerf_core::PartSize {
+            width: Length::from_nm(63 * 396_875),
+            thickness: Length::from_nm(41 * 396_875),
+            length: Length::from_nm(1601 * 396_875),
+        };
+        let mm_of = |point: Point3| point_mm(point);
+        let turn_lists: [&[(Axis, i32)]; 4] =
+            [&[(Z, 30)], &[(X, -17)], &[(Y, 40)], &[(X, -17), (Y, 40)]];
+        let origin = Point3::from_nm(123_456_789, -45_600_001, 789_000_003);
         let mut cases = 0;
         for square in Square::all() {
             for turns in turn_lists {
@@ -684,28 +804,32 @@ mod tests {
                     origin,
                     orientation,
                 };
+                assert_eq!(placement.top_end(size.length), None);
                 let original = rigid_mm(&placement);
                 for across in Axis::ALL {
                     for at_nm in [0, 250_000_000, -333_333_333] {
-                        let at = nm_f64(Length::from_nm(at_nm)) / 1e6;
-                        let image =
-                            rigid_mm(&placement.mirrored(across, Length::from_nm(at_nm)).unwrap());
-                        for corner in &corners {
-                            close(
-                                image.apply(*corner),
-                                mirror(original.apply(turned_over(*corner)), across, at),
-                                &|| {
-                                    format!("{corner:?} of {placement:?} across {across:?} at {at}")
-                                },
-                            );
+                        let at = Length::from_nm(at_nm);
+                        let copy = rigid_mm(
+                            &mirrored_placement(&placement, size.length, across, at).unwrap(),
+                        );
+                        for (corner, partner) in corners_and_partners(size) {
+                            let found = copy.apply(mm_of(corner));
+                            let mut expected = original.apply(mm_of(partner));
+                            let at_mm = nm_f64(at) / 1e6;
+                            expected[index(across)] = 2.0 * at_mm - expected[index(across)];
+                            for (found, expected) in found.into_iter().zip(expected) {
+                                assert!(
+                                    (found - expected).abs() <= 1e-6 + 1e-9,
+                                    "{corner:?} of {placement:?} across {across:?}"
+                                );
+                            }
                         }
                         cases += 1;
                     }
                 }
             }
         }
-        // 24 facings, 3 lists of turns, 3 mirrors, 3 places for each.
-        assert_eq!(cases, 24 * 3 * 3 * 3);
+        assert_eq!(cases, 24 * 4 * 3 * 3);
     }
 
     /// A step from the pivot that does not fit in 64 bits is refused, for a

@@ -331,25 +331,26 @@ mod tests {
 
     /// ADR 0017: the mirrored copies of the same two parts meet as the
     /// originals do, with each face named through `Face::mirrored`. The
-    /// parts keep their numbers and their order; right and left change
-    /// places and the other four faces keep their names.
+    /// parts keep their numbers and their order; top and bottom change
+    /// places and the four sides keep their names.
     #[test]
     fn a_mirrored_meeting_names_each_face_as_the_copy_has_it() {
         let cases = [
-            // A rail's top end against a leg's right side: on the copies, the
-            // same end against the leg's left side.
+            // A rail's top end against a leg's right side: on the copies,
+            // the rail's bottom end against the same side of the leg.
             (
                 Meeting::Butt {
                     meets: Member::new(ONE, Face::Top),
                     receives: Member::new(TWO, Face::Right),
                 },
                 Meeting::Butt {
-                    meets: Member::new(ONE, Face::Top),
-                    receives: Member::new(TWO, Face::Left),
+                    meets: Member::new(ONE, Face::Bottom),
+                    receives: Member::new(TWO, Face::Right),
                 },
             ),
             // A rail's left edge on a leg's front, at the leg's top: the
-            // edge becomes the right edge, and the end keeps its name.
+            // edge and the side keep their names, and the leg's end at the
+            // corner is now its bottom.
             (
                 Meeting::Corner {
                     meets: Member::new(ONE, Face::Left),
@@ -357,12 +358,13 @@ mod tests {
                     end: Face::Top,
                 },
                 Meeting::Corner {
-                    meets: Member::new(ONE, Face::Right),
+                    meets: Member::new(ONE, Face::Left),
                     receives: Member::new(TWO, Face::Front),
-                    end: Face::Top,
+                    end: Face::Bottom,
                 },
             ),
-            // A corner at the bottom end keeps its bottom end too.
+            // A corner at the bottom end, the rail meeting with its bottom
+            // end: both ends become tops.
             (
                 Meeting::Corner {
                     meets: Member::new(ONE, Face::Bottom),
@@ -370,45 +372,45 @@ mod tests {
                     end: Face::Bottom,
                 },
                 Meeting::Corner {
-                    meets: Member::new(ONE, Face::Bottom),
-                    receives: Member::new(TWO, Face::Right),
-                    end: Face::Bottom,
+                    meets: Member::new(ONE, Face::Top),
+                    receives: Member::new(TWO, Face::Left),
+                    end: Face::Top,
                 },
             ),
             // Two shares of a crossing, cut from the right of one and the
-            // back of the other.
+            // back of the other: sides, so nothing changes name.
             (
                 Meeting::Cross {
                     one: Member::new(ONE, Face::Right),
                     other: Member::new(TWO, Face::Back),
                 },
                 Meeting::Cross {
-                    one: Member::new(ONE, Face::Left),
+                    one: Member::new(ONE, Face::Right),
                     other: Member::new(TWO, Face::Back),
                 },
             ),
-            // Two ends: nothing changes name.
+            // Two ends, the top of one on the bottom of the other: on the
+            // copies, the bottom of one on the top of the other.
             (
                 Meeting::Splice {
                     one: Member::new(ONE, Face::Top),
                     other: Member::new(TWO, Face::Bottom),
                 },
                 Meeting::Splice {
-                    one: Member::new(ONE, Face::Top),
-                    other: Member::new(TWO, Face::Bottom),
+                    one: Member::new(ONE, Face::Bottom),
+                    other: Member::new(TWO, Face::Top),
                 },
             ),
             // Edge to edge, the right edge of one on the left edge of the
-            // other: on the copies, the left of one on the right of the
-            // other.
+            // other: sides, so nothing changes name.
             (
                 Meeting::EdgeToEdge {
                     one: Member::new(ONE, Face::Right),
                     other: Member::new(TWO, Face::Left),
                 },
                 Meeting::EdgeToEdge {
-                    one: Member::new(ONE, Face::Left),
-                    other: Member::new(TWO, Face::Right),
+                    one: Member::new(ONE, Face::Right),
+                    other: Member::new(TWO, Face::Left),
                 },
             ),
         ];
