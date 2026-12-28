@@ -254,22 +254,39 @@ fn the_chooser_shows_the_kinds_with_their_pictures() {
 
 /// A parameter declared to be shown only where it applies has a row only
 /// there. The mortise and tenon's "Set back from the other edge" means
-/// something only where the rail stands exactly midway along the post: it
-/// has its row there, and none for a rail into a post higher up, where
-/// "Stands proud", which also does not apply but is declared as most are,
-/// still has its greyed row.
+/// something only where the rail stands exactly midway along the post and
+/// its set-back is set: worked out, the set-back centres the tenon and the
+/// edge moves nothing. So it has no row until a set-back is typed, a row
+/// then, and none again once the set-back is worked out; and none for a
+/// rail into a post higher up, where "Stands proud", which also does not
+/// apply but is declared as most are, still has its greyed row.
 #[test]
 fn a_parameter_shown_only_where_it_applies_has_a_row_only_there() {
     let other_edge = "Set back from the other edge";
+    let set_back = "Set back from the end";
     let (mut bench, _) = bench_on(
         "joints-panel-midway",
         &unjoined_case_where(MORTISE, |name| name == "rail midway up a post, defaults"),
         Registry::builtin(),
     );
     join_with(&mut bench, "Mortise and tenon");
-    assert!(bench.mentions(other_edge), "the rail is midway");
+    assert!(
+        !bench.mentions(other_edge),
+        "the rail is midway, but the set-back is worked out"
+    );
+    bench.enter(set_back, "1/4\"");
+    assert!(bench.says(joint::SET_BY_YOU));
+    assert!(
+        bench.mentions(other_edge),
+        "the rail is midway and the set-back is set"
+    );
     assert!(bench.mentions("Stands proud"));
     picture(&mut bench, "3b-a-rail-midway");
+    bench.click(&joint::work_out_button(set_back));
+    assert!(
+        !bench.mentions(other_edge),
+        "the set-back is worked out again"
+    );
 
     let (mut bench, _) = bench_on(
         "joints-panel-not-midway",
