@@ -6,9 +6,14 @@
 # flake check).
 #
 # One rule only: the dependency graph holds exactly one version each of wgpu,
-# egui and winit. egui 0.38 is built on wgpu 30 although wgpu 31 exists, and
-# the 3D view shares one GPU device with egui, so a second version of any of
-# the three would compile and then fail in ways that are hard to trace.
+# egui, winit and zbus. egui 0.38 is built on wgpu 30 although wgpu 31 exists,
+# and the 3D view shares one GPU device with egui, so a second version of wgpu,
+# egui or winit would compile and then fail in ways that are hard to trace.
+#
+# zbus comes in through accesskit (egui-winit), and the file chooser's portal
+# client (ashpd 0.13, ADR 0019) is chosen to use the same zbus 5. When one of
+# them moves to a new zbus the other must move with it; a second zbus would
+# still work, but it would show here instead of going unnoticed.
 #
 # There is no licence or advisory gate here. Which licences may ship is a
 # decision that has not been made yet.
@@ -31,4 +36,5 @@ deny = [
     { crate = "wgpu", deny-multiple-versions = true },
     { crate = "egui", deny-multiple-versions = true },
     { crate = "winit", deny-multiple-versions = true },
+    { crate = "zbus", deny-multiple-versions = true },
 ]

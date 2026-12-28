@@ -107,6 +107,13 @@
       # it is never set globally.
       lavapipeIcd = "${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.${pkgs.stdenv.hostPlatform.parsed.cpu.name}.json";
 
+      # The D-Bus message bus daemon, for tests that start a private bus of
+      # their own (the file chooser's stand-in portal, ADR 0019). Tests read
+      # KERF_DBUS_DAEMON and never connect to the user's session bus. It runs
+      # in the build sandbox with a config in a temporary folder and no other
+      # setup. Tests only: the package does not use it.
+      dbusDaemon = "${pkgs.dbus}/bin/dbus-daemon";
+
       # ---------------------------------------------------------------------
       # The workspace
       # ---------------------------------------------------------------------
@@ -535,6 +542,7 @@
             # give the same picture on every machine.
             env = nativeEnv // {
               KERF_LAVAPIPE_ICD = lavapipeIcd;
+              KERF_DBUS_DAEMON = dbusDaemon;
               VK_DRIVER_FILES = lavapipeIcd;
               WGPU_BACKEND = "vulkan";
               LD_LIBRARY_PATH = appLibraryPath;
@@ -542,7 +550,7 @@
           }
         );
 
-        # One version each of wgpu, egui and winit. See deny.toml.
+        # One version each of wgpu, egui, winit and zbus. See deny.toml.
         deny = craneLib.cargoDeny (crateInfo // { cargoDenyChecks = "bans"; });
 
         # rustup on Windows and macOS installs what rust-toolchain.toml names.
@@ -1293,6 +1301,7 @@
 
         env = nativeEnv // {
           KERF_LAVAPIPE_ICD = lavapipeIcd;
+          KERF_DBUS_DAEMON = dbusDaemon;
         };
 
         shellHook = ''
