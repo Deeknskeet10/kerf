@@ -28,14 +28,17 @@ use ashpd::zbus;
 use ashpd::zbus::export::futures_core::Stream as _;
 use ashpd::zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use eframe::egui;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::{Bench, Setup, keep};
 use crate::app::{Dialog, Options};
 use crate::files::portal::{
-    self, Bus, CHOOSER_CLOSED, CHOOSER_OPEN, PortalDialog, Reach, USE_OWN, WAITING_HEADING,
+    self, Bus, CHOOSER_CANCELLED, CHOOSER_CLOSED, CHOOSER_OPEN, FELL_BACK, PortalDialog, Reach,
+    STOPPED_WAITING, TURNED_TO_OWN, USE_OWN, WAITING_HEADING,
 };
-use crate::files::{Chooser, FileDialog, Reply, Request};
+use crate::files::{Chooser, FileDialog, News, Reply, Request};
+use crate::offers::{NO_OTHER_CHOOSER, OWN_FILE_DIALOG, Offer};
+use crate::panels::status::NOT_DONE;
 use crate::test_folder::TestFolder;
 
 /// How long a test waits for an answer that should come, before it fails.
@@ -45,20 +48,43 @@ const SHORT: Duration = Duration::from_millis(800);
 
 // ----- The private bus -------------------------------------------------------
 
+/// The daemon's process and its folder. Made before anything else can fail,
+/// so that a test that fails on the way still stops the daemon and removes
+/// the folder.
+struct Daemon {
+    child: Option<Child>,
+    folder: PathBuf,
+}
+
+impl Daemon {
+    fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        self.stop();
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
 /// A `dbus-daemon` of the test's own, stopped when the test ends.
 struct PrivateBus {
-    daemon: Child,
+    daemon: Daemon,
     address: String,
     /// What the daemon wrote to its standard error: every message it
     /// refused. Printed if the test fails.
     complaints: Arc<Mutex<String>>,
-    folder: PathBuf,
 }
 
 impl PrivateBus {
     fn start() -> Self {
         static STARTED: AtomicUsize = AtomicUsize::new(0);
-        let daemon = std::env::var_os("KERF_DBUS_DAEMON").unwrap_or_else(|| {
+        let program = std::env::var_os("KERF_DBUS_DAEMON").unwrap_or_else(|| {
             panic!(
                 "KERF_DBUS_DAEMON is not set. It names the dbus-daemon program these tests \
                  start a private bus with; `nix develop` and the flake's test check set it."
@@ -79,65 +105,80 @@ impl PrivateBus {
             STARTED.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(folder.join("sock")).expect("the bus's folder is made");
-        let config = folder.join("bus.conf");
+        let mut daemon = Daemon {
+            child: None,
+            folder,
+        };
+        std::fs::create_dir_all(daemon.folder.join("sock")).expect("the bus's folder is made");
+        let config = daemon.folder.join("bus.conf");
         std::fs::write(
             &config,
             format!(
                 "<busconfig>\n  <listen>unix:dir={}</listen>\n  <policy \
                  context=\"default\">\n    <allow send_destination=\"*\"/>\n    <allow \
                  receive_sender=\"*\"/>\n    <allow own=\"*\"/>\n  </policy>\n</busconfig>\n",
-                folder.join("sock").display()
+                daemon.folder.join("sock").display()
             ),
         )
         .expect("the bus's config is written");
-        let mut daemon = Command::new(&daemon)
-            .arg(format!("--config-file={}", config.display()))
-            .args(["--nofork", "--print-address"])
-            .env_clear()
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap_or_else(|error| panic!("{} does not start: {error}", daemon.display()));
-        let mut said = BufReader::new(daemon.stdout.take().expect("its output is piped"));
+        let child = daemon.child.insert(
+            Command::new(&program)
+                .arg(format!("--config-file={}", config.display()))
+                .args(["--nofork", "--print-address"])
+                .env_clear()
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap_or_else(|error| panic!("{} does not start: {error}", program.display())),
+        );
+        let output = child.stdout.take().expect("its output is piped");
+        let errors = child.stderr.take().expect("its errors are piped");
+        let complaints = Arc::new(Mutex::new(String::new()));
+        let heard = Arc::clone(&complaints);
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            let mut errors = errors;
+            let _ = errors.read_to_string(&mut text);
+            heard.lock().expect("the complaints").push_str(&text);
+        });
         let mut address = String::new();
-        said.read_line(&mut address)
+        BufReader::new(output)
+            .read_line(&mut address)
             .expect("the daemon says its address");
         let address = address.trim().to_owned();
         assert!(
             address.starts_with("unix:"),
             "the daemon's address: {address:?}"
         );
-        let complaints = Arc::new(Mutex::new(String::new()));
-        let mut errors = daemon.stderr.take().expect("its errors are piped");
-        let heard = Arc::clone(&complaints);
-        std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = errors.read_to_string(&mut text);
-            heard.lock().expect("the complaints").push_str(&text);
-        });
         Self {
             daemon,
             address,
             complaints,
-            folder,
         }
     }
 
-    /// The bus, as the dialog is told it, with a short call timeout.
+    /// The bus, as the dialog is told it, with a call timeout that waits
+    /// for a slow machine.
     fn reach(&self) -> Reach {
         Reach {
             bus: Bus::Address(self.address.clone()),
+            call_timeout: PATIENCE,
+        }
+    }
+
+    /// The bus with a short call timeout, for a call that never answers.
+    fn hasty_reach(&self) -> Reach {
+        Reach {
             call_timeout: SHORT,
+            ..self.reach()
         }
     }
 }
 
 impl Drop for PrivateBus {
     fn drop(&mut self) {
-        let _ = self.daemon.kill();
-        let _ = self.daemon.wait();
+        self.daemon.stop();
         if std::thread::panicking() {
             // The daemon has stopped, so its errors are all written.
             std::thread::sleep(Duration::from_millis(50));
@@ -149,7 +190,6 @@ impl Drop for PrivateBus {
                     .unwrap_or_default()
             );
         }
-        let _ = std::fs::remove_dir_all(&self.folder);
     }
 }
 
@@ -244,6 +284,8 @@ enum Plan {
     Hold,
     /// Never answers the call.
     NeverReply,
+    /// Refuses the call as the desktop's lockdown does, with these words.
+    Refuse(String),
 }
 
 #[derive(Debug)]
@@ -263,10 +305,10 @@ impl FileChooser {
         connection: &zbus::Connection,
         title: String,
         options: HashMap<String, OwnedValue>,
-    ) -> zbus::fdo::Result<OwnedObjectPath> {
+    ) -> Result<OwnedObjectPath, ashpd::PortalError> {
         let sender = header.sender().map(ToString::to_string).unwrap_or_default();
-        let call =
-            Call::read(method, title, sender, &options).map_err(zbus::fdo::Error::InvalidArgs)?;
+        let call = Call::read(method, title, sender, &options)
+            .map_err(ashpd::PortalError::InvalidArgument)?;
         let handle = call.handle.clone();
         self.0.calls.lock().expect("the calls").push(call);
         let plan = self.0.plan.lock().expect("the plan").clone();
@@ -282,6 +324,7 @@ impl FileChooser {
             }
             Plan::Hold => {}
             Plan::NeverReply => std::future::pending::<()>().await,
+            Plan::Refuse(why) => return Err(ashpd::PortalError::NotAllowed(why)),
         }
         Ok(handle)
     }
@@ -301,7 +344,7 @@ impl FileChooser {
         _parent_window: String,
         title: String,
         options: HashMap<String, OwnedValue>,
-    ) -> zbus::fdo::Result<OwnedObjectPath> {
+    ) -> Result<OwnedObjectPath, ashpd::PortalError> {
         self.called("OpenFile", &header, connection, title, options)
             .await
     }
@@ -313,7 +356,7 @@ impl FileChooser {
         _parent_window: String,
         title: String,
         options: HashMap<String, OwnedValue>,
-    ) -> zbus::fdo::Result<OwnedObjectPath> {
+    ) -> Result<OwnedObjectPath, ashpd::PortalError> {
         self.called("SaveFile", &header, connection, title, options)
             .await
     }
@@ -451,6 +494,40 @@ impl StandIn {
         }
     }
 
+    /// A second portal that queues for the name, and takes it when the
+    /// first lets it go.
+    fn queued(bus: &PrivateBus) -> Self {
+        let stand = Arc::new(Stand {
+            calls: Mutex::new(Vec::new()),
+            plan: Mutex::new(Plan::Hold),
+        });
+        let connection = async_io::block_on(async {
+            let connection = zbus::connection::Builder::address(bus.address.as_str())?
+                .serve_at(
+                    "/org/freedesktop/portal/desktop",
+                    FileChooser(Arc::clone(&stand)),
+                )?
+                .build()
+                .await?;
+            let bus = zbus::fdo::DBusProxy::new(&connection).await?;
+            let name =
+                zbus::names::WellKnownName::try_from(portal::PORTAL).map_err(zbus::Error::from)?;
+            let queued = bus
+                .request_name(name, zbus::fdo::RequestNameFlags::AllowReplacement.into())
+                .await?;
+            assert_eq!(queued, zbus::fdo::RequestNameReply::InQueue);
+            zbus::Result::Ok(connection)
+        })
+        .expect("the second stand-in queues for the name");
+        Self { connection, stand }
+    }
+
+    /// Lets the portal's name go, staying on the bus.
+    fn let_the_name_go(&self) {
+        async_io::block_on(self.connection.release_name(portal::PORTAL))
+            .expect("the name is let go");
+    }
+
     fn calls(&self) -> Vec<Call> {
         self.stand.calls.lock().expect("the calls").clone()
     }
@@ -558,9 +635,7 @@ impl Driven {
         if let Some(update) = output.platform_output.accesskit_update {
             self.seen = Some(update);
         }
-        if let Some(news) = self.dialog.take_news() {
-            self.said.push(news);
-        }
+        self.hear();
         reply
     }
 
@@ -582,8 +657,15 @@ impl Driven {
 
     fn ask(&mut self, request: Request, folder: &Path) {
         self.dialog.ask(request, folder);
-        if let Some(news) = self.dialog.take_news() {
-            self.said.push(news);
+        self.hear();
+    }
+
+    /// Takes what the dialog has to say, as the status line would show it.
+    fn hear(&mut self) {
+        match self.dialog.take_news() {
+            Some(News::Said(said)) => self.said.push(said),
+            Some(News::Refused(why)) => self.said.push(format!("{NOT_DONE} {why}")),
+            None => {}
         }
     }
 
@@ -591,10 +673,33 @@ impl Driven {
         self.said.last().map_or("", String::as_str)
     }
 
+    /// Whether the File menu's switch is on.
+    fn own_only(&self) -> bool {
+        self.dialog
+            .own_only()
+            .expect("the desktop's dialog offers a choice")
+    }
+
+    /// Asks, and frames until the request reaches the stand-in as its
+    /// `count`th call. The dialog is then waiting for the answer.
+    fn ask_and_reach(&mut self, stand_in: &StandIn, request: Request, folder: &Path, count: usize) {
+        self.ask(request, folder);
+        assert!(self.dialog.is_waiting(), "the portal is asked");
+        let started = Instant::now();
+        while stand_in.calls().len() < count {
+            assert_eq!(self.frame(Vec::new()), Reply::Waiting);
+            assert!(
+                started.elapsed() < PATIENCE,
+                "the request reaches the portal"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// Checks that Kerf's own dialog is open on `request` and that the
-    /// portal is given up, and says so once.
+    /// switch is turned on, and says so once.
     fn fell_back(&self, request: &Request, folder: &Path, why: &str) {
-        assert!(self.dialog.gave_up(), "the portal is given up");
+        assert!(self.own_only(), "the switch is turned on");
         assert!(self.dialog.is_open());
         let browser = self
             .dialog
@@ -657,7 +762,7 @@ fn a_file_chosen_in_the_desktops_chooser_is_the_answer() {
     assert_eq!(driven.answer(), Reply::Chosen(file.clone()));
     println!("the portal answered in {:?}", started.elapsed());
     assert!(!driven.dialog.is_open());
-    assert!(!driven.dialog.gave_up());
+    assert!(!driven.own_only());
 
     let calls = stand_in.calls();
     assert_eq!(calls.len(), 1);
@@ -723,8 +828,8 @@ fn a_cancel_is_not_a_failure() {
     driven.ask(Request::Open, folder.path());
     assert_eq!(driven.answer(), Reply::Cancelled);
     assert!(!driven.dialog.is_open(), "nothing opens");
-    assert!(!driven.dialog.gave_up());
-    assert_eq!(driven.last_said(), CHOOSER_CLOSED);
+    assert!(!driven.own_only());
+    assert_eq!(driven.last_said(), CHOOSER_CANCELLED);
 
     driven.ask(Request::Open, folder.path());
     assert!(driven.dialog.is_waiting(), "the portal is asked again");
@@ -732,9 +837,87 @@ fn a_cancel_is_not_a_failure() {
     assert_eq!(stand_in.calls().len(), 2);
 }
 
+/// The portal's "other" response (code 2) is what GTK and GNOME's backends
+/// send when the chooser's window is closed by hand, as well as when the
+/// backend breaks. It closes this request and nothing else: no dialog
+/// opens, the switch is left alone, and the next request reaches the
+/// portal. The status line says where the switch is, for a chooser that
+/// never showed.
+#[test]
+fn the_other_response_closes_this_request_only() {
+    let bus = PrivateBus::start();
+    let folder = TestFolder::new("portal-other");
+    let stand_in = StandIn::start(&bus, Plan::Answer(2, Vec::new()));
+    let mut driven = Driven::new(bus.reach());
+    driven.ask(save("Untitled.kerf"), folder.path());
+    assert_eq!(driven.answer(), Reply::Cancelled);
+    assert!(!driven.dialog.is_open(), "nothing opens");
+    assert!(!driven.own_only(), "the switch is left alone");
+    assert_eq!(driven.last_said(), CHOOSER_CLOSED);
+    assert!(CHOOSER_CLOSED.contains("File > Use Kerf's own file dialog"));
+
+    driven.ask_and_reach(&stand_in, Request::Open, folder.path(), 2);
+    assert_eq!(driven.answer(), Reply::Cancelled);
+}
+
+/// The desktop refusing the request (its lockdown, `NotAllowed`) ends it
+/// with the desktop's reason, as a refusal. Kerf's own dialog does not open
+/// in its place, the switch is the user's, and the next request reaches the
+/// portal.
+#[test]
+fn a_refusal_by_the_desktop_ends_the_request_with_its_reason() {
+    let bus = PrivateBus::start();
+    let folder = TestFolder::new("portal-refused");
+    let stand_in = StandIn::start(
+        &bus,
+        Plan::Refuse("Saving files is disabled by the administrator".to_owned()),
+    );
+    let mut driven = Driven::new(bus.reach());
+    driven.ask(save("Untitled.kerf"), folder.path());
+    assert_eq!(driven.answer(), Reply::Cancelled);
+    assert!(!driven.dialog.is_open(), "Kerf's own does not open");
+    assert!(!driven.own_only(), "the switch is left alone");
+    assert_eq!(
+        driven.last_said(),
+        format!(
+            "{NOT_DONE} the desktop does not allow Kerf to choose a file (Saving files is \
+             disabled by the administrator)."
+        )
+    );
+    driven.ask_and_reach(&stand_in, Request::Open, folder.path(), 2);
+}
+
+/// The switch on sends a request to Kerf's own dialog without touching the
+/// bus; off again, the request reaches the portal.
+#[test]
+fn the_switch_sends_requests_to_kerfs_own_dialog() {
+    let bus = PrivateBus::start();
+    let folder = TestFolder::new("portal-switch");
+    let stand_in = StandIn::start(&bus, Plan::Answer(1, Vec::new()));
+    let mut driven = Driven::new(bus.reach());
+    assert!(!driven.own_only(), "it starts off");
+    driven.dialog.set_own_only(true);
+    driven.ask(Request::Open, folder.path());
+    assert!(!driven.dialog.is_waiting());
+    let browser = driven.dialog.own().browser().expect("Kerf's own dialog");
+    assert_eq!(
+        *browser,
+        crate::files::in_app_browser(&Request::Open, folder.path())
+    );
+    let _ = driven.frame(vec![escape()]);
+    assert!(!driven.dialog.is_open());
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(stand_in.calls().is_empty(), "the portal was not asked");
+
+    driven.dialog.set_own_only(false);
+    driven.ask_and_reach(&stand_in, Request::Open, folder.path(), 1);
+    assert_eq!(driven.answer(), Reply::Cancelled);
+}
+
 /// Each way the portal can fail opens Kerf's own dialog on the same
-/// request, says so once, and sends the next request straight to Kerf's
-/// own.
+/// request, says so once, and turns the switch on, so the next request
+/// goes straight to Kerf's own. Turning the switch off tries the portal
+/// again.
 #[test]
 fn every_failure_opens_kerfs_own_dialog_on_the_same_request() {
     let folder = TestFolder::new("portal-failures");
@@ -762,11 +945,12 @@ fn every_failure_opens_kerfs_own_dialog_on_the_same_request() {
             *browser,
             crate::files::in_app_browser(&Request::Open, folder.path())
         );
+        let _ = driven.frame(vec![escape()]);
         assert_eq!(
             driven
                 .said
                 .iter()
-                .filter(|said| said.starts_with("The desktop's file chooser could not be used"))
+                .filter(|said| said.starts_with(FELL_BACK))
                 .count(),
             1,
             "{case}: said once"
@@ -798,11 +982,11 @@ fn every_failure_opens_kerfs_own_dialog_on_the_same_request() {
         "has no file chooser",
     );
 
-    // The request is never answered.
+    // The request is never answered: the one case with a short timeout.
     let bus = PrivateBus::start();
     let _stand_in = StandIn::start(&bus, Plan::NeverReply);
     check(
-        &mut Driven::new(bus.reach()),
+        &mut Driven::new(bus.hasty_reach()),
         "no reply",
         "did not answer in time",
     );
@@ -817,26 +1001,24 @@ fn every_failure_opens_kerfs_own_dialog_on_the_same_request() {
         "message bus could not be reached",
     );
 
-    // The portal's "other" response.
+    // A URI that is not a file on this computer; then the switch turned
+    // off by hand tries the portal again.
     let bus = PrivateBus::start();
-    let _stand_in = StandIn::start(&bus, Plan::Answer(2, Vec::new()));
-    check(
-        &mut Driven::new(bus.reach()),
-        "other response",
-        "ended without a file",
-    );
-
-    // A URI that is not a file on this computer.
-    let bus = PrivateBus::start();
-    let _stand_in = StandIn::start(
+    let stand_in = StandIn::start(
         &bus,
         Plan::Answer(0, vec!["https://example.org/bench.kerf".to_owned()]),
     );
+    let mut driven = Driven::new(bus.reach());
     check(
-        &mut Driven::new(bus.reach()),
+        &mut driven,
         "not a file here",
         "not a file on this computer",
     );
+    assert_eq!(stand_in.calls().len(), 1);
+    stand_in.plan(Plan::Answer(1, Vec::new()));
+    driven.dialog.set_own_only(false);
+    driven.ask_and_reach(&stand_in, Request::Open, folder.path(), 2);
+    assert_eq!(driven.answer(), Reply::Cancelled);
 }
 
 /// The portal leaving the bus while its chooser is open is a failure, not
@@ -847,63 +1029,91 @@ fn the_portal_leaving_while_its_chooser_is_open_is_a_failure() {
     let folder = TestFolder::new("portal-leaves");
     let stand_in = StandIn::start(&bus, Plan::Hold);
     let mut driven = Driven::new(bus.reach());
-    driven.ask(Request::Open, folder.path());
-    let started = Instant::now();
-    while stand_in.calls().is_empty() {
-        assert_eq!(driven.frame(Vec::new()), Reply::Waiting);
-        assert!(
-            started.elapsed() < PATIENCE,
-            "the request reaches the portal"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(driven.dialog.is_waiting());
+    driven.ask_and_reach(&stand_in, Request::Open, folder.path(), 1);
     drop(stand_in);
     assert_eq!(driven.answer(), Reply::Waiting);
     driven.fell_back(
         &Request::Open,
         folder.path(),
-        "stopped while its chooser was open",
+        "stopped or was replaced while its chooser was open",
     );
 }
 
-/// Escape in Kerf's window, while the desktop's chooser is open, stops
-/// waiting and opens Kerf's own dialog; the connection the request went on
-/// is closed, which ends the request at the portal. So does the card's
-/// button.
+/// Another owner taking the portal's name while its chooser is open is the
+/// portal gone too: the request was the old owner's.
 #[test]
-fn escape_stops_waiting_for_the_desktops_chooser() {
+fn the_portal_replaced_while_its_chooser_is_open_is_a_failure() {
+    let bus = PrivateBus::start();
+    let folder = TestFolder::new("portal-replaced");
+    let first = StandIn::start(&bus, Plan::Hold);
+    let second = StandIn::queued(&bus);
+    let mut driven = Driven::new(bus.reach());
+    driven.ask_and_reach(&first, Request::Open, folder.path(), 1);
+    first.let_the_name_go();
+    assert_eq!(driven.answer(), Reply::Waiting);
+    driven.fell_back(
+        &Request::Open,
+        folder.path(),
+        "stopped or was replaced while its chooser was open",
+    );
+    assert!(second.calls().is_empty());
+}
+
+/// The card's button stops waiting, turns the switch on and opens Kerf's
+/// own dialog on this request. The request's connection is closed, which
+/// ends the request at the portal.
+#[test]
+fn the_cards_button_opens_kerfs_own_dialog_and_turns_the_switch_on() {
+    let bus = PrivateBus::start();
+    let folder = TestFolder::new("portal-card");
+    let stand_in = StandIn::start(&bus, Plan::Hold);
+    let mut driven = Driven::new(bus.reach());
+    driven.ask_and_reach(&stand_in, Request::Open, folder.path(), 1);
+    let asker = stand_in.calls()[0].sender.clone();
+    assert!(stand_in.is_on_the_bus(&asker));
+    assert_eq!(driven.click(USE_OWN), Reply::Waiting);
+    assert!(driven.own_only(), "the switch is on");
+    assert!(!driven.dialog.is_waiting());
+    let browser = driven.dialog.own().browser().expect("Kerf's own dialog");
+    assert_eq!(
+        *browser,
+        crate::files::in_app_browser(&Request::Open, folder.path())
+    );
+    assert_eq!(driven.last_said(), TURNED_TO_OWN);
+    wait_until_gone(&stand_in, &asker);
+}
+
+/// Escape while the desktop's chooser is open stops waiting and cancels
+/// this request only: nothing opens, the switch is not touched, and the
+/// next request reaches the portal. The request's connection is closed.
+#[test]
+fn escape_stops_waiting_and_cancels_this_request_only() {
+    let bus = PrivateBus::start();
     let folder = TestFolder::new("portal-escape");
-    for by_button in [false, true] {
-        let bus = PrivateBus::start();
-        let stand_in = StandIn::start(&bus, Plan::Hold);
-        let mut driven = Driven::new(bus.reach());
-        driven.ask(Request::Open, folder.path());
-        let started = Instant::now();
-        while stand_in.calls().is_empty() {
-            assert_eq!(driven.frame(Vec::new()), Reply::Waiting);
-            assert!(
-                started.elapsed() < PATIENCE,
-                "the request reaches the portal"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let asker = stand_in.calls()[0].sender.clone();
-        assert!(stand_in.is_on_the_bus(&asker));
-        if by_button {
-            let _ = driven.click(USE_OWN);
-        } else {
-            let _ = driven.frame(vec![escape()]);
-        }
-        driven.fell_back(&Request::Open, folder.path(), "Kerf stopped waiting for it");
-        let started = Instant::now();
-        while stand_in.is_on_the_bus(&asker) {
-            assert!(
-                started.elapsed() < PATIENCE,
-                "the request's connection is closed"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+    let stand_in = StandIn::start(&bus, Plan::Hold);
+    let mut driven = Driven::new(bus.reach());
+    driven.ask_and_reach(&stand_in, Request::Open, folder.path(), 1);
+    let asker = stand_in.calls()[0].sender.clone();
+    assert_eq!(driven.frame(vec![escape()]), Reply::Cancelled);
+    assert!(!driven.dialog.is_open(), "nothing opens");
+    assert!(!driven.own_only(), "the switch is not touched");
+    assert_eq!(driven.last_said(), STOPPED_WAITING);
+    wait_until_gone(&stand_in, &asker);
+
+    stand_in.plan(Plan::Answer(1, Vec::new()));
+    driven.ask_and_reach(&stand_in, Request::Open, folder.path(), 2);
+    assert_eq!(driven.answer(), Reply::Cancelled);
+}
+
+/// Waits until the connection of this unique name has left the bus.
+fn wait_until_gone(stand_in: &StandIn, asker: &str) {
+    let started = Instant::now();
+    while stand_in.is_on_the_bus(asker) {
+        assert!(
+            started.elapsed() < PATIENCE,
+            "the request's connection is closed"
+        );
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -930,7 +1140,12 @@ fn a_name_without_the_extension_gets_it_and_a_file_there_is_asked_about() {
     std::fs::write(&there, "").expect("the file is there");
     driven.ask(save("Untitled.kerf"), folder.path());
     assert_eq!(driven.answer(), Reply::Waiting);
-    assert!(!driven.dialog.gave_up(), "not a failure");
+    assert!(!driven.own_only(), "not a failure");
+    assert_eq!(
+        driven.last_said(),
+        "Kerf added .kerf to the name, and \u{201c}Hall table.kerf\u{201d} is already there: \
+         Kerf asks before replacing it."
+    );
     let browser = driven
         .dialog
         .own()
@@ -954,6 +1169,51 @@ fn a_name_without_the_extension_gets_it_and_a_file_there_is_asked_about() {
         Reply::Chosen(folder.path().join("cuts.csv"))
     );
     assert_eq!(stand_in.calls().len(), 3, "the portal was asked each time");
+}
+
+/// A save whose name already ends in `.kerf`, in any capitals, and whose
+/// file is there is the answer at once: the desktop's chooser asked about
+/// replacing it, and Kerf does not ask again.
+#[test]
+fn a_name_with_the_extension_is_not_asked_about_again() {
+    let bus = PrivateBus::start();
+    let folder = TestFolder::new("portal-asked");
+    let stand_in = StandIn::start(&bus, Plan::Hold);
+    let mut driven = Driven::new(bus.reach());
+    for name in ["Hall table.kerf", "Hall table.KERF"] {
+        let there = folder.path().join(name);
+        std::fs::write(&there, "").expect("the file is there");
+        stand_in.plan(Plan::Answer(0, vec![file_uri(&there)]));
+        driven.ask(save("Untitled.kerf"), folder.path());
+        assert_eq!(driven.answer(), Reply::Chosen(there), "{name}");
+        assert!(!driven.dialog.is_open(), "{name}: nothing is asked");
+    }
+}
+
+/// A chosen name that is not text gets its extension on its own bytes, and
+/// the question and the answer name that very file, not a name made
+/// readable.
+#[test]
+fn a_name_that_is_not_text_is_kept_byte_for_byte() {
+    let bus = PrivateBus::start();
+    let folder = TestFolder::new("portal-bytes");
+    // "café" in Latin-1: the 0xE9 alone is not UTF-8.
+    let bare = folder.path().join(std::ffi::OsStr::from_bytes(b"caf\xE9"));
+    let mut named = bare.clone().into_os_string();
+    named.push(".kerf");
+    let there = PathBuf::from(named);
+    std::fs::write(&there, "").expect("the file is there");
+    let _stand_in = StandIn::start(&bus, Plan::Answer(0, vec![file_uri(&bare)]));
+    let mut driven = Driven::new(bus.reach());
+    driven.ask(save("Untitled.kerf"), folder.path());
+    assert_eq!(driven.answer(), Reply::Waiting);
+    let browser = driven
+        .dialog
+        .own()
+        .browser()
+        .expect("Kerf's own dialog asks");
+    assert_eq!(browser.replacing(), Some(there.as_path()));
+    assert_eq!(driven.click("Replace"), Reply::Chosen(there));
 }
 
 /// A press of the Escape key.
@@ -1084,4 +1344,48 @@ fn file_open_without_a_portal_opens_kerfs_own_dialog_and_says_so() {
     println!("the status line says: {}", bench.status());
     bench.click("Cancel");
     assert_eq!(*bench.dialog(), Dialog::None);
+
+    // The failure turned the File menu's switch on; the pointer turns it
+    // off again.
+    assert_eq!(bench.app().switches().own_file_dialog, Some(true));
+    bench.click("File");
+    assert_eq!(
+        bench.entry(OWN_FILE_DIALOG).accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+    bench.entry(OWN_FILE_DIALOG).hover();
+    bench.harness.run();
+    let window = bench.window();
+    if let Some(path) = keep("portal-3-the-file-menu-with-the-switch", &window) {
+        println!("kerf-app picture: {}", path.display());
+    }
+    bench.entry(OWN_FILE_DIALOG).click();
+    bench.harness.remove_cursor();
+    bench.harness.run();
+    assert_eq!(bench.app().switches().own_file_dialog, Some(false));
+    assert_eq!(
+        bench.status(),
+        "Kerf asks the desktop for its file chooser from now on."
+    );
+}
+
+/// Where Kerf's own dialog is all there is, the File menu's switch is shown
+/// on and greyed, with the reason.
+#[test]
+fn without_a_choice_the_switch_is_on_and_greyed() {
+    let mut bench = Bench::with_parts("portal-no-choice", &["2x4"]);
+    bench.harness.run();
+    assert_eq!(bench.app().switches().own_file_dialog, None);
+    let entry = Offer::OwnFileDialog.entry(&bench.app().now());
+    assert_eq!(entry.on, Some(true));
+    assert_eq!(entry.why_not.as_deref(), Some(NO_OTHER_CHOOSER));
+    bench.click("File");
+    let node = bench.entry(OWN_FILE_DIALOG);
+    assert!(node.accesskit_node().is_disabled());
+    node.hover();
+    bench.harness.run();
+    let window = bench.window();
+    if let Some(path) = keep("portal-4-the-switch-without-a-choice", &window) {
+        println!("kerf-app picture: {}", path.display());
+    }
 }

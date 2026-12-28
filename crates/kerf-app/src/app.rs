@@ -309,6 +309,8 @@ impl KerfApp {
         } else {
             Dialog::Recovery
         };
+        let files = options.chooser.dialog(&cc.egui_ctx);
+        let files_own_only = files.own_only();
         let wake = cc.egui_ctx.clone();
         Ok(Self {
             session,
@@ -326,7 +328,7 @@ impl KerfApp {
             in_passing: None,
             dialog,
             array_checked: array::Remembered::default(),
-            files: options.chooser.dialog(&cc.egui_ctx),
+            files,
             folder: options.folder,
             left_behind,
             started: Instant::now(),
@@ -338,7 +340,10 @@ impl KerfApp {
             frames_shown: 0,
             counted_frame: None,
             asked_to_close: false,
-            switches: Switches::default(),
+            switches: Switches {
+                own_file_dialog: files_own_only,
+                ..Switches::default()
+            },
             joining: Joining::Off,
             measuring: Measuring::Off,
             #[cfg(test)]
@@ -642,6 +647,15 @@ impl KerfApp {
                     "Select several: each click adds a part or takes it away.".to_owned()
                 } else {
                     "Select several is off: a click selects one part.".to_owned()
+                }
+            }
+            Action::SetOwnFileDialog(on) => {
+                self.files.set_own_only(on);
+                self.switches.own_file_dialog = self.files.own_only();
+                if on {
+                    "Kerf's own file dialog is used from now on.".to_owned()
+                } else {
+                    "Kerf asks the desktop for its file chooser from now on.".to_owned()
                 }
             }
             Action::SetLift(on) => {
@@ -1258,7 +1272,10 @@ impl KerfApp {
         let reply = self.files.show(ctx);
         // Before what came of the answer, which is said after it.
         if let Some(news) = self.files.take_news() {
-            self.status = Status::did(news);
+            self.status = match news {
+                files::News::Said(said) => Status::did(said),
+                files::News::Refused(why) => Status::refused(why),
+            };
             ctx.request_repaint();
         }
         let chosen = match reply {
@@ -1788,6 +1805,9 @@ impl eframe::App for KerfApp {
         // of a drag the project is saved as it stands, without the change
         // in hand, and the status line says so.
         let typing = ctx.text_edit_focused() || self.was_typing;
+        // The file dialog holds the File menu's switch; the table reads it
+        // here.
+        self.switches.own_file_dialog = self.files.own_only();
         let no_dialog = self.dialog == Dialog::None;
         let nothing_open = no_dialog && !egui::Popup::is_any_open(&ctx);
         let save = no_dialog.then(|| shortcuts::take_save(&ctx)).flatten();

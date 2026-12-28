@@ -220,6 +220,8 @@ pub fn file_list() -> Vec<Slot> {
         Slot::Gap,
         Slot::Sub(EXPORT, export),
         Slot::Gap,
+        Slot::Offer(Offer::OwnFileDialog),
+        Slot::Gap,
         Slot::Offer(Offer::Quit),
     ]
 }

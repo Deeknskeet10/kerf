@@ -631,6 +631,17 @@ fn a_right_click_that_selects_says_what_is_selected() {
         .clone();
     assert_eq!(bench.status(), format!("{name} is selected."));
     assert_ne!(bench.status(), sheet_said);
+    bench.close_menu();
+
+    // On what is already selected the line is left as it was: here, what
+    // the X-ray switch said.
+    bench.press(egui::Key::R);
+    let before = bench.status();
+    assert!(before.starts_with("X-ray"), "{before}");
+    bench.right_click_at(bench.place_of(board));
+    assert_eq!(bench.selected(), [board.get()]);
+    assert!(bench.a_menu_is_open());
+    assert_eq!(bench.status(), before);
 }
 
 /// A right click on a part that is not selected selects it alone and opens
@@ -1261,6 +1272,7 @@ fn the_switches_start_off_but_the_marks() {
             xray: false,
             joint_marks: true,
             measure: false,
+            own_file_dialog: None,
         }
     );
 }

@@ -13,14 +13,24 @@
 //!   lacks it. If the name with the extension is a file that is there,
 //!   Kerf's own dialog asks about replacing it: the desktop's chooser asked
 //!   only about the name it saw.
-//! - Cancelling the desktop's chooser is not a failure. It closes, and
-//!   nothing happens.
+//! - The chooser closed without a file is not a failure, whichever way it
+//!   was closed: the portal answers "cancelled" for its Cancel button, and
+//!   "other" both for a window closed by hand and for a backend that broke.
+//!   This request ends, nothing opens, and the next request goes to the
+//!   desktop's chooser again. If the chooser never showed, the status line
+//!   says where the switch is.
+//! - The desktop refusing the request (`NotAllowed`, its lockdown of files)
+//!   ends this request and says why. Kerf's own dialog is not opened in its
+//!   place.
 //! - Anything else, from no bus to the portal leaving the bus while its
 //!   chooser is open, opens Kerf's own dialog on the same request, says so
-//!   once in the status line, and Kerf's own is used from then on.
-//! - Escape in Kerf's window, or the button on the card it shows while it
-//!   waits, stops waiting and opens Kerf's own dialog in the same way, for
-//!   a desktop whose chooser never shows.
+//!   in the status line, and turns on the File menu's switch "Use Kerf's
+//!   own file dialog". The user can turn it off to try the desktop's
+//!   chooser again.
+//! - While it waits, the card over the window has a button that turns the
+//!   switch on and opens Kerf's own dialog for this request, for a desktop
+//!   whose chooser never shows. Escape stops waiting and ends this request
+//!   only.
 //!
 //! The bus is handed in when the dialog is made: the session bus for the
 //! app, a private bus's address for a test. Nothing here reads the
@@ -42,9 +52,9 @@ use ashpd::zbus;
 use ashpd::zbus::export::futures_core::Stream;
 use eframe::egui;
 
-use super::browser::has_extension;
+use super::browser::{has_extension, shown_name};
 use super::in_app::{OPEN_HEADING, SAVE_HEADING};
-use super::{FileDialog, InAppDialog, Reply, Request};
+use super::{FileDialog, InAppDialog, News, Reply, Request};
 
 /// The portal's well-known name on the bus.
 pub const PORTAL: &str = "org.freedesktop.portal.Desktop";
@@ -56,14 +66,25 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What the status line says while the desktop's chooser is open.
 pub const CHOOSER_OPEN: &str = "The desktop's file chooser is open: choose the file there. \
-                                If it does not show, press Escape to use Kerf's own.";
-/// What the status line says when the desktop's chooser was closed
-/// without a file.
-pub const CHOOSER_CLOSED: &str = "The file chooser was closed. Nothing was chosen.";
+                                Escape stops waiting.";
+/// What the status line says when the desktop's chooser's Cancel button
+/// closed it.
+pub const CHOOSER_CANCELLED: &str = "The file chooser was closed. Nothing was chosen.";
+/// What the status line says when the desktop's chooser closed without a
+/// file some other way: its window closed, or it never showed.
+pub const CHOOSER_CLOSED: &str = "The file chooser closed without a file. If it never showed, \
+                                  turn on File > Use Kerf's own file dialog.";
+/// What the status line says when Escape stops the wait.
+pub const STOPPED_WAITING: &str =
+    "Stopped waiting for the desktop's file chooser. Nothing was opened or saved.";
 /// What the status line says first when the desktop's chooser could not be
 /// used, before why.
 pub const FELL_BACK: &str = "The desktop's file chooser could not be used, so Kerf's own file \
-                             dialog is open, and is used until Kerf is closed.";
+                             dialog is open, and File > Use Kerf's own file dialog is now on.";
+/// What the status line says when the card's button opened Kerf's own.
+pub const TURNED_TO_OWN: &str = "Kerf's own file dialog is open, and File > Use Kerf's own file \
+                                 dialog is now on. Turn it off to try the desktop's chooser \
+                                 again.";
 /// What the button on the card says that gives up on the desktop's chooser.
 pub const USE_OWN: &str = "Use Kerf's own file dialog";
 /// The heading of the card shown over the window while the desktop's
@@ -91,8 +112,13 @@ pub enum Bus {
 pub struct Reach {
     /// The bus.
     pub bus: Bus,
-    /// How long one call may take: connecting, the portal's version, the
+    /// How long one call may take: connecting, a property's read, the
     /// request itself. Not the user's time with the chooser open.
+    ///
+    /// A portal that hangs can take several of these before Kerf falls
+    /// back, since `ashpd` reads a `version` property of the chooser and
+    /// another of the request before it sends the request itself. The
+    /// card's button and Escape give the wait up at any time.
     pub call_timeout: Duration,
 }
 
@@ -112,8 +138,13 @@ impl Reach {
 enum Answer {
     /// The portal's URI of the file the user chose.
     Chosen(String),
-    /// The user closed the chooser without a file.
+    /// The user pressed the chooser's Cancel.
     Cancelled,
+    /// The chooser ended without a file and said no more: its window was
+    /// closed, or its backend broke.
+    Closed,
+    /// The desktop would not let Kerf choose a file, in its words.
+    Refused(String),
     /// Why there is no answer, in words for the status line.
     Failed(String),
 }
@@ -121,14 +152,10 @@ enum Answer {
 /// What the dialog is doing.
 #[derive(Debug)]
 enum State {
-    /// Nothing is asked of the portal. Kerf's own dialog may be open, to
-    /// ask about replacing a file.
+    /// Nothing is asked of the portal. Kerf's own dialog may be open.
     Idle,
     /// The portal has been asked and the answer has not come.
     Waiting(Waiting),
-    /// The portal could not be reached once, and Kerf's own dialog answers
-    /// every request for the rest of the session.
-    GaveUp,
 }
 
 /// A request the portal has been asked and not yet answered.
@@ -142,6 +169,17 @@ struct Waiting {
     stop: Stop,
 }
 
+/// What the user did on the card while the desktop's chooser is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnTheCard {
+    /// Nothing yet.
+    Nothing,
+    /// Its button: Kerf's own dialog, for this request and from now on.
+    UseOwn,
+    /// Escape: stop waiting, and end this request.
+    StopWaiting,
+}
+
 /// The desktop's file chooser, with Kerf's own dialog behind it.
 #[derive(Debug)]
 pub struct PortalDialog {
@@ -150,8 +188,20 @@ pub struct PortalDialog {
     reach: Reach,
     state: State,
     own: InAppDialog,
+    /// The File menu's switch: every request goes to Kerf's own dialog.
+    /// The user turns it, and a failure turns it on.
+    own_only: bool,
     /// What to say in the status line, once.
-    news: Option<String>,
+    news: Option<News>,
+}
+
+impl Drop for PortalDialog {
+    /// No thread or connection outlives the dialog.
+    fn drop(&mut self) {
+        if let State::Waiting(waiting) = &self.state {
+            waiting.stop.stop();
+        }
+    }
 }
 
 impl PortalDialog {
@@ -164,14 +214,9 @@ impl PortalDialog {
             reach,
             state: State::Idle,
             own: InAppDialog::default(),
+            own_only: false,
             news: None,
         }
-    }
-
-    /// Whether the portal has been given up on for the rest of the session.
-    #[cfg(test)]
-    pub const fn gave_up(&self) -> bool {
-        matches!(self.state, State::GaveUp)
     }
 
     /// Whether the desktop's chooser is open and its answer awaited.
@@ -186,14 +231,18 @@ impl PortalDialog {
         &self.own
     }
 
-    /// Gives the portal up for the rest of the session, and opens Kerf's
-    /// own dialog on the same request.
+    fn say(&mut self, said: impl Into<String>) {
+        self.news = Some(News::Said(said.into()));
+    }
+
+    /// Turns the switch on and opens Kerf's own dialog on the same
+    /// request.
     fn fall_back(&mut self, request: Request, folder: &Path, why: &str) {
-        self.state = State::GaveUp;
+        self.own_only = true;
         self.own.ask(request, folder);
         // What it means first: the reason may be long, and the status line
         // shows the whole of it only when the pointer rests on it.
-        self.news = Some(format!("{FELL_BACK} Why: {why}."));
+        self.say(format!("{FELL_BACK} Why: {why}."));
         self.ctx.request_repaint();
     }
 
@@ -209,12 +258,19 @@ impl PortalDialog {
             // The desktop's chooser asked before replacing it.
             return Reply::Chosen(file);
         }
+        // Added to the name's own bytes, so that a name that is not text
+        // is the name written.
         let mut named = file.into_os_string();
         named.push(".");
         named.push(extension);
         let file = PathBuf::from(named);
         if file.try_exists().unwrap_or(true) {
             // Nobody has been asked about this name.
+            self.say(format!(
+                "Kerf added .{extension} to the name, and \u{201c}{}\u{201d} is already \
+                 there: Kerf asks before replacing it.",
+                shown_name(&file)
+            ));
             self.own.ask_before_replacing(request, &file);
             return self.own.show(ctx);
         }
@@ -224,15 +280,14 @@ impl PortalDialog {
 
 impl FileDialog for PortalDialog {
     fn ask(&mut self, request: Request, folder: &Path) {
-        match &self.state {
-            State::GaveUp => {
-                self.own.ask(request, folder);
-                return;
-            }
-            // The window asks for one file at a time, so this is not
-            // expected; the earlier request is given up if it comes.
-            State::Waiting(earlier) => earlier.stop.stop(),
-            State::Idle => {}
+        if self.own_only {
+            self.own.ask(request, folder);
+            return;
+        }
+        // The window asks for one file at a time, so this is not expected;
+        // the earlier request is given up if it comes.
+        if let State::Waiting(earlier) = &self.state {
+            earlier.stop.stop();
         }
         let (answer, answers) = mpsc::channel();
         let stop = Stop::default();
@@ -261,13 +316,16 @@ impl FileDialog for PortalDialog {
                     folder: folder.to_owned(),
                     stop,
                 });
-                self.news = Some(CHOOSER_OPEN.to_owned());
+                self.say(CHOOSER_OPEN);
             }
-            Err(error) => self.fall_back(
-                request,
-                folder,
-                &format!("Kerf could not start the work of asking for it ({error})"),
-            ),
+            Err(error) => {
+                self.state = State::Idle;
+                self.fall_back(
+                    request,
+                    folder,
+                    &format!("Kerf could not start the work of asking for it ({error})"),
+                );
+            }
         }
     }
 
@@ -277,13 +335,30 @@ impl FileDialog for PortalDialog {
         };
         let answer = match waiting.answers.try_recv() {
             Ok(answer) => answer,
-            Err(mpsc::TryRecvError::Empty) => {
-                if !waiting_card(ctx) {
-                    return Reply::Waiting;
+            Err(mpsc::TryRecvError::Empty) => match waiting_card(ctx) {
+                OnTheCard::Nothing => return Reply::Waiting,
+                OnTheCard::StopWaiting => {
+                    waiting.stop.stop();
+                    self.state = State::Idle;
+                    self.say(STOPPED_WAITING);
+                    ctx.request_repaint();
+                    return Reply::Cancelled;
                 }
-                waiting.stop.stop();
-                Answer::Failed("Kerf stopped waiting for it".to_owned())
-            }
+                OnTheCard::UseOwn => {
+                    waiting.stop.stop();
+                    let State::Waiting(waiting) = std::mem::replace(&mut self.state, State::Idle)
+                    else {
+                        // Matched as Waiting above, and nothing has changed
+                        // it since.
+                        return Reply::Waiting;
+                    };
+                    self.own_only = true;
+                    self.own.ask(waiting.request, &waiting.folder);
+                    self.say(TURNED_TO_OWN);
+                    ctx.request_repaint();
+                    return self.own.show(ctx);
+                }
+            },
             Err(mpsc::TryRecvError::Disconnected) => {
                 Answer::Failed("the work of asking for it stopped without an answer".to_owned())
             }
@@ -295,7 +370,17 @@ impl FileDialog for PortalDialog {
         ctx.request_repaint();
         match answer {
             Answer::Cancelled => {
-                self.news = Some(CHOOSER_CLOSED.to_owned());
+                self.say(CHOOSER_CANCELLED);
+                Reply::Cancelled
+            }
+            Answer::Closed => {
+                self.say(CHOOSER_CLOSED);
+                Reply::Cancelled
+            }
+            Answer::Refused(why) => {
+                self.news = Some(News::Refused(format!(
+                    "the desktop does not allow Kerf to choose a file ({why})."
+                )));
                 Reply::Cancelled
             }
             Answer::Failed(why) => {
@@ -316,38 +401,62 @@ impl FileDialog for PortalDialog {
         matches!(self.state, State::Waiting(_)) || self.own.is_open()
     }
 
-    fn take_news(&mut self) -> Option<String> {
+    fn take_news(&mut self) -> Option<News> {
         self.news.take()
+    }
+
+    fn own_only(&self) -> Option<bool> {
+        Some(self.own_only)
+    }
+
+    fn set_own_only(&mut self, own: bool) {
+        self.own_only = own;
     }
 }
 
 /// Draws the card over the window that says the desktop's chooser is open,
-/// with the way back to Kerf's own. Returns whether the user took it, by
-/// its button or by Escape.
-fn waiting_card(ctx: &egui::Context) -> bool {
-    let mut give_up =
-        ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+/// with the way to Kerf's own and the way out. Says what the user did on
+/// it.
+fn waiting_card(ctx: &egui::Context) -> OnTheCard {
+    let escape = ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    let mut use_own = false;
     egui::Modal::new(egui::Id::unique(
         "kerf waiting for the desktop's file chooser",
     ))
     .show(ctx, |ui| {
-        ui.set_width(380.0);
+        ui.set_width(400.0);
         ui.heading(WAITING_HEADING);
         ui.add_space(6.0);
         ui.add(
             egui::Label::new(
-                "Kerf has asked the desktop for its file chooser. Choose the file there. \
-                     It may have opened behind this window.",
+                "Kerf has asked the desktop for its file chooser. Choose the file there; it \
+                 may have opened behind this window.",
+            )
+            .wrap(),
+        );
+        ui.add_space(4.0);
+        ui.add(
+            egui::Label::new(
+                "If it does not show, use Kerf's own dialog instead. Escape stops waiting.",
             )
             .wrap(),
         );
         ui.add_space(8.0);
-        give_up |= ui
+        use_own = ui
             .button(USE_OWN)
-            .on_hover_text("Stop waiting, and choose the file in Kerf's own dialog (Escape)")
+            .on_hover_text(
+                "Stop waiting, and choose the file in Kerf's own dialog, now and from now on. \
+                 File > Use Kerf's own file dialog turns it off again.",
+            )
             .clicked();
     });
-    give_up
+    if use_own {
+        OnTheCard::UseOwn
+    } else if escape {
+        OnTheCard::StopWaiting
+    } else {
+        OnTheCard::Nothing
+    }
 }
 
 // ----- The thread that asks the portal --------------------------------------
@@ -400,10 +509,7 @@ async fn connect(reach: &Reach) -> Result<zbus::Connection, String> {
     let timeout = reach.call_timeout;
     first(built, async move {
         async_io::Timer::after(timeout).await;
-        Err(format!(
-            "the desktop's message bus did not answer within {} seconds",
-            timeout.as_secs()
-        ))
+        Err("the desktop's message bus did not answer in time".to_owned())
     })
     .await
 }
@@ -419,12 +525,17 @@ async fn portal_gone(
     Ok(async move {
         let mut changes = pin!(changes);
         while let Some(change) = poll_fn(|cx| changes.as_mut().poll_next(cx)).await {
-            let left = change
+            // The owner that took the request left, or another took the
+            // name from it: either way the request is gone with it. A name
+            // that only gains an owner, as a portal started on demand does,
+            // is not that.
+            let lost = change
                 .args()
-                .is_ok_and(|args| args.new_owner().as_ref().is_none());
-            if left {
+                .is_ok_and(|args| args.old_owner().as_ref().is_some());
+            if lost {
                 return Answer::Failed(
-                    "the desktop's portal stopped while its chooser was open".to_owned(),
+                    "the desktop's portal stopped or was replaced while its chooser was open"
+                        .to_owned(),
                 );
             }
         }
@@ -504,9 +615,8 @@ fn answered(request: &PortalRequest<SelectedFiles>) -> Answer {
 fn said_of(error: &ashpd::Error) -> Answer {
     match error {
         ashpd::Error::Response(ResponseError::Cancelled) => Answer::Cancelled,
-        ashpd::Error::Response(ResponseError::Other) => {
-            Answer::Failed("it ended without a file and without saying why".to_owned())
-        }
+        ashpd::Error::Response(ResponseError::Other) => Answer::Closed,
+        ashpd::Error::Portal(ashpd::PortalError::NotAllowed(why)) => Answer::Refused(one_line(why)),
         ashpd::Error::PortalNotFound(_) => Answer::Failed(NO_CHOOSER.to_owned()),
         ashpd::Error::Zbus(error) | ashpd::Error::Portal(ashpd::PortalError::ZBus(error))
             if lacks_the_chooser(error) =>
@@ -569,6 +679,11 @@ fn no_bus_said(error: &dyn std::fmt::Display) -> String {
     let said = error.to_string();
     let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
     format!("the desktop's message bus could not be reached ({said})")
+}
+
+/// Words on one line, their runs of spaces and line breaks made one space.
+fn one_line(said: &str) -> String {
+    said.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Why the portal could not be reached, on one line.

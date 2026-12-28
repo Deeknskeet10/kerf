@@ -98,6 +98,9 @@ pub enum Action {
     SetLift(bool),
     /// Take up the tape measure, or put it away.
     SetMeasure(bool),
+    /// Send every request for a file to Kerf's own dialog, or to the
+    /// desktop's chooser again.
+    SetOwnFileDialog(bool),
     /// A click with the tape measure on this point.
     MeasureAt(kerf_core::Point3),
 

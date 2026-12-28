@@ -44,6 +44,9 @@ pub enum Offer {
     Export(Saved),
     /// File: close Kerf.
     Quit,
+    /// File: the switch that sends every request for a file to Kerf's own
+    /// dialog, not the desktop's chooser.
+    OwnFileDialog,
 
     /// Undo the last step.
     Undo,
@@ -183,6 +186,10 @@ pub struct Switches {
     /// The tape measure is in use: a click takes a point, and selects
     /// nothing.
     pub measure: bool,
+    /// Whether Kerf's own file dialog is used in place of the desktop's
+    /// chooser, or `None` where there is no choice. The file dialog holds
+    /// it; the app copies it here each frame for the table to read.
+    pub own_file_dialog: Option<bool>,
 }
 
 impl Default for Switches {
@@ -193,6 +200,7 @@ impl Default for Switches {
             xray: false,
             joint_marks: true,
             measure: false,
+            own_file_dialog: None,
         }
     }
 }
@@ -515,6 +523,22 @@ impl Offer {
                 ActsOn::File,
                 Action::Quit,
             ),
+            Self::OwnFileDialog => {
+                // Where there is no other chooser, Kerf's own is all there
+                // is: shown on, and greyed with the reason.
+                let own = now.switches.own_file_dialog;
+                fill(
+                    OWN_FILE_DIALOG,
+                    "While it is on, Open, Save and the exports use Kerf's own dialog, drawn in \
+                     its window, instead of the desktop's file chooser. Kerf turns it on by \
+                     itself when the desktop's chooser cannot be used.",
+                    ActsOn::View,
+                    Action::SetOwnFileDialog(!own.unwrap_or(true)),
+                );
+                entry.on = Some(own.unwrap_or(true));
+                entry.kind = Kind::Switch;
+                entry.why_not = own.is_none().then(|| NO_OTHER_CHOOSER.to_owned());
+            }
 
             Self::Undo => {
                 let words = session
@@ -1133,6 +1157,7 @@ impl Offer {
             Self::Save,
             Self::SaveAs,
             Self::Quit,
+            Self::OwnFileDialog,
             Self::Undo,
             Self::Redo,
             Self::Delete,
@@ -1190,6 +1215,17 @@ impl Offer {
         every
     }
 }
+
+/// The File menu's switch for Kerf's own file dialog.
+pub const OWN_FILE_DIALOG: &str = "Use Kerf's own file dialog";
+
+/// Why the switch for Kerf's own file dialog cannot be turned off.
+#[cfg(target_os = "linux")]
+pub const NO_OTHER_CHOOSER: &str =
+    "Kerf was started with --own-file-dialog, so it uses its own until it is closed.";
+/// Why the switch for Kerf's own file dialog cannot be turned off.
+#[cfg(not(target_os = "linux"))]
+pub const NO_OTHER_CHOOSER: &str = "On this system Kerf always uses its own file dialog.";
 
 /// The tape measure's words.
 pub const MEASURE: &str = "Tape measure";

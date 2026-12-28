@@ -110,9 +110,34 @@ pub trait FileDialog {
     /// the desktop's chooser is open outside the window, say, or that it
     /// could not be reached. Kerf's own dialog says all it has to say
     /// inside itself.
-    fn take_news(&mut self) -> Option<String> {
+    fn take_news(&mut self) -> Option<News> {
         None
     }
+
+    /// Whether every request goes to Kerf's own dialog: `Some` where the
+    /// user has a choice of dialog, as the File menu's switch shows it, and
+    /// `None` where Kerf's own is all there is.
+    fn own_only(&self) -> Option<bool> {
+        None
+    }
+
+    /// Sets the File menu's switch. A dialog with no choice ignores it.
+    fn set_own_only(&mut self, own: bool) {
+        let _ = own;
+    }
+}
+
+/// A sentence for the status line from the file dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "only the desktop's chooser on Linux has news")
+)]
+pub enum News {
+    /// Something that happened.
+    Said(String),
+    /// Something the desktop would not do, and why.
+    Refused(String),
 }
 
 /// What Kerf's own dialog shows when it opens on `request` in `folder`, for
