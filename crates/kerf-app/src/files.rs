@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Asking the user for a project file to open or to save to.
+//! Asking the user for a project file to open or to save to, or for a file
+//! to save a list to.
 //!
 //! The app asks through [`FileDialog`] and does not know what answers. The
 //! one answer there is today is [`InAppDialog`], a dialog drawn with egui
@@ -18,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui;
 
+pub use browser::has_extension;
 pub use in_app::InAppDialog;
 
 /// What the user is asked for.
@@ -29,6 +31,16 @@ pub enum Request {
     Save {
         /// The name the dialog starts with, such as `Untitled.kerf`.
         name: String,
+    },
+    /// A place and a name to save something other than the project under,
+    /// such as a list for a spreadsheet. It is never a project file.
+    Export {
+        /// The name the dialog starts with, such as `bench-cut-list.csv`.
+        name: String,
+        /// What the file's name ends with, without its dot: `csv`.
+        extension: &'static str,
+        /// The dialog's heading.
+        heading: &'static str,
     },
 }
 

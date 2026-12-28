@@ -35,8 +35,8 @@ use std::time::Duration;
 use kerf_catalog::Catalog;
 use kerf_core::{
     Angle, Axis, Command, Dimension, Document, Editor, JointId, Layer, LayerId, Length, ModelError,
-    Orientation, Part, PartId, Placement, Point3, Side, Sizing, Species, SpeciesId, StateId, Stock,
-    StockId, Units, Visibility,
+    Orientation, Part, PartId, Placement, Point3, Saw, Side, Sizing, Species, SpeciesId, StateId,
+    Stock, StockId, Units, Visibility,
 };
 use kerf_geom::{extent, middle};
 use kerf_io::{AUTOSAVE_INTERVAL, Autosave, ProjectError, Recovered};
@@ -62,6 +62,15 @@ pub enum SessionError {
     /// A stock was asked for that the library does not list.
     #[error("the library has no stock with the key \"{0}\"")]
     NotInLibrary(StockId),
+    /// A list was to be saved under a project file's name.
+    #[error(
+        "{} is a name for a project file, and a list is never saved as one",
+        .0.display()
+    )]
+    NotAList(PathBuf),
+    /// A stock was named that the project does not hold.
+    #[error("the project has no stock with the key \"{0}\"")]
+    NoSuchStock(StockId),
     /// A wood was asked for that neither the project nor the library has.
     #[error("neither the project nor the library has a wood with the key \"{0}\"")]
     NoSuchWood(SpeciesId),
@@ -1176,6 +1185,67 @@ impl Session {
         };
         self.run(label, Command::SetUnits(units))?;
         Ok(())
+    }
+
+    /// Sets the project's saw: the width of its blade, and whether a
+    /// cutting layout leaves room for it. One step that can be undone.
+    /// Returns whether anything changed.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Model`] with the model's words if the width is one a
+    /// project may not hold.
+    pub fn set_saw(&mut self, saw: Saw) -> Result<bool, SessionError> {
+        let now = self.document().saw();
+        let label = if saw.kerf != now.kerf {
+            "Set the blade's width"
+        } else if saw.allow_kerf {
+            "Allow for the blade in layouts"
+        } else {
+            "Leave the blade out of layouts"
+        };
+        self.run(label, Command::SetSaw(saw))
+    }
+
+    /// Replaces the lengths the project's copy of a stock is sold in, as
+    /// the user's yard sells it. The lengths are put shortest first, each
+    /// once. An empty list says that no lengths are listed. One step that
+    /// can be undone. Returns whether anything changed.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NoSuchStock`] if the project holds no such stock,
+    /// and [`SessionError::Model`] with the model's words if it refuses a
+    /// length.
+    pub fn set_stock_lengths(
+        &mut self,
+        stock: &StockId,
+        mut lengths: Vec<Length>,
+    ) -> Result<bool, SessionError> {
+        let held = self
+            .document()
+            .stock(stock)
+            .ok_or_else(|| SessionError::NoSuchStock(stock.clone()))?;
+        lengths.sort_unstable();
+        lengths.dedup();
+        let label = format!("Set the lengths {} is sold in", held.name);
+        let replaced = Stock {
+            lengths,
+            ..held.clone()
+        };
+        self.run(label, Command::ReplaceStock(replaced))
+    }
+
+    /// Selects these parts and nothing else: those of them that can be
+    /// picked. Returns how many are selected.
+    pub fn select_parts(&mut self, parts: &[PartId]) -> usize {
+        self.current_joint = None;
+        self.selection = parts
+            .iter()
+            .copied()
+            .filter(|part| self.can_select(*part))
+            .collect();
+        self.selection.len()
     }
 
     /// Undoes the latest step. Returns its label, or `None` if there was

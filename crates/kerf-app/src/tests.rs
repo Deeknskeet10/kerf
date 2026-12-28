@@ -31,6 +31,7 @@ mod keeping;
 mod measure;
 mod sheet;
 mod shell;
+mod shop;
 mod start;
 mod tools;
 mod turning;

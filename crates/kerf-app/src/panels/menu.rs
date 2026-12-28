@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The menu bar: File, Edit, View and Project.
+//! The menu bar: File, Edit, View and Project. The View menu also chooses
+//! what the middle of the window shows, as its tabs do.
 //!
 //! Every entry is one [`Action`], the same one its shortcut asks for. Undo
 //! and Redo say what they would undo and do again. The Project menu holds
@@ -14,6 +15,7 @@ use kerf_core::{Length, Units};
 
 use crate::action::{Action, Actions};
 use crate::session::Session;
+use crate::shop::{Page, Saved};
 use crate::shortcuts;
 
 /// The Undo entry when there is nothing to undo.
@@ -144,8 +146,21 @@ fn project_menu(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
         });
 }
 
-/// Draws the menu bar.
-pub fn show_bar(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
+/// The File menu's entry that holds the files Kerf writes for other
+/// programs.
+pub const EXPORT: &str = "Export";
+
+/// The Export entry that saves a list for a spreadsheet.
+#[must_use]
+pub fn export_entry(saved: Saved) -> String {
+    match saved {
+        Saved::CutList => "Cut list as CSV\u{2026}".to_owned(),
+        Saved::ShoppingList => "Shopping list as CSV\u{2026}".to_owned(),
+    }
+}
+
+/// Draws the menu bar. `page` is what the middle of the window shows.
+pub fn show_bar(ui: &mut egui::Ui, session: &Session, page: Page, actions: &mut Actions) {
     egui::MenuBar::new().ui(ui, |ui| {
         ui.menu_button("File", |ui| {
             entry(ui, "New", Some(&shortcuts::NEW), true, Action::New, actions);
@@ -174,6 +189,21 @@ pub fn show_bar(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
                 Action::SaveAs,
                 actions,
             );
+            ui.separator();
+            // Room is left here for the files of the next milestone: the
+            // lists as PDF, and the model for other programs.
+            ui.menu_button(EXPORT, |ui| {
+                for saved in [Saved::CutList, Saved::ShoppingList] {
+                    entry(
+                        ui,
+                        &export_entry(saved),
+                        None,
+                        true,
+                        Action::SaveList(saved),
+                        actions,
+                    );
+                }
+            });
             ui.separator();
             entry(ui, "Quit", None, true, Action::Quit, actions);
         });
@@ -296,6 +326,15 @@ pub fn show_bar(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
         });
 
         ui.menu_button("View", |ui| {
+            for each in Page::ALL {
+                if ui.radio(page == each, each.name()).clicked() {
+                    if page != each {
+                        actions.push(Action::ShowPage(each));
+                    }
+                    ui.close();
+                }
+            }
+            ui.separator();
             let now = session.document().units();
             for units in Units::ALL {
                 if ui.radio(now == units, units_entry(units)).clicked() {

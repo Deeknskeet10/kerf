@@ -557,6 +557,20 @@ impl Viewport {
         }
     }
 
+    /// Ends whatever drag is under way, as Escape does, a turn of the view
+    /// included: the view is going out of sight, and a drag that went on
+    /// there could not be seen or let go of.
+    pub fn let_go(&mut self) {
+        if !self.tool.is_idle() {
+            self.gesture(Gesture::Cancelled, None, [1.0, 1.0]);
+        }
+        // After Escape a tool waits for the button to come up, and the
+        // view that would see it is out of sight: it is taken as up.
+        if !self.tool.is_idle() {
+            self.gesture(Gesture::Released, None, [1.0, 1.0]);
+        }
+    }
+
     /// Why the project could not be shown as it is, if that has not been
     /// said yet.
     pub const fn take_problem(&mut self) -> Option<String> {

@@ -46,11 +46,12 @@ use crate::outcome::Outcome;
 use crate::panels::library::Library;
 use crate::panels::properties::TurnEntry;
 use crate::panels::status::Status;
-use crate::panels::{layers, library, menu, notices, properties, status};
+use crate::panels::{layers, library, lists, menu, notices, properties, status};
 use crate::pictures::{PicturePlan, Pictures};
 use crate::session::joints::{Deleted, lower_first};
 use crate::session::{Session, SessionError, UNTITLED, axis_name};
 use crate::shaper::Shaper;
+use crate::shop::{self, Page, Saved, Shop};
 use crate::shortcuts;
 use crate::viewport::{Extras, KEY_ZOOM, Told, Viewport};
 
@@ -124,6 +125,11 @@ pub enum Dialog {
         /// The two parts, the lower number first.
         parts: [kerf_core::PartId; 2],
     },
+    /// The file dialog, asking where to save a list for a spreadsheet.
+    SaveList {
+        /// The list.
+        list: Saved,
+    },
 }
 
 /// The app.
@@ -140,6 +146,8 @@ pub struct KerfApp {
     joint_pictures: HashMap<String, egui::TextureHandle>,
     fields: Fields,
     library: Library,
+    /// What the middle of the window shows, and the lists on it.
+    shop: Shop,
     /// The angle typed in the properties panel, and the axis chosen for it.
     turn: TurnEntry,
     status: Status,
@@ -233,6 +241,7 @@ impl KerfApp {
             joint_pictures: HashMap::new(),
             fields: Fields::default(),
             library: Library::default(),
+            shop: Shop::default(),
             turn: TurnEntry::default(),
             status,
             in_passing: None,
@@ -565,6 +574,53 @@ impl KerfApp {
                 session.set_current_layer(layer)?;
                 "New parts go to that layer.".to_owned()
             }
+
+            Action::ShowPage(page) => {
+                if page != Page::Model {
+                    // The view goes out of sight: a drag in it ends as
+                    // Escape ends it.
+                    self.view.let_go();
+                }
+                self.shop.page = page;
+                return Ok(None);
+            }
+            Action::CoverParts(cover) => {
+                self.shop.choose_cover(cover, session);
+                return Ok(None);
+            }
+            Action::TickLayer(layer, ticked) => {
+                self.shop.tick(layer, ticked);
+                return Ok(None);
+            }
+            Action::SelectParts(parts) => {
+                session.select_parts(&parts);
+                selection_note(session)
+            }
+            Action::SetSaw(saw) => {
+                if session.set_saw(saw)? {
+                    let units = session.document().units();
+                    format!(
+                        "The layouts are for a {}.",
+                        kerf_io::shop::words::saw(units, saw)
+                    )
+                } else {
+                    "Nothing was changed.".to_owned()
+                }
+            }
+            Action::SetStockLengths(stock, lengths) => {
+                let empty = lengths.is_empty();
+                if !session.set_stock_lengths(&stock, lengths)? {
+                    "Nothing was changed.".to_owned()
+                } else if empty {
+                    "No lengths are listed for that stock now.".to_owned()
+                } else {
+                    "Changed the lengths that stock is sold in.".to_owned()
+                }
+            }
+            Action::SaveList(list) => {
+                self.ask_where_to_save_list(list);
+                return Ok(None);
+            }
         };
         Ok(Some(said))
     }
@@ -651,6 +707,38 @@ impl KerfApp {
         self.dialog = Dialog::SaveFile { then };
     }
 
+    /// Opens the file dialog to save a list for a spreadsheet, with a name
+    /// made from the project's.
+    fn ask_where_to_save_list(&mut self, list: Saved) {
+        let name = list.file_name(&self.session.name());
+        let folder = self.dialog_folder();
+        self.files.ask(
+            Request::Export {
+                name,
+                extension: shop::CSV,
+                heading: list.heading(),
+            },
+            &folder,
+        );
+        self.dialog = Dialog::SaveList { list };
+    }
+
+    /// Writes a list for a spreadsheet to `file`, as the lists stand now.
+    /// A project file is never written over this way.
+    fn save_list(&mut self, list: Saved, file: &Path) -> Result<Option<String>, SessionError> {
+        if files::has_extension(file, kerf_io::EXTENSION) {
+            return Err(SessionError::NotAList(file.to_owned()));
+        }
+        let lists = self.shop.lists(&self.session);
+        let text = shop::csv(&self.session, lists, list);
+        kerf_io::write_in_one_step(file, text.as_bytes())?;
+        let name = file.file_name().map_or_else(
+            || file.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        Ok(Some(format!("Saved {} as {name}.", list.said())))
+    }
+
     /// The folder the file dialog opens in: the one it was last used in,
     /// or the project's own, or the user's home.
     fn dialog_folder(&self) -> PathBuf {
@@ -669,6 +757,7 @@ impl KerfApp {
     /// kept, and the view frames the project whole.
     fn another_project(&mut self) {
         self.fields.forget_all();
+        self.shop.another_project();
         self.view.frame_all();
     }
 
@@ -726,7 +815,9 @@ impl KerfApp {
                 }
                 ctx.request_repaint();
             }
-            Dialog::OpenFile | Dialog::SaveFile { .. } => self.show_file_dialog(ctx),
+            Dialog::OpenFile | Dialog::SaveFile { .. } | Dialog::SaveList { .. } => {
+                self.show_file_dialog(ctx);
+            }
             Dialog::Recovery => {
                 let Some(answer) = dialogs::recovery(ctx, &self.left_behind) else {
                     return;
@@ -803,6 +894,7 @@ impl KerfApp {
                     None => Some(said),
                 }
             }),
+            Dialog::SaveList { list } => self.save_list(list, &file),
             Dialog::None | Dialog::Unsaved { .. } | Dialog::Recovery | Dialog::Join { .. } => {
                 Ok(None)
             }
@@ -905,6 +997,7 @@ impl KerfApp {
             joint_change,
             fields,
             library,
+            shop,
             turn,
             status,
             in_passing,
@@ -912,7 +1005,7 @@ impl KerfApp {
         } = self;
 
         egui::Panel::top("kerf menu bar").show(ui, |ui| {
-            menu::show_bar(ui, session, actions);
+            menu::show_bar(ui, session, shop.page, actions);
         });
         egui::Panel::bottom("kerf status line").show(ui, |ui| {
             status::show_line(ui, session, status);
@@ -989,7 +1082,19 @@ impl KerfApp {
         };
         let drawn = egui::CentralPanel::no_frame()
             .show(ui, |ui| {
-                view.show(ui, session, extras, actions, nothing_open)
+                // The tabs stand over the middle only, so the panels round
+                // it stay where they are whichever page is on show.
+                egui::Panel::top("kerf pages").show(ui, |ui| {
+                    lists::show_tabs(ui, shop.page, actions);
+                });
+                if shop.page == Page::Model {
+                    view.show(ui, session, extras, actions, nothing_open)
+                } else {
+                    egui::CentralPanel::default_margins().show(ui, |ui| {
+                        lists::show_page(ui, session, shop, fields, actions);
+                    });
+                    Ok(())
+                }
             })
             .inner;
         if let Some(problem) = view.take_problem() {
@@ -1081,6 +1186,11 @@ impl KerfApp {
     /// The 3D view.
     pub fn view(&self) -> &Viewport {
         &self.view
+    }
+
+    /// The pages of the window and the lists on them.
+    pub fn shop(&self) -> &Shop {
+        &self.shop
     }
 
     /// The worker for meshes and clashes, and what it has answered.

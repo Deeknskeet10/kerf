@@ -32,7 +32,7 @@ use std::collections::{HashMap, HashSet};
 
 use eframe::egui;
 use kerf_core::units::{read, show};
-use kerf_core::{Axis, JointId, LayerId, Length, PartId, Side, Units};
+use kerf_core::{Axis, JointId, LayerId, Length, PartId, Side, StockId, Units};
 
 /// Which field of the project a draft belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -49,9 +49,24 @@ pub enum FieldKey {
     LayerName(LayerId),
     /// One parameter of a joint, by the key its kind declares.
     JointValue(JointId, &'static str),
+    /// The width of the saw's blade.
+    Kerf,
+    /// The lengths a stock is sold in, by [`FieldKey::stock_lengths`].
+    StockLengths(u64),
 }
 
 impl FieldKey {
+    /// The field of the lengths `stock` is sold in. A key is copied every
+    /// frame, so it holds a number made from the stock's key and not the
+    /// key itself. The number is the same in every frame of a run.
+    #[must_use]
+    pub fn stock_lengths(stock: &StockId) -> Self {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::hash::DefaultHasher::new();
+        stock.hash(&mut hasher);
+        Self::StockLengths(hasher.finish())
+    }
+
     /// The name egui knows the field's widget by. It is the same from one
     /// frame to the next, so the keyboard stays in the field.
     #[must_use]
@@ -193,6 +208,30 @@ impl Fields {
         }
     }
 
+    /// Shows a field that holds a list of lengths, each written as the
+    /// project's units write it and separated by commas. Returns the
+    /// lengths the user entered, in the order typed. An entry that cannot
+    /// be read is refused here, with the reader's own words.
+    pub fn lengths(
+        &mut self,
+        ui: &mut egui::Ui,
+        key: FieldKey,
+        value: &[Length],
+        units: Units,
+        named: Named<'_>,
+        width: f32,
+    ) -> Option<Vec<Length>> {
+        let shown = show_lengths(value, units);
+        let entered = self.text(ui, key, &shown, named, width)?;
+        match read_lengths(&entered, units) {
+            Ok(read) => Some(read),
+            Err(error) => {
+                self.refuse(ui.ctx(), key, error);
+                None
+            }
+        }
+    }
+
     /// What is typed in this field and not yet entered, if anything: what
     /// the joint's panel shows before it is made.
     #[must_use]
@@ -238,6 +277,35 @@ impl Fields {
         self.drafts.retain(|key, _| shown.contains(key));
         self.entering = false;
     }
+}
+
+/// Lengths as a field of them shows them: each as the units write it,
+/// separated by commas.
+#[must_use]
+pub fn show_lengths(lengths: &[Length], units: Units) -> String {
+    lengths
+        .iter()
+        .map(|length| show(*length, units).to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Reads a list of lengths separated by commas, each as a length field
+/// reads it. Nothing between two commas, or nothing at all, is no length.
+///
+/// # Errors
+///
+/// The reader's own words for the first length that cannot be read.
+pub fn read_lengths(text: &str, units: Units) -> Result<Vec<Length>, String> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|each| !each.is_empty())
+        .map(|each| {
+            read(each, units)
+                .map(|read| read.length)
+                .map_err(|error| error.to_string())
+        })
+        .collect()
 }
 
 /// Selects all of the text in the field `id`.
