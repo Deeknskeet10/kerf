@@ -1797,7 +1797,9 @@ impl eframe::App for KerfApp {
                 switches: self.switches,
                 joining: self.joining != Joining::Off,
             };
-            shortcuts::take(&ctx, &now, &mut actions);
+            if let Some(why) = shortcuts::take(&ctx, &now, &mut actions) {
+                self.status = Status::refused(why);
+            }
             let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
             // Escape leaves Join's asking first, then the tape measure, and
             // the selection with a further press.

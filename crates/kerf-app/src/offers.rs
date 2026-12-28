@@ -21,7 +21,7 @@
 //! session; the table only says them.
 
 use eframe::egui::{self, KeyboardShortcut, Modifiers};
-use kerf_core::{Axis, JointId, LayerId, SpeciesId, Units, Visibility};
+use kerf_core::{Axis, JointId, LayerId, PartId, SpeciesId, Units, Visibility};
 
 use crate::action::{Action, Actions};
 use crate::drawings::Drawing;
@@ -557,7 +557,13 @@ impl Offer {
                     Action::DeleteSelected,
                 );
                 entry.picture = Some(Drawing::Delete);
-                entry.why_not = nothing;
+                // A joint that is picked is taken away whatever its parts'
+                // layers; parts in a locked layer are not.
+                entry.why_not = if session.current_joint().is_some() {
+                    nothing
+                } else {
+                    change()
+                };
             }
             Self::DeleteParts => {
                 fill(
@@ -657,13 +663,28 @@ impl Offer {
                     Action::Ungroup,
                 );
                 entry.picture = Some(Drawing::Ungroup);
-                let grouped = session.selection().iter().any(|part| {
-                    document
-                        .part(*part)
-                        .is_some_and(|held| held.group.is_some())
+                // Only the grouped parts are changed, so only their layers
+                // can refuse it.
+                let grouped: Vec<PartId> = session
+                    .selection()
+                    .iter()
+                    .copied()
+                    .filter(|part| {
+                        document
+                            .part(*part)
+                            .is_some_and(|held| held.group.is_some())
+                    })
+                    .collect();
+                entry.why_not = nothing.clone().or_else(|| {
+                    if grouped.is_empty() {
+                        Some("No selected part is in a group.".to_owned())
+                    } else {
+                        grouped
+                            .iter()
+                            .find(|part| session.is_locked(**part))
+                            .and_then(|part| session.why_not_changed(*part))
+                    }
                 });
-                entry.why_not = change()
-                    .or_else(|| (!grouped).then(|| "No selected part is in a group.".to_owned()));
             }
             Self::Duplicate => {
                 fill(

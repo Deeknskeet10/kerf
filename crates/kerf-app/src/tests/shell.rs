@@ -549,11 +549,15 @@ fn undo_and_redo_from_the_menu_and_the_keys_say_what_they_will_do() {
     assert_eq!(bench.parts().len(), 1);
     assert_eq!(bench.session().revision(), added);
 
-    // With nothing left to undo the key says so and changes nothing.
+    // With nothing left to undo the key says so and changes nothing: Undo
+    // is greyed out, and its key refuses with the greyed entry's reason.
     bench.press_with(CTRL, egui::Key::Z);
     bench.press_with(CTRL, egui::Key::Z);
     assert_eq!(bench.session().revision(), empty);
-    assert_eq!(bench.status(), "There is nothing to undo.");
+    assert_eq!(
+        bench.status(),
+        format!("{NOT_DONE} There is nothing to undo.")
+    );
 }
 
 /// Required test g. Save through the dialog, then open through the
