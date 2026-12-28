@@ -313,6 +313,32 @@ pub enum Fault {
         line: usize,
     },
 
+    /// A file of an older format holds a key that came into the file with
+    /// a later one, such as the saw, which came with format 3. No Kerf wrote
+    /// such a file, so its first line does not say truthfully how the rest
+    /// is to be read.
+    #[error(
+        "{place} came with format {format}, and the file's `kerf` line says it is older: a file \
+         that holds it starts with `kerf = {format}`"
+    )]
+    CameLater {
+        /// The key, where the file has it.
+        place: Place,
+        /// The format the key came with.
+        format: u32,
+    },
+
+    /// A value reads, and breaks one of the document's rules that is about
+    /// that value alone, such as a saw's kerf of more than 1 in. The rule is
+    /// said in the document's words, after the value's place.
+    #[error("{place}: {rule}")]
+    Rule {
+        /// The value.
+        place: Place,
+        /// The rule, in the document's words.
+        rule: ModelError,
+    },
+
     /// A joint whose parts meet at a corner does not say which end of the
     /// part that receives is at the joint.
     #[error(

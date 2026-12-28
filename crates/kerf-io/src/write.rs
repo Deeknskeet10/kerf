@@ -26,9 +26,10 @@ use crate::spelling::{
 /// The same document always gives the same bytes: lists are in the
 /// document's order, keys in a fixed order, and a key is left out only where
 /// the document has nothing to say (a part that takes its stock's size has
-/// no `width`, a part that stands square has no `turns`, a joint whose
-/// parts do not meet at a corner has no `end`, and a joint with nothing set
-/// has no `[joint.set]`). Lengths are written in their exact form, which
+/// no `width`, a stock with no rough thickness has no `rough_thickness`, a
+/// part that stands square has no `turns`, a joint whose parts do not meet
+/// at a corner has no `end`, and a joint with nothing set has no
+/// `[joint.set]`). Lengths are written in their exact form, which
 /// does not depend on the project's units, so changing the units changes
 /// one line.
 #[must_use]
@@ -38,6 +39,11 @@ pub fn to_text(document: &Document) -> String {
     file.key("kerf", &FORMAT.to_string());
     file.key("units", &quoted(units::word(held.units)));
     file.key("default_species", &quoted(held.default_species.as_str()));
+    file.key("saw_kerf", &length(held.saw.kerf));
+    file.key(
+        "allow_saw_kerf",
+        if held.saw.allow_kerf { "true" } else { "false" },
+    );
     for one in &held.species {
         species(&mut file, one);
     }
@@ -108,6 +114,9 @@ fn stock(file: &mut Lines, stock: &Stock) {
     file.key("category", &quoted(category::word(stock.category)));
     file.key("width", &side(stock.width));
     file.key("thickness", &side(stock.thickness));
+    if let Some(rough) = stock.rough_thickness {
+        file.key("rough_thickness", &length(rough));
+    }
     file.key("suggested_length", &length(stock.suggested_length));
     file.key("lengths", &list(stock.lengths.iter().copied().map(length)));
     file.key("grain", &quoted(grain::word(stock.grain)));

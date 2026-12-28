@@ -39,16 +39,16 @@ pub(super) fn message(text: &str) -> String {
 ///
 /// The line numbers in the tests below are counted in [`GOLDEN`] by eye:
 ///
-/// - `kerf` is line 1 and `units` line 2.
-/// - The `[[species]]` starts on line 5, with `kind` on 8 and `colour` on 9.
-/// - The `[[stock]]` starts on line 11, with `category` on 14, `width` on
-///   15, `thickness` on 16, `lengths` on 18 and `grain` on 19.
-/// - The `[[layer]]` starts on line 23, with `visibility` on 26 and `locked`
-///   on 27.
-/// - The Leg starts on line 29, with `name` on 31, `length` on 35, `at` on
-///   36 and `facing` on 37.
-/// - The Rail starts on line 39, with `id` on 40, `name` on 41, `layer` on
-///   44, `width` on 46 and `turns` on 49.
+/// - `kerf` is line 1 and `units` line 2. The saw is on lines 4 and 5.
+/// - The `[[species]]` starts on line 7, with `kind` on 10 and `colour` on 11.
+/// - The `[[stock]]` starts on line 13, with `category` on 16, `width` on
+///   17, `thickness` on 18, `lengths` on 20 and `grain` on 21.
+/// - The `[[layer]]` starts on line 25, with `visibility` on 28 and `locked`
+///   on 29.
+/// - The Leg starts on line 31, with `name` on 33, `length` on 37, `at` on
+///   38 and `facing` on 39.
+/// - The Rail starts on line 41, with `id` on 42, `name` on 43, `layer` on
+///   46, `width` on 48 and `turns` on 51.
 fn golden_with(from: &str, to: &str) -> String {
     assert_eq!(
         GOLDEN.matches(from).count(),
@@ -81,32 +81,34 @@ fn the_lines_of_the_golden_text_are_where_the_tests_say() {
     let lines: Vec<&str> = GOLDEN.lines().collect();
     // Line n of the file is at place n - 1 of the list.
     let line = |number: usize| lines[number - 1];
-    assert_eq!(line(1), "kerf = 2");
+    assert_eq!(line(1), "kerf = 3");
+    assert_eq!(line(4), "saw_kerf = \"1/8 in\"");
+    assert_eq!(line(5), "allow_saw_kerf = true");
     assert_eq!(line(2), "units = \"fractional-inches\"");
-    assert_eq!(line(5), "[[species]]");
-    assert_eq!(line(8), "kind = \"softwood\"");
-    assert_eq!(line(9), "colour = \"#c8aa78\"");
-    assert_eq!(line(11), "[[stock]]");
-    assert_eq!(line(14), "category = \"dimension\"");
-    assert_eq!(line(15), "width = \"90 mm\"");
-    assert_eq!(line(16), "thickness = \"30 mm\"");
-    assert_eq!(line(18), "lengths = [\"2400 mm\", \"3000 mm\"]");
-    assert_eq!(line(19), "grain = \"along-length\"");
-    assert_eq!(line(23), "[[layer]]");
-    assert_eq!(line(26), "visibility = \"shown\"");
-    assert_eq!(line(27), "locked = false");
-    assert_eq!(line(29), "[[part]]");
-    assert_eq!(line(31), "name = \"Leg\"");
-    assert_eq!(line(35), "length = \"28 1/2 in\"");
-    assert_eq!(line(36), "at = [\"0 in\", \"0 in\", \"0 in\"]");
-    assert_eq!(line(37), "facing = [\"+x\", \"+y\"]");
-    assert_eq!(line(39), "[[part]]");
-    assert_eq!(line(40), "id = 2");
-    assert_eq!(line(41), "name = \"Rail\"");
-    assert_eq!(line(44), "layer = 1");
-    assert_eq!(line(46), "width = \"70 mm\"");
-    assert_eq!(line(49), "turns = [{ about = \"z\", degrees = \"22.5\" }]");
-    assert_eq!(lines.len(), 49);
+    assert_eq!(line(7), "[[species]]");
+    assert_eq!(line(10), "kind = \"softwood\"");
+    assert_eq!(line(11), "colour = \"#c8aa78\"");
+    assert_eq!(line(13), "[[stock]]");
+    assert_eq!(line(16), "category = \"dimension\"");
+    assert_eq!(line(17), "width = \"90 mm\"");
+    assert_eq!(line(18), "thickness = \"30 mm\"");
+    assert_eq!(line(20), "lengths = [\"2400 mm\", \"3000 mm\"]");
+    assert_eq!(line(21), "grain = \"along-length\"");
+    assert_eq!(line(25), "[[layer]]");
+    assert_eq!(line(28), "visibility = \"shown\"");
+    assert_eq!(line(29), "locked = false");
+    assert_eq!(line(31), "[[part]]");
+    assert_eq!(line(33), "name = \"Leg\"");
+    assert_eq!(line(37), "length = \"28 1/2 in\"");
+    assert_eq!(line(38), "at = [\"0 in\", \"0 in\", \"0 in\"]");
+    assert_eq!(line(39), "facing = [\"+x\", \"+y\"]");
+    assert_eq!(line(41), "[[part]]");
+    assert_eq!(line(42), "id = 2");
+    assert_eq!(line(43), "name = \"Rail\"");
+    assert_eq!(line(46), "layer = 1");
+    assert_eq!(line(48), "width = \"70 mm\"");
+    assert_eq!(line(51), "turns = [{ about = \"z\", degrees = \"22.5\" }]");
+    assert_eq!(lines.len(), 51);
 }
 
 // ---------------------------------------------------------------------------
@@ -133,19 +135,19 @@ fn a_file_with_no_kerf_line_is_not_a_project() {
     assert_eq!(
         message("title = \"notes\"\n"),
         "cannot open the project: there is no `kerf` line, so this is not a Kerf project: a \
-         project file starts with `kerf = 2`"
+         project file starts with `kerf = 3`"
     );
 }
 
 #[test]
 fn a_kerf_line_that_is_not_a_whole_number_is_refused() {
     assert_eq!(
-        message(&golden_with("kerf = 2\n", "kerf = \"2\"\n")),
+        message(&golden_with("kerf = 3\n", "kerf = \"3\"\n")),
         "cannot open the project: line 1: `kerf` is text, where the number of the file's \
-         format belongs, as in `kerf = 2`"
+         format belongs, as in `kerf = 3`"
     );
     assert_eq!(
-        fault(&golden_with("kerf = 2\n", "kerf = 2.0\n")),
+        fault(&golden_with("kerf = 3\n", "kerf = 3.0\n")),
         Fault::FormatNotANumber {
             line: 1,
             found: "a number with a decimal point".to_owned(),
@@ -163,18 +165,18 @@ fn a_kerf_line_that_is_not_a_whole_number_is_refused() {
 /// A file from a newer Kerf is refused for being newer, and that is said
 /// before anything about the keys this Kerf does not know: the second text
 /// has two, either of which would otherwise be the fault. This Kerf reads
-/// up to format 2, so the first number it does not know is 3.
+/// up to format 3, so the first number it does not know is 4.
 #[test]
 fn a_file_from_a_newer_kerf_is_refused_as_newer() {
     assert_eq!(
-        message(&golden_with("kerf = 2\n", "kerf = 3\n")),
-        "cannot open the project: a newer Kerf wrote this file: it says `kerf = 3`, and this \
-         Kerf reads project files up to `kerf = 2`. Open it with a newer Kerf"
+        message(&golden_with("kerf = 3\n", "kerf = 4\n")),
+        "cannot open the project: a newer Kerf wrote this file: it says `kerf = 4`, and this \
+         Kerf reads project files up to `kerf = 3`. Open it with a newer Kerf"
     );
     assert_eq!(
-        fault("kerf = 3\nclearance = \"0 in\"\n[[panel]]\nkind = \"raised\"\n"),
+        fault("kerf = 4\nclearance = \"0 in\"\n[[panel]]\nkind = \"raised\"\n"),
         Fault::Newer {
-            found: "3".to_owned()
+            found: "4".to_owned()
         }
     );
     // One past what 32 bits hold, and a number too long for any number
@@ -200,7 +202,7 @@ fn a_file_from_a_newer_kerf_is_refused_as_newer() {
 #[test]
 fn a_file_of_a_format_no_kerf_wrote_is_refused() {
     assert_eq!(
-        message(&golden_with("kerf = 2\n", "kerf = 0\n")),
+        message(&golden_with("kerf = 3\n", "kerf = 0\n")),
         "cannot open the project: the file says `kerf = 0`, and no Kerf writes such a file: \
          the first format is `kerf = 1`"
     );
@@ -240,16 +242,16 @@ fn text_that_is_not_toml_is_refused_with_its_line() {
     );
     assert_eq!(toml_fault(&merged).0, 2);
 
-    // A name with no closing quote, on line 41.
+    // A name with no closing quote, on line 43.
     assert_eq!(
         toml_fault(&golden_with("name = \"Rail\"\n", "name = \"Rail\n")).0,
-        41
+        43
     );
 
     // A line with a key and no value.
     assert_eq!(
         message(&golden_with("id = 2\n", "id\n")),
-        "cannot open the project: line 40, column 3: key with no value, expected `=`"
+        "cannot open the project: line 42, column 3: key with no value, expected `=`"
     );
 
     // Not a project at all.
@@ -264,18 +266,18 @@ fn a_key_written_twice_is_refused() {
     assert_eq!(
         fault(&twice),
         Fault::Toml {
-            line: 41,
+            line: 43,
             column: 1,
             message: "duplicate key".to_owned(),
         }
     );
     assert_eq!(
         message(&twice),
-        "cannot open the project: line 41, column 1: duplicate key"
+        "cannot open the project: line 43, column 1: duplicate key"
     );
     // The format's own line too.
     assert_eq!(
-        toml_fault(&golden_with("kerf = 2\n", "kerf = 2\nkerf = 2\n")),
+        toml_fault(&golden_with("kerf = 3\n", "kerf = 3\nkerf = 3\n")),
         (2, "duplicate key".to_owned())
     );
 }
@@ -297,7 +299,7 @@ fn a_key_kerf_does_not_know_is_refused_in_every_table() {
                 "kind = \"softwood\"\n",
                 "kind = \"softwood\"\ndensity = 500\n",
             ),
-            9,
+            11,
             "density",
         ),
         // In a stock.
@@ -306,13 +308,13 @@ fn a_key_kerf_does_not_know_is_refused_in_every_table() {
                 "grain = \"along-length\"\n",
                 "grian = \"none\"\ngrain = \"along-length\"\n",
             ),
-            19,
+            21,
             "grian",
         ),
         // In a layer.
         (
             golden_with("locked = false\n", "locked = false\ncolour = \"#ffffff\"\n"),
-            28,
+            30,
             "colour",
         ),
         // In a part.
@@ -321,7 +323,7 @@ fn a_key_kerf_does_not_know_is_refused_in_every_table() {
                 "length = \"28 1/2 in\"\n",
                 "length = \"28 1/2 in\"\nlenght = \"30 in\"\n",
             ),
-            36,
+            38,
             "lenght",
         ),
         // In a turn.
@@ -330,7 +332,7 @@ fn a_key_kerf_does_not_know_is_refused_in_every_table() {
                 "degrees = \"22.5\" }",
                 "degrees = \"22.5\", around = \"z\" }",
             ),
-            49,
+            51,
             "around",
         ),
         // In the small table of a side that the stock leaves free.
@@ -339,7 +341,7 @@ fn a_key_kerf_does_not_know_is_refused_in_every_table() {
                 "width = \"90 mm\"\n",
                 "width = { suggested = \"90 mm\", mots = \"120 mm\" }\n",
             ),
-            15,
+            17,
             "mots",
         ),
     ];
@@ -356,7 +358,7 @@ fn a_key_kerf_does_not_know_is_refused_in_every_table() {
             "length = \"28 1/2 in\"\n",
             "length = \"28 1/2 in\"\nlenght = \"30 in\"\n"
         )),
-        "cannot open the project: line 36, column 1: unknown field `lenght`, expected one of \
+        "cannot open the project: line 38, column 1: unknown field `lenght`, expected one of \
          `id`, `name`, `stock`, `species`, `layer`, `length`, `width`, `thickness`, `at`, \
          `facing`, `turns`"
     );
@@ -372,29 +374,29 @@ fn a_value_that_is_missing_is_named_with_its_table() {
         message(&golden_with("default_species = \"pine\"\n", "")),
         "cannot open the project: there is no `default_species` line"
     );
-    // The Rail starts on line 39.
+    // The Rail starts on line 41.
     let no_id = golden_with("id = 2\n", "");
     assert_eq!(
         fault(&no_id),
         Fault::Missing {
-            place: in_a("part", 39, "id"),
+            place: in_a("part", 41, "id"),
         }
     );
     assert_eq!(
         message(&no_id),
-        "cannot open the project: line 39: this [[part]] has no `id`"
+        "cannot open the project: line 41: this [[part]] has no `id`"
     );
     assert_eq!(
         message(&golden_with("colour = \"#c8aa78\"\n", "")),
-        "cannot open the project: line 5: this [[species]] has no `colour`"
+        "cannot open the project: line 7: this [[species]] has no `colour`"
     );
     assert_eq!(
         message(&golden_with("source = \"made up for the tests\"\n", "")),
-        "cannot open the project: line 11: this [[stock]] has no `source`"
+        "cannot open the project: line 13: this [[stock]] has no `source`"
     );
     assert_eq!(
         message(&golden_with("locked = false\n", "")),
-        "cannot open the project: line 23: this [[layer]] has no `locked`"
+        "cannot open the project: line 25: this [[layer]] has no `locked`"
     );
     // A side that comes within a range has both of its ends: with the
     // least alone it is refused for the most. (With the most alone it is
@@ -405,7 +407,7 @@ fn a_value_that_is_missing_is_named_with_its_table() {
             "thickness = \"30 mm\"\n",
             "thickness = { least = \"30 mm\" }\n"
         )),
-        "cannot open the project: line 11: this [[stock]] has no `thickness.most`"
+        "cannot open the project: line 13: this [[stock]] has no `thickness.most`"
     );
     assert_eq!(
         fault(&golden_with(
@@ -413,7 +415,7 @@ fn a_value_that_is_missing_is_named_with_its_table() {
             "width = { least = \"90 mm\" }\n"
         )),
         Fault::Missing {
-            place: in_a("stock", 11, "width.most"),
+            place: in_a("stock", 13, "width.most"),
         }
     );
     // A turn says about which axis and how far.
@@ -422,7 +424,7 @@ fn a_value_that_is_missing_is_named_with_its_table() {
             "{ about = \"z\", degrees = \"22.5\" }",
             "{ about = \"z\" }"
         )),
-        "cannot open the project: line 49: this [[part]] has no `turns.degrees`"
+        "cannot open the project: line 51: this [[part]] has no `turns.degrees`"
     );
 }
 
@@ -472,14 +474,14 @@ fn a_value_of_the_wrong_kind_is_named_in_plain_words() {
     assert_eq!(
         fault(&bare),
         Fault::WrongKind {
-            place: in_a("part", 35, "length"),
+            place: in_a("part", 37, "length"),
             found: "the number 28.5".to_owned(),
             wanted: "a length in double quotes such as \"28 1/2 in\"",
         }
     );
     assert_eq!(
         message(&bare),
-        "cannot open the project: line 35: `length` of a [[part]] is the number 28.5, where a \
+        "cannot open the project: line 37: `length` of a [[part]] is the number 28.5, where a \
          length in double quotes such as \"28 1/2 in\" belongs"
     );
     // A table where a string belongs: a part's width is one length.
@@ -488,22 +490,22 @@ fn a_value_of_the_wrong_kind_is_named_in_plain_words() {
             "width = \"70 mm\"\n",
             "width = { suggested = \"70 mm\" }\n"
         )),
-        "cannot open the project: line 46: `width` of a [[part]] is a table, where a length in \
+        "cannot open the project: line 48: `width` of a [[part]] is a table, where a length in \
          double quotes such as \"28 1/2 in\" belongs"
     );
     assert_eq!(
         message(&golden_with("name = \"Leg\"\n", "name = 5\n")),
-        "cannot open the project: line 31: `name` of a [[part]] is the number 5, where text in \
+        "cannot open the project: line 33: `name` of a [[part]] is the number 5, where text in \
          double quotes belongs"
     );
     assert_eq!(
         message(&golden_with("name = \"Leg\"\n", "name = 2026-12-26\n")),
-        "cannot open the project: line 31: `name` of a [[part]] is the date or time \
+        "cannot open the project: line 33: `name` of a [[part]] is the date or time \
          2026-12-26, where text in double quotes belongs"
     );
     assert_eq!(
         message(&golden_with("locked = false\n", "locked = \"no\"\n")),
-        "cannot open the project: line 27: `locked` of a [[layer]] is the text \"no\", where \
+        "cannot open the project: line 29: `locked` of a [[layer]] is the text \"no\", where \
          true or false belongs"
     );
     assert_eq!(
@@ -519,7 +521,7 @@ fn a_value_of_the_wrong_kind_is_named_in_plain_words() {
             "at = [\"0 in\", \"0 in\", \"0 in\"]\n",
             "at = \"0 in\"\n"
         )),
-        "cannot open the project: line 36: `at` of a [[part]] is the text \"0 in\", where a \
+        "cannot open the project: line 38: `at` of a [[part]] is the text \"0 in\", where a \
          list of three lengths in double quotes belongs"
     );
     assert_eq!(
@@ -527,12 +529,12 @@ fn a_value_of_the_wrong_kind_is_named_in_plain_words() {
             "lengths = [\"2400 mm\", \"3000 mm\"]\n",
             "lengths = [2400, 3000]\n"
         )),
-        "cannot open the project: line 18: `lengths` of a [[stock]] is a list that holds the \
+        "cannot open the project: line 20: `lengths` of a [[stock]] is a list that holds the \
          number 2400, where a list of lengths in double quotes belongs"
     );
     assert_eq!(
         message(&golden_with("width = \"90 mm\"\n", "width = true\n")),
-        "cannot open the project: line 15: `width` of a [[stock]] is true, where a length in \
+        "cannot open the project: line 17: `width` of a [[stock]] is true, where a length in \
          double quotes, or a table such as { suggested = \"24 in\", most = \"48 in\" } or { \
          least = \"17 mm\", most = \"19 mm\" } belongs"
     );
@@ -542,7 +544,7 @@ fn a_value_of_the_wrong_kind_is_named_in_plain_words() {
             "thickness = \"30 mm\"\n",
             "thickness = { least = 30, most = \"31 mm\" }\n"
         )),
-        "cannot open the project: line 16: `thickness.least` of a [[stock]] is the number 30, \
+        "cannot open the project: line 18: `thickness.least` of a [[stock]] is the number 30, \
          where a length in double quotes such as \"28 1/2 in\" belongs"
     );
     assert_eq!(
@@ -551,14 +553,14 @@ fn a_value_of_the_wrong_kind_is_named_in_plain_words() {
             "thickness = { least = \"30 mm\", most = [\"31 mm\"] }\n"
         )),
         Fault::WrongKind {
-            place: in_a("stock", 16, "thickness.most"),
+            place: in_a("stock", 18, "thickness.most"),
             found: "a list".to_owned(),
             wanted: "a length in double quotes such as \"28 1/2 in\"",
         }
     );
     assert_eq!(
         message(&golden_with("degrees = \"22.5\" }", "degrees = 22.5 }")),
-        "cannot open the project: line 49: `turns.degrees` of a [[part]] is the number 22.5, \
+        "cannot open the project: line 51: `turns.degrees` of a [[part]] is the number 22.5, \
          where an angle in double quotes such as \"22.5\" belongs"
     );
     assert_eq!(
@@ -566,7 +568,7 @@ fn a_value_of_the_wrong_kind_is_named_in_plain_words() {
             "colour = \"#c8aa78\"\n",
             "colour = 0xc8aa78\n"
         )),
-        "cannot open the project: line 9: `colour` of a [[species]] is the number 13150840, \
+        "cannot open the project: line 11: `colour` of a [[species]] is the number 13150840, \
          where a colour in double quotes such as \"#d9b98a\" belongs"
     );
 }
@@ -603,7 +605,7 @@ fn a_side_written_as_a_table_is_one_kind_or_the_other() {
                 &format!("width = {written}\n")
             )),
             Fault::WrongKind {
-                place: in_a("stock", 15, "width"),
+                place: in_a("stock", 17, "width"),
                 found: found.to_owned(),
                 wanted,
             },
@@ -615,7 +617,7 @@ fn a_side_written_as_a_table_is_one_kind_or_the_other() {
             "thickness = \"30 mm\"\n",
             "thickness = { most = \"30 mm\" }\n"
         )),
-        "cannot open the project: line 16: `thickness` of a [[stock]] is a table with neither \
+        "cannot open the project: line 18: `thickness` of a [[stock]] is a table with neither \
          `suggested` nor `least`, where a length in double quotes, or a table such as { \
          suggested = \"24 in\", most = \"48 in\" } or { least = \"17 mm\", most = \"19 mm\" } \
          belongs"
@@ -627,21 +629,21 @@ fn a_side_written_as_a_table_is_one_kind_or_the_other() {
 #[test]
 fn a_table_or_a_number_of_the_wrong_kind_is_refused_with_its_line() {
     let cases = [
-        (golden_with("id = 2\n", "id = \"two\"\n"), 40),
-        (golden_with("id = 2\n", "id = 2.5\n"), 40),
+        (golden_with("id = 2\n", "id = \"two\"\n"), 42),
+        (golden_with("id = 2\n", "id = 2.5\n"), 42),
         (
             golden_with(
                 "layer = 1\nlength = \"724 mm\"",
                 "layer = true\nlength = \"724 mm\"",
             ),
-            44,
+            46,
         ),
         (
             golden_with(
                 "turns = [{ about = \"z\", degrees = \"22.5\" }]",
                 "turns = \"z\"",
             ),
-            49,
+            51,
         ),
     ];
     for (text, expected_line) in cases {
@@ -651,12 +653,12 @@ fn a_table_or_a_number_of_the_wrong_kind_is_refused_with_its_line() {
     }
     assert_eq!(
         message(&golden_with("id = 2\n", "id = \"two\"\n")),
-        "cannot open the project: line 40, column 6: invalid type: string \"two\", expected a \
+        "cannot open the project: line 42, column 6: invalid type: string \"two\", expected a \
          whole number, 0 or more"
     );
     assert_eq!(
         message(&golden_with("id = 2\n", "id = -4\n")),
-        "cannot open the project: line 40, column 6: -4 is below zero, and a number here is 0 \
+        "cannot open the project: line 42, column 6: -4 is below zero, and a number here is 0 \
          or more"
     );
 }
@@ -671,24 +673,24 @@ fn a_list_written_as_one_table_is_refused_with_what_to_write() {
     assert_eq!(
         fault(&layer),
         Fault::NotAList {
-            line: 23,
+            line: 25,
             list: "layer",
             found: "a single table",
         }
     );
     assert_eq!(
         message(&layer),
-        "cannot open the project: line 23: `layer` is a single table, and a project's layers are \
+        "cannot open the project: line 25: `layer` is a single table, and a project's layers are \
          a list of tables: write [[layer]] for each layer"
     );
     assert_eq!(
         message(&golden_with("[[species]]", "[species]")),
-        "cannot open the project: line 5: `species` is a single table, and a project's species \
+        "cannot open the project: line 7: `species` is a single table, and a project's species \
          are a list of tables: write [[species]] for each species"
     );
     assert_eq!(
         message(&golden_with("[[stock]]", "[stock]")),
-        "cannot open the project: line 11: `stock` is a single table, and a project's kinds of \
+        "cannot open the project: line 13: `stock` is a single table, and a project's kinds of \
          stock are a list of tables: write [[stock]] for each kind of stock"
     );
     // A file with one part, the Leg, written as a single table.
@@ -696,7 +698,7 @@ fn a_list_written_as_one_table_is_refused_with_what_to_write() {
     let leg = GOLDEN[..=rail].replace("[[part]]", "[part]");
     assert_eq!(
         message(&leg),
-        "cannot open the project: line 29: `part` is a single table, and a project's parts are a \
+        "cannot open the project: line 31: `part` is a single table, and a project's parts are a \
          list of tables: write [[part]] for each part"
     );
     // A value of another kind where the list belongs, in the file with no
@@ -728,7 +730,7 @@ fn very_long_numbers_are_refused_and_do_not_panic() {
         assert_eq!(
             fault(&text),
             Fault::BadNumber {
-                place: in_a("part", 40, "id"),
+                place: in_a("part", 42, "id"),
                 found: number.to_owned(),
             }
         );
@@ -739,7 +741,7 @@ fn very_long_numbers_are_refused_and_do_not_panic() {
         assert_eq!(
             fault(&text),
             Fault::BadNumber {
-                place: in_a("part", 44, "layer"),
+                place: in_a("part", 46, "layer"),
                 found: number.to_owned(),
             }
         );
@@ -750,19 +752,19 @@ fn very_long_numbers_are_refused_and_do_not_panic() {
         assert_eq!(
             fault(&text),
             Fault::BadNumber {
-                place: in_a("layer", 24, "id"),
+                place: in_a("layer", 26, "id"),
                 found: number.to_owned(),
             }
         );
     }
     assert_eq!(
         message(&golden_with("id = 2\n", "id = 18446744073709551616\n")),
-        "cannot open the project: line 40: `id` of a [[part]] is 18446744073709551616, and a \
+        "cannot open the project: line 42: `id` of a [[part]] is 18446744073709551616, and a \
          number here is a whole number from 0 to 18446744073709551615"
     );
     // Such a number where a name belongs.
     let text = golden_with("name = \"Leg\"\n", &format!("name = {fifty_nines}\n"));
-    assert_eq!(toml_fault(&text).0, 31);
+    assert_eq!(toml_fault(&text).0, 33);
 
     // A length too large for 64 bits of nanometres is the length reader's
     // to refuse, with its own words.
@@ -773,13 +775,13 @@ fn very_long_numbers_are_refused_and_do_not_panic() {
     assert_eq!(
         fault(&too_large),
         Fault::BadLength {
-            place: in_a("part", 35, "length"),
+            place: in_a("part", 37, "length"),
             error: ParseLengthError::TooLarge("99999999999999999999 mm".to_owned()),
         }
     );
     assert_eq!(
         message(&too_large),
-        "cannot open the project: line 35: `length` of a [[part]] is not a length: \
+        "cannot open the project: line 37: `length` of a [[part]] is not a length: \
          \"99999999999999999999 mm\" is too large"
     );
 
@@ -793,7 +795,7 @@ fn very_long_numbers_are_refused_and_do_not_panic() {
     assert_eq!(
         fault(&text),
         Fault::BadLength {
-            place: in_a("part", 35, "length"),
+            place: in_a("part", 37, "length"),
             error: ParseLengthError::BadNumber(format!("{}\u{2026}", "1".repeat(60))),
         }
     );
@@ -805,7 +807,7 @@ fn very_long_numbers_are_refused_and_do_not_panic() {
     assert_eq!(
         fault(&text),
         Fault::NotOneOf {
-            place: in_a("species", 8, "kind"),
+            place: in_a("species", 10, "kind"),
             found: format!("{}\u{2026}", "w".repeat(60)),
             allowed: &["softwood", "hardwood", "panel"],
         }
@@ -817,7 +819,7 @@ fn very_long_numbers_are_refused_and_do_not_panic() {
         assert_eq!(
             fault(&text),
             Fault::BadAngle {
-                place: in_a("part", 49, "turns.degrees"),
+                place: in_a("part", 51, "turns.degrees"),
                 found: angle,
             }
         );
@@ -860,7 +862,7 @@ fn a_word_kerf_does_not_know_is_refused_with_the_words_it_takes() {
             "kind = \"softwood\"\n",
             "kind = \"conifer\"\n"
         )),
-        "cannot open the project: line 8: `kind` of a [[species]] is \"conifer\", which Kerf \
+        "cannot open the project: line 10: `kind` of a [[species]] is \"conifer\", which Kerf \
          does not know: write \"softwood\", \"hardwood\" or \"panel\""
     );
     assert_eq!(
@@ -868,7 +870,7 @@ fn a_word_kerf_does_not_know_is_refused_with_the_words_it_takes() {
             "category = \"dimension\"\n",
             "category = \"lumber\"\n"
         )),
-        "cannot open the project: line 14: `category` of a [[stock]] is \"lumber\", which Kerf \
+        "cannot open the project: line 16: `category` of a [[stock]] is \"lumber\", which Kerf \
          does not know: write \"board\", \"dimension\", \"timber\", \"hardwood\", \"sheet\" or \
          \"other\""
     );
@@ -877,7 +879,7 @@ fn a_word_kerf_does_not_know_is_refused_with_the_words_it_takes() {
             "grain = \"along-length\"\n",
             "grain = \"across\"\n"
         )),
-        "cannot open the project: line 19: `grain` of a [[stock]] is \"across\", which Kerf \
+        "cannot open the project: line 21: `grain` of a [[stock]] is \"across\", which Kerf \
          does not know: write \"along-length\" or \"none\""
     );
     // A word is taken as it is written: no capitals.
@@ -886,12 +888,12 @@ fn a_word_kerf_does_not_know_is_refused_with_the_words_it_takes() {
             "visibility = \"shown\"\n",
             "visibility = \"Shown\"\n"
         )),
-        "cannot open the project: line 26: `visibility` of a [[layer]] is \"Shown\", which \
+        "cannot open the project: line 28: `visibility` of a [[layer]] is \"Shown\", which \
          Kerf does not know: write \"shown\", \"ghosted\" or \"hidden\""
     );
     assert_eq!(
         message(&golden_with("about = \"z\"", "about = \"up\"")),
-        "cannot open the project: line 49: `turns.about` of a [[part]] is \"up\", which Kerf \
+        "cannot open the project: line 51: `turns.about` of a [[part]] is \"up\", which Kerf \
          does not know: write \"x\", \"y\" or \"z\""
     );
     assert_eq!(
@@ -899,7 +901,7 @@ fn a_word_kerf_does_not_know_is_refused_with_the_words_it_takes() {
             "facing = [\"+x\", \"+y\"]\n",
             "facing = [\"+x\", \"up\"]\n"
         )),
-        "cannot open the project: line 37: `facing` of a [[part]] is \"up\", which Kerf does \
+        "cannot open the project: line 39: `facing` of a [[part]] is \"up\", which Kerf does \
          not know: write \"+x\", \"-x\", \"+y\", \"-y\", \"+z\" or \"-z\""
     );
     // A word with a line break in it is shown on one line.
@@ -926,7 +928,7 @@ fn length_fault(written: &str) -> Fault {
 #[test]
 fn text_that_is_not_a_length_is_refused_with_the_reason() {
     let wrong = |error: ParseLengthError| Fault::BadLength {
-        place: in_a("part", 35, "length"),
+        place: in_a("part", 37, "length"),
         error,
     };
     assert_eq!(
@@ -965,7 +967,7 @@ fn text_that_is_not_a_length_is_refused_with_the_reason() {
             "length = \"28 1/2 in\"\n",
             "length = \"28 1/2\"\n"
         )),
-        "cannot open the project: line 35: `length` of a [[part]] is not a length: \"28 1/2\" \
+        "cannot open the project: line 37: `length` of a [[part]] is not a length: \"28 1/2\" \
          has no unit: write a number, one space, then \"in\" or \"mm\""
     );
 
@@ -973,7 +975,7 @@ fn text_that_is_not_a_length_is_refused_with_the_reason() {
     assert_eq!(
         fault(&golden_with("width = \"70 mm\"\n", "width = \"70\"\n")),
         Fault::BadLength {
-            place: in_a("part", 46, "width"),
+            place: in_a("part", 48, "width"),
             error: ParseLengthError::MissingUnit("70".to_owned()),
         }
     );
@@ -983,7 +985,7 @@ fn text_that_is_not_a_length_is_refused_with_the_reason() {
             "thickness = \"30mm\"\n"
         )),
         Fault::BadLength {
-            place: in_a("stock", 16, "thickness"),
+            place: in_a("stock", 18, "thickness"),
             error: ParseLengthError::MissingUnit("30mm".to_owned()),
         }
     );
@@ -993,7 +995,7 @@ fn text_that_is_not_a_length_is_refused_with_the_reason() {
             "lengths = [\"2400 mm\", \"3 m\"]\n"
         )),
         Fault::BadLength {
-            place: in_a("stock", 18, "lengths"),
+            place: in_a("stock", 20, "lengths"),
             error: ParseLengthError::UnknownUnit("3 m".to_owned()),
         }
     );
@@ -1003,7 +1005,7 @@ fn text_that_is_not_a_length_is_refused_with_the_reason() {
             "width = { suggested = \"90\", most = \"120 mm\" }\n"
         )),
         Fault::BadLength {
-            place: in_a("stock", 15, "width.suggested"),
+            place: in_a("stock", 17, "width.suggested"),
             error: ParseLengthError::MissingUnit("90".to_owned()),
         }
     );
@@ -1013,7 +1015,7 @@ fn text_that_is_not_a_length_is_refused_with_the_reason() {
             "width = { suggested = \"90 mm\", most = \"wide\" }\n"
         )),
         Fault::BadLength {
-            place: in_a("stock", 15, "width.most"),
+            place: in_a("stock", 17, "width.most"),
             error: ParseLengthError::MissingUnit("wide".to_owned()),
         }
     );
@@ -1023,7 +1025,7 @@ fn text_that_is_not_a_length_is_refused_with_the_reason() {
             "at = [\"0 in\", \"left\", \"0 in\"]\n"
         )),
         Fault::BadLength {
-            place: in_a("part", 36, "at"),
+            place: in_a("part", 38, "at"),
             error: ParseLengthError::MissingUnit("left".to_owned()),
         }
     );
@@ -1034,7 +1036,7 @@ fn text_that_is_not_a_length_is_refused_with_the_reason() {
             "thickness = { least = \"thin\", most = \"31 mm\" }\n"
         )),
         Fault::BadLength {
-            place: in_a("stock", 16, "thickness.least"),
+            place: in_a("stock", 18, "thickness.least"),
             error: ParseLengthError::MissingUnit("thin".to_owned()),
         }
     );
@@ -1044,7 +1046,7 @@ fn text_that_is_not_a_length_is_refused_with_the_reason() {
             "thickness = { least = \"30 mm\", most = \"31\" }\n"
         )),
         Fault::BadLength {
-            place: in_a("stock", 16, "thickness.most"),
+            place: in_a("stock", 18, "thickness.most"),
             error: ParseLengthError::MissingUnit("31".to_owned()),
         }
     );
@@ -1059,37 +1061,37 @@ fn a_size_takes_no_sign_and_a_place_does() {
         (
             "length = \"28 1/2 in\"\n",
             "length = \"-28 1/2 in\"\n",
-            in_a("part", 35, "length"),
+            in_a("part", 37, "length"),
         ),
         (
             "width = \"70 mm\"\n",
             "width = \"-70 mm\"\n",
-            in_a("part", 46, "width"),
+            in_a("part", 48, "width"),
         ),
         (
             "width = \"90 mm\"\n",
             "width = \"-90 mm\"\n",
-            in_a("stock", 15, "width"),
+            in_a("stock", 17, "width"),
         ),
         (
             "suggested_length = \"600 mm\"\n",
             "suggested_length = \"-600 mm\"\n",
-            in_a("stock", 17, "suggested_length"),
+            in_a("stock", 19, "suggested_length"),
         ),
         (
             "lengths = [\"2400 mm\", \"3000 mm\"]\n",
             "lengths = [\"2400 mm\", \"-3000 mm\"]\n",
-            in_a("stock", 18, "lengths"),
+            in_a("stock", 20, "lengths"),
         ),
         (
             "thickness = \"30 mm\"\n",
             "thickness = { least = \"-30 mm\", most = \"31 mm\" }\n",
-            in_a("stock", 16, "thickness.least"),
+            in_a("stock", 18, "thickness.least"),
         ),
         (
             "thickness = \"30 mm\"\n",
             "thickness = { least = \"30 mm\", most = \"-31 mm\" }\n",
-            in_a("stock", 16, "thickness.most"),
+            in_a("stock", 18, "thickness.most"),
         ),
     ] {
         let Fault::BadLength { place: found, .. } = fault(&golden_with(from, to)) else {
@@ -1102,7 +1104,7 @@ fn a_size_takes_no_sign_and_a_place_does() {
             "length = \"28 1/2 in\"\n",
             "length = \"-28 1/2 in\"\n"
         )),
-        "cannot open the project: line 35: `length` of a [[part]] is not a length: \"-28 1/2 \
+        "cannot open the project: line 37: `length` of a [[part]] is not a length: \"-28 1/2 \
          in\" is not a number Kerf can read: write it like 24, 3/4, 1 1/2 or 38.1"
     );
 
@@ -1124,13 +1126,13 @@ fn text_that_is_not_a_colour_or_an_angle_is_refused() {
     assert_eq!(
         fault(&red),
         Fault::BadColour {
-            place: in_a("species", 9, "colour"),
+            place: in_a("species", 11, "colour"),
             found: "red".to_owned(),
         }
     );
     assert_eq!(
         message(&red),
-        "cannot open the project: line 9: `colour` of a [[species]] is \"red\", which is not a \
+        "cannot open the project: line 11: `colour` of a [[species]] is \"red\", which is not a \
          colour: write # and six digits, each 0 to 9 or a to f, such as \"#d9b98a\""
     );
     for colour in ["c8aa78", "#c8aa7", "#c8aa788", "#c8aa7g", "#c8 a78", ""] {
@@ -1148,13 +1150,13 @@ fn text_that_is_not_a_colour_or_an_angle_is_refused() {
     assert_eq!(
         fault(&comma),
         Fault::BadAngle {
-            place: in_a("part", 49, "turns.degrees"),
+            place: in_a("part", 51, "turns.degrees"),
             found: "22,5".to_owned(),
         }
     );
     assert_eq!(
         message(&comma),
-        "cannot open the project: line 49: `turns.degrees` of a [[part]] is \"22,5\", which is \
+        "cannot open the project: line 51: `turns.degrees` of a [[part]] is \"22,5\", which is \
          not an angle: write degrees from -360 to 360 with at most six decimal places, such as \
          \"22.5\""
     );
@@ -1185,7 +1187,7 @@ fn a_place_takes_three_lengths_and_a_facing_two_directions() {
     assert_eq!(
         fault(&two),
         Fault::WrongCount {
-            place: in_a("part", 36, "at"),
+            place: in_a("part", 38, "at"),
             things: "lengths",
             found: 2,
             wanted: 3,
@@ -1193,20 +1195,20 @@ fn a_place_takes_three_lengths_and_a_facing_two_directions() {
     );
     assert_eq!(
         message(&two),
-        "cannot open the project: line 36: `at` of a [[part]] holds 2 lengths, and it takes 3"
+        "cannot open the project: line 38: `at` of a [[part]] holds 2 lengths, and it takes 3"
     );
     assert_eq!(
         message(&golden_with(
             "facing = [\"+x\", \"+y\"]\n",
             "facing = [\"+x\", \"+y\", \"+z\"]\n"
         )),
-        "cannot open the project: line 37: `facing` of a [[part]] holds 3 directions, and it \
+        "cannot open the project: line 39: `facing` of a [[part]] holds 3 directions, and it \
          takes 2"
     );
     assert_eq!(
         fault(&golden_with("facing = [\"+x\", \"+y\"]\n", "facing = []\n")),
         Fault::WrongCount {
-            place: in_a("part", 37, "facing"),
+            place: in_a("part", 39, "facing"),
             things: "directions",
             found: 0,
             wanted: 2,
@@ -1222,14 +1224,14 @@ fn a_facing_along_one_axis_twice_is_refused() {
     assert_eq!(
         fault(&flat),
         Fault::BadFacing {
-            place: in_a("part", 37, "facing"),
+            place: in_a("part", 39, "facing"),
             x: "+x".to_owned(),
             y: "-x".to_owned(),
         }
     );
     assert_eq!(
         message(&flat),
-        "cannot open the project: line 37: `facing` of a [[part]] is [\"+x\", \"-x\"], and the \
+        "cannot open the project: line 39: `facing` of a [[part]] is [\"+x\", \"-x\"], and the \
          part's own X and Y cannot both run along one axis of the world: write two directions \
          along different axes, such as [\"+x\", \"+y\"]"
     );

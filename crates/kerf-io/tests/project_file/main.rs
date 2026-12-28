@@ -24,6 +24,7 @@
 // for tests does not reach them.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod format_3;
 mod joints;
 mod refused;
 mod refused_joints;
@@ -34,7 +35,7 @@ use std::path::{Path, PathBuf};
 use kerf_core::{
     Angle, Arrangement, Axis, Category, Colour, Command, Contents, Dimension, Direction, Document,
     Editor, Face, Grain, Joint, JointId, Layer, LayerId, Length, MAX_REACH, MAX_SIZE, Meeting,
-    Member, Orientation, Part, PartId, Placement, Point3, Setting, Side, Sizing, Species,
+    Member, Orientation, Part, PartId, Placement, Point3, Saw, Setting, Side, Sizing, Species,
     SpeciesId, SpeciesKind, Square, Stock, StockId, Turn, Units, Value, Visibility,
 };
 use kerf_io::{EXTENSION, FORMAT, MIME_TYPE, from_text, load, save, to_text};
@@ -207,9 +208,11 @@ fn degrees(millionths: i64) -> Angle {
 ///
 /// The Rail's own X points up the world's Z and its own Y along the world's
 /// X, and it has a width of its own, so it has the two keys the Leg lacks.
-const GOLDEN: &str = r##"kerf = 2
+const GOLDEN: &str = r##"kerf = 3
 units = "fractional-inches"
 default_species = "pine"
+saw_kerf = "1/8 in"
+allow_saw_kerf = true
 
 [[species]]
 key = "pine"
@@ -257,6 +260,23 @@ at = ["-1 1/2 in", "100.5 mm", "28 1/2 in"]
 facing = ["+z", "+x"]
 turns = [{ about = "z", degrees = "22.5" }]
 "##;
+
+/// The two saw lines of a file whose project has the saw a new project
+/// starts with, 1/8 in and allowed for: lines 4 and 5, straight after
+/// `default_species`. They came with format 3.
+pub(crate) const DEFAULT_SAW: &str = "saw_kerf = \"1/8 in\"\nallow_saw_kerf = true\n";
+
+/// A text of the newest format, with the saw a new project starts with,
+/// as a Kerf of the older format `number` wrote it: no saw lines, and its
+/// own number. The formats before 3 differ from 3 by the saw alone, so this
+/// holds for a text with no joints and no rough thickness, and for format
+/// 2 with joints.
+pub(crate) fn in_format(text: &str, number: u32) -> String {
+    assert!(text.starts_with("kerf = 3\n"), "{text}");
+    assert_eq!(text.matches(DEFAULT_SAW).count(), 1, "{text}");
+    text.replacen(DEFAULT_SAW, "", 1)
+        .replacen("kerf = 3\n", &format!("kerf = {number}\n"), 1)
+}
 
 /// The document that [`GOLDEN`] holds, built by commands as the app builds
 /// one.
@@ -359,9 +379,11 @@ fn the_same_document_always_gives_the_same_bytes() {
 ///   in millimetres, and nothing is written `0 in`.
 /// - The colour 226, 201, 160 is e2, c9, a0: 14 x 16 + 2, 12 x 16 + 9,
 ///   10 x 16.
-const GOLDEN_RANGE: &str = r##"kerf = 2
+const GOLDEN_RANGE: &str = r##"kerf = 3
 units = "millimetres"
 default_species = "birch-ply"
+saw_kerf = "1/8 in"
+allow_saw_kerf = true
 
 [[species]]
 key = "birch-ply"
@@ -534,11 +556,11 @@ fn the_text_of_a_range_reads_as_the_document_it_was_written_from() {
 fn the_names_a_file_goes_by_are_fixed() {
     assert_eq!(EXTENSION, "kerf");
     assert_eq!(MIME_TYPE, "application/x-kerf");
-    // Format 2 since joints came into the file
-    // (`docs/adr/0012-joints-in-the-document.md`).
-    assert_eq!(FORMAT, 2);
+    // Format 3 since the saw came into the file
+    // (`docs/adr/0010-the-project-file.md`, 2026-12-27).
+    assert_eq!(FORMAT, 3);
     // The format's number is the first thing in a file.
-    assert!(GOLDEN.starts_with("kerf = 2\n"));
+    assert!(GOLDEN.starts_with("kerf = 3\n"));
 }
 
 // ---------------------------------------------------------------------------
@@ -785,15 +807,17 @@ fn kept(name: &str) -> PathBuf {
 /// its own `kerf` line.
 ///
 /// (Until format 2 this test held the whole file, `kerf` line and all,
-/// against the writer. The writer now writes `kerf = 2`, so the two first
+/// against the writer. The writer now writes `kerf = 3`, so the two first
 /// lines are each held to their own number and the rest is held as
-/// before.)
+/// before, but for the saw's two lines, which came with format 3 and which
+/// the writer puts after `default_species`.)
 #[test]
 fn the_kept_file_of_format_1_opens() {
     let path = kept("format-1.kerf");
     let opened = load(&path).unwrap();
     assert_eq!(opened, *sample().document());
     assert!(opened.joints().is_empty(), "format 1 had no joints");
+    assert_eq!(opened.saw(), Saw::default(), "format 1 had no saw");
 
     let whole = fs::read_to_string(&path).unwrap();
     let (notes, written) = whole.split_at(whole.find("\nkerf = ").unwrap() + 1);
@@ -807,7 +831,9 @@ fn the_kept_file_of_format_1_opens() {
         .strip_prefix("kerf = 1\n")
         .expect("the kept file is of format 1");
     assert_eq!(
-        to_text(&opened).strip_prefix("kerf = 2\n"),
+        to_text(&opened)
+            .replacen(DEFAULT_SAW, "", 1)
+            .strip_prefix("kerf = 3\n"),
         Some(after_the_number)
     );
 

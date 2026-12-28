@@ -23,7 +23,7 @@
 //!
 //! # The format's number
 //!
-//! The first line of a file is `kerf = 2`: the number of the format,
+//! The first line of a file is `kerf = 3`: the number of the format,
 //! [`FORMAT`]. Any change to what a file holds raises the number, adds a
 //! step that brings a file of the old number up to date (in `read.rs`), and
 //! keeps a file of the old number under `tests/files/` with a test that
@@ -38,6 +38,12 @@
 //!    (`docs/adr/0012-joints-in-the-document.md`). Nothing that format 1
 //!    holds changed, so a file of format 1 is a file of format 2 with no
 //!    joints, and the step between them changes the number alone.
+//! 3. Milestone 3: the saw, as two settings written always straight after
+//!    `default_species` (`saw_kerf = "1/8 in"`, `allow_saw_kerf = true`),
+//!    and a stock's `rough_thickness`, written after its `thickness` where
+//!    it has one (`docs/adr/0010-the-project-file.md`, 2026-12-27). The
+//!    step from 2 gives a file the saw a new project starts with, and its
+//!    stock stays without a rough thickness.
 //!
 //! # A joint in the file
 //!
@@ -96,4 +102,4 @@ pub const MIME_TYPE: &str = "application/x-kerf";
 
 /// The number of the file format this Kerf writes, and the newest it
 /// reads. It is the value of the `kerf` key on a file's first line.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;

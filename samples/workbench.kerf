@@ -1,6 +1,8 @@
-kerf = 2
+kerf = 3
 units = "fractional-inches"
 default_species = "spf"
+saw_kerf = "1/8 in"
+allow_saw_kerf = true
 
 [[species]]
 key = "spf"

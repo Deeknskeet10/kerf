@@ -42,3 +42,14 @@ Two things were found in review of "writes beside the target and moves the resul
 
 - **The new file has the permissions of the file it replaces.** A save used to give the file what the system gives any new file, so a project kept readable by its owner alone became readable by everyone. The file written beside the target now has the target's permissions from its first moment. The set-user, set-group and sticky bits are not carried over. Where the target is a link, the link is replaced as before, and the new file gets what any new file gets.
 - **After the move, the folder is written through to the disk**, so that a save that was reported outlasts a power cut. **If the folder cannot be written through, the save is still reported as done.** By then the file is in place, and the only error a save has says "cannot write", which would be false and would leave the app holding a document as not saved. What is not known in that case is whether the move would outlast a power cut, and the worst that follows is the old file, whole, which is what every save risked before.
+
+## Format 3: the saw and a rough thickness (2026-12-27)
+
+Milestone 3 lays parts out on boards with room for the blade, and counts hardwood on the thickness it is sold by. Both are in the document now (ADR 0008's `Contents::saw` and `Stock::rough_thickness`), and the file holds them. This is the first change made after the promise above began to run, so the number went up.
+
+- **The settings gain two keys, written always, straight after `default_species`**: `saw_kerf = "1/8 in"`, a length written as every length is, and `allow_saw_kerf = true`. A file of format 3 that lacks either is refused for the missing key, not read as the saw a new project starts with.
+- **A `[[stock]]` gains `rough_thickness`, straight after `thickness`, and only where the stock has one.**
+- **A kerf is read sign and all, and the document's own rule judges it**: from nothing to 1 in. A kerf outside that is refused in the document's words, with the line of `saw_kerf`. A rough thickness thinner than the stock is refused by the document's rule for stock, as other stock rules are.
+- **The step from format 2 gives the file the saw a new project starts with**, 1/8 in and allowed for, and changes nothing else. A stock in a file of format 2 has no rough thickness and keeps none: the file holds the project's own copy of its stock, and the catalogue of today is not read into it.
+- **A file of format 1 or 2 that holds a key of format 3 is refused for that key**, with its line and the format it came with. No Kerf wrote such a file. This is what the step from format 1 already does for a joint, and it keeps the rule that a key the file's format does not know is refused.
+- **`samples/workbench.kerf` as it stood in format 2 is kept as `crates/kerf-io/tests/files/workbench-format-2.kerf`**, with a test that opens it as today's sample. The two files of format 1 are unchanged and still open.

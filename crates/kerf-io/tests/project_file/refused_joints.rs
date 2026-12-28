@@ -38,18 +38,18 @@ const SETTING: &str = "a length in double quotes such as \"2 1/2 in\", a whole n
                        = 1, run = 6 }";
 
 /// The line numbers in the tests below are counted in the text by eye. The
-/// golden text of `main.rs` is its first 49 lines, and after a blank line:
+/// golden text of `main.rs` is its first 51 lines, and after a blank line:
 ///
-/// - The Apron starts on line 51.
-/// - Joint 1 starts on line 61, with `kind` on 63, `rules` on 64, `meeting`
-///   on 65, `parts` on 66, `faces` on 67 and `end` on 68. Its `[joint.set]`
-///   is line 70, with `length` on 71, `through` on 72, `fingers` on 73,
-///   `side` on 74 and `slope` on 75.
-/// - Joint 2 starts on line 77, with `id` on 78, `kind` on 79, `rules` on
-///   80, `meeting` on 81, `parts` on 82 and `faces` on 83.
-/// - Joint 7 starts on line 85, with `id` on 86, `kind` on 87, `rules` on
-///   88, `meeting` on 89, `parts` on 90 and `faces` on 91. Its
-///   `[joint.set]` is line 93, and its four settings are lines 94 to 97.
+/// - The Apron starts on line 53.
+/// - Joint 1 starts on line 63, with `kind` on 65, `rules` on 66, `meeting`
+///   on 67, `parts` on 68, `faces` on 69 and `end` on 70. Its `[joint.set]`
+///   is line 72, with `length` on 73, `through` on 74, `fingers` on 75,
+///   `side` on 76 and `slope` on 77.
+/// - Joint 2 starts on line 79, with `id` on 80, `kind` on 81, `rules` on
+///   82, `meeting` on 83, `parts` on 84 and `faces` on 85.
+/// - Joint 7 starts on line 87, with `id` on 88, `kind` on 89, `rules` on
+///   90, `meeting` on 91, `parts` on 92 and `faces` on 93. Its
+///   `[joint.set]` is line 95, and its four settings are lines 96 to 99.
 ///
 /// They are checked against the text here, so that a change to the text
 /// cannot leave the tests below reading the wrong lines.
@@ -59,39 +59,39 @@ fn the_lines_of_the_text_with_joints_are_where_the_tests_say() {
     let lines: Vec<&str> = text.lines().collect();
     // Line n of the file is at place n - 1 of the list.
     let line = |number: usize| lines[number - 1];
-    assert_eq!(line(49), "turns = [{ about = \"z\", degrees = \"22.5\" }]");
-    assert_eq!(line(51), "[[part]]");
-    assert_eq!(line(61), "[[joint]]");
-    assert_eq!(line(63), "kind = \"mortise-and-tenon\"");
-    assert_eq!(line(64), "rules = 1");
-    assert_eq!(line(65), "meeting = \"corner\"");
-    assert_eq!(line(66), "parts = [5, 1]");
-    assert_eq!(line(67), "faces = [\"top\", \"right\"]");
-    assert_eq!(line(68), "end = \"top\"");
-    assert_eq!(line(70), "[joint.set]");
-    assert_eq!(line(71), "length = \"2 1/2 in\"");
-    assert_eq!(line(72), "through = true");
-    assert_eq!(line(73), "fingers = 5");
-    assert_eq!(line(74), "side = { choice = \"upper\" }");
-    assert_eq!(line(75), "slope = { rise = 1, run = 6 }");
-    assert_eq!(line(77), "[[joint]]");
-    assert_eq!(line(78), "id = 2");
-    assert_eq!(line(79), "kind = \"half-lap\"");
-    assert_eq!(line(80), "rules = 3");
-    assert_eq!(line(81), "meeting = \"cross\"");
-    assert_eq!(line(82), "parts = [2, 1]");
-    assert_eq!(line(83), "faces = [\"front\", \"back\"]");
-    assert_eq!(line(85), "[[joint]]");
-    assert_eq!(line(86), "id = 7");
-    assert_eq!(line(87), "kind = \"wedged thing/v2\"");
-    assert_eq!(line(88), "rules = 4294967295");
-    assert_eq!(line(89), "meeting = \"butt\"");
-    assert_eq!(line(90), "parts = [2, 5]");
-    assert_eq!(line(91), "faces = [\"bottom\", \"left\"]");
-    assert_eq!(line(93), "[joint.set]");
-    assert_eq!(line(94), "\"shoulder offset\" = \"-1/8 in\"");
-    assert_eq!(line(97), "5 = { choice = \"a b\" }");
-    assert_eq!(lines.len(), 97);
+    assert_eq!(line(51), "turns = [{ about = \"z\", degrees = \"22.5\" }]");
+    assert_eq!(line(53), "[[part]]");
+    assert_eq!(line(63), "[[joint]]");
+    assert_eq!(line(65), "kind = \"mortise-and-tenon\"");
+    assert_eq!(line(66), "rules = 1");
+    assert_eq!(line(67), "meeting = \"corner\"");
+    assert_eq!(line(68), "parts = [5, 1]");
+    assert_eq!(line(69), "faces = [\"top\", \"right\"]");
+    assert_eq!(line(70), "end = \"top\"");
+    assert_eq!(line(72), "[joint.set]");
+    assert_eq!(line(73), "length = \"2 1/2 in\"");
+    assert_eq!(line(74), "through = true");
+    assert_eq!(line(75), "fingers = 5");
+    assert_eq!(line(76), "side = { choice = \"upper\" }");
+    assert_eq!(line(77), "slope = { rise = 1, run = 6 }");
+    assert_eq!(line(79), "[[joint]]");
+    assert_eq!(line(80), "id = 2");
+    assert_eq!(line(81), "kind = \"half-lap\"");
+    assert_eq!(line(82), "rules = 3");
+    assert_eq!(line(83), "meeting = \"cross\"");
+    assert_eq!(line(84), "parts = [2, 1]");
+    assert_eq!(line(85), "faces = [\"front\", \"back\"]");
+    assert_eq!(line(87), "[[joint]]");
+    assert_eq!(line(88), "id = 7");
+    assert_eq!(line(89), "kind = \"wedged thing/v2\"");
+    assert_eq!(line(90), "rules = 4294967295");
+    assert_eq!(line(91), "meeting = \"butt\"");
+    assert_eq!(line(92), "parts = [2, 5]");
+    assert_eq!(line(93), "faces = [\"bottom\", \"left\"]");
+    assert_eq!(line(95), "[joint.set]");
+    assert_eq!(line(96), "\"shoulder offset\" = \"-1/8 in\"");
+    assert_eq!(line(99), "5 = { choice = \"a b\" }");
+    assert_eq!(lines.len(), 99);
 }
 
 // ---------------------------------------------------------------------------
@@ -104,11 +104,11 @@ fn the_lines_of_the_text_with_joints_are_where_the_tests_say() {
 /// is on, and is not opened as if it had said `kerf = 2`.
 #[test]
 fn a_file_of_format_1_that_holds_a_joint_is_refused() {
-    let old = joined_with("kerf = 2\n", "kerf = 1\n");
-    assert_eq!(fault(&old), Fault::JointInFormat1 { line: 61 });
+    let old = joined_with("kerf = 3\n", "kerf = 1\n");
+    assert_eq!(fault(&old), Fault::JointInFormat1 { line: 63 });
     assert_eq!(
         message(&old),
-        "cannot open the project: line 61: the file says `kerf = 1`, and it holds a joint: \
+        "cannot open the project: line 63: the file says `kerf = 1`, and it holds a joint: \
          joints came with format 2, so a file with joints starts with `kerf = 2`"
     );
 
@@ -132,21 +132,21 @@ fn a_file_of_format_1_that_holds_a_joint_is_refused() {
     assert_eq!(from_text(&joined_text()).unwrap(), joined_document());
 }
 
-/// A file numbered 3 is from a newer Kerf, joints or no joints, and is
+/// A file numbered 4 is from a newer Kerf, joints or no joints, and is
 /// refused for that and for nothing in it.
 #[test]
-fn a_file_of_format_3_is_refused_as_newer_whatever_its_joints() {
-    let newer = joined_with("kerf = 2\n", "kerf = 3\n");
+fn a_file_of_format_4_is_refused_as_newer_whatever_its_joints() {
+    let newer = joined_with("kerf = 3\n", "kerf = 4\n");
     assert_eq!(
         fault(&newer),
         Fault::Newer {
-            found: "3".to_owned()
+            found: "4".to_owned()
         }
     );
     assert_eq!(
         message(&newer),
-        "cannot open the project: a newer Kerf wrote this file: it says `kerf = 3`, and this \
-         Kerf reads project files up to `kerf = 2`. Open it with a newer Kerf"
+        "cannot open the project: a newer Kerf wrote this file: it says `kerf = 4`, and this \
+         Kerf reads project files up to `kerf = 3`. Open it with a newer Kerf"
     );
 }
 
@@ -156,7 +156,7 @@ fn a_file_of_format_3_is_refused_as_newer_whatever_its_joints() {
 
 #[test]
 fn a_key_a_joint_must_have_is_named_when_it_is_missing() {
-    // Joint 7 starts on line 85.
+    // Joint 7 starts on line 87.
     for (line, key) in [
         ("id = 7\n", "id"),
         ("kind = \"wedged thing/v2\"\n", "kind"),
@@ -169,12 +169,12 @@ fn a_key_a_joint_must_have_is_named_when_it_is_missing() {
         assert_eq!(
             fault(&text),
             Fault::Missing {
-                place: in_a("joint", 85, key),
+                place: in_a("joint", 87, key),
             }
         );
         assert_eq!(
             message(&text),
-            format!("cannot open the project: line 85: this [[joint]] has no `{key}`")
+            format!("cannot open the project: line 87: this [[joint]] has no `{key}`")
         );
     }
 }
@@ -184,28 +184,28 @@ fn a_key_a_joint_must_have_is_named_when_it_is_missing() {
 /// with the reason: `end` is a key most joints do not have.
 #[test]
 fn a_corner_with_no_end_is_refused() {
-    // Joint 1 starts on line 61.
+    // Joint 1 starts on line 63.
     let no_end = joined_with("end = \"top\"\n", "");
     assert_eq!(
         fault(&no_end),
         Fault::CornerWithoutEnd {
-            place: in_a("joint", 61, "end"),
+            place: in_a("joint", 63, "end"),
         }
     );
     assert_eq!(
         message(&no_end),
-        "cannot open the project: line 61: this [[joint]] has no `end`: its `meeting` is \
+        "cannot open the project: line 63: this [[joint]] has no `end`: its `meeting` is \
          \"corner\", and a corner says which end of its second part is at the joint, \"top\" or \
          \"bottom\""
     );
-    // Joint 2, which starts on line 77, made a corner by its word alone.
+    // Joint 2, which starts on line 79, made a corner by its word alone.
     assert_eq!(
         fault(&joined_with(
             "meeting = \"cross\"\n",
             "meeting = \"corner\"\n"
         )),
         Fault::CornerWithoutEnd {
-            place: in_a("joint", 77, "end"),
+            place: in_a("joint", 79, "end"),
         }
     );
 }
@@ -215,18 +215,18 @@ fn a_corner_with_no_end_is_refused() {
 /// it, and whoever wrote it meant something by it.
 #[test]
 fn an_end_on_a_joint_that_is_not_a_corner_is_refused() {
-    // Joint 1's `end` is on line 68.
+    // Joint 1's `end` is on line 70.
     let butt = joined_with("meeting = \"corner\"\n", "meeting = \"butt\"\n");
     assert_eq!(
         fault(&butt),
         Fault::EndWithoutCorner {
-            place: in_a("joint", 68, "end"),
+            place: in_a("joint", 70, "end"),
             meeting: Arrangement::Butt,
         }
     );
     assert_eq!(
         message(&butt),
-        "cannot open the project: line 68: `end` of a [[joint]] is written, and this joint's \
+        "cannot open the project: line 70: `end` of a [[joint]] is written, and this joint's \
          `meeting` is \"butt\": only a \"corner\" has an `end`"
     );
     for meeting in [
@@ -242,18 +242,18 @@ fn an_end_on_a_joint_that_is_not_a_corner_is_refused() {
         assert_eq!(
             fault(&text),
             Fault::EndWithoutCorner {
-                place: in_a("joint", 68, "end"),
+                place: in_a("joint", 70, "end"),
                 meeting,
             }
         );
     }
-    // An `end` added to joint 2, after its `faces` on line 83.
+    // An `end` added to joint 2, after its `faces` on line 85.
     assert_eq!(
         message(&joined_with(
             "faces = [\"front\", \"back\"]\n",
             "faces = [\"front\", \"back\"]\nend = \"bottom\"\n"
         )),
-        "cannot open the project: line 84: `end` of a [[joint]] is written, and this joint's \
+        "cannot open the project: line 86: `end` of a [[joint]] is written, and this joint's \
          `meeting` is \"cross\": only a \"corner\" has an `end`"
     );
 }
@@ -264,14 +264,14 @@ fn a_meeting_kerf_does_not_know_is_refused_with_the_words_it_takes() {
     assert_eq!(
         fault(&tee),
         Fault::NotOneOf {
-            place: in_a("joint", 81, "meeting"),
+            place: in_a("joint", 83, "meeting"),
             found: "tee".to_owned(),
             allowed: &["butt", "corner", "cross", "splice", "edge-to-edge"],
         }
     );
     assert_eq!(
         message(&tee),
-        "cannot open the project: line 81: `meeting` of a [[joint]] is \"tee\", which Kerf does \
+        "cannot open the project: line 83: `meeting` of a [[joint]] is \"tee\", which Kerf does \
          not know: write \"butt\", \"corner\", \"cross\", \"splice\" or \"edge-to-edge\""
     );
     // A word is taken as it is written: no capitals, no other spelling.
@@ -301,14 +301,14 @@ fn a_face_kerf_does_not_know_is_refused_with_the_words_it_takes() {
     assert_eq!(
         fault(&rear),
         Fault::NotOneOf {
-            place: in_a("joint", 83, "faces"),
+            place: in_a("joint", 85, "faces"),
             found: "rear".to_owned(),
             allowed: faces,
         }
     );
     assert_eq!(
         message(&rear),
-        "cannot open the project: line 83: `faces` of a [[joint]] is \"rear\", which Kerf does \
+        "cannot open the project: line 85: `faces` of a [[joint]] is \"rear\", which Kerf does \
          not know: write \"right\", \"left\", \"front\", \"back\", \"top\" or \"bottom\""
     );
     // The first of the two as well, and a direction is not a face.
@@ -334,14 +334,14 @@ fn a_face_kerf_does_not_know_is_refused_with_the_words_it_takes() {
     assert_eq!(
         fault(&up),
         Fault::NotOneOf {
-            place: in_a("joint", 68, "end"),
+            place: in_a("joint", 70, "end"),
             found: "up".to_owned(),
             allowed: &["top", "bottom"],
         }
     );
     assert_eq!(
         message(&up),
-        "cannot open the project: line 68: `end` of a [[joint]] is \"up\", which Kerf does not \
+        "cannot open the project: line 70: `end` of a [[joint]] is \"up\", which Kerf does not \
          know: write \"top\" or \"bottom\""
     );
     // A side is a face, so it reads, and it is the document that refuses
@@ -372,7 +372,7 @@ fn a_joint_takes_two_parts_and_two_faces() {
     assert_eq!(
         fault(&one),
         Fault::WrongCount {
-            place: in_a("joint", 82, "parts"),
+            place: in_a("joint", 84, "parts"),
             things: "parts",
             found: 1,
             wanted: 2,
@@ -380,16 +380,16 @@ fn a_joint_takes_two_parts_and_two_faces() {
     );
     assert_eq!(
         message(&one),
-        "cannot open the project: line 82: `parts` of a [[joint]] holds 1 parts, and it takes 2"
+        "cannot open the project: line 84: `parts` of a [[joint]] holds 1 parts, and it takes 2"
     );
     assert_eq!(
         message(&joined_with("parts = [2, 1]\n", "parts = [2, 1, 5]\n")),
-        "cannot open the project: line 82: `parts` of a [[joint]] holds 3 parts, and it takes 2"
+        "cannot open the project: line 84: `parts` of a [[joint]] holds 3 parts, and it takes 2"
     );
     assert_eq!(
         fault(&joined_with("parts = [2, 1]\n", "parts = []\n")),
         Fault::WrongCount {
-            place: in_a("joint", 82, "parts"),
+            place: in_a("joint", 84, "parts"),
             things: "parts",
             found: 0,
             wanted: 2,
@@ -403,7 +403,7 @@ fn a_joint_takes_two_parts_and_two_faces() {
     assert_eq!(
         fault(&three),
         Fault::WrongCount {
-            place: in_a("joint", 83, "faces"),
+            place: in_a("joint", 85, "faces"),
             things: "faces",
             found: 3,
             wanted: 2,
@@ -411,7 +411,7 @@ fn a_joint_takes_two_parts_and_two_faces() {
     );
     assert_eq!(
         message(&three),
-        "cannot open the project: line 83: `faces` of a [[joint]] holds 3 faces, and it takes 2"
+        "cannot open the project: line 85: `faces` of a [[joint]] holds 3 faces, and it takes 2"
     );
     assert_eq!(
         fault(&joined_with(
@@ -419,7 +419,7 @@ fn a_joint_takes_two_parts_and_two_faces() {
             "faces = [\"front\"]\n"
         )),
         Fault::WrongCount {
-            place: in_a("joint", 83, "faces"),
+            place: in_a("joint", 85, "faces"),
             things: "faces",
             found: 1,
             wanted: 2,
@@ -431,12 +431,12 @@ fn a_joint_takes_two_parts_and_two_faces() {
 fn a_value_of_the_wrong_kind_in_a_joint_is_named_in_plain_words() {
     assert_eq!(
         message(&joined_with("kind = \"half-lap\"\n", "kind = 5\n")),
-        "cannot open the project: line 79: `kind` of a [[joint]] is the number 5, where text in \
+        "cannot open the project: line 81: `kind` of a [[joint]] is the number 5, where text in \
          double quotes belongs"
     );
     assert_eq!(
         message(&joined_with("meeting = \"cross\"\n", "meeting = 3\n")),
-        "cannot open the project: line 81: `meeting` of a [[joint]] is the number 3, where a \
+        "cannot open the project: line 83: `meeting` of a [[joint]] is the number 3, where a \
          word in double quotes belongs"
     );
     assert_eq!(
@@ -444,7 +444,7 @@ fn a_value_of_the_wrong_kind_in_a_joint_is_named_in_plain_words() {
             "faces = [\"front\", \"back\"]\n",
             "faces = \"front\"\n"
         )),
-        "cannot open the project: line 83: `faces` of a [[joint]] is the text \"front\", where \
+        "cannot open the project: line 85: `faces` of a [[joint]] is the text \"front\", where \
          a list of two faces in double quotes belongs"
     );
     assert_eq!(
@@ -452,12 +452,12 @@ fn a_value_of_the_wrong_kind_in_a_joint_is_named_in_plain_words() {
             "faces = [\"front\", \"back\"]\n",
             "faces = [1, 2]\n"
         )),
-        "cannot open the project: line 83: `faces` of a [[joint]] is a list that holds the \
+        "cannot open the project: line 85: `faces` of a [[joint]] is a list that holds the \
          number 1, where a list of two faces in double quotes belongs"
     );
     assert_eq!(
         message(&joined_with("end = \"top\"\n", "end = true\n")),
-        "cannot open the project: line 68: `end` of a [[joint]] is true, where a word in double \
+        "cannot open the project: line 70: `end` of a [[joint]] is true, where a word in double \
          quotes belongs"
     );
 }
@@ -467,23 +467,23 @@ fn a_value_of_the_wrong_kind_in_a_joint_is_named_in_plain_words() {
 #[test]
 fn a_number_or_a_list_of_the_wrong_kind_in_a_joint_is_refused_with_its_line() {
     let cases = [
-        (joined_with("id = 7\n", "id = \"seven\"\n"), 86),
-        (joined_with("id = 7\n", "id = 7.5\n"), 86),
-        (joined_with("parts = [2, 1]\n", "parts = 2\n"), 82),
+        (joined_with("id = 7\n", "id = \"seven\"\n"), 88),
+        (joined_with("id = 7\n", "id = 7.5\n"), 88),
+        (joined_with("parts = [2, 1]\n", "parts = 2\n"), 84),
         (
             joined_with("parts = [2, 1]\n", "parts = [\"2\", \"1\"]\n"),
-            82,
+            84,
         ),
-        (joined_with("parts = [2, 1]\n", "parts = [2, 1.0]\n"), 82),
+        (joined_with("parts = [2, 1]\n", "parts = [2, 1.0]\n"), 84),
         // A joint's settings are a table.
-        (joined_with("rules = 3\n", "rules = 3\nset = 5\n"), 81),
+        (joined_with("rules = 3\n", "rules = 3\nset = 5\n"), 83),
         (
             joined_with("rules = 3\n", "rules = 3\nset = [\"length\"]\n"),
-            81,
+            83,
         ),
         // A second table of joints, after the list of them: TOML itself
         // refuses a name used for both.
-        (joined_with("[[joint]]\nid = 2\n", "[joint]\nid = 2\n"), 77),
+        (joined_with("[[joint]]\nid = 2\n", "[joint]\nid = 2\n"), 79),
     ];
     for (text, expected_line) in cases {
         let (line, message) = toml_fault(&text);
@@ -491,17 +491,17 @@ fn a_number_or_a_list_of_the_wrong_kind_in_a_joint_is_refused_with_its_line() {
     }
     assert_eq!(
         message(&joined_with("id = 7\n", "id = \"seven\"\n")),
-        "cannot open the project: line 86, column 6: invalid type: string \"seven\", expected a \
+        "cannot open the project: line 88, column 6: invalid type: string \"seven\", expected a \
          whole number, 0 or more"
     );
     assert_eq!(
         message(&joined_with("rules = 3\n", "rules = 3\nset = 5\n")),
-        "cannot open the project: line 81, column 7: invalid type: integer `5`, expected a \
+        "cannot open the project: line 83, column 7: invalid type: integer `5`, expected a \
          table of settings"
     );
     assert_eq!(
         toml_fault(&joined_with("parts = [2, 1]\n", "parts = [2, -1]\n")).0,
-        82
+        84
     );
 }
 
@@ -518,26 +518,26 @@ fn rules_outside_1_to_what_a_count_holds_are_refused() {
     assert_eq!(
         fault(&past),
         Fault::BadRules {
-            place: in_a("joint", 88, "rules"),
+            place: in_a("joint", 90, "rules"),
             found: "4294967296".to_owned(),
         }
     );
     assert_eq!(
         message(&past),
-        "cannot open the project: line 88: `rules` of a [[joint]] is 4294967296, and a joint's \
+        "cannot open the project: line 90: `rules` of a [[joint]] is 4294967296, and a joint's \
          rules are numbered with a whole number from 1 to 4294967295"
     );
     let none = joined_with("rules = 3\n", "rules = 0\n");
     assert_eq!(
         fault(&none),
         Fault::BadRules {
-            place: in_a("joint", 80, "rules"),
+            place: in_a("joint", 82, "rules"),
             found: "0".to_owned(),
         }
     );
     assert_eq!(
         message(&none),
-        "cannot open the project: line 80: `rules` of a [[joint]] is 0, and a joint's rules are \
+        "cannot open the project: line 82: `rules` of a [[joint]] is 0, and a joint's rules are \
          numbered with a whole number from 1 to 4294967295"
     );
     // Below zero, the largest number 64 bits hold, which a part's number
@@ -556,7 +556,7 @@ fn rules_outside_1_to_what_a_count_holds_are_refused() {
                 &format!("rules = {number}\n")
             )),
             Fault::BadRules {
-                place: in_a("joint", 88, "rules"),
+                place: in_a("joint", 90, "rules"),
                 found: number.to_owned(),
             },
             "{number}"
@@ -576,7 +576,7 @@ fn rules_outside_1_to_what_a_count_holds_are_refused() {
         assert_eq!(
             fault(&joined_with("rules = 3\n", &format!("rules = {written}\n"))),
             Fault::WrongKind {
-                place: in_a("joint", 80, "rules"),
+                place: in_a("joint", 82, "rules"),
                 found: found.to_owned(),
                 wanted: RULES,
             },
@@ -585,7 +585,7 @@ fn rules_outside_1_to_what_a_count_holds_are_refused() {
     }
     assert_eq!(
         message(&joined_with("rules = 3\n", "rules = \"three\"\n")),
-        "cannot open the project: line 80: `rules` of a [[joint]] is the text \"three\", where a \
+        "cannot open the project: line 82: `rules` of a [[joint]] is the text \"three\", where a \
          whole number from 1 to 4294967295 belongs"
     );
 }
@@ -599,26 +599,26 @@ fn joints_written_as_one_table_are_refused_with_what_to_write() {
     let joint = "\n[[joint]]\nid = 1\nkind = \"half-lap\"\nrules = 1\nmeeting = \"cross\"\nparts = \
                  [2, 1]\nfaces = [\"front\", \"back\"]\n";
     // The golden text is 49 lines, so the table after a blank line is on
-    // line 51.
+    // line 53.
     let single = format!("{}{}", super::GOLDEN, joint.replace("[[joint]]", "[joint]"));
     assert_eq!(
         fault(&single),
         Fault::NotAList {
-            line: 51,
+            line: 53,
             list: "joint",
             found: "a single table",
         }
     );
     assert_eq!(
         message(&single),
-        "cannot open the project: line 51: `joint` is a single table, and a project's joints are \
+        "cannot open the project: line 53: `joint` is a single table, and a project's joints are \
          a list of tables: write [[joint]] for each joint, and its [joint.set] after it"
     );
     let set_alone = format!("{}\n[joint.set]\nlength = \"2 in\"\n", super::GOLDEN);
     assert_eq!(
         fault(&set_alone),
         Fault::NotAList {
-            line: 51,
+            line: 53,
             list: "joint",
             found: "a single table",
         }
@@ -645,7 +645,7 @@ fn a_key_a_joint_does_not_have_is_refused() {
     let glue = joined_with("rules = 3\n", "rules = 3\nglue = true\n");
     assert_eq!(
         message(&glue),
-        "cannot open the project: line 81, column 1: unknown field `glue`, expected one of \
+        "cannot open the project: line 83, column 1: unknown field `glue`, expected one of \
          `id`, `kind`, `rules`, `meeting`, `parts`, `faces`, `end`, `set`"
     );
     // A setting written into the joint's own table is such a key.
@@ -653,7 +653,7 @@ fn a_key_a_joint_does_not_have_is_refused() {
         "rules = 3\n",
         "rules = 3\nlength = \"2 in\"\n",
     ));
-    assert_eq!(line, 81);
+    assert_eq!(line, 83);
     assert!(said.starts_with("unknown field `length`, "), "{said}");
     // In the table of settings the same key is a setting, of a count.
     let set = from_text(&joined_with("fingers = 5\n", "fingers = 5\nglue = 1\n")).unwrap();
@@ -668,21 +668,21 @@ fn a_key_a_joint_does_not_have_is_refused() {
 // ---------------------------------------------------------------------------
 
 /// A value says what it is by its form, and there are five forms. Anything
-/// else is refused, with the five written out. `fingers` is on line 73.
+/// else is refused, with the five written out. `fingers` is on line 75.
 #[test]
 fn a_setting_of_no_known_form_is_refused_with_the_forms_there_are() {
     let half = joined_with("fingers = 5\n", "fingers = 2.5\n");
     assert_eq!(
         fault(&half),
         Fault::WrongKind {
-            place: in_a("joint", 73, "set.fingers"),
+            place: in_a("joint", 75, "set.fingers"),
             found: "the number 2.5".to_owned(),
             wanted: SETTING,
         }
     );
     assert_eq!(
         message(&half),
-        "cannot open the project: line 73: `set.fingers` of a [[joint]] is the number 2.5, \
+        "cannot open the project: line 75: `set.fingers` of a [[joint]] is the number 2.5, \
          where a length in double quotes such as \"2 1/2 in\", a whole number, true or false, a \
          choice such as { choice = \"upper\" } or a slope such as { rise = 1, run = 6 } belongs"
     );
@@ -728,7 +728,7 @@ fn a_setting_of_no_known_form_is_refused_with_the_forms_there_are() {
                 &format!("fingers = {written}\n")
             )),
             Fault::WrongKind {
-                place: in_a("joint", 73, "set.fingers"),
+                place: in_a("joint", 75, "set.fingers"),
                 found: found.to_owned(),
                 wanted: SETTING,
             },
@@ -737,7 +737,7 @@ fn a_setting_of_no_known_form_is_refused_with_the_forms_there_are() {
     }
     assert_eq!(
         message(&joined_with("fingers = 5\n", "fingers = { rise = 1 }\n")),
-        "cannot open the project: line 73: `set.fingers` of a [[joint]] is a table that is \
+        "cannot open the project: line 75: `set.fingers` of a [[joint]] is a table that is \
          neither a choice nor a slope, where a length in double quotes such as \"2 1/2 in\", a \
          whole number, true or false, a choice such as { choice = \"upper\" } or a slope such \
          as { rise = 1, run = 6 } belongs"
@@ -745,21 +745,21 @@ fn a_setting_of_no_known_form_is_refused_with_the_forms_there_are() {
 }
 
 /// What is inside a choice or a slope is named with a dot, as the key of
-/// any small table is. `side` is on line 74 and `slope` on line 75.
+/// any small table is. `side` is on line 76 and `slope` on line 77.
 #[test]
 fn what_is_inside_a_choice_or_a_slope_is_of_its_kind() {
     let number = joined_with("side = { choice = \"upper\" }\n", "side = { choice = 5 }\n");
     assert_eq!(
         fault(&number),
         Fault::WrongKind {
-            place: in_a("joint", 74, "set.side.choice"),
+            place: in_a("joint", 76, "set.side.choice"),
             found: "the number 5".to_owned(),
             wanted: "text in double quotes",
         }
     );
     assert_eq!(
         message(&number),
-        "cannot open the project: line 74: `set.side.choice` of a [[joint]] is the number 5, \
+        "cannot open the project: line 76: `set.side.choice` of a [[joint]] is the number 5, \
          where text in double quotes belongs"
     );
 
@@ -770,14 +770,14 @@ fn what_is_inside_a_choice_or_a_slope_is_of_its_kind() {
     assert_eq!(
         fault(&text),
         Fault::WrongKind {
-            place: in_a("joint", 75, "set.slope.rise"),
+            place: in_a("joint", 77, "set.slope.rise"),
             found: "the text \"1\"".to_owned(),
             wanted: "a whole number",
         }
     );
     assert_eq!(
         message(&text),
-        "cannot open the project: line 75: `set.slope.rise` of a [[joint]] is the text \"1\", \
+        "cannot open the project: line 77: `set.slope.rise` of a [[joint]] is the text \"1\", \
          where a whole number belongs"
     );
     assert_eq!(
@@ -786,7 +786,7 @@ fn what_is_inside_a_choice_or_a_slope_is_of_its_kind() {
             "slope = { rise = 1, run = 6.0 }\n"
         )),
         Fault::WrongKind {
-            place: in_a("joint", 75, "set.slope.run"),
+            place: in_a("joint", 77, "set.slope.run"),
             found: "the number 6.0".to_owned(),
             wanted: "a whole number",
         }
@@ -802,26 +802,26 @@ fn a_count_that_does_not_fit_is_refused() {
     assert_eq!(
         fault(&past),
         Fault::BadCount {
-            place: in_a("joint", 73, "set.fingers"),
+            place: in_a("joint", 75, "set.fingers"),
             found: "4294967296".to_owned(),
         }
     );
     assert_eq!(
         message(&past),
-        "cannot open the project: line 73: `set.fingers` of a [[joint]] is 4294967296, and a \
+        "cannot open the project: line 75: `set.fingers` of a [[joint]] is 4294967296, and a \
          count here is a whole number from 0 to 4294967295"
     );
     let below = joined_with("fingers = 5\n", "fingers = -1\n");
     assert_eq!(
         fault(&below),
         Fault::BadCount {
-            place: in_a("joint", 73, "set.fingers"),
+            place: in_a("joint", 75, "set.fingers"),
             found: "-1".to_owned(),
         }
     );
     assert_eq!(
         message(&below),
-        "cannot open the project: line 73: `set.fingers` of a [[joint]] is -1, and a count here \
+        "cannot open the project: line 75: `set.fingers` of a [[joint]] is -1, and a count here \
          is a whole number from 0 to 4294967295"
     );
     // The largest and the smallest numbers a TOML file is promised to hold:
@@ -833,7 +833,7 @@ fn a_count_that_does_not_fit_is_refused() {
                 &format!("fingers = {number}\n")
             )),
             Fault::BadCount {
-                place: in_a("joint", 73, "set.fingers"),
+                place: in_a("joint", 75, "set.fingers"),
                 found: number.to_owned(),
             }
         );
@@ -860,13 +860,13 @@ fn a_count_that_does_not_fit_is_refused() {
     assert_eq!(
         fault(&run),
         Fault::BadCount {
-            place: in_a("joint", 75, "set.slope.run"),
+            place: in_a("joint", 77, "set.slope.run"),
             found: "-6".to_owned(),
         }
     );
     assert_eq!(
         message(&run),
-        "cannot open the project: line 75: `set.slope.run` of a [[joint]] is -6, and a count \
+        "cannot open the project: line 77: `set.slope.run` of a [[joint]] is -6, and a count \
          here is a whole number from 0 to 4294967295"
     );
     assert_eq!(
@@ -875,7 +875,7 @@ fn a_count_that_does_not_fit_is_refused() {
             "slope = { rise = 4294967296, run = 6 }\n"
         )),
         Fault::BadCount {
-            place: in_a("joint", 75, "set.slope.rise"),
+            place: in_a("joint", 77, "set.slope.rise"),
             found: "4294967296".to_owned(),
         }
     );
@@ -903,7 +903,7 @@ fn very_long_numbers_in_a_joint_are_refused_with_their_range() {
                 &format!("fingers = {number}\n")
             )),
             Fault::BadCount {
-                place: in_a("joint", 73, "set.fingers"),
+                place: in_a("joint", 75, "set.fingers"),
                 found: number.to_owned(),
             },
             "{number}"
@@ -914,7 +914,7 @@ fn very_long_numbers_in_a_joint_are_refused_with_their_range() {
                 &format!("slope = {{ rise = {number}, run = 6 }}\n"),
             )),
             Fault::BadCount {
-                place: in_a("joint", 75, "set.slope.rise"),
+                place: in_a("joint", 77, "set.slope.rise"),
                 found: number.to_owned(),
             },
             "{number}"
@@ -937,7 +937,7 @@ fn very_long_numbers_in_a_joint_are_refused_with_their_range() {
             assert_eq!(
                 fault(&as_id),
                 Fault::BadNumber {
-                    place: in_a("joint", 86, "id"),
+                    place: in_a("joint", 88, "id"),
                     found: number.to_owned(),
                 },
                 "{number}"
@@ -945,7 +945,7 @@ fn very_long_numbers_in_a_joint_are_refused_with_their_range() {
             assert_eq!(
                 fault(&as_part),
                 Fault::BadNumber {
-                    place: in_a("joint", 82, "parts"),
+                    place: in_a("joint", 84, "parts"),
                     found: number.to_owned(),
                 },
                 "{number}"
@@ -957,7 +957,7 @@ fn very_long_numbers_in_a_joint_are_refused_with_their_range() {
             "fingers = 5\n",
             "fingers = 18446744073709551616\n"
         )),
-        "cannot open the project: line 73: `set.fingers` of a [[joint]] is 18446744073709551616, \
+        "cannot open the project: line 75: `set.fingers` of a [[joint]] is 18446744073709551616, \
          and a count here is a whole number from 0 to 4294967295"
     );
     assert_eq!(
@@ -965,7 +965,7 @@ fn very_long_numbers_in_a_joint_are_refused_with_their_range() {
             "parts = [2, 1]\n",
             "parts = [2, 18446744073709551616]\n"
         )),
-        "cannot open the project: line 82: `parts` of a [[joint]] is 18446744073709551616, and a \
+        "cannot open the project: line 84: `parts` of a [[joint]] is 18446744073709551616, and a \
          number here is a whole number from 0 to 18446744073709551615"
     );
 }
@@ -980,13 +980,13 @@ fn text_in_a_setting_that_is_not_a_length_is_refused_with_the_reason() {
     assert_eq!(
         fault(&upper),
         Fault::SettingNotALength {
-            place: in_a("joint", 74, "set.side"),
+            place: in_a("joint", 76, "set.side"),
             error: ParseLengthError::MissingUnit("upper".to_owned()),
         }
     );
     assert_eq!(
         message(&upper),
-        "cannot open the project: line 74: `set.side` of a [[joint]] is not a length: \"upper\" \
+        "cannot open the project: line 76: `set.side` of a [[joint]] is not a length: \"upper\" \
          has no unit: write a number, one space, then \"in\" or \"mm\". Text in a setting is a \
          length, and a choice is written as a small table such as { choice = \"upper\" }"
     );
@@ -998,7 +998,7 @@ fn text_in_a_setting_that_is_not_a_length_is_refused_with_the_reason() {
                 &format!("length = \"{written}\"\n")
             )),
             Fault::SettingNotALength {
-                place: in_a("joint", 71, "set.length"),
+                place: in_a("joint", 73, "set.length"),
                 error,
             },
             "{written:?}"
@@ -1039,7 +1039,7 @@ fn text_in_a_setting_that_is_not_a_length_is_refused_with_the_reason() {
             &format!("length = \"{page}\"\n")
         )),
         Fault::SettingNotALength {
-            place: in_a("joint", 71, "set.length"),
+            place: in_a("joint", 73, "set.length"),
             error: ParseLengthError::BadNumber(format!("{}\u{2026}", "1".repeat(60))),
         }
     );
@@ -1056,7 +1056,7 @@ fn a_setting_is_named_by_its_key_as_the_file_writes_it() {
     );
     assert_eq!(
         message(&snug),
-        "cannot open the project: line 94: `set.\"shoulder offset\"` of a [[joint]] is not a \
+        "cannot open the project: line 96: `set.\"shoulder offset\"` of a [[joint]] is not a \
          length: \"snug\" has no unit: write a number, one space, then \"in\" or \"mm\". Text \
          in a setting is a length, and a choice is written as a small table such as { choice = \
          \"upper\" }"
@@ -1068,7 +1068,7 @@ fn a_setting_is_named_by_its_key_as_the_file_writes_it() {
             "\"say \\\"when\\\"\" = 0.5\n"
         )),
         format!(
-            "cannot open the project: line 96: `set.\"say \\\"when\\\"\"` of a [[joint]] is the \
+            "cannot open the project: line 98: `set.\"say \\\"when\\\"\"` of a [[joint]] is the \
              number 0.5, where {SETTING} belongs"
         )
     );
@@ -1079,7 +1079,7 @@ fn a_setting_is_named_by_its_key_as_the_file_writes_it() {
     let Fault::WrongKind { place, .. } = fault(&text) else {
         panic!("{}", message(&text));
     };
-    assert_eq!(place.line, 73);
+    assert_eq!(place.line, 75);
     assert_eq!(place.key, format!("set.\"{}\u{2026}\"", "k".repeat(60)));
 }
 
@@ -1120,18 +1120,18 @@ fn broken(line: usize, joint: u64, setting: Option<Place>, rule: ModelError) -> 
 /// document's words name the joint by its number or not at all, and the
 /// number alone does not say where in the file to look.
 ///
-/// Joint 1 starts on line 61, joint 2 on line 77 and joint 7 on line 85.
+/// Joint 1 starts on line 63, joint 2 on line 79 and joint 7 on line 87.
 #[test]
 fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
     // A part the file does not hold.
     let no_part = joined_with("parts = [2, 1]\n", "parts = [2, 9]\n");
     assert_eq!(
         joint_rule(&no_part),
-        broken(77, 2, None, ModelError::NoSuchPart(PartId::new(9)))
+        broken(79, 2, None, ModelError::NoSuchPart(PartId::new(9)))
     );
     assert_eq!(
         message(&no_part),
-        "cannot open the project: line 77: in this [[joint]], joint 2: part 9 is not in the \
+        "cannot open the project: line 79: in this [[joint]], joint 2: part 9 is not in the \
          project"
     );
 
@@ -1139,11 +1139,11 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
     let one_part = joined_with("parts = [2, 1]\n", "parts = [2, 2]\n");
     assert_eq!(
         joint_rule(&one_part),
-        broken(77, 2, None, bad_joint(2, JointFault::OnePart))
+        broken(79, 2, None, bad_joint(2, JointFault::OnePart))
     );
     assert_eq!(
         message(&one_part),
-        "cannot open the project: line 77: in this [[joint]], joint 2: joint 2 is not in order: \
+        "cannot open the project: line 79: in this [[joint]], joint 2: joint 2 is not in order: \
          a joint needs two different parts"
     );
 
@@ -1154,17 +1154,17 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
     );
     assert_eq!(
         joint_rule(&wrong_face),
-        broken(77, 2, None, bad_joint(2, JointFault::WrongFace))
+        broken(79, 2, None, bad_joint(2, JointFault::WrongFace))
     );
     assert_eq!(
         message(&wrong_face),
-        "cannot open the project: line 77: in this [[joint]], joint 2: joint 2 is not in order: \
+        "cannot open the project: line 79: in this [[joint]], joint 2: joint 2 is not in order: \
          a face it names does not suit the way it says the parts meet"
     );
     // The end of a corner is an end, and `left` is a side.
     assert_eq!(
         joint_rule(&joined_with("end = \"top\"\n", "end = \"left\"\n")),
-        broken(61, 1, None, bad_joint(1, JointFault::WrongFace))
+        broken(63, 1, None, bad_joint(1, JointFault::WrongFace))
     );
     // A splice is between two ends, and joint 2 names two sides.
     assert_eq!(
@@ -1172,7 +1172,7 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
             "meeting = \"cross\"\n",
             "meeting = \"splice\"\n"
         )),
-        broken(77, 2, None, bad_joint(2, JointFault::WrongFace))
+        broken(79, 2, None, bad_joint(2, JointFault::WrongFace))
     );
 
     // Joint 7 between the Leg and the Rail, which joint 2 joins already.
@@ -1181,7 +1181,7 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
     assert_eq!(
         joint_rule(&twice),
         broken(
-            85,
+            87,
             7,
             None,
             ModelError::AlreadyJoined {
@@ -1193,24 +1193,24 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
     );
     assert_eq!(
         message(&twice),
-        "cannot open the project: line 85: in this [[joint]], joint 7: part 1 and part 2 are \
+        "cannot open the project: line 87: in this [[joint]], joint 7: part 1 and part 2 are \
          already joined, by joint 2"
     );
 
-    // Two joints with one number: the second of them, on line 85, is the
+    // Two joints with one number: the second of them, on line 87, is the
     // one refused.
     let same_number = joined_with("id = 7\n", "id = 1\n");
     assert_eq!(
         joint_rule(&same_number),
-        broken(85, 1, None, ModelError::DuplicateJoint(JointId::new(1)))
+        broken(87, 1, None, ModelError::DuplicateJoint(JointId::new(1)))
     );
     assert_eq!(
         message(&same_number),
-        "cannot open the project: line 85: in this [[joint]], joint 1: joint 1 is already in the \
+        "cannot open the project: line 87: in this [[joint]], joint 1: joint 1 is already in the \
          project"
     );
 
-    // A slope with no run, on line 75: the setting is named, with its line.
+    // A slope with no run, on line 77: the setting is named, with its line.
     let flat = joined_with(
         "slope = { rise = 1, run = 6 }\n",
         "slope = { rise = 1, run = 0 }\n",
@@ -1218,22 +1218,22 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
     assert_eq!(
         joint_rule(&flat),
         broken(
-            61,
+            63,
             1,
-            Some(in_a("joint", 75, "set.slope")),
+            Some(in_a("joint", 77, "set.slope")),
             bad_joint(1, JointFault::NoSlope("slope".to_owned()))
         )
     );
     assert_eq!(
         message(&flat),
-        "cannot open the project: line 75: `set.slope` of the [[joint]] on line 61, joint 1: \
+        "cannot open the project: line 77: `set.slope` of the [[joint]] on line 63, joint 1: \
          joint 1 is not in order: its \"slope\" is a slope, which needs a rise and a run of more \
          than nothing"
     );
 
     // A length one nanometre past the furthest a document takes, either
     // way: 2^36 nm is 68,719,476,736 nm, so 68,719,476,737 nm, which is
-    // 68,719.476737 mm. `length` is on line 71.
+    // 68,719.476737 mm. `length` is on line 73.
     for written in ["68719.476737 mm", "-68719.476737 mm"] {
         let far = joined_with(
             "length = \"2 1/2 in\"\n",
@@ -1242,9 +1242,9 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
         assert_eq!(
             joint_rule(&far),
             broken(
-                61,
+                63,
                 1,
-                Some(in_a("joint", 71, "set.length")),
+                Some(in_a("joint", 73, "set.length")),
                 bad_joint(1, JointFault::LengthOutOfRange("length".to_owned()))
             ),
             "{written}"
@@ -1255,7 +1255,7 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
             "length = \"2 1/2 in\"\n",
             "length = \"68719.476737 mm\"\n"
         )),
-        "cannot open the project: line 71: `set.length` of the [[joint]] on line 61, joint 1: \
+        "cannot open the project: line 73: `set.length` of the [[joint]] on line 63, joint 1: \
          joint 1 is not in order: its \"length\" is a length beyond what a project can hold"
     );
     // A parameter set twice cannot come from a file: TOML refuses a key
@@ -1268,7 +1268,7 @@ fn a_joint_that_breaks_a_rule_of_the_document_is_refused_with_its_line() {
 /// setting with its line.
 #[test]
 fn unsound_text_in_a_joint_is_refused_with_its_line() {
-    // Joint 2's `kind` is on line 79, so joint 2 is named.
+    // Joint 2's `kind` is on line 81, so joint 2 is named.
     for (to, fault) in [
         ("kind = \"\"\n", TextFault::Empty),
         ("kind = \" half-lap\"\n", TextFault::SpaceAtAnEnd),
@@ -1276,7 +1276,7 @@ fn unsound_text_in_a_joint_is_refused_with_its_line() {
         assert_eq!(
             joint_rule(&joined_with("kind = \"half-lap\"\n", to)),
             broken(
-                77,
+                79,
                 2,
                 None,
                 ModelError::BadText {
@@ -1289,11 +1289,11 @@ fn unsound_text_in_a_joint_is_refused_with_its_line() {
     }
     assert_eq!(
         message(&joined_with("kind = \"half-lap\"\n", "kind = \"\"\n")),
-        "cannot open the project: line 77: in this [[joint]], joint 2: a joint's kind cannot be \
+        "cannot open the project: line 79: in this [[joint]], joint 2: a joint's kind cannot be \
          empty"
     );
 
-    // Joint 7's first setting is on line 94, and its key is the file's own
+    // Joint 7's first setting is on line 96, and its key is the file's own
     // text, so it is named as the file writes it.
     for (to, key, fault) in [
         (
@@ -1312,9 +1312,9 @@ fn unsound_text_in_a_joint_is_refused_with_its_line() {
         assert_eq!(
             joint_rule(&joined_with("\"shoulder offset\" = ", to)),
             broken(
-                85,
+                87,
                 7,
-                Some(in_a("joint", 94, key)),
+                Some(in_a("joint", 96, key)),
                 ModelError::BadText {
                     what: "a setting's key",
                     fault
@@ -1325,18 +1325,18 @@ fn unsound_text_in_a_joint_is_refused_with_its_line() {
     }
     assert_eq!(
         message(&joined_with("\"shoulder offset\" = ", "\"\" = ")),
-        "cannot open the project: line 94: `set.\"\"` of the [[joint]] on line 85, joint 7: a \
+        "cannot open the project: line 96: `set.\"\"` of the [[joint]] on line 87, joint 7: a \
          setting's key cannot be empty"
     );
 
-    // Joint 1's `side` is on line 74.
+    // Joint 1's `side` is on line 76.
     let empty_choice = joined_with("{ choice = \"upper\" }", "{ choice = \"\" }");
     assert_eq!(
         joint_rule(&empty_choice),
         broken(
-            61,
+            63,
             1,
-            Some(in_a("joint", 74, "set.side")),
+            Some(in_a("joint", 76, "set.side")),
             ModelError::BadText {
                 what: "a setting's choice",
                 fault: TextFault::Empty
@@ -1345,7 +1345,7 @@ fn unsound_text_in_a_joint_is_refused_with_its_line() {
     );
     assert_eq!(
         message(&empty_choice),
-        "cannot open the project: line 74: `set.side` of the [[joint]] on line 61, joint 1: a \
+        "cannot open the project: line 76: `set.side` of the [[joint]] on line 63, joint 1: a \
          setting's choice cannot be empty"
     );
 }
@@ -1360,7 +1360,7 @@ fn of_two_joints_at_fault_the_first_in_the_file_is_named() {
     let text = joined_with("parts = [2, 1]\n", "parts = [2, 9]\n").replace("id = 7\n", "id = 1\n");
     assert_eq!(
         joint_rule(&text),
-        broken(77, 2, None, ModelError::NoSuchPart(PartId::new(9)))
+        broken(79, 2, None, ModelError::NoSuchPart(PartId::new(9)))
     );
 }
 

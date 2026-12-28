@@ -26,11 +26,11 @@ use std::path::{Path, PathBuf};
 
 use kerf_core::{
     Arrangement, Command, Contents, Document, Face, Joint, JointId, LayerId, Length, MAX_SIZE,
-    Meeting, Member, Part, PartId, Placement, Point3, Setting, SpeciesId, Value,
+    Meeting, Member, Part, PartId, Placement, Point3, Saw, Setting, SpeciesId, Value,
 };
 use kerf_io::{from_text, load, to_text};
 
-use super::{GOLDEN, golden_document, kept, mm, plank};
+use super::{DEFAULT_SAW, GOLDEN, golden_document, in_format, kept, mm, plank};
 
 // ---------------------------------------------------------------------------
 // The golden text
@@ -901,11 +901,11 @@ fn joints_written_before_the_parts_read_the_same() {
 
 /// A file of format 1 has no joints, and nothing else about it changed
 /// with format 2: it opens as the same document, and saved again it is
-/// the same bytes but for the number on its first line.
+/// the same bytes but for the number on its first line and the saw's two
+/// lines, which came with format 3.
 #[test]
-fn a_file_of_format_1_opens_and_is_saved_as_format_2() {
-    assert!(GOLDEN.starts_with("kerf = 2\n"));
-    let old = GOLDEN.replacen("kerf = 2\n", "kerf = 1\n", 1);
+fn a_file_of_format_1_opens_and_is_saved_in_the_newest_format() {
+    let old = in_format(GOLDEN, 1);
     let opened = from_text(&old).unwrap();
     assert_eq!(opened, golden_document());
     assert!(opened.joints().is_empty());
@@ -935,7 +935,7 @@ fn sample_workbench() -> PathBuf {
 /// hold. They are written after everything else, so all the new file adds
 /// is its `[[joint]]` tables, at its end.
 #[test]
-fn the_kept_workbench_of_format_1_opens_as_the_sample_of_format_2() {
+fn the_kept_workbench_of_format_1_opens_as_the_sample_of_today() {
     let old_file = kept("workbench-format-1.kerf");
     let old = load(&old_file).unwrap();
     let new = load(&sample_workbench()).unwrap();
@@ -965,9 +965,12 @@ fn the_kept_workbench_of_format_1_opens_as_the_sample_of_format_2() {
         .strip_prefix("kerf = 1\n")
         .expect("the kept file is of format 1");
     let sample = fs::read_to_string(sample_workbench()).unwrap();
-    let joints = sample
-        .strip_prefix("kerf = 2\n")
-        .expect("the sample is of format 2")
+    // The sample is of format 3, and holds the saw's two lines, which came
+    // with format 3 and which a file of format 1 lacks.
+    let without_saw = sample.replacen(DEFAULT_SAW, "", 1);
+    let joints = without_saw
+        .strip_prefix("kerf = 3\n")
+        .expect("the sample is of format 3")
         .strip_prefix(after_the_number)
         .expect("the sample is the kept file and then its joints");
     assert!(joints.starts_with("\n[[joint]]\n"), "{joints}");
@@ -982,6 +985,54 @@ fn the_kept_workbench_of_format_1_opens_as_the_sample_of_format_2() {
     assert_eq!(format!("{}{joints}", to_text(&old)), sample);
 }
 
+/// `tests/files/workbench-format-2.kerf` is the sample workbench as the
+/// last Kerf of format 2 wrote it. It opens, through the step from format
+/// 2, as the document today's sample holds: the same parts, stock and
+/// joints, and the saw a new project starts with, which is the sample's
+/// too. From the line after `kerf = 2` on, the old file is the new sample
+/// without the saw's two lines.
+#[test]
+fn the_kept_workbench_of_format_2_opens_as_the_sample_of_today() {
+    let old_file = kept("workbench-format-2.kerf");
+    let old = load(&old_file).unwrap();
+    let new = load(&sample_workbench()).unwrap();
+    assert_eq!(old.saw(), Saw::default());
+    assert_eq!(old, new);
+
+    // A few values, read off the kept file by eye: fifteen parts and the
+    // twenty joints milestone 2 gave them, in two layers, cut from three
+    // kinds of stock, none with a rough thickness.
+    assert_eq!(old.parts().len(), 15);
+    assert_eq!(old.joints().len(), 20);
+    assert_eq!(old.layers().len(), 2);
+    assert_eq!(old.all_stock().len(), 3);
+    assert!(
+        old.all_stock()
+            .iter()
+            .all(|stock| stock.rough_thickness.is_none())
+    );
+
+    let whole = fs::read_to_string(&old_file).unwrap();
+    let (notes, written) = whole.split_at(whole.find("\nkerf = ").unwrap() + 1);
+    assert!(
+        notes
+            .lines()
+            .all(|line| line.is_empty() || line.starts_with('#')),
+        "only comment lines come before the `kerf` line"
+    );
+    let after_the_number = written
+        .strip_prefix("kerf = 2\n")
+        .expect("the kept file is of format 2");
+    let sample = fs::read_to_string(sample_workbench()).unwrap();
+    assert_eq!(
+        sample
+            .replacen(DEFAULT_SAW, "", 1)
+            .strip_prefix("kerf = 3\n"),
+        Some(after_the_number)
+    );
+    assert_eq!(to_text(&old), sample);
+}
+
 /// What a document is made of, for a test that changes one thing.
 fn contents_of(document: &Document) -> Contents {
     document.contents().clone()
@@ -991,12 +1042,12 @@ fn contents_of(document: &Document) -> Contents {
 /// that holds it: the old project is carried forward, not left behind.
 #[test]
 fn a_project_from_format_1_takes_joints_once_it_is_open() {
-    let old = GOLDEN.replacen("kerf = 2\n", "kerf = 1\n", 1);
+    let old = in_format(GOLDEN, 1);
     let mut contents = contents_of(&from_text(&old).unwrap());
     contents.joints.push(lap());
     let document = Document::new(contents).unwrap();
     let text = there_and_back(&document);
-    assert!(text.starts_with("kerf = 2\n"));
+    assert!(text.starts_with("kerf = 3\n"));
     assert_eq!(
         text,
         format!(

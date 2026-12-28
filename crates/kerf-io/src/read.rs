@@ -37,8 +37,8 @@ use std::fmt;
 
 use kerf_core::{
     Arrangement, Colour, Contents, Dimension, Document, Face, Joint, JointId, Layer, LayerId,
-    Length, Meeting, Member, Orientation, ParseLengthError, Part, PartId, Placement, Point3,
-    Setting, Sizing, Species, SpeciesId, Square, Stock, StockId, Turn,
+    Length, Meeting, Member, ModelError, Orientation, ParseLengthError, Part, PartId, Placement,
+    Point3, Saw, Setting, Sizing, Species, SpeciesId, Square, Stock, StockId, Turn,
 };
 use serde::Deserialize;
 use serde::de::{self, IgnoredAny, MapAccess, Visitor};
@@ -75,11 +75,26 @@ fn document(text: &str) -> Result<Document, Fault> {
     lists_and_numbers(file.get_ref(), &source)?;
     let raw =
         RawFile::deserialize(Deserializer::from(file)).map_err(|error| source.toml(&error, 0))?;
-    let (contents, joints) = contents(raw, &source)?;
+    let (contents, places) = contents(raw, &source)?;
     // The contents are kept for the case where the document refuses them,
-    // so that a joint at fault can be found and named with its line.
-    Document::new(contents.clone())
-        .map_err(|rule| joint_at_fault(&contents, &joints).unwrap_or(Fault::Model(rule)))
+    // so that a value at fault can be found and named with its line.
+    Document::new(contents.clone()).map_err(|rule| match rule {
+        // The rule is about the kerf alone, and the kerf has one place.
+        ModelError::BadKerf(_) => Fault::Rule {
+            place: places.saw_kerf,
+            rule,
+        },
+        rule => joint_at_fault(&contents, &places.joints).unwrap_or(Fault::Model(rule)),
+    })
+}
+
+/// Where the values are in the text that a rule of the document can refuse
+/// and a message names by their place.
+struct Places {
+    /// Where each joint is, in the file's order.
+    joints: Vec<JointAt>,
+    /// The saw's kerf.
+    saw_kerf: Place,
 }
 
 /// Where a joint is in the text: the line of its `[[joint]]`, and the
@@ -214,7 +229,7 @@ type Step = for<'text> fn(DeTable<'text>, &Source<'_>) -> Result<DeTable<'text>,
 /// A step that adds or moves a value should keep the places the reader
 /// gave the values it leaves alone, so that a fault found later still names
 /// the right line.
-const STEPS: [Step; (FORMAT - 1) as usize] = [joints_came_with_format_2];
+const STEPS: [Step; (FORMAT - 1) as usize] = [joints_came_with_format_2, saw_came_with_format_3];
 
 /// The step from format 1 to format 2.
 ///
@@ -242,6 +257,79 @@ fn joints_came_with_format_2<'text>(
         }),
         None => Ok(tables),
     }
+}
+
+/// The keys that came with format 3: the saw at the top of the file, and
+/// the rough thickness of a `[[stock]]`.
+const SAW_KERF: &str = "saw_kerf";
+const ALLOW_SAW_KERF: &str = "allow_saw_kerf";
+const ROUGH_THICKNESS: &str = "rough_thickness";
+
+/// The step from format 2 to format 3.
+///
+/// Format 3 added the saw, two lines in the settings that a file of format
+/// 3 always holds, and the rough thickness of a stock, which a stock holds
+/// only where it has one (`docs/adr/0010-the-project-file.md`, 2026-12-27).
+/// A file of format 2 has no saw, so this step gives it the saw a new
+/// project starts with, [`Saw::default`], written as format 3 writes it.
+/// Its stock is the project's own copy and stays as it was, with no rough
+/// thickness.
+///
+/// As with the step before it, a file of format 2 is held to format 2: one
+/// that holds a key of format 3 was put together by hand or by a merge, and
+/// is refused for that key rather than read as if it had said `kerf = 3`.
+/// The values the step adds have no place in the text. They are always in
+/// order, so no message ever names their line.
+fn saw_came_with_format_3<'text>(
+    mut tables: DeTable<'text>,
+    source: &Source<'_>,
+) -> Result<DeTable<'text>, Fault> {
+    let came_later =
+        |list: Option<&'static str>, key: &'static str, offset: usize| Fault::CameLater {
+            place: Place {
+                line: source.line(offset),
+                list,
+                key: key.into(),
+            },
+            format: 3,
+        };
+    // The first of the keys in the text, so that the user is told about
+    // the one nearest the top.
+    let mut first: Option<(Option<&'static str>, &'static str, usize)> = None;
+    let mut found = |list, key, offset: usize| {
+        if first.is_none_or(|(_, _, known)| offset < known) {
+            first = Some((list, key, offset));
+        }
+    };
+    for key in [SAW_KERF, ALLOW_SAW_KERF] {
+        if let Some((written, _)) = tables.get_key_value(key) {
+            found(None, key, written.span().start);
+        }
+    }
+    if let Some(DeValue::Array(stock)) = tables.get("stock").map(Spanned::get_ref) {
+        for table in stock.iter() {
+            if let DeValue::Table(table) = table.get_ref()
+                && let Some((written, _)) = table.get_key_value(ROUGH_THICKNESS)
+            {
+                found(Some("stock"), ROUGH_THICKNESS, written.span().start);
+            }
+        }
+    }
+    if let Some((list, key, offset)) = first {
+        return Err(came_later(list, key, offset));
+    }
+
+    let saw = Saw::default();
+    let nowhere = || 0..0;
+    tables.insert(
+        Spanned::new(nowhere(), Cow::Borrowed(SAW_KERF)),
+        Spanned::new(nowhere(), DeValue::String(Cow::Owned(saw.kerf.to_string()))),
+    );
+    tables.insert(
+        Spanned::new(nowhere(), Cow::Borrowed(ALLOW_SAW_KERF)),
+        Spanned::new(nowhere(), DeValue::Boolean(saw.allow_kerf)),
+    );
+    Ok(tables)
 }
 
 /// The file's tables in the newest format, given the format they were
@@ -433,6 +521,8 @@ struct RawFile {
     _kerf: IgnoredAny,
     units: Option<Leaf>,
     default_species: Option<Leaf>,
+    saw_kerf: Option<Leaf>,
+    allow_saw_kerf: Option<Leaf>,
     #[serde(default)]
     species: Vec<Spanned<RawSpecies>>,
     #[serde(default)]
@@ -463,6 +553,7 @@ struct RawStock {
     /// A length, or a [`RawSide`] table.
     width: Option<Leaf>,
     thickness: Option<Leaf>,
+    rough_thickness: Option<Leaf>,
     suggested_length: Option<Leaf>,
     lengths: Option<Leaf>,
     grain: Option<Leaf>,
@@ -660,15 +751,26 @@ const THICKNESS: SideKeys = SideKeys {
 };
 
 /// The contents of the file, and where each of its joints is.
-fn contents(raw: RawFile, source: &Source<'_>) -> Result<(Contents, Vec<JointAt>), Fault> {
+fn contents(raw: RawFile, source: &Source<'_>) -> Result<(Contents, Places), Fault> {
     let top = Entry {
         source,
         list: None,
         starts: 0,
     };
+    // The values are read in the order the file writes them, so that the
+    // first fault in the text is the one the user is told.
+    let units = top.word("units", raw.units, units::read, units::WORDS)?;
+    let default_species = SpeciesId::new(top.text("default_species", raw.default_species, TEXT)?.0);
+    // A kerf is read sign and all. Whether it is one a saw can have is the
+    // document's rule, and the document says so in its words.
+    let (kerf, saw_kerf) = top.text(SAW_KERF, raw.saw_kerf, LENGTH)?;
+    let saw = Saw {
+        kerf: length(&kerf, Sign::Allowed, saw_kerf.clone())?,
+        allow_kerf: top.flag(ALLOW_SAW_KERF, raw.allow_saw_kerf)?,
+    };
     let mut contents = Contents {
-        units: top.word("units", raw.units, units::read, units::WORDS)?,
-        default_species: SpeciesId::new(top.text("default_species", raw.default_species, TEXT)?.0),
+        units,
+        default_species,
         species: raw
             .species
             .into_iter()
@@ -690,17 +792,17 @@ fn contents(raw: RawFile, source: &Source<'_>) -> Result<(Contents, Vec<JointAt>
             .map(|raw| part(raw, source))
             .collect::<Result<_, _>>()?,
         joints: Vec::new(),
-        saw: kerf_core::Saw::default(),
+        saw,
     };
     // The joints are read last, as they come last in the file, so that the
     // first fault in the text is the one the user is told.
-    let mut places = Vec::with_capacity(raw.joint.len());
+    let mut joints = Vec::with_capacity(raw.joint.len());
     for raw in raw.joint {
         let (joint, place) = joint(raw, source)?;
         contents.joints.push(joint);
-        places.push(place);
+        joints.push(place);
     }
-    Ok((contents, places))
+    Ok((contents, Places { joints, saw_kerf }))
 }
 
 fn species(raw: Spanned<RawSpecies>, source: &Source<'_>) -> Result<Species, Fault> {
@@ -723,6 +825,10 @@ fn stock(raw: Spanned<RawStock>, source: &Source<'_>) -> Result<Stock, Fault> {
         category: entry.word("category", raw.category, category::read, category::WORDS)?,
         width: entry.side(&WIDTH, raw.width)?,
         thickness: entry.side(&THICKNESS, raw.thickness)?,
+        rough_thickness: raw
+            .rough_thickness
+            .map(|leaf| entry.size(ROUGH_THICKNESS, Some(leaf)))
+            .transpose()?,
         suggested_length: entry.size("suggested_length", raw.suggested_length)?,
         lengths: entry.sizes("lengths", raw.lengths)?,
         grain: entry.word("grain", raw.grain, grain::read, grain::WORDS)?,
@@ -737,7 +843,6 @@ fn stock(raw: Spanned<RawStock>, source: &Source<'_>) -> Result<Stock, Fault> {
             .map(SpeciesId::new)
             .collect(),
         source: entry.text("source", raw.source, TEXT)?.0,
-        rough_thickness: None,
     })
 }
 
