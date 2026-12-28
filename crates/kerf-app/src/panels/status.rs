@@ -114,7 +114,7 @@ pub fn show_line(
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(tally(session));
-            let hidden = session.out_of_sight().len();
+            let hidden = session.out_of_sight_count();
             if hidden > 0 {
                 ui.separator();
                 offers::button(ui, &Offer::ShowAll.entry(now), actions);

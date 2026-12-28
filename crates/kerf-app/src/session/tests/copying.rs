@@ -536,3 +536,25 @@ fn a_group_is_saved_and_the_lists_do_not_see_it() {
         5
     );
 }
+
+/// The parts of a hidden layer are out of sight whatever Isolate does, so
+/// Isolate's count, Show all's and the status line's leave them out: one
+/// leg isolated, and three of the others in a layer that is then hidden.
+#[test]
+fn a_hidden_layers_parts_are_not_counted_out_of_sight() {
+    let folder = TestFolder::new("session-isolate-hidden");
+    let mut session = bench(&folder);
+    let all = session.document().parts().len();
+    let shut = session.add_layer().expect("a layer");
+    select(&mut session, &[SECOND_LEG, THIRD_LEG, LONG_APRON]);
+    session.move_selected_to_layer(shut).expect("moved");
+    session
+        .set_visibility(shut, Visibility::Hidden)
+        .expect("hidden");
+    select(&mut session, &[LEG]);
+    let seen_others = all - 1 - 3;
+    assert_eq!(session.isolate_selected().expect("isolated"), seen_others);
+    assert_eq!(session.out_of_sight_count(), seen_others);
+    assert_eq!(session.show_all(), seen_others);
+    assert_eq!(session.out_of_sight_count(), 0);
+}

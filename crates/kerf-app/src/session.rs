@@ -454,6 +454,26 @@ impl Session {
         &self.out_of_sight
     }
 
+    /// How many of the parts Hide and Isolate took out of the view would be
+    /// seen but for that: those in a hidden layer are out of sight anyway,
+    /// and are not counted, nor brought back by Show all.
+    #[must_use]
+    pub fn out_of_sight_count(&self) -> usize {
+        self.seen_but_for_hiding(&self.out_of_sight)
+    }
+
+    /// How many of `parts` are in a layer that is not hidden.
+    fn seen_but_for_hiding(&self, parts: &BTreeSet<PartId>) -> usize {
+        parts
+            .iter()
+            .filter(|part| {
+                self.document()
+                    .layer_of(**part)
+                    .is_some_and(|layer| layer.visibility != Visibility::Hidden)
+            })
+            .count()
+    }
+
     /// The stock a new part of `offered` would be cut from: the project's
     /// own copy if it has one, which may hold a size the user measured.
     #[must_use]
@@ -767,7 +787,7 @@ impl Session {
 
     /// Takes every part that is not selected out of the view. The
     /// selection stays as it is. Returns how many parts are out of sight
-    /// then.
+    /// then, as [`Session::out_of_sight_count`] counts them.
     ///
     /// # Errors
     ///
@@ -783,13 +803,16 @@ impl Session {
             .filter(|id| !selection.contains(id))
             .collect();
         self.out_of_sight.extend(others);
-        Ok(self.out_of_sight.len())
+        Ok(self.out_of_sight_count())
     }
 
     /// Brings every part Hide and Isolate took out back into the view.
-    /// Returns how many parts that brought back.
+    /// Returns how many parts that brought back, not counting those a
+    /// hidden layer still hides.
     pub fn show_all(&mut self) -> usize {
-        std::mem::take(&mut self.out_of_sight).len()
+        let brought = self.out_of_sight_count();
+        self.out_of_sight.clear();
+        brought
     }
 
     // ----- Parts --------------------------------------------------------

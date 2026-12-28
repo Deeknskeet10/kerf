@@ -1018,9 +1018,7 @@ impl Offer {
                     Action::ShowAll,
                 );
                 entry.picture = Some(Drawing::ShowAll);
-                entry.why_not = session
-                    .out_of_sight()
-                    .is_empty()
+                entry.why_not = (session.out_of_sight_count() == 0)
                     .then(|| "Every part is in sight.".to_owned());
             }
             Self::XRay => {
