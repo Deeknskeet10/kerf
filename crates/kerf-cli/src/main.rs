@@ -234,7 +234,8 @@ enum Command {
     },
     /// Draw the joint library: one picture of every kind of joint, its first
     /// case, and one of every named entry of a kind, the case the entry
-    /// names, each as `joint-shot` draws it together.
+    /// names, each as the window's chooser draws it: pulled apart by half
+    /// the largest width or thickness of either part, 240 by 180.
     ///
     /// The files are named so that they sort as the chooser lists them:
     /// "03-dovetail-00-dovetail.png" for a kind and
