@@ -390,6 +390,62 @@ fn a_click_selects_the_group_and_a_second_click_the_part() {
     );
 }
 
+/// Group numbers 2 and the last there is, each held by two parts, all four
+/// duplicated: the two new groups take numbers that are in use nowhere and
+/// differ from each other. Counted on from the free number 1 the second
+/// copy group would be 2, the first group's own.
+#[test]
+fn copies_take_group_numbers_that_are_free() {
+    let folder = TestFolder::new("session-regroup-free");
+    let mut session = bench(&folder);
+    let (low, last) = (GroupId::new(2), GroupId::new(u64::MAX));
+    let grouping = Command::All(
+        [
+            (LEG, low),
+            (SECOND_LEG, low),
+            (THIRD_LEG, last),
+            (LONG_APRON, last),
+        ]
+        .into_iter()
+        .map(|(part, group)| Command::SetGroup {
+            part,
+            group: Some(group),
+        })
+        .collect(),
+    );
+    session.run("Group", grouping).expect("grouped");
+    let four = [LEG, SECOND_LEG, THIRD_LEG, LONG_APRON];
+    select(&mut session, &four);
+    session.duplicate_selected().expect("copied");
+    let copies: Vec<PartId> = session
+        .selection()
+        .iter()
+        .copied()
+        .filter(|part| !four.contains(part))
+        .collect();
+    let group_of = |part: PartId| {
+        session
+            .document()
+            .part(part)
+            .and_then(|part| part.group)
+            .expect("grouped")
+    };
+    let new: Vec<GroupId> = copies.iter().map(|part| group_of(*part)).collect();
+    assert_eq!(new.len(), 4);
+    assert_eq!(new[0], new[1], "the copies of one group share a number");
+    assert_eq!(new[2], new[3]);
+    assert_ne!(new[0], new[2], "two groups, two numbers");
+    for group in [new[0], new[2]] {
+        assert!(![low, last].contains(&group), "{group:?} is new");
+    }
+    for part in four {
+        assert!(
+            [low, last].contains(&group_of(part)),
+            "the originals keep theirs"
+        );
+    }
+}
+
 /// Copies of grouped parts are grouped among themselves, with a new
 /// number; a lone copy of a grouped part is in no group. Duplicate, Mirror
 /// and Array alike.
