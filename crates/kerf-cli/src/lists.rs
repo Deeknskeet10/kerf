@@ -378,11 +378,11 @@ pub fn export(
         export::words::model_written(file, parts.len(), unsure)
     );
     if let Some(expect) = expect {
-        let _ = write!(line, "; what it should hold is in {}", expect.display());
+        let _ = write!(line, " What it should hold is in {}.", expect.display());
     }
     // The command says one line: the note follows as a sentence of its own.
     if let Some(note) = export::words::model_note(file) {
-        line.push_str(". ");
+        line.push(' ');
         line.push_str(note);
     }
     Ok(line)

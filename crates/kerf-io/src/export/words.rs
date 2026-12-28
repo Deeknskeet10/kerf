@@ -22,22 +22,33 @@ pub enum ModelFile {
     ThreeMf,
 }
 
-/// What a model file holds: `22 parts as finished solids where they
-/// stand, as one body of separate shells, in millimetres, at zero fit
-/// clearance`, and where any part's joint does not fit, `; 1 part with a
-/// joint that does not fit, so not cut for it`. A 3MF says its own units,
-/// so only an STL's are named.
+/// What a model file holds, as whole sentences: `22 parts in their
+/// assembled positions, in millimetres, with no fit clearance: joined faces
+/// touch, so add clearance in your slicer or CAM program before cutting or
+/// printing.`, and where any part's joint does not fit, ` 1 part with a
+/// joint that does not fit is not cut for it.`
+///
+/// Both files hold each part as a finished solid; an STL holds them all as
+/// one body of separate shells, with no names, and a 3MF as one named
+/// object each. The sentence is the same for both, so the kind of file
+/// does not change it.
 #[must_use]
-pub fn model_written(file: ModelFile, parts: usize, unsure: usize) -> String {
-    let mut said = format!("{} as finished solids where they stand", parts_count(parts));
-    if file == ModelFile::Stl {
-        said.push_str(", as one body of separate shells, in millimetres");
-    }
-    said.push_str(", at zero fit clearance");
+pub fn model_written(_file: ModelFile, parts: usize, unsure: usize) -> String {
+    let placed = if parts == 1 {
+        "1 part in its assembled position".to_owned()
+    } else {
+        format!("{parts} parts in their assembled positions")
+    };
+    let mut said = format!(
+        "{placed}, in millimetres, with no fit clearance: joined faces touch, so add clearance \
+         in your slicer or CAM program before cutting or printing."
+    );
     if unsure > 0 {
-        said.push_str("; ");
-        said.push_str(&parts_count(unsure));
-        said.push_str(" with a joint that does not fit, so not cut for it");
+        let are = if unsure == 1 { "is" } else { "are" };
+        said.push_str(&format!(
+            " {} with a joint that does not fit {are} not cut for it.",
+            parts_count(unsure)
+        ));
     }
     said
 }
@@ -55,8 +66,8 @@ pub const fn model_note(file: ModelFile) -> Option<&'static str> {
 /// Why parts can run together in an STL: at zero fit clearance a tenon's
 /// faces lie on its mortise's, and an STL keeps no part apart from
 /// another (ADR 0016).
-pub const TOUCHING_PARTS: &str = "Parts that touch share faces in the file, so a program that \
-     joins corners may read them as one body; 3MF keeps each part apart.";
+pub const TOUCHING_PARTS: &str = "Parts touch where they are joined, so some programs will merge \
+     them into one solid. Use 3MF to keep the parts separate.";
 
 /// What a PDF of the lists holds: `the cut list, the shopping list and the
 /// cutting layout of 22 parts`.
@@ -125,13 +136,24 @@ mod tests {
     fn a_model_file_says_what_it_holds() {
         assert_eq!(
             model_written(ModelFile::Stl, 22, 0),
-            "22 parts as finished solids where they stand, as one body of separate shells, \
-             in millimetres, at zero fit clearance"
+            "22 parts in their assembled positions, in millimetres, with no fit clearance: \
+             joined faces touch, so add clearance in your slicer or CAM program before cutting \
+             or printing."
         );
         assert_eq!(
             model_written(ModelFile::ThreeMf, 1, 1),
-            "1 part as finished solids where they stand, at zero fit clearance; 1 part with \
-             a joint that does not fit, so not cut for it"
+            "1 part in its assembled position, in millimetres, with no fit clearance: \
+             joined faces touch, so add clearance in your slicer or CAM program before cutting \
+             or printing. 1 part with a joint that does not fit is not cut for it."
+        );
+        assert!(
+            model_written(ModelFile::Stl, 3, 2)
+                .ends_with(" 2 parts with a joint that does not fit are not cut for it.")
+        );
+        assert_eq!(
+            TOUCHING_PARTS,
+            "Parts touch where they are joined, so some programs will merge them into one \
+             solid. Use 3MF to keep the parts separate."
         );
         assert_eq!(model_note(ModelFile::Stl), Some(TOUCHING_PARTS));
         assert_eq!(model_note(ModelFile::ThreeMf), None);

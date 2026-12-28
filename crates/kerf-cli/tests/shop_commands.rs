@@ -458,9 +458,10 @@ fn each_ending_of_export() {
     assert_eq!(
         said,
         format!(
-            "wrote {}: 22 parts as finished solids where they stand, as one body of separate \
-             shells, in millimetres, at zero fit clearance. Parts that touch share faces in the file, so a program that joins corners may \
-             read them as one body; 3MF keeps each part apart.\n",
+            "wrote {}: 22 parts in their assembled positions, in millimetres, with no fit \
+             clearance: joined faces touch, so add clearance in your slicer or CAM program \
+             before cutting or printing. Parts touch where they are joined, so some programs \
+             will merge them into one solid. Use 3MF to keep the parts separate.\n",
             path("bench.stl")
         )
     );
@@ -474,7 +475,9 @@ fn each_ending_of_export() {
     assert_eq!(
         said,
         format!(
-            "wrote {}: 22 parts as finished solids where they stand, at zero fit clearance\n",
+            "wrote {}: 22 parts in their assembled positions, in millimetres, with no fit \
+             clearance: joined faces touch, so add clearance in your slicer or CAM program \
+             before cutting or printing.\n",
             path("bench.3MF")
         )
     );
@@ -521,7 +524,7 @@ fn what_a_model_should_hold() {
             expect.to_str().unwrap(),
         ],
     ));
-    assert!(said.contains("what it should hold is in"), "{said}");
+    assert!(said.contains(" What it should hold is in "), "{said}");
     let json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&expect).unwrap()).unwrap();
     let bodies = json["bodies"].as_array().unwrap();
