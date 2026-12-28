@@ -20,14 +20,14 @@ A rule that cannot be followed by hand cannot be checked by hand. So every rule 
 
 - **A part's line gives the size to cut: its blank.** The length includes its tenons. Where a size to cut differs from the stored size, the line gives both, so the shoulder-to-shoulder length is there to mark out from.
 - **Parts that are the same piece of wood share a line.** Two parts are the same when their species, their stock, their three sizes to cut, their three stored sizes, their size notes and their flag (below) are equal. Names and layers are not part of it: the line lists each name with its count, and the layers.
-- **A part whose joint does not fit is flagged.** Its size to cut is missing whatever that joint would add (ADR 0013). The flag keeps it off the line of a sound part of the same size, and every list that counts it says so.
+- **A part whose joint does not fit is flagged.** Its size to cut is missing whatever that joint would add (ADR 0013). The flag keeps it off the line of a sound part of the same size, and every list that counts it says so: the cut list on its line, the shopping list on the line of its species and stock, the layout by name.
 - **Order:** by the species' name, then by the stock's name with numbers compared by value (2x4 before 2x10), then longest first, then widest, then thickest, then by the lowest part number on the line.
 - **Each species has a total:** the number of parts.
 
 ### How each kind of stock is bought
 
 - **Boards, dimension lumber, timbers and other stock: by the piece.** The pieces come from the cutting layout: so many of each length. A stock that lists no lengths cannot be laid out, so the list gives the total length of its parts and the longest of them, and says that no lengths are listed.
-- **Hardwood: by volume.** Hardwood comes in random widths and lengths, so there is no board to lay parts out on. The volume is counted on the stock's rough thickness, the width to cut and the length to cut. It is net: nothing is added for waste, for defects or for boards wider than the parts. The list says so, because a yard sells more than that. A stock with no rough thickness is counted on the thickness to cut, and the list says that too.
+- **Hardwood: by volume.** Hardwood comes in random widths and lengths, so there is no board to lay parts out on. The volume is counted on the stock's rough thickness, the width to cut and the length to cut. A board foot is 144 cubic inches: "the volume of a board 1 ft long, 1 ft wide, and 1 in thick or its equivalent (144 in3 of wood)" (NIST Handbook 130, 2026 edition, part IV.B, section 2.12.1.1, page 123; the handbook chapter the catalogue cites does not define it). In a millimetre project the volume is shown in cubic metres. It is net: nothing is added for waste, for defects or for boards wider than the parts. The list says so, because a yard sells more than that. A stock with no rough thickness is counted on the thickness to cut, and the list says that too.
 - **Sheets: by the sheet,** counted by the strip rule below.
 - **Each species has its totals,** one for each way it is bought.
 
@@ -44,11 +44,11 @@ A rule that cannot be followed by hand cannot be checked by hand. So every rule 
 For one species and one stock, with the lengths the stock lists:
 
 1. A part longer than the longest listed length cannot be laid out. It is listed apart, and the rest go on.
-2. For each listed length that is at least as long as the longest part, in turn: take the parts longest first, the lower part number first among equals. Put each on the first board, in the order the boards were started, that still holds it. If none does, start a new board of that length.
+2. For each listed length, in turn, shortest first: take the parts longest first, the lower part number first among equals. Put each on the first board, in the order the boards were started, that still holds it. If none does, start a new board of that length, or, for a part longer than that length, of the shortest listed length that holds the part.
 3. Then cut each board down to the shortest listed length that still holds what is on it.
 4. Keep the plan that buys the least length in all. Among equals keep the one with fewer boards, and then the one that started from the shorter length.
 
-This is first-fit-decreasing, tried once for each length. It is not always the least wood that could be bought, and it can be done and checked by hand. A layout never holds two species or two kinds of stock, because each is laid out on its own.
+This is first-fit-decreasing, tried once for each length. It is not always the least wood that could be bought, and it can be done and checked by hand. It never buys more than a board for each part would: the try from the shortest length gives every part a board no longer than the shortest that holds it, or room on a board already bought. (Step 2 first tried only the lengths that hold the longest part. Building it showed that rule buying 40 for parts of 20, 9 and 1 1/2 from lengths of 2, 10 and 20, where a board for each part is 32.) A layout never holds two species or two kinds of stock, because each is laid out on its own.
 
 **The lengths are the project's own.** A project keeps a copy of each stock it uses, lengths included. The user changes that copy to the lengths their yard sells (`Command::ReplaceStock`), and a stock that lists none gets some the same way. The catalogue's lengths are only where a project starts.
 
@@ -56,7 +56,7 @@ This is first-fit-decreasing, tried once for each length. It is not always the l
 
 The drawn sheet layout is milestone 5. Until then a sheet is broken down the way a woodworker with a circular saw does it, which needs only the board rule twice:
 
-1. A part's length runs along the sheet's length, as its grain does. No part is turned. A part wider or longer than the sheet cannot be laid out and is listed apart.
+1. A part's length runs along the sheet's length, as its grain does. No part is turned. A part wider or longer than the sheet cannot be laid out and is listed apart. A sheet is as wide as the most its stock gives and as long as the longest length it lists; a sheet stock that gives no most width or lists no length cannot be counted in sheets and is treated as stock that lists no lengths.
 2. **Rip strips.** Take the parts widest first, then longest first, then the lower part number. A strip is as wide as its first part and as long as the sheet. A part goes on the first strip that is at least as wide as it and still holds it along its length, by the board rule. If none does, it starts a new strip.
 3. **Fill sheets.** Take the strips in the order they were started, which is widest first. A strip goes on the first sheet that still holds it across its width, by the board rule again: strip widths and the cuts between them come to the sheet's width or less.
 

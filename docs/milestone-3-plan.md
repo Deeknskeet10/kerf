@@ -65,7 +65,7 @@ Parts for each species: Douglas fir 8, fir plywood 2, hard maple 4, SPF 7, walnu
 
 ### The cutting layout
 
-A 2x4 is listed in 96, 120, 144, 168, 192 and 216. The rule is ADR 0015's: for each length, parts longest first onto the first board that holds them, then each board cut down to the shortest length that holds it, and the plan that buys the least length wins.
+A 2x4 is listed in 96, 120, 144, 168, 192 and 216. The rule is ADR 0015's: for each length, parts longest first onto the first board that holds them, then each board cut down to the shortest length that holds it, and the plan that buys the least length wins. Every part here is shorter than the shortest length, so no part needs a board longer than the length a try starts from.
 
 **Douglas fir 2x4: four parts of 58.**
 
@@ -117,7 +117,7 @@ A sheet of 3/4 plywood is 48 by 96. The top is 24 by 60 and the shelf 24 by 53. 
 
 ### Hardwood
 
-Hardwood is counted on its rough thickness: 1 for 4/4 and 2 for 8/4 (the catalogue's rows, read from the source in this milestone). A board foot is 144 cubic inches.
+Hardwood is counted on its rough thickness: 1 for 4/4 and 2 for 8/4 (the catalogue's rows, read from FPL-GTR-282 chapter 6, Table 6-4, in this milestone). A board foot is 144 cubic inches (NIST Handbook 130, 2026, section 2.12.1.1).
 
 - **Hard maple, 4/4:** 2 x (1 x 1 1/2 x 60) + 2 x (1 x 1 1/2 x 25 5/8) = 180 + 76 7/8 = 256 7/8 cubic inches. Divided by 144 that is 1.7838..., shown as **1.78 board feet**.
 - **Walnut, 8/4:** 2 x 5 x 18 = 180 cubic inches, which is **1.25 board feet** exactly.
