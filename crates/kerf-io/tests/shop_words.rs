@@ -83,7 +83,7 @@ fn what_to_buy() {
             FRACTIONAL,
             [
                 "2 of 120\" (10 ft)",
-                "141\" in all, the longest part 35 1/4\": no lengths are listed for this stock",
+                "141\" in all",
                 "2 sheets of 48\" x 96\"",
                 "1.78 board feet",
                 "1 of 168\" (14 ft)",
@@ -96,7 +96,7 @@ fn what_to_buy() {
             DECIMAL,
             [
                 "2 of 120\" (10 ft)",
-                "141\" in all, the longest part 35.25\": no lengths are listed for this stock",
+                "141\" in all",
                 "2 sheets of 48\" x 96\"",
                 "1.78 board feet",
                 "1 of 168\" (14 ft)",
@@ -109,8 +109,7 @@ fn what_to_buy() {
             MM,
             [
                 "2 of 3048 mm",
-                "3581.4 mm in all, the longest part 895.35 mm: no lengths are listed for this \
-                 stock",
+                "3581.4 mm in all",
                 "2 sheets of 1219.2 mm x 2438.4 mm",
                 "0.0042 m³",
                 "1 of 4267.2 mm",
@@ -129,6 +128,19 @@ fn what_to_buy() {
             .map(|line| words::buy(&document, line))
             .collect();
         assert_eq!(said, buys);
+        // The 4x4's longest part, four legs of 35 1/4" (895.35 mm), is said
+        // once: in its note, not in what to buy.
+        let longest = match units {
+            Units::FractionalInches => "35 1/4\"",
+            Units::DecimalInches => "35.25\"",
+            Units::Millimetres => "895.35 mm",
+        };
+        assert_eq!(
+            words::shopping_notes(&document, &list.lines[1]),
+            [format!(
+                "the longest part is {longest}; no lengths are listed for this stock"
+            )]
+        );
         assert_eq!(
             words::counted_on(&document, &list.lines[3]).as_deref(),
             Some(maple)

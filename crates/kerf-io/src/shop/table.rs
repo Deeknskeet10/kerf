@@ -165,19 +165,10 @@ pub fn cut_list(document: &Document, list: &CutList) -> Table {
     }
 }
 
-/// What to say of a shopping line besides what to buy: its notes, less
-/// the longest part of a stock with no lengths, which [`words::buy`]
-/// already says.
+/// What to say of a shopping line besides what to buy: its notes in one
+/// cell.
 fn shopping_notes(document: &Document, line: &ShoppingLine) -> String {
-    let said_in_buy = match line.buy {
-        Buy::InAll { longest, .. } => Some(words::longest_part(document, &line.stock, longest)),
-        _ => None,
-    };
-    words::shopping_notes(document, line)
-        .into_iter()
-        .filter(|note| Some(note) != said_in_buy.as_ref())
-        .collect::<Vec<_>>()
-        .join("; ")
+    words::shopping_notes(document, line).join("; ")
 }
 
 /// The shopping list as a table: Stock, Buy and Notes, grouped by species
@@ -225,8 +216,8 @@ pub fn shopping_list(document: &Document, plan: &Plan, list: &ShoppingList) -> T
 }
 
 /// The cutting layout: for each line of the shopping list, its boards to
-/// draw, its sheets as their strips, or the one line of a stock with no
-/// layout or of hardwood; and the parts left out. At its foot, the saw,
+/// draw, its sheets as their strips, or what to buy of a stock with no
+/// layout or of hardwood with its note; and the parts left out. At its foot, the saw,
 /// the ends of a board, how sheets were counted, and the parts not sure
 /// of their size.
 #[must_use]
@@ -263,7 +254,14 @@ pub fn layout(document: &Document, plan: &Plan, list: &ShoppingList) -> Layout {
                     }
                 }
             }
-            Buy::InAll { .. } => items.push(Item::Line(words::buy(document, line))),
+            Buy::InAll { longest, .. } => {
+                items.push(Item::Line(words::buy(document, line)));
+                items.push(Item::Line(words::longest_part(
+                    document,
+                    &line.stock,
+                    *longest,
+                )));
+            }
             Buy::Hardwood { .. } => {
                 items.push(Item::Line(words::buy(document, line)));
                 items.extend(words::counted_on(document, line).map(Item::Line));

@@ -140,11 +140,11 @@ In all: 22 parts
 
 const SHOPPING_LIST: &str = r#"Shopping list
 
-  Stock         Buy                                                                          Notes
+  Stock         Buy                    Notes
 
 Douglas fir
   2x4           2 of 120" (10 ft)
-  4x4           141" in all, the longest part 35 1/4": no lengths are listed for this stock
+  4x4           141" in all            the longest part is 35 1/4"; no lengths are listed for this stock
   Douglas fir in all: 2 boards, 240" (20 ft); 141" of stock that lists no lengths
 
 Fir plywood
@@ -152,7 +152,7 @@ Fir plywood
   Fir plywood in all: 2 sheets
 
 Hard maple
-  4/4 hardwood  1.78 board feet                                                              counted net on its rough thickness of 1": nothing is added for waste, defects or boards wider than the parts, and a yard will sell more
+  4/4 hardwood  1.78 board feet        counted net on its rough thickness of 1": nothing is added for waste, defects or boards wider than the parts, and a yard will sell more
   Hard maple in all: 1.78 board feet
 
 Spruce-pine-fir (SPF)
@@ -160,7 +160,7 @@ Spruce-pine-fir (SPF)
   Spruce-pine-fir (SPF) in all: 1 board, 168" (14 ft)
 
 Walnut
-  8/4 hardwood  1.25 board feet                                                              counted net on its rough thickness of 2": nothing is added for waste, defects or boards wider than the parts, and a yard will sell more
+  8/4 hardwood  1.25 board feet        counted net on its rough thickness of 2": nothing is added for waste, defects or boards wider than the parts, and a yard will sell more
   Walnut in all: 1.25 board feet
 
 Laid out for the saw: blade 1/8" wide, allowed for.
@@ -174,7 +174,8 @@ Douglas fir, 2x4
   Board 2, 120" (10 ft): Long stretcher 58", Long stretcher 58"; 3 3/4" left over
 
 Douglas fir, 4x4
-  141" in all, the longest part 35 1/4": no lengths are listed for this stock
+  141" in all
+  the longest part is 35 1/4"; no lengths are listed for this stock
 
 Fir plywood, 3/4 plywood
   Sheet 1: a strip 24" wide for Top 60"
@@ -224,12 +225,30 @@ fn the_cutting_layout_of_the_reference_bench() {
 
 /// With the blade left out: one sheet takes both strips (24 + 24 = 48),
 /// the SPF fits one board of 144 exactly, and the Douglas fir boards keep
-/// 120 - 116 = 4 each.
+/// 120 - 116 = 4 each. The widest Buy cell, `2 sheets of 48" x 96"`, is
+/// 21 characters; `1 sheet of 48" x 96"` is 20, so the Notes column starts
+/// one character further left.
 #[test]
 fn with_the_blade_left_out() {
     let expected = with_lines(
         SHOPPING_LIST,
         &[
+            (
+                "Buy                    Notes",
+                "Buy                   Notes",
+            ),
+            (
+                "141\" in all            the longest",
+                "141\" in all           the longest",
+            ),
+            (
+                "1.78 board feet        counted",
+                "1.78 board feet       counted",
+            ),
+            (
+                "1.25 board feet        counted",
+                "1.25 board feet       counted",
+            ),
             (
                 "  3/4 plywood   2 sheets of 48\" x 96\"\n  Fir plywood in all: 2 sheets",
                 "  3/4 plywood   1 sheet of 48\" x 96\"\n  Fir plywood in all: 1 sheet",

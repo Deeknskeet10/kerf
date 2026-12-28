@@ -179,9 +179,9 @@ fn nothing_listed(document: &Document, stock: &StockId) -> &'static str {
     }
 }
 
-/// What to buy: `2 of 120" (10 ft)`; `141" in all, the longest part
-/// 35 1/4": no lengths are listed for this stock`; `2 sheets of 48" x
-/// 96"`; `1.78 board feet`.
+/// What to buy: `2 of 120" (10 ft)`; `141" in all`; `2 sheets of 48" x
+/// 96"`; `1.78 board feet`. For a stock that lists no lengths the
+/// longest part is a note, [`longest_part`], and not said here.
 #[must_use]
 pub fn buy(document: &Document, line: &ShoppingLine) -> String {
     let units = document.units();
@@ -192,11 +192,7 @@ pub fn buy(document: &Document, line: &ShoppingLine) -> String {
             .map(|(each, count)| format!("{count} of {}", board_length(units, *each)))
             .collect::<Vec<_>>()
             .join(", "),
-        Buy::InAll { total, longest } => format!(
-            "{} in all, {}",
-            length(units, *total),
-            longest_part(document, &line.stock, *longest)
-        ),
+        Buy::InAll { total, .. } => format!("{} in all", length(units, *total)),
         Buy::Sheets {
             count,
             width,
@@ -207,11 +203,11 @@ pub fn buy(document: &Document, line: &ShoppingLine) -> String {
 }
 
 /// The longest part of a stock with no layout, and why there is none:
-/// `the longest part 35 1/4": no lengths are listed for this stock`.
+/// `the longest part is 35 1/4"; no lengths are listed for this stock`.
 #[must_use]
 pub fn longest_part(document: &Document, stock: &StockId, longest: Length) -> String {
     format!(
-        "the longest part {}: {}",
+        "the longest part is {}; {}",
         length(document.units(), longest),
         nothing_listed(document, stock)
     )
