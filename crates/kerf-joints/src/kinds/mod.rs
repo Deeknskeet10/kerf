@@ -20,6 +20,7 @@ mod fastened;
 mod groove;
 mod half_lap;
 mod housing;
+mod loose_tenon;
 mod miter;
 mod mortise_and_tenon;
 mod pocket_screw;
@@ -36,6 +37,7 @@ pub mod named {
     pub use super::dowel::Dowel;
     pub use super::groove::Groove;
     pub use super::half_lap::HalfLap;
+    pub use super::loose_tenon::LooseTenon;
     pub use super::miter::Miter;
     pub use super::mortise_and_tenon::MortiseAndTenon;
     pub use super::pocket_screw::PocketScrew;
