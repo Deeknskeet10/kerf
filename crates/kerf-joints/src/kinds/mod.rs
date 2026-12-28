@@ -9,8 +9,11 @@
 //! [`named`], and once in the registry. The crate's root takes [`named`]
 //! whole, so it needs no line for a new kind.
 
+mod box_joint;
 mod butt;
+mod case_corner;
 mod dado;
+mod dovetail;
 mod groove;
 mod half_lap;
 mod housing;
@@ -21,8 +24,10 @@ mod rabbet;
 /// Every kind by the name of its type. The crate's root re-exports this
 /// module whole.
 pub mod named {
+    pub use super::box_joint::BoxJoint;
     pub use super::butt::Butt;
     pub use super::dado::Dado;
+    pub use super::dovetail::Dovetail;
     pub use super::groove::Groove;
     pub use super::half_lap::HalfLap;
     pub use super::miter::Miter;
