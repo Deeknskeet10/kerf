@@ -619,7 +619,7 @@ fn a_joint_that_does_not_fit_flags_its_parts_on_lines_of_their_own() {
          are listed for this stock, so it is not laid out\",\r\n\
          Made-up wood,Made-up post,,,,\"Size not sure, because a joint does not fit: Post (part \
          2). Each is counted without anything that joint would add.\",\r\n\
-         Made-up wood,Made-up rail,106,inches in all,,\"the longest part is 53\"\"; no lengths \
+         Made-up wood,Made-up rail,106,inches in all,,\"106 1/8\"\" with the cut between them; the longest part is 53\"\"; no lengths \
          are listed for this stock, so it is not laid out\",\r\n\
          Made-up wood,Made-up rail,,,,\"Size not sure, because a joint does not fit: Rail (part \
          1). Each is counted without anything that joint would add.\",\r\n"

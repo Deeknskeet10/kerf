@@ -189,8 +189,9 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
             (!exact && units != Units::FractionalInches).then(|| words::rounded(units))
         };
         let mut each: Vec<(String, String, String, String, Option<&str>)> = Vec::new();
-        // For hardwood under the least figure shown: `under 0.01 board feet
-        // in the parts`, first in its notes.
+        // First in the notes: for hardwood under the least figure shown,
+        // `under 0.01 board feet in the parts`; for stock with no lengths,
+        // what its pieces take with the cuts between them.
         let mut under_note: Option<String> = None;
         match &line.buy {
             Buy::Boards(counts) if counts.is_empty() => {
@@ -214,7 +215,13 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
                     ));
                 }
             }
-            Buy::InAll { total, .. } => {
+            Buy::InAll {
+                total,
+                pieces,
+                with_cuts,
+                ..
+            } => {
+                under_note = words::with_the_cuts(units, *pieces, *total, *with_cuts);
                 let (quantity, exact) = number(units, *total);
                 // The quantity is a bare number in every setting, so in
                 // fractional inches too only the notes can say it was

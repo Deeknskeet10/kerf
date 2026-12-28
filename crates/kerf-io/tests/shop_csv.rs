@@ -132,7 +132,7 @@ fn the_shopping_list_in_fractional_inches() {
         "Species,Stock,Quantity,Unit,Size,Notes,Size (in)",
         "Douglas fir,2x4,2,boards,\"120\"\"\",,120",
         "Douglas fir,4x4,141,inches in all,,\
-         \"the longest part is 35 1/4\"\"; no lengths are listed for this stock, so it is not laid out\",",
+         \"141 3/8\"\" with the 3 cuts between them; the longest part is 35 1/4\"\"; no lengths are listed for this stock, so it is not laid out\",",
         "Fir plywood,3/4 plywood,2,sheets,\"48\"\" x 96\"\"\",,48 x 96",
         &format!("Hard maple,4/4 hardwood,1.78,board feet in the parts,,{maple},"),
         "Spruce-pine-fir (SPF),2x4,1,boards,\"168\"\"\",,168",
@@ -178,7 +178,7 @@ fn the_shopping_list_in_millimetres() {
         "Species,Stock,Quantity,Unit,Size (mm),Notes",
         "Douglas fir,2x4,2,boards,3048,",
         "Douglas fir,4x4,3581.4,mm in all,,\
-         \"the longest part is 895.35 mm; no lengths are listed for this stock, so it is \
+         \"3590.925 mm with the 3 cuts between them; the longest part is 895.35 mm; no lengths are listed for this stock, so it is \
          not laid out\"",
         "Fir plywood,3/4 plywood,2,sheets,1219.2 x 2438.4,",
         &format!(

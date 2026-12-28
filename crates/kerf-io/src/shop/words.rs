@@ -159,18 +159,6 @@ pub fn board_length(units: Units, board: Length) -> String {
     }
 }
 
-/// A volume as the units buy it: `1.78 board feet` in inches, `0.0042 m³`
-/// in millimetres.
-#[must_use]
-pub fn volume(units: Units, volume: Volume) -> String {
-    match units {
-        Units::FractionalInches | Units::DecimalInches => {
-            format!("{} board feet", volume_number(units, volume))
-        }
-        Units::Millimetres => format!("{} m³", volume_number(units, volume)),
-    }
-}
-
 /// The smallest volume the units show: 0.01 board feet in inches, 0.0001
 /// m³ in millimetres, as a bare number.
 #[must_use]
@@ -252,16 +240,32 @@ fn in_all(units: Units, pieces: usize, total: Length, with_cuts: Length) -> Stri
         return format!("1 piece, {}", length(units, total));
     }
     let mut said = format!("{pieces} pieces, {} in all", length(units, total));
-    if with_cuts > total {
-        let cuts = pieces.saturating_sub(1);
-        let between = if cuts == 1 {
-            "the cut between them".to_owned()
-        } else {
-            format!("the {cuts} cuts between them")
-        };
-        said.push_str(&format!(" ({} with {between})", length(units, with_cuts)));
+    if let Some(cuts) = with_the_cuts(units, pieces, total, with_cuts) {
+        said.push_str(&format!(" ({cuts})"));
     }
     said
+}
+
+/// Stock with no lengths listed, what its pieces take with the blade's
+/// allowance between them: `141 3/8" with the 3 cuts between them`, or
+/// `None` where that is no more than the pieces alone.
+#[must_use]
+pub fn with_the_cuts(
+    units: Units,
+    pieces: usize,
+    total: Length,
+    with_cuts: Length,
+) -> Option<String> {
+    if with_cuts <= total {
+        return None;
+    }
+    let cuts = pieces.saturating_sub(1);
+    let between = if cuts == 1 {
+        "the cut between them".to_owned()
+    } else {
+        format!("the {cuts} cuts between them")
+    };
+    Some(format!("{} with {between}", length(units, with_cuts)))
 }
 
 /// Why a stock has no layout: no lengths, or for a sheet no sheet size.
