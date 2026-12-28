@@ -11,6 +11,7 @@
 
 use glam::{DMat3, DVec3};
 
+use crate::camera::Camera;
 use crate::scene::{Item, Scene};
 
 /// How close to the edge of a triangle a ray may pass outside it and still
@@ -171,6 +172,97 @@ fn meet_triangle(origin: DVec3, direction: DVec3, [a, b, c]: [DVec3; 3]) -> Opti
     }
     let distance = second.dot(around) / facing;
     (distance >= 0.0).then_some(distance)
+}
+
+/// A corner of an item that the pointer has caught.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Corner {
+    /// The [`Item::id`] of the item the corner is a corner of.
+    pub id: u64,
+    /// The corner, in millimetres in the world.
+    pub point_mm: [f64; 3],
+    /// Where it is seen in the picture, in pixels from the top left.
+    pub at_px: [f64; 2],
+}
+
+impl Scene {
+    /// The corner of a pickable item nearest to `at_px` in the picture,
+    /// within `reach_px` of it: one of the mesh's own corners, so of the
+    /// shape as it is drawn, which for a part is the shape it will be cut
+    /// to. The measuring tool catches on it.
+    ///
+    /// A corner hidden behind an item nearer the eye is passed over, unless
+    /// `see_through` says the items are drawn so that it can be seen. Of
+    /// two corners at the same place in the picture the nearer the eye is
+    /// taken. `None` if no corner is in reach.
+    #[must_use]
+    pub fn corner_near(
+        &self,
+        camera: &Camera,
+        viewport_px: [f64; 2],
+        at_px: [f64; 2],
+        reach_px: f64,
+        see_through: bool,
+    ) -> Option<Corner> {
+        let eye = DVec3::from_array(camera.eye_mm());
+        let pointer = DVec3::new(at_px[0], at_px[1], 0.0);
+        let mut best: Option<(f64, f64, Corner)> = None;
+        for item in self.items.iter().filter(|item| item.pickable) {
+            let back = DMat3::from_cols_array_2d(&item.placement.rotation);
+            let turn = back.transpose();
+            let shift = DVec3::from_array(item.placement.translation);
+            for position in &item.mesh.positions {
+                let world = turn * DVec3::from_array(*position) + shift;
+                let Some(seen) = camera.project(world.to_array(), viewport_px) else {
+                    continue;
+                };
+                let off = DVec3::new(seen[0], seen[1], 0.0).distance(pointer);
+                // A distance that is not a number is out of reach too.
+                let in_reach = off <= reach_px;
+                if !in_reach {
+                    continue;
+                }
+                let depth = world.distance(eye);
+                let better = best.as_ref().is_none_or(|(best_off, best_depth, _)| {
+                    off < best_off - 1e-6 || (off - best_off).abs() <= 1e-6 && depth < *best_depth
+                });
+                if !better {
+                    continue;
+                }
+                if !see_through && !self.in_sight(camera, viewport_px, seen, depth) {
+                    continue;
+                }
+                best = Some((
+                    off,
+                    depth,
+                    Corner {
+                        id: item.id,
+                        point_mm: world.to_array(),
+                        at_px: seen,
+                    },
+                ));
+            }
+        }
+        best.map(|(_, _, corner)| corner)
+    }
+
+    /// Whether a point `depth` from the eye, seen at `seen_px`, is the
+    /// first thing the line of sight through it meets: nothing pickable
+    /// stands nearer, give or take a hundredth of a millimetre and a
+    /// millionth of the distance, for the rounding of floats.
+    fn in_sight(
+        &self,
+        camera: &Camera,
+        viewport_px: [f64; 2],
+        seen_px: [f64; 2],
+        depth: f64,
+    ) -> bool {
+        let Some(ray) = camera.ray(seen_px, viewport_px) else {
+            return false;
+        };
+        self.pick(&ray)
+            .is_none_or(|hit| hit.distance_mm >= depth - 0.01 - depth * 1e-6)
+    }
 }
 
 #[cfg(test)]
@@ -550,5 +642,60 @@ mod tests {
             direction: [0.0, 0.0, -1.0],
         };
         assert_eq!(nowhere.meets_plane([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]), None);
+    }
+
+    /// The pointer near a corner of a box catches that corner, as the box
+    /// stands; one hidden behind the box is passed over, unless the view is
+    /// see-through; and far from every corner nothing is caught.
+    #[test]
+    fn the_pointer_catches_the_corner_it_is_near_and_not_a_hidden_one() {
+        let mesh = Arc::new(box_mesh([0.0, 0.0, 0.0], [10.0, 10.0, 10.0]));
+        let scene = Scene {
+            items: vec![item(1, &mesh, shifted([0.0, 0.0, 0.0]))],
+            ground: None,
+        };
+        let camera = Camera::home([0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
+        let view = [400.0, 300.0];
+        let eye = DVec3::from_array(camera.eye_mm());
+        let corners: Vec<[f64; 3]> = [0.0, 10.0]
+            .iter()
+            .flat_map(|x| {
+                [0.0, 10.0]
+                    .iter()
+                    .flat_map(move |y| [0.0, 10.0].map(|z| [*x, *y, z]))
+            })
+            .collect();
+        let by_distance = |a: &&[f64; 3], b: &&[f64; 3]| {
+            DVec3::from_array(**a)
+                .distance(eye)
+                .total_cmp(&DVec3::from_array(**b).distance(eye))
+        };
+        // The corner nearest the eye, with the pointer a few pixels off it.
+        let nearest = *corners.iter().min_by(by_distance).unwrap();
+        let seen = camera.project(nearest, view).unwrap();
+        let caught = scene
+            .corner_near(&camera, view, [seen[0] + 3.0, seen[1] - 2.0], 8.0, false)
+            .expect("a corner in reach");
+        assert_eq!(caught.id, 1);
+        assert!(close(caught.point_mm, nearest), "{caught:?}");
+
+        // Far from every corner.
+        assert_eq!(
+            scene.corner_near(&camera, view, [1.0, 1.0], 8.0, false),
+            None
+        );
+
+        // The corner farthest from the eye is behind the box itself.
+        let farthest = *corners.iter().max_by(by_distance).unwrap();
+        let behind = camera.project(farthest, view).unwrap();
+        let hidden = scene.corner_near(&camera, view, behind, 0.5, false);
+        assert!(
+            hidden.is_none_or(|corner| !close(corner.point_mm, farthest)),
+            "{hidden:?}"
+        );
+        let through = scene
+            .corner_near(&camera, view, behind, 0.5, true)
+            .expect("seen through");
+        assert!(close(through.point_mm, farthest), "{through:?}");
     }
 }
