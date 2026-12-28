@@ -264,6 +264,60 @@ fn a_group_is_picked_whole_then_by_its_part_and_dragged_whole() {
     assert!(!bench.says(&properties::group_words(2)));
 }
 
+/// A group with one part in a locked layer: a click selects both, as the
+/// rule of groups says; a drag on it is refused and the status line names
+/// the locked layer; a second click selects the unlocked part alone, and a
+/// drag moves it.
+#[test]
+fn a_group_with_a_locked_part_is_selected_whole_and_not_dragged() {
+    let mut bench = Bench::with_parts("copies-group-locked", &["2x4", "2x4"]);
+    let [locked, open] = [bench.nth(0), bench.nth(1)];
+    let session = bench.harness.state_mut().session_mut();
+    session.select_only(locked);
+    session.toggle(open);
+    session.group_selected().expect("the two group");
+    let shut = session.add_layer().expect("a layer");
+    session.select_only(locked);
+    session.move_selected_to_layer(shut).expect("moved");
+    session.rename_layer(shut, "Shut").expect("named");
+    session.set_locked(shut, true).expect("locked");
+    session.clear_selection();
+    bench.harness.run();
+    let document = bench.session().document().clone();
+
+    bench.click_at(bench.place_of(open), NONE);
+    assert_eq!(bench.selected(), [locked.get(), open.get()], "the group");
+    let from = bench.place_of(open);
+    let to = from + egui::vec2(80.0, 20.0);
+    bench.hold_and_move(from, &[to], NONE);
+    assert_eq!(
+        bench.status(),
+        format!(
+            "{} the layer \"Shut\" is locked",
+            crate::panels::status::NOT_DONE
+        )
+    );
+    bench.let_go(to);
+    assert_eq!(*bench.session().document(), document, "nothing moved");
+
+    bench.click_at(bench.place_of(open), NONE);
+    assert_eq!(bench.selected(), [open.get()], "then the part alone");
+    let was = box_of(&bench, open);
+    let from = bench.place_of(open);
+    bench.hold_and_move(from, &[from + egui::vec2(20.0, 3.0), to], NONE);
+    bench.let_go(to);
+    assert_ne!(box_of(&bench, open), was, "the open part moved");
+    assert_eq!(
+        box_of(&bench, locked),
+        extent(
+            document.size_of(locked).expect("a size"),
+            &document.part(locked).expect("the part").placement
+        )
+        .expect("square"),
+        "the locked one did not"
+    );
+}
+
 // ----- The tape measure -----------------------------------------------------
 
 /// The corner of `part`'s box at the end `high` along X, on the side of
