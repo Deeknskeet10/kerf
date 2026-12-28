@@ -41,11 +41,18 @@
 //! - **Width.** "Make the tenon one-half the width of the rail you're
 //!   cutting it on" (Christopher Schwarz, as `super::mortise_and_tenon`
 //!   quotes him): half the joint's length, rounded down to a whole 1/16
-//!   in, and the mortises as long as the tenon is wide: "you can make the
-//!   tenon width match the mortise length" (Paul Anthony, "Joinery Class:
-//!   Loose-Tenon Joinery", Woodcraft, 3 June 2016, read for Kerf on 28
-//!   December 2026 at
+//!   in, and the mortises as long as the tenon is wide: "If your mortise
+//!   locations are spot-on in every case, you can make the tenon width
+//!   match the mortise length for instant alignment and maximum mechanical
+//!   strength. (Make sure to groove your tenons for air escapement.)
+//!   However, I find it's usually best to leave 1⁄16" play for joint
+//!   adjustment." (Paul Anthony, "Joinery Class: Loose-Tenon Joinery",
+//!   Woodcraft, 3 June 2016, read for Kerf on 28 December 2026 at
 //!   <https://www.woodcraft.com/blogs/cabinetry-furniture-making/joinery-class-loose-tenon-joinery>).
+//!   The model keeps no play: its lists and its contract are at zero
+//!   clearance (`docs/adr/0013-what-a-joint-does-to-a-part.md`). The
+//!   width's help says so, and that a mortise is routed a little long in
+//!   the shop, as Anthony does.
 //! - **Depth.** Each mortise is as deep as a tenon of the mortise and
 //!   tenon is long: five times the tenon's thickness, and never more than
 //!   three quarters of the part it is cut in, so that a quarter is left
@@ -72,17 +79,46 @@
 //! should generally be centered within the joint; that is, the routing
 //! depth should correspond to half of the domino length." (Festool,
 //! "DOMINO Joining System", read for Kerf on 28 December 2026 at
-//! <https://online.flippingbook.com/view/778770/19/>). The mortise is as
-//! long as the tenon is wide, the joiner's tightest width setting ("13 mm
-//! plus the cutter diameter" on the DF 500, the booklet's page 20), and as
-//! wide as the tenon is thick, so that the tenon fills it: no room for
-//! glue is drawn.
+//! <https://online.flippingbook.com/view/778770/20/>, page 20). The mortise
+//! is as long as the tenon is wide, the joiner's tightest width setting:
+//! "1 The standard width, corresponding exactly to the domino width: 13 mm
+//! plus the cutter diameter" on the DF 500, and "1 The standard width for
+//! precise routing is: 13.5 mm plus the cutter diameter" on the DF 700 (the
+//! booklet, page 17, read for Kerf on 28 December 2026 at
+//! <https://online.flippingbook.com/view/778770/17/>); and as wide as the
+//! tenon is thick, so that the tenon fills it: no room for glue is drawn.
 //!
-//! The size is chosen by a rule of Kerf's own, the made tenon's rules
-//! read onto the sizes sold: the thickest no thicker than a third of the
-//! joint's thickness (the thinnest if none is), and of those no wider
-//! than the joint, then the longest whose half is no more than three
-//! quarters of either part's depth (the shortest if none is).
+//! # Which machine
+//!
+//! The two joiners cut different sizes, so the machine is a setting, the
+//! DF 500 by default. The catalogue sells each machine's tenons with it:
+//! the "DF 500 Q Assortment SYS" holds "Beech 4 x 17 x 20 mm", "Beech 5 x
+//! 19 x 30 mm", "Beech 6 x 20 x 40 mm", "Beech 8 x 22 x 40 mm", "Beech 8 x
+//! 22 x 50 mm" and "Beech 10 x 24 x 50 mm" with cutters of 4, 5, 6, 8 and
+//! 10 mm; the "DF 700 EQ Assortment SYS 8/10 mm" holds 8 x 22 x 50, 80 and
+//! 100 mm and 10 x 24 x 50, 80 and 100 mm, and the "12/14 mm" one 12 x 26
+//! and 14 x 28, each 100 and 140 mm (the catalogue, as above). The booklet
+//! gives each machine's depths: on the DF 500 "possible depths are
+//! 12mm,15mm, 20mm, 25mm, 28mm" (page 19), and its 4 mm tenon is cut with
+//! a shortened cutter whose "true mortise depth is 10 mm"; "On the DF 700,
+//! the possible routing depth is between 15 mm and 70 mm." (page 20). Half
+//! of every size in a machine's assortment is one of its depths, so the
+//! sizes are its limits: [`DOMINOS`] says which machine cuts each, and a
+//! size typed for the other machine is refused with words that name the
+//! machine that cuts it. The 8 x 22 x 50 and the 10 x 24 x 50 are in both.
+//!
+//! The size is chosen among the machine's by a rule of Kerf's own, the
+//! made tenon's rules read onto the sizes sold: the thickest no thicker
+//! than a third of the joint's thickness (the thinnest if none is), and of
+//! those no wider than the joint, then the longest whose half is no more
+//! than three quarters of either part's depth (the shortest if none is).
+//!
+//! # Across the grain
+//!
+//! Of a solid board met on its face, the rule of `super::fastened`
+//! ([`fastened::across_grain`]). The rail meets with its end, which moves
+//! across the joint with the board's own width, so the rule speaks only
+//! where the rail is a panel and the board met is solid.
 //!
 //! # Where it goes
 //!
@@ -102,7 +138,7 @@ use crate::{
 };
 
 use super::case_corner::boxed;
-use super::fastened::{Faces, faces, scenes};
+use super::fastened::{self, Faces, faces, scenes};
 use super::{SIXTEENTH, case, down_to_sixteenth, refusal, set_length};
 
 /// The loose tenon.
@@ -121,6 +157,20 @@ const DOMINO: &str = "domino";
 const THICKNESS: &str = "tenon-thickness";
 const WIDTH: &str = "tenon-width";
 const DEPTH: &str = "mortise-depth";
+const MACHINE: &str = "machine";
+const DF_500: &str = "df-500";
+const DF_700: &str = "df-700";
+
+const MACHINE_CHOICES: &[Choice] = &[
+    Choice {
+        key: DF_500,
+        label: "Festool DF 500",
+    },
+    Choice {
+        key: DF_700,
+        label: "Festool DF 700",
+    },
+];
 
 const TENON_CHOICES: &[Choice] = &[
     Choice {
@@ -141,33 +191,50 @@ struct Sold {
     long: i64,
     key: &'static str,
     name: &'static str,
+    /// Whether the DF 500 cuts it, and the DF 700.
+    on_500: bool,
+    on_700: bool,
 }
 
-const fn sold(thick: i64, wide: i64, long: i64, key: &'static str, name: &'static str) -> Sold {
+const fn sold(
+    thick: i64,
+    wide: i64,
+    long: i64,
+    key: &'static str,
+    name: &'static str,
+    [on_500, on_700]: [bool; 2],
+) -> Sold {
     Sold {
         thick,
         wide,
         long,
         key,
         name,
+        on_500,
+        on_700,
     }
 }
 
+/// Cut by the DF 500 alone, by both, by the DF 700 alone.
+const S: [bool; 2] = [true, false];
+const B: [bool; 2] = [true, true];
+const L: [bool; 2] = [false, true];
+
 const DOMINOS: [Sold; 14] = [
-    sold(4, 17, 20, "4x17x20", "Domino 4x17x20"),
-    sold(5, 19, 30, "5x19x30", "Domino 5x19x30"),
-    sold(6, 20, 40, "6x20x40", "Domino 6x20x40"),
-    sold(8, 22, 40, "8x22x40", "Domino 8x22x40"),
-    sold(8, 22, 50, "8x22x50", "Domino 8x22x50"),
-    sold(8, 22, 80, "8x22x80", "Domino 8x22x80"),
-    sold(8, 22, 100, "8x22x100", "Domino 8x22x100"),
-    sold(10, 24, 50, "10x24x50", "Domino 10x24x50"),
-    sold(10, 24, 80, "10x24x80", "Domino 10x24x80"),
-    sold(10, 24, 100, "10x24x100", "Domino 10x24x100"),
-    sold(12, 26, 100, "12x26x100", "Domino 12x26x100"),
-    sold(12, 26, 140, "12x26x140", "Domino 12x26x140"),
-    sold(14, 28, 100, "14x28x100", "Domino 14x28x100"),
-    sold(14, 28, 140, "14x28x140", "Domino 14x28x140"),
+    sold(4, 17, 20, "4x17x20", "Domino 4x17x20", S),
+    sold(5, 19, 30, "5x19x30", "Domino 5x19x30", S),
+    sold(6, 20, 40, "6x20x40", "Domino 6x20x40", S),
+    sold(8, 22, 40, "8x22x40", "Domino 8x22x40", S),
+    sold(8, 22, 50, "8x22x50", "Domino 8x22x50", B),
+    sold(8, 22, 80, "8x22x80", "Domino 8x22x80", L),
+    sold(8, 22, 100, "8x22x100", "Domino 8x22x100", L),
+    sold(10, 24, 50, "10x24x50", "Domino 10x24x50", B),
+    sold(10, 24, 80, "10x24x80", "Domino 10x24x80", L),
+    sold(10, 24, 100, "10x24x100", "Domino 10x24x100", L),
+    sold(12, 26, 100, "12x26x100", "Domino 12x26x100", L),
+    sold(12, 26, 140, "12x26x140", "Domino 12x26x140", L),
+    sold(14, 28, 100, "14x28x100", "Domino 14x28x100", L),
+    sold(14, 28, 140, "14x28x140", "Domino 14x28x140", L),
 ];
 
 const DOMINO_CHOICES: &[Choice] = &[
@@ -240,10 +307,20 @@ const PARAMS: &[Param] = &[
         only_where_it_applies: false,
     },
     Param {
+        key: MACHINE,
+        label: "Domino joiner",
+        help: "Which Festool joiner cuts the mortises. The DF 500 cuts tenons 4 mm to 10 mm \
+               thick and up to 50 mm long; the DF 700 cuts 8 mm to 14 mm thick and 50 mm to \
+               140 mm long.",
+        group: "",
+        kind: ParamKind::Choice(MACHINE_CHOICES),
+        only_where_it_applies: true,
+    },
+    Param {
         key: DOMINO,
         label: "Domino size",
-        help: "Thickness by width by length. Each mortise is cut half the length deep, \
-               Festool's rule.",
+        help: "Thickness by width by length, among the sizes the joiner cuts. Each mortise is \
+               cut half the length deep, Festool's rule.",
         group: "",
         kind: ParamKind::Choice(DOMINO_CHOICES),
         only_where_it_applies: true,
@@ -259,7 +336,9 @@ const PARAMS: &[Param] = &[
     Param {
         key: WIDTH,
         label: "Tenon width",
-        help: "How wide the strip is ripped, and how long each mortise is cut.",
+        help: "How wide the strip is ripped, and how long each mortise is cut. Kerf draws the \
+               mortise as long as the tenon is wide, with no play; in the shop a mortise is \
+               usually routed a little long, about 1/16\", so that the joint can be adjusted.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: true,
@@ -280,22 +359,36 @@ const ROOM: Length = SIXTEENTH;
 
 const MM: i64 = 1_000_000;
 
-/// The Domino worked out for `faces`, by this module's rule.
-fn domino_for(faces: &Faces) -> &'static Sold {
+impl Sold {
+    /// Whether the machine `df_700` (the DF 500 for `false`) cuts it.
+    const fn on(&self, df_700: bool) -> bool {
+        if df_700 { self.on_700 } else { self.on_500 }
+    }
+}
+
+/// The machine's name in the panel's words.
+const fn machine_name(df_700: bool) -> &'static str {
+    if df_700 { "DF 700" } else { "DF 500" }
+}
+
+/// The Domino worked out for `faces` among the sizes the machine `df_700`
+/// (the DF 500 for `false`) cuts, by this module's rule.
+fn domino_for(faces: &Faces, df_700: bool) -> &'static Sold {
     let thick = faces.thickness().nm();
     let long = faces.length().nm();
+    let cut = || DOMINOS.iter().filter(move |sold| sold.on(df_700));
     let fits_across = |sold: &&Sold| 3 * sold.thick * MM <= thick;
     let fits_along = |sold: &&Sold| sold.wide * MM <= long;
-    let thickest = DOMINOS
-        .iter()
+    let thinnest = cut().next().map_or(DOMINOS[0].thick, |sold| sold.thick);
+    let thickest = cut()
         .rev()
         .find(|sold| fits_across(sold) && fits_along(sold))
-        .map_or(DOMINOS[0].thick, |sold| sold.thick);
+        .map_or(thinnest, |sold| sold.thick);
     let deep = |sold: &&Sold| {
         let half = sold.long * MM / 2;
         4 * half <= 3 * faces.beyond.nm() && 4 * half <= 3 * faces.behind.nm()
     };
-    let of_that = || DOMINOS.iter().filter(move |sold| sold.thick == thickest);
+    let of_that = || cut().filter(move |sold| sold.thick == thickest);
     of_that()
         .rev()
         .find(deep)
@@ -312,6 +405,8 @@ fn domino(key: &str) -> Option<&'static Sold> {
 struct Set {
     /// The Domino, for a bought tenon.
     bought: Option<&'static Sold>,
+    /// For a bought tenon, whether the DF 700 cuts the mortises.
+    df_700: bool,
     thickness: Length,
     width: Length,
     depth: Length,
@@ -323,6 +418,7 @@ impl Set {
             let sold = domino(values.choice(DOMINO)?)?;
             Some(Self {
                 bought: Some(sold),
+                df_700: values.choice(MACHINE)? == DF_700,
                 thickness: Length::from_nm(sold.thick * MM),
                 width: Length::from_nm(sold.wide * MM),
                 depth: Length::from_nm(sold.long * MM / 2),
@@ -330,6 +426,7 @@ impl Set {
         } else {
             Some(Self {
                 bought: None,
+                df_700: false,
                 thickness: values.length(THICKNESS)?,
                 width: values.length(WIDTH)?,
                 depth: values.length(DEPTH)?,
@@ -419,7 +516,12 @@ impl JointKind for LooseTenon {
             Some(Value::Choice(key)) if domino(key).is_some() => Some(key.clone()),
             _ => None,
         };
-        let worked_domino = domino_for(&faces).key;
+        let set_machine = match joint.setting(MACHINE) {
+            Some(Value::Choice(key)) if key == DF_500 || key == DF_700 => Some(key.clone()),
+            _ => None,
+        };
+        let df_700 = set_machine.as_deref() == Some(DF_700);
+        let worked_domino = domino_for(&faces, df_700).key;
         let thickness = set_length(joint, THICKNESS)
             .unwrap_or_else(|| down_to_sixteenth(Length::from_nm(faces.thickness().nm() / 3)));
         let width = set_length(joint, WIDTH)
@@ -442,6 +544,13 @@ impl JointKind for LooseTenon {
                 set: set_tenon.is_some(),
                 limits: Limits::None,
                 applies: true,
+            },
+            Resolved {
+                key: MACHINE,
+                value: Value::Choice(set_machine.clone().unwrap_or_else(|| DF_500.to_owned())),
+                set: set_machine.is_some(),
+                limits: Limits::None,
+                applies: bought,
             },
             Resolved {
                 key: DOMINO,
@@ -488,6 +597,17 @@ impl JointKind for LooseTenon {
             );
         }
         if let Some(sold) = set.bought {
+            if !sold.on(set.df_700) {
+                let (named, other_one) = (machine_name(set.df_700), machine_name(!set.df_700));
+                return wrong(
+                    says![format!(
+                        "A {} is cut with the {other_one}, not the {named}: set the joiner to \
+                         the {other_one}, or choose a size the {named} cuts.",
+                        sold.name
+                    )],
+                    DOMINO,
+                );
+            }
             if set.width > faces.length() {
                 return wrong(
                     says![
@@ -569,6 +689,7 @@ impl JointKind for LooseTenon {
                 about: if set.bought.is_some() { DOMINO } else { DEPTH },
             });
         }
+        findings.extend(fastened::across_grain(site, &faces));
         findings
     }
 
@@ -669,6 +790,8 @@ fn cases(kind: &LooseTenon) -> Vec<Case> {
     let heavy = stock("heavy", inches_64(352), inches_64(96));
     let post = stock("post", inches_64(224), inches_64(224));
     let odd = stock("odd", inches_64(255), inches_64(47));
+    let shelf = stock("shelf", inches_64(384), inches_64(48));
+    let side = stock("side", inches_64(128), inches_64(512));
     let bought = || vec![Setting::new(TENON, Value::Choice(BOUGHT.to_owned()))];
     let with = |more: Setting| {
         let mut settings = bought();
@@ -723,6 +846,24 @@ fn cases(kind: &LooseTenon) -> Vec<Case> {
                 with(Setting::new(DOMINO, Value::Choice("8x22x40".to_owned()))),
             ),
         ),
+        case(
+            "a heavy rail into a post, bought, DF 700",
+            scenes::rail_into_post(
+                kind,
+                [&heavy, &post],
+                [960, 1920],
+                1600,
+                false,
+                with(Setting::new(MACHINE, Value::Choice(DF_700.to_owned()))),
+            ),
+        ),
+        case(
+            "a plywood shelf laid flat into a solid side",
+            scenes::panel(
+                scenes::rail_into_post(kind, [&shelf, &side], [640, 1280], 1024, true, Vec::new()),
+                &[1],
+            ),
+        ),
     ]
 }
 
@@ -740,6 +881,19 @@ fn refusals(kind: &LooseTenon) -> Vec<Refusal> {
     };
     vec![
         refusal(
+            "a DF 700 size on the DF 500",
+            scenes::rail_into_post(
+                kind,
+                [&apron, &leg],
+                [512, 768],
+                704,
+                false,
+                bought("12x26x100"),
+            ),
+            "A Domino 12x26x100 is cut with the DF 700, not the DF 500: set the joiner to the DF \
+             700, or choose a size the DF 500 cuts.",
+        ),
+        refusal(
             "two boards edge to edge",
             scenes::edge_to_edge(kind, &board, 768, Vec::new()),
             "Left board and Right board lie side by side. A loose tenon joins the end of one part \
@@ -747,14 +901,11 @@ fn refusals(kind: &LooseTenon) -> Vec<Refusal> {
         ),
         refusal(
             "a Domino wider than the rail",
-            scenes::rail_into_post(
-                kind,
-                [&stick, &leg],
-                [512, 768],
-                704,
-                false,
-                bought("14x28x140"),
-            ),
+            scenes::rail_into_post(kind, [&stick, &leg], [512, 768], 704, false, {
+                let mut settings = bought("14x28x140");
+                settings.push(Setting::new(MACHINE, Value::Choice(DF_700.to_owned())));
+                settings
+            }),
             "A Domino 14x28x140 is 28 mm wide, wider than the 1\" of the joint: choose a \
              smaller one.",
         ),

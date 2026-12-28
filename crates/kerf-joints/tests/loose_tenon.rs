@@ -128,17 +128,60 @@ fn a_domino_joins_the_same_apron() {
 }
 
 /// A rail 5 1/2 in wide and 1 1/2 in thick into a post 3 1/2 in square. A
-/// third of 38.1 mm is 12.7 mm: 12 mm. Half of 140 mm, 70 mm, is more
-/// than three quarters of the post's 88.9 mm, 66.7 mm; half of 100 mm is
-/// not: 12x26x100.
+/// third of 38.1 mm is 12.7 mm. The DF 500, the default, cuts tenons no
+/// thicker than 10 mm: the thickest it cuts no thicker than 12.7 mm and
+/// no wider than the 139.7 mm joint is 10 mm, and of its 10 mm sizes it
+/// cuts only 10x24x50, whose half, 25 mm, is under three quarters of the
+/// post's 88.9 mm (66.7 mm) and of the rail's 24 in.
+///
+/// Set to the DF 700: 12 mm is its thickest no thicker than 12.7 mm. Half
+/// of 140 mm, 70 mm, is more than 66.7 mm; half of 100 mm is not:
+/// 12x26x100, which the DF 500 does not cut.
 #[test]
-fn a_heavy_rail_takes_a_twelve_millimetre_domino() {
-    let document = case("a heavy rail into a post, bought");
+fn a_heavy_rail_takes_the_thickest_domino_its_joiner_cuts() {
+    let worked_domino = |name: &str| {
+        let document = case(name);
+        let derived = derive(&document, &Registry::builtin());
+        let worked = derived.joints.values().next().unwrap();
+        assert_eq!(worked.state, JointState::Fits);
+        let values = worked.values.as_ref().unwrap();
+        (
+            values.choice("machine").unwrap().to_owned(),
+            values.choice("domino").unwrap().to_owned(),
+        )
+    };
+    assert_eq!(
+        worked_domino("a heavy rail into a post, bought"),
+        ("df-500".to_owned(), "10x24x50".to_owned())
+    );
+    assert_eq!(
+        worked_domino("a heavy rail into a post, bought, DF 700"),
+        ("df-700".to_owned(), "12x26x100".to_owned())
+    );
+}
+
+/// A plywood shelf 6 in wide laid flat with its end in a solid side: the
+/// side's grain runs upright, so it moves along the 6 in of the joint and
+/// the plywood does not. 6 in is past 4 in: warned. A solid apron into a
+/// leg, whose grain runs along the joint, is not.
+#[test]
+fn a_plywood_shelf_into_a_solid_side_is_warned_about() {
+    let document = case("a plywood shelf laid flat into a solid side");
     let derived = derive(&document, &Registry::builtin());
     let worked = derived.joints.values().next().unwrap();
     assert_eq!(worked.state, JointState::Fits);
-    let values = worked.values.as_ref().unwrap();
-    assert_eq!(values.choice("domino"), Some("12x26x100"));
+    let said: Vec<String> = worked
+        .findings
+        .iter()
+        .map(|finding| finding.says.show(&document))
+        .collect();
+    assert!(
+        said.iter().any(|words| words.starts_with(
+            "Post is solid wood, which swells and shrinks across its grain, and this joint holds \
+             Rail across that grain for 6\""
+        )),
+        "{said:?}"
+    );
 }
 
 /// Two 1/2 in boards at a corner: a third of 12.7 mm is 4.23 mm, so 4 mm,
