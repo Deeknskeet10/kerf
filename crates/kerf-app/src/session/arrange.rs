@@ -263,11 +263,13 @@ pub fn copies(
 /// The numbers the next copies take, and where in the document's lists
 /// they go: each set of copies takes the next ones, so that several sets
 /// can be made in one step.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Numbers {
     part: u64,
     joint: u64,
-    group: u64,
+    /// The group numbers taken: those the document's parts carry, and
+    /// those already handed out to copies in this step.
+    groups: BTreeSet<u64>,
     parts_at: usize,
     joints_at: usize,
 }
@@ -278,10 +280,30 @@ impl Numbers {
         Self {
             part: document.next_part_id().get(),
             joint: document.next_joint_id().get(),
-            group: document.next_group_id().get(),
+            groups: document
+                .parts()
+                .iter()
+                .filter_map(|part| part.group.map(GroupId::get))
+                .collect(),
             parts_at: document.parts().len(),
             joints_at: document.joints().len(),
         }
+    }
+
+    /// The lowest group number not taken, which is then taken. A number
+    /// is searched for rather than counted on from the highest, which may
+    /// be the last there is, or have numbers in use above it.
+    fn next_group(&mut self) -> Result<GroupId, SessionError> {
+        let mut free = 1_u64;
+        for &number in &self.groups {
+            if number == free {
+                free = free.checked_add(1).ok_or(SessionError::TooFar)?;
+            } else if number > free {
+                break;
+            }
+        }
+        self.groups.insert(free);
+        Ok(GroupId::new(free))
     }
 }
 
@@ -320,8 +342,7 @@ pub fn copy_set(
     let mut regrouped: BTreeMap<GroupId, GroupId> = BTreeMap::new();
     for (group, count) in members {
         if count >= 2 {
-            regrouped.insert(group, GroupId::new(numbers.group));
-            numbers.group = numbers.group.checked_add(1).ok_or(SessionError::TooFar)?;
+            regrouped.insert(group, numbers.next_group()?);
         }
     }
 

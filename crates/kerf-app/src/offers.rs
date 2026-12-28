@@ -21,7 +21,7 @@
 //! session; the table only says them.
 
 use eframe::egui::{self, KeyboardShortcut, Modifiers};
-use kerf_core::{Axis, JointId, LayerId, SpeciesId, Units, Visibility};
+use kerf_core::{Axis, JointId, LayerId, PartId, SpeciesId, Units, Visibility};
 
 use crate::action::{Action, Actions};
 use crate::drawings::Drawing;
@@ -141,6 +141,8 @@ pub enum Offer {
     JointMarks,
     /// The switch that makes every click add to the selection.
     SelectSeveral,
+    /// The switch that makes every drag on a part lift it or lower it.
+    Lift,
     /// The tape measure: a tool, on or off.
     Measure,
 
@@ -171,6 +173,9 @@ pub enum ActsOn {
 pub struct Switches {
     /// Every click on a part adds it to the selection or takes it out.
     pub several: bool,
+    /// Every drag on a part lifts it or lowers it, as a drag with Shift held
+    /// does.
+    pub lift: bool,
     /// Every part is drawn see-through, with all its edges.
     pub xray: bool,
     /// The joints' marks are drawn, and can be clicked.
@@ -184,6 +189,7 @@ impl Default for Switches {
     fn default() -> Self {
         Self {
             several: false,
+            lift: false,
             xray: false,
             joint_marks: true,
             measure: false,
@@ -256,6 +262,8 @@ const fn key(modifiers: Modifiers, key: egui::Key) -> KeyboardShortcut {
 
 /// Why an offer on the selection cannot be done with nothing selected.
 pub const SELECT_FIRST: &str = "Select a part first.";
+/// Why Group cannot be done to a selection that is one whole group.
+pub const ALREADY_ONE_GROUP: &str = "These parts are already one group.";
 /// Why an offer that works on the 3D view cannot be done on a list page.
 pub const NEEDS_THE_VIEW: &str = "This works on the 3D view. Show the Model page first.";
 /// Why Remove joint cannot be done while no joint is current.
@@ -551,7 +559,13 @@ impl Offer {
                     Action::DeleteSelected,
                 );
                 entry.picture = Some(Drawing::Delete);
-                entry.why_not = nothing;
+                // A joint that is picked is taken away whatever its parts'
+                // layers; parts in a locked layer are not.
+                entry.why_not = if session.current_joint().is_some() {
+                    nothing
+                } else {
+                    change()
+                };
             }
             Self::DeleteParts => {
                 fill(
@@ -597,8 +611,9 @@ impl Offer {
                     &mirror_words(*across),
                     &format!(
                         "Makes a mirror image of the selected parts, with the joints between \
-                         them, against them on their {} side, and selects it. One step.",
-                        mirror_side(*across)
+                         them. The copy lands beside them on the side {} grows towards, and \
+                         is left selected to be dragged into place. One step.",
+                        axis_name(*across)
                     ),
                     ActsOn::Selection,
                     Action::Mirror(*across),
@@ -638,8 +653,19 @@ impl Offer {
                     Action::Group,
                 );
                 entry.picture = Some(Drawing::Group);
+                // Every part of one group, and no other, is that group already:
+                // grouping them again would change nothing but its number.
+                let one_group = session
+                    .selected_group()
+                    .is_some_and(|(group, _)| document.group_members(group).count() == selected);
                 entry.why_not = change().or_else(|| {
-                    (selected < 2).then(|| "Select two parts or more to group them.".to_owned())
+                    if selected < 2 {
+                        Some("Select two parts or more to group them.".to_owned())
+                    } else if one_group {
+                        Some(ALREADY_ONE_GROUP.to_owned())
+                    } else {
+                        None
+                    }
                 });
             }
             Self::Ungroup => {
@@ -650,13 +676,28 @@ impl Offer {
                     Action::Ungroup,
                 );
                 entry.picture = Some(Drawing::Ungroup);
-                let grouped = session.selection().iter().any(|part| {
-                    document
-                        .part(*part)
-                        .is_some_and(|held| held.group.is_some())
+                // Only the grouped parts are changed, so only their layers
+                // can refuse it.
+                let grouped: Vec<PartId> = session
+                    .selection()
+                    .iter()
+                    .copied()
+                    .filter(|part| {
+                        document
+                            .part(*part)
+                            .is_some_and(|held| held.group.is_some())
+                    })
+                    .collect();
+                entry.why_not = nothing.clone().or_else(|| {
+                    if grouped.is_empty() {
+                        Some("No selected part is in a group.".to_owned())
+                    } else {
+                        grouped
+                            .iter()
+                            .find(|part| session.is_locked(**part))
+                            .and_then(|part| session.why_not_changed(*part))
+                    }
                 });
-                entry.why_not = change()
-                    .or_else(|| (!grouped).then(|| "No selected part is in a group.".to_owned()));
             }
             Self::Duplicate => {
                 fill(
@@ -912,7 +953,8 @@ impl Offer {
                 } else {
                     fill(
                         layers::SELECT_PARTS,
-                        "Selects the parts in this layer and no others.",
+                        "Selects the parts in this layer and no others. What you then change in \
+                         Properties, such as the wood, is changed for all of them in one step.",
                         ActsOn::Layer,
                         Action::SelectLayer(*layer),
                     );
@@ -989,9 +1031,7 @@ impl Offer {
                     Action::ShowAll,
                 );
                 entry.picture = Some(Drawing::ShowAll);
-                entry.why_not = session
-                    .out_of_sight()
-                    .is_empty()
+                entry.why_not = (session.out_of_sight_count() == 0)
                     .then(|| "Every part is in sight.".to_owned());
             }
             Self::XRay => {
@@ -1030,6 +1070,19 @@ impl Offer {
                 );
                 entry.picture = Some(Drawing::Measure);
                 entry.on = Some(now.switches.measure);
+                entry.kind = Kind::Switch;
+                entry.why_not = view_only();
+            }
+            Self::Lift => {
+                fill(
+                    LIFT,
+                    "While it is on, a drag on a part lifts it or lowers it, as a drag with \
+                     Shift held does, and moves it nowhere else.",
+                    ActsOn::View,
+                    Action::SetLift(!now.switches.lift),
+                );
+                entry.picture = Some(Drawing::Lift);
+                entry.on = Some(now.switches.lift);
                 entry.kind = Kind::Switch;
                 entry.why_not = view_only();
             }
@@ -1104,6 +1157,7 @@ impl Offer {
             Self::XRay,
             Self::JointMarks,
             Self::SelectSeveral,
+            Self::Lift,
         ];
         every.extend(Saved::ALL.map(Self::Export));
         for forward in [true, false] {
@@ -1141,6 +1195,8 @@ impl Offer {
 pub const MEASURE: &str = "Tape measure";
 /// The toolbar's button for the mirrors.
 pub const MIRROR: &str = "Mirror";
+/// The switch that makes a drag lift a part.
+pub const LIFT: &str = "Lift";
 /// The entry that opens the array's dialog.
 pub const ARRAY: &str = "Array\u{2026}";
 /// The entry that groups the selected parts.
@@ -1148,27 +1204,11 @@ pub const GROUP: &str = "Group";
 /// The entry that takes the selected parts out of their groups.
 pub const UNGROUP: &str = "Ungroup";
 
-/// Which way a mirror along `across` puts the copy, as the view first
-/// shows the project: X runs towards the front left, Y towards the front
-/// right and Z up. The axis is named too, which stays true however the
-/// view is turned.
+/// The words for a mirror along `across`: the axis, which stays true
+/// however the view is turned, where "left" or "right" would not.
 #[must_use]
 pub fn mirror_words(across: Axis) -> String {
-    let way = match across {
-        Axis::X => "to the left",
-        Axis::Y => "to the right",
-        Axis::Z => "upward",
-    };
-    format!("Mirror {way} ({})", axis_name(across))
-}
-
-/// The side of the selection a mirror along `across` stands against.
-const fn mirror_side(across: Axis) -> &'static str {
-    match across {
-        Axis::X => "+X",
-        Axis::Y => "+Y",
-        Axis::Z => "top",
-    }
+    format!("Mirror along {}", axis_name(across))
 }
 
 /// How many modifier keys a shortcut names.
@@ -1267,13 +1307,80 @@ pub fn menu_entry(ui: &mut egui::Ui, entry: &Entry, actions: &mut Actions) {
     }
 }
 
-/// One offer as a plain button, as the Properties panel has them: its
-/// short words if it has them, its full words for a screen reader.
-pub fn button(ui: &mut egui::Ui, entry: &Entry, actions: &mut Actions) -> egui::Response {
+/// How a panel draws an offer in a form of its own, as the layers' rows
+/// do: the name a screen reader and a test know it by, which may hold the
+/// layer's name, and whether a button is the small kind.
+#[derive(Debug, Clone, Copy)]
+pub struct Form<'a> {
+    /// The widget's name, for a screen reader and for a test.
+    pub name: &'a str,
+    /// Whether a button is drawn small.
+    pub small: bool,
+}
+
+/// One offer as a button in a panel's own form. What it says, whether it
+/// can be pressed, its hover and what it asks for are the table's.
+pub fn button_in(
+    ui: &mut egui::Ui,
+    entry: &Entry,
+    form: Form<'_>,
+    actions: &mut Actions,
+) -> egui::Response {
     let shown = entry.short.as_deref().unwrap_or(&entry.words);
+    let mut widget = egui::Button::new(shown);
+    if form.small {
+        widget = widget.small();
+    }
     let response = ui
-        .add_enabled(entry.why_not.is_none(), egui::Button::new(shown))
-        .accessible_name(&entry.words);
+        .add_enabled(entry.why_not.is_none(), widget)
+        .accessible_name(form.name);
+    answer(ui, entry, response, actions)
+}
+
+/// One of a choice as a round mark that holds a dot while it is the one
+/// chosen, the word beside it, as a layer's ways of being seen are drawn.
+pub fn radio(
+    ui: &mut egui::Ui,
+    entry: &Entry,
+    form: Form<'_>,
+    actions: &mut Actions,
+) -> egui::Response {
+    let on = entry.on == Some(true);
+    let response = ui
+        .add_enabled(
+            entry.why_not.is_none(),
+            egui::RadioButton::new(on, &entry.words),
+        )
+        .accessible_name(form.name);
+    answer(ui, entry, response, actions)
+}
+
+/// A switch as a box that holds a tick while it is on, the word beside
+/// it, as a layer's lock is drawn.
+pub fn tick(
+    ui: &mut egui::Ui,
+    entry: &Entry,
+    form: Form<'_>,
+    actions: &mut Actions,
+) -> egui::Response {
+    let mut on = entry.on == Some(true);
+    let response = ui
+        .add_enabled(
+            entry.why_not.is_none(),
+            egui::Checkbox::new(&mut on, &entry.words),
+        )
+        .accessible_name(form.name);
+    answer(ui, entry, response, actions)
+}
+
+/// The hover of a panel's widget for an offer, and its action once it is
+/// clicked.
+fn answer(
+    ui: &egui::Ui,
+    entry: &Entry,
+    response: egui::Response,
+    actions: &mut Actions,
+) -> egui::Response {
     let hover = hover_words(ui, entry);
     let response = response
         .on_hover_text(&hover)
@@ -1282,6 +1389,16 @@ pub fn button(ui: &mut egui::Ui, entry: &Entry, actions: &mut Actions) -> egui::
         actions.push(entry.action.clone());
     }
     response
+}
+
+/// One offer as a plain button, as the Properties panel has them: its
+/// short words if it has them, its full words for a screen reader.
+pub fn button(ui: &mut egui::Ui, entry: &Entry, actions: &mut Actions) -> egui::Response {
+    let form = Form {
+        name: &entry.words,
+        small: false,
+    };
+    button_in(ui, entry, form, actions)
 }
 
 /// One of a choice in a list that drops down, as the choice of wood is: a

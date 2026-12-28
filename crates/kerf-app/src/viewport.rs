@@ -293,6 +293,9 @@ pub struct Extras<'a> {
     /// Parts drawn as ghosts over the project, as the array's copies are
     /// before they are made. They are in `joint_change`'s project.
     pub ghosted: Option<&'a BTreeSet<PartId>>,
+    /// The project with `joint_change` made, when the caller has already
+    /// worked it out, so that it is not worked out again in every frame.
+    pub made: Option<&'a Document>,
 }
 
 /// A point the tape measure has caught.
@@ -312,6 +315,8 @@ pub struct Caught {
 struct Picking {
     /// Every click adds a part to the selection or takes it away.
     several: bool,
+    /// Every drag on a part lifts it, as with Shift held.
+    lift: bool,
     /// Join is asking for its parts by clicks.
     joining: bool,
     /// The joints' marks are shown, and can be clicked.
@@ -327,6 +332,7 @@ impl Default for Picking {
     fn default() -> Self {
         Self {
             several: false,
+            lift: false,
             joining: false,
             joint_marks: true,
             xray: false,
@@ -415,6 +421,8 @@ pub struct Viewport {
     measuring: Measuring,
     /// The point the tape measure has caught under the pointer.
     caught: Option<Caught>,
+    /// Where the view stood in the window when it was last shown.
+    room: Option<egui::Rect>,
     shown: Option<Shown>,
     /// How many frames in a row the view has been shown at the size it has
     /// now, not counting the first at that size.
@@ -495,6 +503,7 @@ impl Viewport {
             menu_at: None,
             measuring: Measuring::Off,
             caught: None,
+            room: None,
             shown: None,
             steady_frames: 0,
             #[cfg(test)]
@@ -682,7 +691,14 @@ impl Viewport {
                 self.typed
             )),
             None if self.typed.is_empty() || note.typed.is_empty() => {
-                Told::Did(format!("{} {}", note.doing, note.next))
+                // With the Lift switch on, it is the switch and not Shift
+                // that lifts.
+                let next = if self.picking.lift && note.next == crate::tool::moving::NEXT_LIFTING {
+                    crate::tool::moving::NEXT_LIFT_SWITCH
+                } else {
+                    note.next
+                };
+                Told::Did(format!("{} {next}", note.doing))
             }
             None => Told::Did(format!(
                 "{} Typed: {}. {}",
@@ -723,10 +739,12 @@ impl Viewport {
             now,
             measuring,
             ghosted,
+            made,
         } = extras;
         self.measuring = measuring;
         self.picking = Picking {
             several: now.switches.several,
+            lift: now.switches.lift,
             joining: now.joining,
             joint_marks: now.switches.joint_marks,
             xray: now.switches.xray,
@@ -742,6 +760,7 @@ impl Viewport {
         // on whole pixels. The panels round it may leave it between two on
         // a screen with a pixel and a half to the point.
         let rect = rect.round_to_pixels(ui.pixels_per_point());
+        self.room = Some(rect);
         let view_points = [f64::from(rect.width()), f64::from(rect.height())];
         self.handed_over = false;
 
@@ -753,7 +772,7 @@ impl Viewport {
 
         // The scene the pointer is tried against is the project as it is
         // now, with the mark of the last frame's pointer.
-        self.sync_scene(session, shaper, joint_change, ghosted)?;
+        self.sync_scene(session, shaper, joint_change, ghosted, made)?;
 
         // Escape comes first. egui ends a drag itself when Escape is pressed,
         // so in that frame the pointer reports the drag as over: the tool
@@ -776,7 +795,7 @@ impl Viewport {
         // another change to show. A change that was just handed over stays
         // on show as it is: the app makes it once the frame is drawn.
         if !self.handed_over {
-            self.sync_scene(session, shaper, joint_change, ghosted)?;
+            self.sync_scene(session, shaper, joint_change, ghosted, made)?;
         }
         self.settle_camera(view_points);
 
@@ -838,7 +857,9 @@ impl Viewport {
             } else {
                 give_up(self);
             }
-        } else if let Some(pointer) = pointer_in(ui, rect).filter(|_| over_the_view) {
+        } else if let Some(pointer) =
+            pointer_in(ui, rect, self.picking.lift).filter(|_| over_the_view)
+        {
             self.gesture(Gesture::Pointed(pointer), Some(session), view_points);
         } else {
             self.gesture(Gesture::Away, Some(session), view_points);
@@ -908,7 +929,7 @@ impl Viewport {
             let grab = origin
                 .filter(|_| !slide && !self.picking.measure)
                 .and_then(|at| self.grab_at(at, rect, session));
-            match grab.zip(pointer_in(ui, rect)) {
+            match grab.zip(pointer_in(ui, rect, self.picking.lift)) {
                 Some((grab, pointer)) => {
                     self.gesture(Gesture::Grabbed(grab, pointer), Some(session), view_points);
                 }
@@ -933,7 +954,7 @@ impl Viewport {
             // what is made is what was on show.
             if self.tool.takes_a_size()
                 && !response.drag_stopped()
-                && let Some(pointer) = pointer_in(ui, rect)
+                && let Some(pointer) = pointer_in(ui, rect, self.picking.lift)
             {
                 self.gesture(Gesture::Pointed(pointer), Some(session), view_points);
             }
@@ -1751,18 +1772,23 @@ impl Viewport {
         shaper: &mut Shaper,
         joint_change: Option<&Command>,
         ghosted: Option<&BTreeSet<PartId>>,
+        made: Option<&Document>,
     ) -> Result<(), AppError> {
         let preview = self.tool.preview();
         // A tool's change is the one on show while it is in hand. A value
         // typed in the joint's panel is shown otherwise, if the project
         // takes it; one it refuses shows the project as it is.
         let joint_change = joint_change.filter(|_| preview.is_none());
-        let joint_document = joint_change.and_then(|command| session.preview(command).ok());
+        let joint_document = match (joint_change, made) {
+            (Some(_), Some(made)) => Some(std::borrow::Cow::Borrowed(made)),
+            (Some(command), None) => session.preview(command).ok().map(std::borrow::Cow::Owned),
+            (None, _) => None,
+        };
         let joint_change = joint_change.filter(|_| joint_document.is_some());
         let document = preview.map_or_else(
             || {
                 joint_document
-                    .as_ref()
+                    .as_deref()
                     .unwrap_or_else(|| session.document())
             },
             |preview| &preview.document,
@@ -1982,6 +2008,15 @@ impl Viewport {
 }
 
 /// What a test may look at.
+impl Viewport {
+    /// Where the view stood in the window when it was last shown, for a
+    /// dialog that must leave the view in sight.
+    #[must_use]
+    pub const fn room(&self) -> Option<egui::Rect> {
+        self.room
+    }
+}
+
 #[cfg(test)]
 impl Viewport {
     /// The view as it is now.
@@ -2160,13 +2195,13 @@ fn joint_marks(
 }
 
 /// Where the pointer is, counted from the top left corner of the view, and
-/// whether Shift is held. `None` if the window has not seen the pointer.
-fn pointer_in(ui: &egui::Ui, rect: egui::Rect) -> Option<Pointer> {
+/// whether Shift is held or the Lift switch is on. `None` if the window has not seen the pointer.
+fn pointer_in(ui: &egui::Ui, rect: egui::Rect, lift: bool) -> Option<Pointer> {
     ui.input(|input| {
         let at = input.pointer.latest_pos()? - rect.min;
         Some(Pointer {
             at: [f64::from(at.x), f64::from(at.y)],
-            shift: input.modifiers.shift,
+            shift: input.modifiers.shift || lift,
         })
     })
 }

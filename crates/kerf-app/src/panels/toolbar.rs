@@ -39,6 +39,7 @@ pub fn list() -> Vec<Slot> {
         Slot::Offer(Offer::Redo),
         Slot::Gap,
         Slot::Offer(Offer::SelectSeveral),
+        Slot::Offer(Offer::Lift),
         Slot::Offer(Offer::Join),
         Slot::Gap,
         Slot::Offer(Offer::Duplicate),

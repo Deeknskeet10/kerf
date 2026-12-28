@@ -12,7 +12,7 @@
 //! what leaves it as it is.
 
 use eframe::egui;
-use kerf_core::{Axis, JointId, LayerId, PartId};
+use kerf_core::{JointId, LayerId, PartId};
 
 use crate::action::Actions;
 use crate::offers::{self, Now, Offer, Slot};
@@ -43,30 +43,7 @@ pub fn part_list(now: &Now<'_>, part: PartId) -> Vec<Slot> {
             Slot::Offer(Offer::Isolate),
         ];
     }
-    let mut slots = menu::copy_slots();
-    slots.extend([
-        Slot::Offer(Offer::DeleteParts),
-        Slot::Gap,
-        Slot::Offer(Offer::Join),
-        Slot::Offer(Offer::SelectJoined),
-        Slot::Gap,
-    ]);
-    for about in Axis::ALL {
-        slots.push(Slot::Offer(Offer::QuarterTurn(about)));
-    }
-    for about in Axis::ALL {
-        slots.push(Slot::Offer(Offer::TurnBack(about)));
-    }
-    slots.extend([
-        Slot::Offer(Offer::SquareUp),
-        Slot::Gap,
-        Slot::Sub(menu::WOOD, menu::wood_slots(now)),
-        Slot::Sub(menu::MOVE_TO_LAYER, menu::layer_slots(now)),
-        Slot::Gap,
-        Slot::Offer(Offer::Hide),
-        Slot::Offer(Offer::Isolate),
-    ]);
-    slots
+    menu::selection_list(now)
 }
 
 /// The menu of a joint's mark: what the joint's panel offers.

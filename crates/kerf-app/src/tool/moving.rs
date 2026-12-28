@@ -57,6 +57,11 @@ pub const NEXT: &str = "Hold Shift to lift it, type a distance and press Enter t
 pub const NEXT_LIFTING: &str = "Let Shift go to slide it level, type a distance and press \
                                 Enter to move it exactly, or press Esc to put it back.";
 
+/// What the hand can do next while the Lift switch is on and the move goes
+/// up and down.
+pub const NEXT_LIFT_SWITCH: &str = "Turn Lift off to slide it level, type a distance and press \
+                                    Enter to move it exactly, or press Esc to put it back.";
+
 /// What Enter does once a distance has been typed.
 pub const TYPED: &str = "Press Enter to move it exactly that far, or Esc to put it back.";
 
@@ -271,7 +276,7 @@ impl Moving {
                 }
                 let mut snaps = Vec::new();
                 if let Some(at) = pressed_box.and_then(|held| held.moved_by(by)) {
-                    let others = snaps::targets(document, &self.parts);
+                    let others = snaps::targets(session, &self.parts);
                     let snapped = snap_move(at, &others, self.reach, true);
                     for snap in snapped.snaps {
                         if !self.driven[place_of(snap.axis)] {

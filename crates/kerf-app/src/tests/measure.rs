@@ -143,10 +143,35 @@ const CLEARLY_NOT_BACKGROUND: u8 = 40;
 ///
 /// Where a strong line of one way crosses one of the other, a pixel may be
 /// covered by both, each 11%: 1 - 0.89 x 0.89 = 0.208, and 0.208 x 223 =
-/// 46.4 lighter at most. Once the toolbar took a row the view at 1280 by
-/// 800 was 692 pixels tall, and its corner fell on such a crossing, 27
-/// lighter than the background. So a corner may be up to 47 lighter.
-const A_GRID_LINE_AT_MOST: u8 = 47;
+/// 46.4 lighter, which is more than [`CLEARLY_NOT_BACKGROUND`]: a corner
+/// on a crossing would count as on the part. Once the toolbar took a row
+/// the view at 1280 by 800 had its corner on such a crossing, 27 lighter.
+/// So a corner is not one pixel but the pixel nearest the background in a
+/// block of [`CORNER_BLOCK`] at the picture's corner: the lines are a pixel
+/// or two wide, and a block that size holds pixels off any crossing. The
+/// allowance is then one line's, 24.5, which stays below
+/// [`CLEARLY_NOT_BACKGROUND`].
+const A_GRID_LINE_AT_MOST: u8 = 26;
+
+/// The side of the block of pixels at each corner of the picture that its
+/// corner colour is taken from, in pixels.
+const CORNER_BLOCK: u32 = 6;
+
+/// The colour of the corner of `picture` at the far end of the block that
+/// starts at `(x0, y0)`: of the block's pixels, the one nearest `to`, so that
+/// a line of the grid through the corner is passed over.
+fn corner_colour(picture: &Picture, x0: u32, y0: u32, to: &[u8; 4]) -> [u8; 4] {
+    let mut nearest = picture.pixel(x0, y0);
+    for y in y0..(y0 + CORNER_BLOCK).min(picture.height) {
+        for x in x0..(x0 + CORNER_BLOCK).min(picture.width) {
+            let pixel = picture.pixel(x, y);
+            if furthest(&pixel, to, 4) < furthest(&nearest, to, 4) {
+                nearest = pixel;
+            }
+        }
+    }
+    nearest
+}
 
 /// The smallest and the largest share of the picture the part may take.
 ///
@@ -176,10 +201,24 @@ pub fn not_blank(picture: &Picture) -> Result<f64, String> {
     if picture.width == 0 || picture.height == 0 {
         return Err("the picture has no pixels".to_owned());
     }
-    let (right, bottom) = (picture.width - 1, picture.height - 1);
-    let background = picture.pixel(0, 0);
+    let (right, bottom) = (
+        picture.width.saturating_sub(CORNER_BLOCK),
+        picture.height.saturating_sub(CORNER_BLOCK),
+    );
+    // The background is the darkest pixel of the top left block: a line of
+    // the grid only ever lightens it.
+    let darkest = (0..CORNER_BLOCK.min(picture.height))
+        .flat_map(|y| (0..CORNER_BLOCK.min(picture.width)).map(move |x| (x, y)))
+        .map(|(x, y)| picture.pixel(x, y))
+        .min_by_key(|pixel| {
+            pixel[..3]
+                .iter()
+                .map(|channel| u32::from(*channel))
+                .sum::<u32>()
+        });
+    let background = darkest.unwrap_or_else(|| picture.pixel(0, 0));
     for (x, y) in [(right, 0), (0, bottom), (right, bottom)] {
-        let corner = picture.pixel(x, y);
+        let corner = corner_colour(picture, x, y, &background);
         if furthest(&corner, &background, 4) > A_GRID_LINE_AT_MOST {
             return Err(format!(
                 "the corners are not one colour: {background:?} at the top left and {corner:?} \
@@ -288,7 +327,9 @@ mod tests {
 
     /// One colour all over, whatever the colour; a part that fills the
     /// picture; a speck; a part that is not in the middle; and a picture
-    /// with no corners to call background.
+    /// with no corners to call background. The odd corner is a whole block
+    /// of [`CORNER_BLOCK`]: one odd pixel there is what a line of the grid
+    /// makes, and is passed over (see the next test).
     #[test]
     fn every_kind_of_blank_is_refused() {
         let all_background = block(10, DARK, 0..0, DARK);
@@ -297,8 +338,13 @@ mod tests {
         let fills_the_picture = block(10, DARK, 1..9, LIGHT);
         let a_speck = block(100, DARK, 50..51, LIGHT);
         let off_to_one_side = block(10, DARK, 1..4, LIGHT);
-        let mut odd_corner = block(10, DARK, 3..7, LIGHT);
-        odd_corner.rgba[..4].copy_from_slice(&LIGHT);
+        let mut odd_corner = block(20, DARK, 7..13, LIGHT);
+        for y in 0..CORNER_BLOCK {
+            for x in 0..CORNER_BLOCK {
+                let at = (y * 20 + x) as usize * 4;
+                odd_corner.rgba[at..at + 4].copy_from_slice(&LIGHT);
+            }
+        }
 
         for (name, picture) in [
             ("all background", all_background),
@@ -314,5 +360,41 @@ mod tests {
                 "{name} passed as a view of a part"
             );
         }
+    }
+
+    /// A corner on a crossing of two strong lines of the grid, each white
+    /// at 11% over the background: 0.208 x 223 = 46 lighter, more than a
+    /// part's pixel need be. The corner is taken from the pixels beside it,
+    /// off the crossing, and the picture is a part's; a crossing as wide as
+    /// the whole block is not passed over.
+    #[test]
+    fn a_corner_on_a_crossing_of_the_grid_is_passed_over() {
+        // One line along the bottom row and one down the right column, each
+        // 24 lighter, and 46 lighter where they cross, at the corner. The
+        // crossing alone is clearly not background, so the part's share is
+        // its 36 pixels and that one.
+        let line = [DARK[0] + 24, DARK[1] + 24, DARK[2] + 24, 255];
+        let crossing = [DARK[0] + 46, DARK[1] + 46, DARK[2] + 46, 255];
+        let mut picture = block(20, DARK, 7..13, LIGHT);
+        for along in 0..20 {
+            for at in [
+                (19 * 20 + along) as usize * 4,
+                (along * 20 + 19) as usize * 4,
+            ] {
+                picture.rgba[at..at + 4].copy_from_slice(&line);
+            }
+        }
+        let corner = (19 * 20 + 19) * 4;
+        picture.rgba[corner..corner + 4].copy_from_slice(&crossing);
+        assert_eq!(not_blank(&picture), Ok(37.0 / 400.0));
+
+        let mut covered = block(20, DARK, 7..13, LIGHT);
+        for y in 20 - CORNER_BLOCK..20 {
+            for x in 20 - CORNER_BLOCK..20 {
+                let at = (y * 20 + x) as usize * 4;
+                covered.rgba[at..at + 4].copy_from_slice(&crossing);
+            }
+        }
+        assert!(not_blank(&covered).is_err());
     }
 }

@@ -191,6 +191,10 @@ fn count_parts(count: usize) -> String {
 /// The app.
 pub struct KerfApp {
     session: Session,
+    /// How many key presses and pieces of typed text the window has been
+    /// given, for a test that must be done by pointer alone.
+    #[cfg(test)]
+    keys_heard: usize,
     view: Viewport,
     /// The meshes of joined parts and the clashes, worked out on a thread
     /// of their own.
@@ -218,6 +222,8 @@ pub struct KerfApp {
     /// given up.
     in_passing: Option<Status>,
     dialog: Dialog,
+    /// What the array's dialog asks for, worked out once for each change.
+    array_checked: array::Remembered,
     files: Box<dyn FileDialog>,
     /// The folder the file dialog was last used in, or was told to start
     /// in.
@@ -316,6 +322,7 @@ impl KerfApp {
             status,
             in_passing: None,
             dialog,
+            array_checked: array::Remembered::default(),
             files: Box::new(InAppDialog::default()),
             folder: options.folder,
             left_behind,
@@ -331,6 +338,8 @@ impl KerfApp {
             switches: Switches::default(),
             joining: Joining::Off,
             measuring: Measuring::Off,
+            #[cfg(test)]
+            keys_heard: 0,
             device_report,
             outcome,
         })
@@ -623,6 +632,15 @@ impl KerfApp {
                     "Select several: each click adds a part or takes it away.".to_owned()
                 } else {
                     "Select several is off: a click selects one part.".to_owned()
+                }
+            }
+            Action::SetLift(on) => {
+                self.switches.lift = on;
+                if on {
+                    "Lift: a drag on a part lifts it or lowers it, and moves it nowhere else."
+                        .to_owned()
+                } else {
+                    "Lift is off: a drag on a part moves it across the floor.".to_owned()
                 }
             }
             Action::SetMeasure(on) => {
@@ -1153,7 +1171,16 @@ impl KerfApp {
                 ctx.request_repaint();
             }
             Dialog::Array(mut asked) => {
-                let answer = array::show(ctx, &self.session, &mut asked);
+                let answer = array::show(
+                    ctx,
+                    &self.session,
+                    &mut asked,
+                    &mut self.array_checked,
+                    self.view.room(),
+                );
+                if answer.is_some() {
+                    self.array_checked.forget();
+                }
                 match answer {
                     None => {
                         if self.dialog != Dialog::Array(asked.clone()) {
@@ -1357,6 +1384,7 @@ impl KerfApp {
             joining,
             measuring,
             dialog,
+            array_checked,
             ..
         } = self;
         let session: &Session = session;
@@ -1451,18 +1479,20 @@ impl KerfApp {
         // While the array's dialog is open and what it holds is good, its
         // copies are shown as ghosts before they are made.
         let array_shown = match dialog {
-            Dialog::Array(asked) => array::check(session, asked).preview,
+            Dialog::Array(asked) => {
+                array_checked.check(session, asked);
+                array_checked.shown()
+            }
             _ => None,
         };
-        let ghosts: Option<BTreeSet<PartId>> = array_shown
-            .as_ref()
-            .map(|(_, copies)| copies.iter().copied().collect());
+        let ghosts: Option<BTreeSet<PartId>> =
+            array_shown.map(|(_, copies, _)| copies.iter().copied().collect());
         let extras = Extras {
             shaper,
             joint_change: array_shown
-                .as_ref()
-                .map(|(command, _)| command)
+                .map(|(command, _, _)| command)
                 .or(joint_change.as_ref()),
+            made: array_shown.map(|(_, _, made)| made),
             now: &now,
             measuring: *measuring,
             ghosted: ghosts.as_ref(),
@@ -1560,6 +1590,16 @@ impl KerfApp {
 /// What a test may look at and meddle with.
 #[cfg(test)]
 impl KerfApp {
+    /// How many key presses and pieces of typed text the window has heard.
+    pub const fn keys_heard(&self) -> usize {
+        self.keys_heard
+    }
+
+    /// How many times the array's dialog has worked its copies out.
+    pub const fn array_works(&self) -> usize {
+        self.array_checked.works
+    }
+
     /// The project that is open.
     pub fn session(&self) -> &Session {
         &self.session
@@ -1684,6 +1724,34 @@ impl eframe::App for KerfApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let mut actions = Actions::default();
+        #[cfg(test)]
+        {
+            self.keys_heard += ctx.input(|input| {
+                input
+                    .events
+                    .iter()
+                    .filter(|event| {
+                        matches!(
+                            event,
+                            egui::Event::Key { .. }
+                                | egui::Event::Text(_)
+                                | egui::Event::Paste(_)
+                                | egui::Event::Copy
+                                | egui::Event::Cut
+                                | egui::Event::Ime(_)
+                        ) || matches!(
+                            event,
+                            egui::Event::AccessKitActionRequest(request)
+                                if matches!(
+                                    request.action,
+                                    egui::accesskit::Action::SetValue
+                                        | egui::accesskit::Action::ReplaceSelectedText
+                                )
+                        )
+                    })
+                    .count()
+            });
+        }
 
         // The shortcuts act on the project only while the window is the
         // user's and no text is being typed. Escape with a dialog open is
@@ -1729,7 +1797,9 @@ impl eframe::App for KerfApp {
                 switches: self.switches,
                 joining: self.joining != Joining::Off,
             };
-            shortcuts::take(&ctx, &now, &mut actions);
+            if let Some(why) = shortcuts::take(&ctx, &now, &mut actions) {
+                self.status = Status::refused(why);
+            }
             let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
             // Escape leaves Join's asking first, then the tape measure, and
             // the selection with a further press.

@@ -297,7 +297,7 @@ impl Resizing {
                         extent(kerf_core::PartSize { length, ..size }, &placement)
                     });
                     if let Some((face, trial)) = face_at(length).zip(trial) {
-                        let others = snaps::targets(document, &BTreeSet::from([self.part]));
+                        let others = snaps::targets(session, &BTreeSet::from([self.part]));
                         if let Some((plane, snap)) =
                             snap_face(direction.axis, face, trial, &others, self.reach)
                         {

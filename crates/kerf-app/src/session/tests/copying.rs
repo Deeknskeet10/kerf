@@ -201,13 +201,26 @@ fn a_locked_layer_refuses_a_mirror_an_array_and_a_group() {
     let layer = session.document().part(LEG).expect("the leg").layer;
     session.set_locked(layer, true).expect("locked");
     let before = session.document().clone();
-    assert!(session.mirror_selected(Axis::X).is_err());
-    assert!(
-        session
-            .array_selected(2, Length::from_nm(INCH), Axis::X)
-            .is_err()
-    );
-    assert!(session.group_selected().is_err());
+    let name = session
+        .document()
+        .layer(layer)
+        .expect("the layer")
+        .name
+        .clone();
+    let is_the_lock = |refused: Result<usize, SessionError>| {
+        matches!(
+            refused,
+            Err(SessionError::Model(ModelError::LayerLocked { layer: locked, name: ref said }))
+                if locked == layer && *said == name
+        )
+    };
+    assert!(is_the_lock(session.mirror_selected(Axis::X)));
+    assert!(is_the_lock(session.array_selected(
+        2,
+        Length::from_nm(INCH),
+        Axis::X
+    )));
+    assert!(is_the_lock(session.group_selected()));
     assert_eq!(session.document(), &before);
 }
 
@@ -390,6 +403,62 @@ fn a_click_selects_the_group_and_a_second_click_the_part() {
     );
 }
 
+/// Group numbers 2 and the last there is, each held by two parts, all four
+/// duplicated: the two new groups take numbers that are in use nowhere and
+/// differ from each other. Counted on from the free number 1 the second
+/// copy group would be 2, the first group's own.
+#[test]
+fn copies_take_group_numbers_that_are_free() {
+    let folder = TestFolder::new("session-regroup-free");
+    let mut session = bench(&folder);
+    let (low, last) = (GroupId::new(2), GroupId::new(u64::MAX));
+    let grouping = Command::All(
+        [
+            (LEG, low),
+            (SECOND_LEG, low),
+            (THIRD_LEG, last),
+            (LONG_APRON, last),
+        ]
+        .into_iter()
+        .map(|(part, group)| Command::SetGroup {
+            part,
+            group: Some(group),
+        })
+        .collect(),
+    );
+    session.run("Group", grouping).expect("grouped");
+    let four = [LEG, SECOND_LEG, THIRD_LEG, LONG_APRON];
+    select(&mut session, &four);
+    session.duplicate_selected().expect("copied");
+    let copies: Vec<PartId> = session
+        .selection()
+        .iter()
+        .copied()
+        .filter(|part| !four.contains(part))
+        .collect();
+    let group_of = |part: PartId| {
+        session
+            .document()
+            .part(part)
+            .and_then(|part| part.group)
+            .expect("grouped")
+    };
+    let new: Vec<GroupId> = copies.iter().map(|part| group_of(*part)).collect();
+    assert_eq!(new.len(), 4);
+    assert_eq!(new[0], new[1], "the copies of one group share a number");
+    assert_eq!(new[2], new[3]);
+    assert_ne!(new[0], new[2], "two groups, two numbers");
+    for group in [new[0], new[2]] {
+        assert!(![low, last].contains(&group), "{group:?} is new");
+    }
+    for part in four {
+        assert!(
+            [low, last].contains(&group_of(part)),
+            "the originals keep theirs"
+        );
+    }
+}
+
 /// Copies of grouped parts are grouped among themselves, with a new
 /// number; a lone copy of a grouped part is in no group. Duplicate, Mirror
 /// and Array alike.
@@ -479,4 +548,65 @@ fn a_group_is_saved_and_the_lists_do_not_see_it() {
             .count(),
         5
     );
+}
+
+/// Mirror, Array and Group are each one step: undone, the whole document
+/// is as it was, group numbers included; done again, it is as the step
+/// left it. The corner's legs are grouped first, so that the copies carry
+/// group numbers of their own.
+#[test]
+fn mirror_array_and_group_are_each_undone_and_done_again_whole() {
+    type Step = fn(&mut Session) -> Result<usize, SessionError>;
+    let steps: [(&str, Step); 3] = [
+        ("mirror", |session| session.mirror_selected(Axis::Y)),
+        ("array", |session| {
+            session.array_selected(3, Length::from_nm(40 * INCH), Axis::Y)
+        }),
+        ("group", |session| {
+            select(session, &[SHORT_APRON, LONG_APRON]);
+            session.group_selected()
+        }),
+    ];
+    for (name, step) in steps {
+        let folder = TestFolder::new("session-copies-undone");
+        let mut session = bench(&folder);
+        select(&mut session, &[LEG, SECOND_LEG]);
+        session.group_selected().expect("grouped");
+        select(&mut session, &CORNER);
+        let before = session.document().clone();
+        step(&mut session).expect(name);
+        let after = session.document().clone();
+        assert_ne!(after, before, "{name} changed the project");
+
+        assert!(session.undo().expect("undone").is_some(), "{name}");
+        assert_eq!(*session.document(), before, "{name} undone");
+        assert!(session.redo().expect("done again").is_some(), "{name}");
+        assert_eq!(*session.document(), after, "{name} done again");
+        let groups = |document: &Document| -> Vec<Option<GroupId>> {
+            document.parts().iter().map(|part| part.group).collect()
+        };
+        assert_eq!(groups(session.document()), groups(&after), "{name}");
+    }
+}
+
+/// The parts of a hidden layer are out of sight whatever Isolate does, so
+/// Isolate's count, Show all's and the status line's leave them out: one
+/// leg isolated, and three of the others in a layer that is then hidden.
+#[test]
+fn a_hidden_layers_parts_are_not_counted_out_of_sight() {
+    let folder = TestFolder::new("session-isolate-hidden");
+    let mut session = bench(&folder);
+    let all = session.document().parts().len();
+    let shut = session.add_layer().expect("a layer");
+    select(&mut session, &[SECOND_LEG, THIRD_LEG, LONG_APRON]);
+    session.move_selected_to_layer(shut).expect("moved");
+    session
+        .set_visibility(shut, Visibility::Hidden)
+        .expect("hidden");
+    select(&mut session, &[LEG]);
+    let seen_others = all - 1 - 3;
+    assert_eq!(session.isolate_selected().expect("isolated"), seen_others);
+    assert_eq!(session.out_of_sight_count(), seen_others);
+    assert_eq!(session.show_all(), seen_others);
+    assert_eq!(session.out_of_sight_count(), 0);
 }

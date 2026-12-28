@@ -54,9 +54,8 @@ fn keep(bench: &mut Bench, name: &str) {
 /// words with its axis; the reference bench's left end, mirrored to the
 /// right, stands beside the bench, as one step that is undone at once.
 ///
-/// The words come from the home view: there X runs to the front left, Y to
-/// the front right and Z up, so the copy across X lands to the left, the
-/// copy across Y to the right, and the copy across Z on top.
+/// The words name the axis, which is true however the view is turned, and
+/// the status line says the same.
 #[test]
 fn the_mirror_menu_mirrors_the_left_end_of_the_bench() {
     let mut bench = reference_bench("copies-mirror");
@@ -74,11 +73,15 @@ fn the_mirror_menu_mirrors_the_left_end_of_the_bench() {
     }
     keep(&mut bench, "1-the-mirror-menu-open");
     let words = offers::mirror_words(Axis::Y);
-    assert_eq!(words, "Mirror to the right (Y)");
+    assert_eq!(words, "Mirror along Y");
     bench.entry(&words).click();
     bench.harness.remove_cursor();
     bench.harness.run();
     assert_eq!(bench.session().undo_label(), Some("Mirror 4 parts"));
+    assert_eq!(
+        bench.status(),
+        "Mirrored 4 parts along Y. The copies are selected."
+    );
     let copies: Vec<PartId> = bench.session().selection().iter().copied().collect();
     assert_eq!(copies.len(), 4, "the copies are selected");
     // The end reaches 25 3/4 in along Y, at the far face of the leg at
@@ -112,6 +115,15 @@ fn an_array_of_slats_is_asked_for_shown_and_made() {
         .length;
     bench.press_tool(offers::ARRAY);
     assert!(matches!(bench.dialog(), Dialog::Array(_)));
+    // The dialog stands at the view's top left corner, not over the middle
+    // where the copies are shown.
+    let view = bench.view_rect();
+    let heading = bench.harness.get_by_label(array::HEADING).rect();
+    assert!(view.contains(heading.left_top()), "{heading:?} in {view:?}");
+    assert!(
+        heading.left() < view.left() + 30.0 && heading.top() < view.top() + 40.0,
+        "{heading:?} at the corner of {view:?}"
+    );
     assert_eq!(bench.shown_in(array::COUNT), "3");
     assert_eq!(
         bench.shown_in(array::DISTANCE),
@@ -196,6 +208,71 @@ fn an_array_of_slats_is_asked_for_shown_and_made() {
 
 // ----- Groups ---------------------------------------------------------------
 
+/// The array's copies are worked out once for each change to what is
+/// typed, and not again in frames where nothing changed: with 200 copies
+/// of the sample workbench's 15 parts, 3000 parts, each working out copies
+/// the whole project. The time of a keystroke is printed.
+#[test]
+fn the_arrays_copies_are_worked_out_once_for_each_change() {
+    let folder = crate::test_folder::TestFolder::new("copies-array-once");
+    let file = folder.path().join("workbench.kerf");
+    std::fs::copy(super::start::workbench(), &file).expect("the sample is copied");
+    let copies = kerf_io::Autosave::in_folder(folder.path().join("copies"));
+    let (session, _) = crate::open_session(Some(&file), Some(copies)).expect("a session");
+    let mut bench = Bench::start(folder, session, super::Setup::default());
+    bench.harness.run();
+    let all: Vec<u64> = bench.parts().iter().map(|part| part.get()).collect();
+    assert_eq!(all.len(), 15);
+    select(&mut bench, &all);
+    bench.press_tool(offers::ARRAY);
+    bench.type_into(array::COUNT, "200");
+    bench.type_into(array::DISTANCE, "40");
+    assert!(
+        bench
+            .app()
+            .view()
+            .scene()
+            .is_some_and(|scene| scene.items.len() >= 3000),
+        "the copies are on show"
+    );
+
+    let before = bench.app().array_works();
+    let started = std::time::Instant::now();
+    bench.field(array::DISTANCE).type_text("0");
+    bench.harness.run();
+    let keystroke = started.elapsed();
+    assert_eq!(bench.shown_in(array::DISTANCE), "400");
+    assert_eq!(
+        bench.app().array_works(),
+        before + 1,
+        "one keystroke, one working out"
+    );
+    let started = std::time::Instant::now();
+    for step in 0..5 {
+        bench
+            .harness
+            .hover_at(bench.view_rect().center() + egui::vec2(step as f32, 0.0));
+        bench.harness.step();
+    }
+    let quiet = started.elapsed() / 5;
+    assert_eq!(
+        bench.app().array_works(),
+        before + 1,
+        "frames where nothing changed work nothing out"
+    );
+    println!(
+        "kerf-app: with 200 copies of 15 parts a keystroke took {} ms to settle, and a quiet \
+         frame {} ms ({} build)",
+        keystroke.as_millis(),
+        quiet.as_millis(),
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }
+    );
+}
+
 /// Ctrl+G groups; a click on a part of the group selects it all, and a
 /// second click the part alone; a drag on a part of the wholly selected
 /// group moves the group and keeps it selected; Properties says it is a
@@ -250,6 +327,81 @@ fn a_group_is_picked_whole_then_by_its_part_and_dragged_whole() {
     );
     assert_eq!(bench.session().undo_label(), Some("Ungroup 2 parts"));
     assert!(!bench.says(&properties::group_words(2)));
+}
+
+/// Group is greyed out while the selection is one whole group, with the
+/// reason; with another part added, or one of the group taken away, it
+/// can be pressed again.
+#[test]
+fn group_is_greyed_for_a_selection_that_is_already_one_group() {
+    let mut bench = Bench::with_parts("copies-group-again", &["2x4", "2x4", "2x4"]);
+    let [first, second, third] = [bench.nth(0), bench.nth(1), bench.nth(2)];
+    select(&mut bench, &[first.get(), second.get()]);
+    bench.press_tool(offers::GROUP);
+    assert_eq!(bench.selected(), [first.get(), second.get()]);
+    assert!(!bench.tool_can(offers::GROUP));
+    assert_eq!(
+        Offer::Group.entry(&bench.app().now()).why_not.as_deref(),
+        Some(offers::ALREADY_ONE_GROUP)
+    );
+    select(&mut bench, &[first.get(), second.get(), third.get()]);
+    assert!(bench.tool_can(offers::GROUP), "with another part");
+    select(&mut bench, &[first.get(), third.get()]);
+    assert!(bench.tool_can(offers::GROUP), "with part of the group");
+}
+
+/// A group with one part in a locked layer: a click selects both, as the
+/// rule of groups says; a drag on it is refused and the status line names
+/// the locked layer; a second click selects the unlocked part alone, and a
+/// drag moves it.
+#[test]
+fn a_group_with_a_locked_part_is_selected_whole_and_not_dragged() {
+    let mut bench = Bench::with_parts("copies-group-locked", &["2x4", "2x4"]);
+    let [locked, open] = [bench.nth(0), bench.nth(1)];
+    let session = bench.harness.state_mut().session_mut();
+    session.select_only(locked);
+    session.toggle(open);
+    session.group_selected().expect("the two group");
+    let shut = session.add_layer().expect("a layer");
+    session.select_only(locked);
+    session.move_selected_to_layer(shut).expect("moved");
+    session.rename_layer(shut, "Shut").expect("named");
+    session.set_locked(shut, true).expect("locked");
+    session.clear_selection();
+    bench.harness.run();
+    let document = bench.session().document().clone();
+
+    bench.click_at(bench.place_of(open), NONE);
+    assert_eq!(bench.selected(), [locked.get(), open.get()], "the group");
+    let from = bench.place_of(open);
+    let to = from + egui::vec2(80.0, 20.0);
+    bench.hold_and_move(from, &[to], NONE);
+    assert_eq!(
+        bench.status(),
+        format!(
+            "{} the layer \"Shut\" is locked",
+            crate::panels::status::NOT_DONE
+        )
+    );
+    bench.let_go(to);
+    assert_eq!(*bench.session().document(), document, "nothing moved");
+
+    bench.click_at(bench.place_of(open), NONE);
+    assert_eq!(bench.selected(), [open.get()], "then the part alone");
+    let was = box_of(&bench, open);
+    let from = bench.place_of(open);
+    bench.hold_and_move(from, &[from + egui::vec2(20.0, 3.0), to], NONE);
+    bench.let_go(to);
+    assert_ne!(box_of(&bench, open), was, "the open part moved");
+    assert_eq!(
+        box_of(&bench, locked),
+        extent(
+            document.size_of(locked).expect("a size"),
+            &document.part(locked).expect("the part").placement
+        )
+        .expect("square"),
+        "the locked one did not"
+    );
 }
 
 // ----- The tape measure -----------------------------------------------------
@@ -395,6 +547,52 @@ fn the_tape_catches_a_tenon_shoulder_on_the_bench() {
             .caught_shown()
             .is_none_or(|caught| caught.point != shoulder)
     );
+}
+
+/// With one part isolated, the tape catches that part's corners and none
+/// of a part out of sight: the long apron's tenon shoulder is caught while
+/// the apron is the part isolated, and not while a part far from it is.
+#[test]
+fn an_isolated_part_is_measured_and_the_parts_out_of_sight_are_not() {
+    let mut bench = reference_bench("copies-measure-isolated");
+    let sixteenths = |n: i64| Length::from_nm(n * INCH / 16);
+    let shoulder = Point3::new(sixteenths(56), sixteenths(24), sixteenths(31 * 16 + 12));
+    let caught_at = |bench: &mut Bench| {
+        bench.move_to(bench.seen_at(point_mm(shoulder)));
+        bench.app().view().caught_shown().map(|caught| caught.point)
+    };
+
+    select(&mut bench, &[5]);
+    bench.press(egui::Key::I);
+    bench.press(egui::Key::M);
+    assert_eq!(
+        caught_at(&mut bench),
+        Some(shoulder),
+        "the apron is in sight"
+    );
+    bench.press(egui::Key::Escape);
+
+    // A part whose box is a foot or more from the shoulder along X.
+    let far = bench
+        .parts()
+        .into_iter()
+        .find(|part| {
+            let held = box_of(&bench, *part);
+            held.min.along(Axis::X).nm() > shoulder.along(Axis::X).nm() + 12 * INCH
+        })
+        .expect("a part far from the shoulder");
+    select(&mut bench, &[5]);
+    bench.click("Show all");
+    select(&mut bench, &[far.get()]);
+    bench.press(egui::Key::I);
+    assert_eq!(bench.parts_on_show(), [far.get()]);
+    bench.press(egui::Key::M);
+    assert_ne!(
+        caught_at(&mut bench),
+        Some(shoulder),
+        "the apron is out of sight and its shoulder is not caught"
+    );
+    keep(&mut bench, "11-one-part-isolated-and-measured");
 }
 
 // ----- The mends to round V1 --------------------------------------------------

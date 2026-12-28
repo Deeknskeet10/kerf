@@ -43,9 +43,12 @@ pub fn take_save(ctx: &Context) -> Option<Action> {
 /// Turns the other shortcuts pressed in this frame into what their offers
 /// ask for. Each key is used up, so that no widget acts on it as well.
 ///
-/// A shortcut is taken whether or not its offer can be done now: the
-/// session then says in the status line why it was not done.
-pub fn take(ctx: &Context, now: &Now<'_>, actions: &mut Actions) {
+/// A key does what its entry in the menus does, and no more: an offer that
+/// is greyed out now asks for nothing. Its reason, as the greyed entry
+/// gives it, is returned for the status line, so that the key is not
+/// silently ignored.
+pub fn take(ctx: &Context, now: &Now<'_>, actions: &mut Actions) -> Option<String> {
+    let mut refused = None;
     for offer in Offer::keyed() {
         if matches!(offer, Offer::Save | Offer::SaveAs) || offer.key_is_the_views() {
             continue;
@@ -55,7 +58,12 @@ pub fn take(ctx: &Context, now: &Now<'_>, actions: &mut Actions) {
             .iter()
             .any(|key| ctx.input_mut(|input| input.consume_shortcut(key)));
         if pressed {
-            actions.push(offer.entry(now).action);
+            let entry = offer.entry(now);
+            match entry.why_not {
+                None => actions.push(entry.action),
+                Some(why) => refused = refused.or(Some(why)),
+            }
         }
     }
+    refused
 }
