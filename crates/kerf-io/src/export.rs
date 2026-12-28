@@ -79,6 +79,16 @@ pub enum ExportError {
         /// How many there are.
         count: usize,
     },
+    /// The model's file would be larger than this computer can hold in
+    /// memory.
+    #[error(
+        "the model has {count} triangles, too many to hold in memory as one \
+         file"
+    )]
+    TooLarge {
+        /// How many triangles there are.
+        count: usize,
+    },
     /// A name holds a character XML cannot hold: a control character, or
     /// U+FFFE or U+FFFF.
     #[error(

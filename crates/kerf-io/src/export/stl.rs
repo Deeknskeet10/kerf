@@ -35,6 +35,20 @@ const TRIANGLE_BYTES: usize = 50;
 /// [`ExportError`] for a body with no triangles, a corner that is not a
 /// finite number or does not fit in a 32-bit float, a triangle that names
 /// a corner the mesh lacks, or more triangles than a `u32` counts.
+/// An empty buffer with room set aside for a file of `count` triangles,
+/// or [`ExportError::TooLarge`] where that many bytes cannot be counted or
+/// set aside, rather than ending the program.
+fn room_for(count: usize) -> Result<Vec<u8>, ExportError> {
+    let too_large = || ExportError::TooLarge { count };
+    let size = count
+        .checked_mul(TRIANGLE_BYTES)
+        .and_then(|triangles| triangles.checked_add(84))
+        .ok_or_else(too_large)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(size).map_err(|_| too_large())?;
+    Ok(bytes)
+}
+
 pub fn stl(bodies: &[Body<'_>]) -> Result<Vec<u8>, ExportError> {
     let meshes = bodies
         .iter()
@@ -43,7 +57,7 @@ pub fn stl(bodies: &[Body<'_>]) -> Result<Vec<u8>, ExportError> {
     let count: usize = meshes.iter().map(|(_, mesh)| mesh.triangles.len()).sum();
     let counted = u32::try_from(count).map_err(|_| ExportError::TooManyTriangles { count })?;
 
-    let mut bytes = Vec::with_capacity(84 + count.saturating_mul(TRIANGLE_BYTES));
+    let mut bytes = room_for(count)?;
     bytes.extend_from_slice(HEADER);
     bytes.resize(80, 0);
     bytes.extend_from_slice(&counted.to_le_bytes());
@@ -96,6 +110,17 @@ mod tests {
     use kerf_geom::Mesh;
 
     use super::*;
+
+    /// A count of triangles whose bytes cannot even be counted is refused,
+    /// not aborted on: 50 x usize::MAX is past usize::MAX.
+    #[test]
+    fn a_file_too_large_to_hold_is_refused() {
+        assert_eq!(
+            room_for(usize::MAX),
+            Err(ExportError::TooLarge { count: usize::MAX })
+        );
+        assert!(room_for(2).unwrap().capacity() >= 84 + 2 * 50);
+    }
 
     /// The 80 bytes of the header, worked out by hand: the text, then
     /// zeros.
