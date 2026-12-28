@@ -47,8 +47,9 @@ enum Apart {
 /// `crates/kerf-app/src/joint_pictures.rs` (`SIZE` and `draw`): the case
 /// (a kind's first, an entry's own), the parts pulled apart past each step
 /// by half the largest width or thickness of either part, a locking piece
-/// drawn out by its travel and half that again, the view framed on the
-/// joint, and the size. The library the user sees is the chooser's, so a
+/// drawn half out (by half its travel), the view framed on the box where
+/// the parts meet (its middle size or the thicker part's thickness, and
+/// the distance pulled, each way), the camera, and the size. The library the user sees is the chooser's, so a
 /// change to either must be made to both.
 const CHOOSER_SIZE: ImageSize = ImageSize {
     width: 240,
@@ -192,6 +193,61 @@ fn draw(
     how: Apart,
     out: &Path,
 ) -> Result<String, CliError> {
+    let staged = staged(registry, kind, case, how)?;
+    let scene = Scene {
+        items: staged.items,
+        ground: Some(Ground::for_units(staged.units)),
+    };
+    let (lowest, highest) = (point_mm(staged.lowest), point_mm(staged.highest));
+    let size = staged.size;
+    let rendered = render_scene_offscreen(&scene, &Camera::home(lowest, highest), size)?;
+    kerf_io::write_in_one_step(out, &png(&rendered.image)?)?;
+    let shown = |apart| kerf_core::units::show(apart, staged.units);
+    let said = match (how, staged.apart) {
+        (Apart::AsTheChooser, Some(apart)) => format!(
+            "pulled apart {} past each step, as the chooser draws it",
+            shown(apart)
+        ),
+        (_, Some(apart)) => format!("pulled apart {} past each step", shown(apart)),
+        (_, None) => "together".to_owned(),
+    };
+    Ok(format!(
+        "wrote {}: {}, case {case} of {} ({}), {said}, {} x {}, drawn by {}",
+        out.display(),
+        kind.key(),
+        staged.count,
+        staged.name,
+        size.width,
+        size.height,
+        rendered.adapter
+    ))
+}
+
+/// A picture laid out, before it is drawn: what is in it, the box the
+/// camera frames in the world, and where each drawn accessory was moved
+/// to from its part's place, in the order of the joint's accessories that
+/// have a solid.
+struct Staged {
+    items: Vec<Item>,
+    lowest: Point3,
+    highest: Point3,
+    // Only the tests read where each accessory was carried to.
+    #[cfg(test)]
+    carried: Vec<Point3>,
+    apart: Option<Length>,
+    size: ImageSize,
+    units: kerf_core::Units,
+    name: String,
+    count: usize,
+}
+
+/// Lays out case `case` (counted from 1) of `kind` from `registry`.
+fn staged(
+    registry: &Registry,
+    kind: &dyn JointKind,
+    case: usize,
+    how: Apart,
+) -> Result<Staged, CliError> {
     let key = kind.key();
     let cases = kind.cases();
     let chosen = case
@@ -285,9 +341,12 @@ fn draw(
     }
 
     // The view frames the joint, not the whole of two long parts: the box
-    // round both finished parts where they stand, cut down to `reach`
-    // each way of the joint's mark. `reach` is twice the largest size
-    // across either part, with the distance they were pulled apart.
+    // round everything drawn, cut down to `reach` each way of the joint.
+    // For `joint-shot` that is of the joint's mark, and `reach` is twice
+    // the largest size across either part with the distance they were
+    // pulled apart. The chooser frames the box where the two parts meet as
+    // they stand together, and its `reach` is that box's middle size (the
+    // thicker part's thickness at the least) with the distance pulled.
     let mut pulled = 0_i64;
     for by in &moved {
         let mut far = 0_i64;
@@ -300,7 +359,33 @@ fn draw(
         }
         pulled = pulled.max(far);
     }
-    let reach = across.saturating_mul(2).saturating_add(pulled);
+    let (bounds, reach) = if how == Apart::AsTheChooser {
+        let meet = meeting_box(document, &derived, parts).ok_or(CliError::NothingLeft("joint"))?;
+        let mut sides = Axis::ALL.map(|axis| {
+            meet.max
+                .along(axis)
+                .nm()
+                .saturating_sub(meet.min.along(axis).nm())
+        });
+        sides.sort_unstable();
+        let thickest = parts
+            .iter()
+            .filter_map(|part| document.size_of(*part))
+            .map(|size| size.thickness.nm())
+            .max()
+            .unwrap_or(0);
+        (
+            Bounds::Meet(meet),
+            sides[1].max(thickest).saturating_add(pulled),
+        )
+    } else {
+        (
+            Bounds::Mark(worked.at),
+            across.saturating_mul(2).saturating_add(pulled),
+        )
+    };
+    #[cfg(test)]
+    let mut carried = Vec::new();
     let mut framed: Option<Extent> = None;
 
     let mut items = Vec::new();
@@ -335,9 +420,10 @@ fn draw(
     }
     // What the joint brings with it, as the app's library picture draws it
     // (`kerf-app`'s `joint_pictures`): in a shade of its part's wood, riding
-    // with the part it sits in; pulled apart, one that locks the joint is
-    // drawn out of its part first, as far as it travels and half the
-    // distance asked for beyond. One with no solid, a screw, is not drawn.
+    // with the part it sits in. Pulled apart by `joint-shot`, one that locks
+    // the joint is drawn out of its part first, as far as it travels and
+    // half the distance asked for beyond; the chooser draws it half out, by
+    // half its travel. One with no solid, a screw, is not drawn.
     for accessory in &result.accessories {
         let Some(solid) = &accessory.solid else {
             continue;
@@ -353,10 +439,12 @@ fn draw(
             && let Some(stance) = Stance::of(&placement)
         {
             let way = stance.direction(accessory.out);
-            let far = accessory
-                .travel
-                .nm()
-                .checked_add(apart.nm() / 2)
+            let far = if how == Apart::AsTheChooser {
+                Some(accessory.travel.nm() / 2)
+            } else {
+                accessory.travel.nm().checked_add(apart.nm() / 2)
+            };
+            let far = far
                 .and_then(|far| {
                     if way.positive {
                         Some(far)
@@ -369,6 +457,8 @@ fn draw(
                 .checked_add(Point3::default().with(way.axis, Length::from_nm(far)))
                 .ok_or(CliError::TooFarApart)?;
         }
+        #[cfg(test)]
+        carried.push(by);
         placement.origin = placement
             .origin
             .checked_add(by)
@@ -393,42 +483,63 @@ fn draw(
             troubled: false,
         });
     }
-    let scene = Scene {
-        items,
-        ground: Some(Ground::for_units(document.units())),
-    };
     let framed = framed.ok_or(CliError::NothingLeft("joint"))?;
     let mut lowest = framed.min;
     let mut highest = framed.max;
     for axis in Axis::ALL {
-        let middle = worked.at.along(axis).nm();
-        let low = lowest.along(axis).nm().max(middle.saturating_sub(reach));
-        let high = highest.along(axis).nm().min(middle.saturating_add(reach));
+        let (from, to) = match bounds {
+            Bounds::Mark(at) => (at.along(axis).nm(), at.along(axis).nm()),
+            Bounds::Meet(meet) => (meet.min.along(axis).nm(), meet.max.along(axis).nm()),
+        };
+        let low = lowest.along(axis).nm().max(from.saturating_sub(reach));
+        let high = highest.along(axis).nm().min(to.saturating_add(reach));
         lowest = lowest.with(axis, Length::from_nm(low.min(high)));
         highest = highest.with(axis, Length::from_nm(high.max(low)));
     }
-    let (lowest, highest) = (point_mm(lowest), point_mm(highest));
-    let rendered = render_scene_offscreen(&scene, &Camera::home(lowest, highest), size)?;
-    kerf_io::write_in_one_step(out, &png(&rendered.image)?)?;
-    let shown = |apart| kerf_core::units::show(apart, document.units());
-    let how = match (how, apart) {
-        (Apart::AsTheChooser, Some(apart)) => format!(
-            "pulled apart {} past each step, as the chooser draws it",
-            shown(apart)
-        ),
-        (_, Some(apart)) => format!("pulled apart {} past each step", shown(apart)),
-        (_, None) => "together".to_owned(),
-    };
-    Ok(format!(
-        "wrote {}: {}, case {case} of {} ({}), {how}, {} x {}, drawn by {}",
-        out.display(),
-        kind.key(),
-        cases.len(),
-        chosen.name,
-        size.width,
-        size.height,
-        rendered.adapter
-    ))
+    Ok(Staged {
+        items,
+        lowest,
+        highest,
+        #[cfg(test)]
+        carried,
+        apart,
+        size,
+        units: document.units(),
+        name: chosen.name.clone(),
+        count: cases.len(),
+    })
+}
+
+/// What the view is framed on: the joint's mark, or the box where its
+/// parts meet.
+#[derive(Debug, Clone, Copy)]
+enum Bounds {
+    Mark(Point3),
+    Meet(Extent),
+}
+
+/// The box where the two parts of a joint meet as they stand together,
+/// before they are pulled apart: per axis, from the larger of their low
+/// sides to the smaller of their high ones, the two swapped where they do
+/// not overlap. As the chooser's `meeting_box`.
+fn meeting_box(
+    document: &Document,
+    derived: &kerf_joints::Derived,
+    parts: [PartId; 2],
+) -> Option<Extent> {
+    let mut boxes = parts.into_iter().map(|part| {
+        let own = derived.parts.get(&part)?.solid.bounds()?;
+        Stance::of(&document.part(part)?.placement)?.extent(own)
+    });
+    let (one, other) = (boxes.next()??, boxes.next()??);
+    let mut found = one;
+    for axis in Axis::ALL {
+        let low = one.min.along(axis).max(other.min.along(axis));
+        let high = one.max.along(axis).min(other.max.along(axis));
+        found.min = found.min.with(axis, low.min(high));
+        found.max = found.max.with(axis, high.max(low));
+    }
+    Some(found)
 }
 
 /// The box round two boxes.
@@ -653,6 +764,63 @@ mod tests {
         assert_ne!(together, bare_together, "the peg does not show together");
         assert_ne!(apart, bare_apart, "the peg does not show pulled apart");
         assert_ne!(together, apart);
+    }
+
+    /// The chooser's rule (`kerf-app`'s `joint_pictures::draw`) for the
+    /// butt's first case with the made-up locking peg, worked by hand in
+    /// nanometres. A 1/64 in is 396,875 nm; a part's box across a size `s`
+    /// runs from `-(s div 2)` to `s - s div 2`.
+    ///
+    /// - The post, 225/64 square (89,296,875) and 1920/64 tall
+    ///   (762,000,000), stands at the origin: x and y from -44,648,437 to
+    ///   44,648,438, z from 0 to 762,000,000.
+    /// - The rail, 223/64 wide (88,503,125) and 97/64 thick (38,496,875),
+    ///   1280/64 long (508,000,000), lies along +X from the post's right
+    ///   face, 44,648,438, its width upright and its top at 1600/64
+    ///   (635,000,000): x from 44,648,438 to 552,648,438, y from
+    ///   -19,248,438 to 19,248,437, z from 546,496,875 to 635,000,000.
+    /// - Where they meet: x 44,648,438 both ways (they touch), y
+    ///   -19,248,438 to 19,248,437, z 546,496,875 to 635,000,000. Its
+    ///   sides are 0, 38,496,875 and 88,503,125: the middle is 38,496,875,
+    ///   less than the thicker part's thickness, the post's 89,296,875.
+    /// - The pull: half the largest size, 89,296,875 / 2 = 44,648,437. The
+    ///   butt's one step moves the rail out along +X by its travel, none,
+    ///   and that: `pulled` is 44,648,437, so `reach` is 133,945,312.
+    /// - The peg sits in the post and locks; it goes out through the face
+    ///   the rail meets, +X, by half its travel, three post widths:
+    ///   267,890,625 / 2 = 133,945,312.
+    /// - Everything drawn: the post as it stands, the rail moved to x
+    ///   89,296,875 .. 597,296,875, and the peg (1 1/2 post widths each way
+    ///   of the post's middle, moved 133,945,312) within those. So x
+    ///   -44,648,437 .. 597,296,875, y -44,648,437 .. 44,648,438, z 0 ..
+    ///   762,000,000.
+    /// - Cut to the meeting box and `reach` each way: x from
+    ///   max(-44,648,437, 44,648,438 - 133,945,312 = -89,296,874) =
+    ///   -44,648,437 to min(597,296,875, 178,593,750) = 178,593,750; y
+    ///   from max(-44,648,437, -153,193,750) = -44,648,437 to
+    ///   min(44,648,438, 153,193,749) = 44,648,438; z from
+    ///   max(0, 412,551,563) = 412,551,563 to min(762,000,000,
+    ///   768,945,312) = 762,000,000.
+    #[test]
+    fn the_library_frames_and_carries_as_the_chooser_does() {
+        let kind = crate::made_up::Pegged { bare: false };
+        let registry = Registry::of(vec![Box::new(crate::made_up::Pegged { bare: false })]);
+        let chooser = staged(&registry, &kind, 1, Apart::AsTheChooser).unwrap();
+        assert_eq!(chooser.apart, Some(Length::from_nm(44_648_437)));
+        assert_eq!(
+            chooser.lowest,
+            Point3::from_nm(-44_648_437, -44_648_437, 412_551_563)
+        );
+        assert_eq!(
+            chooser.highest,
+            Point3::from_nm(178_593_750, 44_648_438, 762_000_000)
+        );
+        assert_eq!(chooser.carried, [Point3::from_nm(133_945_312, 0, 0)]);
+        assert_eq!((chooser.size.width, chooser.size.height), (240, 180));
+        // `joint-shot` pulled apart keeps its own rule: the peg out by its
+        // whole travel and half the distance asked, 267,890,625 + 1 in / 2.
+        let shot = staged(&registry, &kind, 1, Apart::By(Length::from_nm(25_400_000))).unwrap();
+        assert_eq!(shot.carried, [Point3::from_nm(280_590_625, 0, 0)]);
     }
 
     /// A folder that is not there is refused before anything is drawn.
