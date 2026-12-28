@@ -1083,6 +1083,21 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
             settings,
         )
     };
+    let tie_post = |settings: Vec<kerf_core::Setting>| {
+        made_up::joined(
+            kind,
+            vec![rail.clone(), post.clone()],
+            rail_and_post(
+                &rail,
+                &post,
+                inches_64(1280),
+                inches_64(224),
+                inches_64(224),
+                false,
+            ),
+            settings,
+        )
+    };
     vec![
         case("rail into a post, defaults", schwarz(Vec::new(), 1664)),
         case(
@@ -1114,6 +1129,17 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
         case(
             "corner, tenon flush with the end of the post",
             schwarz(vec![set(SET_BACK, Value::Length(Length::ZERO))], 1920),
+        ),
+        // A post exactly as long as the rail is wide: the rail is level with
+        // both its ends, and only the corner's stored end says which the
+        // tenon stands back from.
+        case(
+            "corner at both ends of a post as long as the rail is wide, defaults",
+            tie_post(Vec::new()),
+        ),
+        case(
+            "corner at both ends of a post as long as the rail is wide, tenon flush with an end",
+            tie_post(vec![set(SET_BACK, Value::Length(Length::ZERO))]),
         ),
         case(
             "the longest blind tenon",

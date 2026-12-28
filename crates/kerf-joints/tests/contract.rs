@@ -25,7 +25,7 @@
 // A test file: its helpers may unwrap, as its tests may (`clippy.toml`).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kerf_core::{Document, Length, Orientation, PartId, Point3, Square};
+use kerf_core::{Document, Length, Meeting, Orientation, PartId, Point3, Square};
 use kerf_geom::{Cuboid, Extent, Solid, Stance, Volume, box_volume, measure, part_blank};
 use kerf_joints::{Case, Deed, Derived, JointKind, JointResult, JointState, Registry, derive};
 
@@ -526,9 +526,41 @@ fn mirrored_document(
             kerf_geom::mirrored_placement(&part.placement, length, across, at).unwrap();
     }
     for joint in &mut contents.joints {
-        *joint = kerf_joints::mirrored(registry, joint);
+        *joint = kerf_joints::mirrored(registry, document, joint);
     }
     Document::new(contents).unwrap()
+}
+
+/// `case` as it would be had its joint been stored as a butt, if its parts
+/// stand at a corner: a joint made before a part was shortened to a
+/// corner is stored so. A butt and a corner are one stored relation, and a
+/// site takes the corner from where the parts stand, so the joint is the
+/// same joint; a stand level with both ends of a part is the one where
+/// the two could differ in a mirror. `None` for any other case.
+fn stored_as_butt(case: &Case) -> Option<Case> {
+    let joint = case.document.joints().first()?;
+    let Meeting::Corner {
+        meets, receives, ..
+    } = kerf_joints::Site::of(&case.document, &joint.meeting)
+        .ok()?
+        .meeting
+    else {
+        return None;
+    };
+    let mut contents = case.document.contents().clone();
+    contents.joints[0].meeting = Meeting::Butt { meets, receives };
+    Some(Case {
+        name: format!("{}, stored as a butt", case.name),
+        document: Document::new(contents).unwrap(),
+    })
+}
+
+/// Every case of `kind`, and those of them that stand at a corner stored
+/// as a butt as well.
+fn with_butts(kind: &dyn JointKind) -> Vec<Case> {
+    let cases = kind.cases();
+    let butts: Vec<Case> = cases.iter().filter_map(stored_as_butt).collect();
+    cases.into_iter().chain(butts).collect()
 }
 
 /// The mirror clause, for one case and one mirror: each part's finished
@@ -632,7 +664,7 @@ fn every_kind_keeps_the_contract_in_a_mirror() {
     };
     let mut count = 0;
     for kind in registry.kinds() {
-        for case in &kind.cases() {
+        for case in &with_butts(kind) {
             for across in kerf_core::Axis::ALL {
                 check_mirrored(&registry, kind, case, across, &mut report);
                 count += 1;

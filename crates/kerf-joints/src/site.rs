@@ -178,13 +178,8 @@ impl Site {
             Meeting::Corner { end, .. } => Some(end),
             _ => None,
         };
-        let (mine, theirs) = (self.own_box(0), self.box_in(1, 0));
         for end in stored.into_iter().chain([Face::Top, Face::Bottom]) {
-            let towards = self.face_in(1, end, 0);
-            // The far side of the meeting part is a side of it: where it
-            // looks along its own grain it is an end, and two ends level
-            // make no corner.
-            if towards.axis != Axis::Z && face(mine, towards) == face(theirs, towards) {
+            if self.level_at(end) {
                 return Meeting::Corner {
                     meets,
                     receives,
@@ -193,6 +188,33 @@ impl Site {
             }
         }
         Meeting::Butt { meets, receives }
+    }
+
+    /// Whether the end of one part against a side of the other stands at a
+    /// corner at the other's `end`: the meeting part's far side level with
+    /// that end. Only an end or a side meeting has a far side; for any
+    /// other meeting this is false.
+    fn level_at(&self, end: Face) -> bool {
+        let meets_with_end = match self.meeting {
+            Meeting::Butt { meets, .. } | Meeting::Corner { meets, .. } => meets.face.is_end(),
+            _ => false,
+        };
+        let towards = self.face_in(1, end, 0);
+        // The far side of the meeting part is a side of it: where it looks
+        // along its own grain it is an end, and two ends level make no
+        // corner.
+        meets_with_end
+            && towards.axis != Axis::Z
+            && face(self.own_box(0), towards) == face(self.box_in(1, 0), towards)
+    }
+
+    /// Whether the parts stand at a corner at both ends of the other part
+    /// at once, as a rail does against a stile exactly as long as the rail
+    /// is wide. Only a name then says which end the corner is at, and a
+    /// mirror swaps the names top and bottom.
+    #[must_use]
+    pub fn level_at_both_ends(&self) -> bool {
+        self.level_at(Face::Top) && self.level_at(Face::Bottom)
     }
 
     /// The part at `place`, 0 or 1.

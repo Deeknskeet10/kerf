@@ -204,6 +204,22 @@ impl JointKind for Butt {
                 ),
             ),
             case(
+                "a post exactly as long as the rail is wide, a corner at both ends",
+                made_up::joined(
+                    self,
+                    vec![rail.clone(), post.clone()],
+                    rail_and_post(
+                        &rail,
+                        &post,
+                        inches_64(1280),
+                        inches_64(223),
+                        inches_64(223),
+                        false,
+                    ),
+                    Vec::new(),
+                ),
+            ),
+            case(
                 "two rails end to end",
                 made_up::joined(self, vec![rail.clone()], end_to_end(&rail), Vec::new()),
             ),
