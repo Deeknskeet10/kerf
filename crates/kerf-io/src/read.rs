@@ -690,6 +690,7 @@ fn contents(raw: RawFile, source: &Source<'_>) -> Result<(Contents, Vec<JointAt>
             .map(|raw| part(raw, source))
             .collect::<Result<_, _>>()?,
         joints: Vec::new(),
+        saw: kerf_core::Saw::default(),
     };
     // The joints are read last, as they come last in the file, so that the
     // first fault in the text is the one the user is told.
@@ -736,6 +737,7 @@ fn stock(raw: Spanned<RawStock>, source: &Source<'_>) -> Result<Stock, Fault> {
             .map(SpeciesId::new)
             .collect(),
         source: entry.text("source", raw.source, TEXT)?.0,
+        rough_thickness: None,
     })
 }
 

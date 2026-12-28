@@ -13,6 +13,8 @@
 //!   [`units`] is how they are shown and typed.
 //! - [`Stock`] and [`Species`]: what a part is cut from and made of. A
 //!   catalogue offers them, and a project keeps a copy of the ones it uses.
+//! - [`Saw`]: the width of the blade, a setting of the project that a
+//!   cutting layout allows for.
 //! - [`Placement`]: where a part stands, exactly.
 //! - [`Part`] and [`Layer`], held by a [`Document`], which is always sound.
 //! - [`Joint`]: which two parts are joined, how they meet and what the user
@@ -32,6 +34,7 @@ mod layer;
 mod length;
 mod part;
 mod placement;
+mod saw;
 mod species;
 mod stock;
 pub mod units;
@@ -52,6 +55,7 @@ pub use layer::{Layer, Visibility};
 pub use length::{Length, ParseLengthError};
 pub use part::{Part, PartSize, SizeNote, Sizing, size_notes};
 pub use placement::{Angle, Direction, Orientation, Placement, Square, Turn};
+pub use saw::Saw;
 pub use species::{Colour, Species, SpeciesKind};
 pub use stock::{Category, Dimension, Grain, Side, Stock};
 pub use units::Units;

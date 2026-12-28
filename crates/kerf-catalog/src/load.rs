@@ -423,6 +423,7 @@ pub(crate) fn merge(files: Vec<File>) -> Result<Catalog, CatalogError> {
         layers: vec![Layer::new(LayerId::new(1), "Layer 1")],
         parts: Vec::new(),
         joints: Vec::new(),
+        saw: kerf_core::Saw::default(),
     })
     .map_err(CatalogError::Model)?;
 
@@ -1260,6 +1261,7 @@ fn stock_entry(
         grain,
         species,
         source: rows.in_words(),
+        rough_thickness: None,
     };
     Ok((stock, rows))
 }

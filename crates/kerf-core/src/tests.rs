@@ -10,7 +10,7 @@
 use crate::{
     Angle, Axis, Category, Colour, Command, Contents, Dimension, Document, Editor, Grain, Layer,
     LayerId, Length, MAX_REACH, MAX_SIZE, ModelError, Part, PartId, PartSize, Placement, Point3,
-    Side, SizeNote, Sizing, Species, SpeciesId, SpeciesKind, Stock, StockId, TextFault, Units,
+    Saw, Side, SizeNote, Sizing, Species, SpeciesId, SpeciesKind, Stock, StockId, TextFault, Units,
     Visibility, size_notes,
 };
 
@@ -31,6 +31,7 @@ fn plank() -> Stock {
         grain: Grain::AlongLength,
         species: vec![SpeciesId::new("pine")],
         source: "made up for the tests".to_owned(),
+        rough_thickness: None,
     }
 }
 
@@ -51,6 +52,7 @@ fn sheet() -> Stock {
         grain: Grain::AlongLength,
         species: vec![SpeciesId::new("birch-ply")],
         source: "made up for the tests".to_owned(),
+        rough_thickness: None,
     }
 }
 
@@ -110,6 +112,7 @@ fn document() -> Document {
         layers: vec![Layer::new(FRAME, "Frame"), Layer::new(TOP, "Top")],
         parts: vec![part(1, &plank())],
         joints: Vec::new(),
+        saw: Saw::default(),
     })
     .unwrap()
 }
@@ -647,6 +650,44 @@ fn a_stock_must_be_in_order() {
             size: Length::ZERO
         }
     );
+    // A rough thickness is a size, and surfacing only takes wood off: the
+    // plank comes 30 mm thick, so it was not sawn at 29.
+    assert_eq!(
+        refused(|c| c.stock[0].rough_thickness = Some(Length::ZERO)),
+        ModelError::BadSize {
+            what: "a stock's rough thickness",
+            size: Length::ZERO
+        }
+    );
+    assert_eq!(
+        refused(|c| c.stock[0].rough_thickness = Some(mm(29))),
+        ModelError::BadStock {
+            stock: StockId::new("plank"),
+            fault: "its rough thickness is less than the thickness it comes at"
+        }
+    );
+    // Sawn at the thickness it comes at, or thicker, is in order. For a
+    // side that comes within a range the rough thickness is held against
+    // the most: the panel comes up to 19 mm.
+    for (stock, rough, in_order) in [(0, mm(30), true), (0, mm(32), true)] {
+        let mut held = contents();
+        held.stock[stock].rough_thickness = Some(rough);
+        assert_eq!(Document::new(held).is_ok(), in_order);
+    }
+    let mut ranged = contents();
+    ranged.stock[1] = Stock {
+        id: StockId::new("sheet"),
+        name: "Sheet".to_owned(),
+        rough_thickness: Some(mm(18)),
+        ..panel()
+    };
+    assert_eq!(
+        Document::new(ranged).unwrap_err(),
+        ModelError::BadStock {
+            stock: StockId::new("sheet"),
+            fault: "its rough thickness is less than the thickness it comes at"
+        }
+    );
     // A stock with no known lengths and no limit on a free side is in order.
     let mut open = contents();
     open.stock[0].lengths.clear();
@@ -745,6 +786,10 @@ fn changes() -> Vec<Command> {
         Command::ReplaceSpecies(renamed),
         Command::SetUnits(Units::Millimetres),
         Command::SetDefaultSpecies(SpeciesId::new("oak")),
+        Command::SetSaw(Saw {
+            kerf: mm(3),
+            allow_kerf: false,
+        }),
         Command::All(vec![
             Command::SetLength {
                 part: ONE,
@@ -872,6 +917,60 @@ fn switching_units_changes_only_the_setting() {
         .apply(Command::SetUnits(Units::FractionalInches))
         .unwrap();
     assert_eq!(document, before);
+}
+
+/// A new project has a blade 1/8 in wide and allows for it. 1/8 in is
+/// 25.4 mm / 8 = 3.175 mm = 3,175,000 nm.
+#[test]
+fn a_project_starts_with_a_blade_an_eighth_wide_that_is_allowed_for() {
+    let saw = document().saw();
+    assert_eq!(saw, Saw::default());
+    assert_eq!(saw.kerf, Length::from_nm(3_175_000));
+    assert!(saw.allow_kerf);
+    assert_eq!(saw.allowance(), Length::from_nm(3_175_000));
+    // With the switch off the layout leaves nothing, and the width is kept
+    // for when it is turned on again.
+    let off = Saw {
+        allow_kerf: false,
+        ..saw
+    };
+    assert_eq!(off.allowance(), Length::ZERO);
+    assert_eq!(off.kerf, saw.kerf);
+}
+
+/// Setting the saw changes the setting and nothing else: no part changes
+/// size by it. The kerf may be nothing, and may be a whole inch.
+#[test]
+fn setting_the_saw_changes_only_the_setting() {
+    let before = document();
+    for kerf in [Length::ZERO, mm(3), Saw::WIDEST] {
+        for allow_kerf in [true, false] {
+            let saw = Saw { kerf, allow_kerf };
+            let mut document = before.clone();
+            let undo = document.apply(Command::SetSaw(saw)).unwrap();
+            let mut expected = before.contents().clone();
+            expected.saw = saw;
+            assert_eq!(document.contents(), &expected);
+            assert_eq!(undo, Command::SetSaw(Saw::default()));
+            document.apply(undo).unwrap();
+            assert_eq!(document, before);
+        }
+    }
+}
+
+/// Contents with a kerf that is out of range are refused, as the command
+/// is.
+#[test]
+fn a_kerf_out_of_range_is_refused() {
+    let too_wide = Length::from_nm(Saw::WIDEST.nm() + 1);
+    assert_eq!(
+        refused(|c| c.saw.kerf = too_wide),
+        ModelError::BadKerf(too_wide)
+    );
+    assert_eq!(
+        ModelError::BadKerf(too_wide).to_string(),
+        "a saw's kerf must be nothing or more and at most 1 in, and 25.400001 mm is not"
+    );
 }
 
 /// A command that breaks a rule, and the rule.
@@ -1083,6 +1182,21 @@ fn refusals() -> Vec<(Command, ModelError)> {
         (
             Command::SetDefaultSpecies(elm.clone()),
             ModelError::NoSuchSpecies(elm),
+        ),
+        // A blade cuts no less than nothing, and none is wider than an inch.
+        (
+            Command::SetSaw(Saw {
+                kerf: Length::from_nm(-1),
+                allow_kerf: true,
+            }),
+            ModelError::BadKerf(Length::from_nm(-1)),
+        ),
+        (
+            Command::SetSaw(Saw {
+                kerf: Length::from_nm(Saw::WIDEST.nm() + 1),
+                allow_kerf: false,
+            }),
+            ModelError::BadKerf(Length::from_nm(Saw::WIDEST.nm() + 1)),
         ),
     ]
 }

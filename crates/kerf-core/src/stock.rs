@@ -145,6 +145,13 @@ pub struct Stock {
     pub species: Vec<SpeciesId>,
     /// Where the sizes were read and what they measure, in words.
     pub source: String,
+    /// The thickness it is named and counted by, where that is not the
+    /// thickness a part is drawn at. Hardwood is sold by its thickness as
+    /// sawn, before it is surfaced, and a board foot is counted on that: a
+    /// 4/4 board is counted 1 in thick although a part cut from it is
+    /// thinner. `None` for stock that is not sold by volume, and where no
+    /// source gives the figure.
+    pub rough_thickness: Option<Length>,
 }
 
 impl Stock {

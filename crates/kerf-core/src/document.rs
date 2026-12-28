@@ -18,7 +18,7 @@ use std::fmt;
 use std::hash::Hash;
 
 use crate::{
-    Dimension, Joint, JointId, Layer, LayerId, Length, Meeting, Part, PartId, PartSize, Side,
+    Dimension, Joint, JointId, Layer, LayerId, Length, Meeting, Part, PartId, PartSize, Saw, Side,
     Sizing, Species, SpeciesId, Stock, StockId, Units, Value,
 };
 
@@ -96,6 +96,9 @@ pub enum ModelError {
         /// What is wrong with it.
         fault: &'static str,
     },
+    /// The saw's kerf is less than nothing or more than [`Saw::WIDEST`].
+    #[error("a saw's kerf must be nothing or more and at most {}, and {} is not", Saw::WIDEST, .0)]
+    BadKerf(Length),
     /// A part's origin is beyond [`MAX_REACH`].
     #[error("{0} would stand too far from the middle of the project")]
     OutOfReach(PartId),
@@ -294,6 +297,9 @@ pub struct Contents {
     pub parts: Vec<Part>,
     /// The joints.
     pub joints: Vec<Joint>,
+    /// The saw the parts are cut with: the width of its blade, and whether
+    /// a cutting layout leaves room for it.
+    pub saw: Saw,
 }
 
 /// A project: its parts, layers, stock, species and settings.
@@ -330,6 +336,7 @@ impl Document {
         contents.layers.iter().try_for_each(check_layer)?;
         contents.stock.iter().try_for_each(check_stock)?;
         contents.species.iter().try_for_each(check_species)?;
+        check_saw(contents.saw)?;
         let document = Self { held: contents };
         if document.species(&document.held.default_species).is_none() {
             return Err(ModelError::NoSuchSpecies(
@@ -370,6 +377,7 @@ impl Document {
             layers: vec![Layer::new(LayerId::new(1), layer_name)],
             parts: Vec::new(),
             joints: Vec::new(),
+            saw: Saw::default(),
         })
     }
 
@@ -389,6 +397,12 @@ impl Document {
     #[must_use]
     pub const fn default_species(&self) -> &SpeciesId {
         &self.held.default_species
+    }
+
+    /// The saw the parts are cut with.
+    #[must_use]
+    pub const fn saw(&self) -> Saw {
+        self.held.saw
     }
 
     /// The parts, in the order a file holds them.
@@ -683,6 +697,15 @@ pub(crate) fn check_size(what: &'static str, size: Length) -> Result<(), ModelEr
     }
 }
 
+/// The saw's kerf against the widest a project may hold.
+pub(crate) fn check_saw(saw: Saw) -> Result<(), ModelError> {
+    if saw.is_in_order() {
+        Ok(())
+    } else {
+        Err(ModelError::BadKerf(saw.kerf))
+    }
+}
+
 /// One side of a part against its stock.
 pub(crate) fn check_sizing(part: &Part, side: Side, stock: &Stock) -> Result<(), ModelError> {
     match (part.sizing(side), stock.side(side)) {
@@ -771,6 +794,16 @@ pub(crate) fn check_stock(stock: &Stock) -> Result<(), ModelError> {
                     }
                 }
             }
+        }
+    }
+    if let Some(rough) = stock.rough_thickness {
+        check_size("a stock's rough thickness", rough)?;
+        // Surfacing takes wood off. A stock that is thicker after it than
+        // before would have every board foot counted short.
+        if stock.thickness.most().is_some_and(|most| rough < most) {
+            return Err(out_of_order(
+                "its rough thickness is less than the thickness it comes at",
+            ));
         }
     }
     check_size("a stock's suggested length", stock.suggested_length)?;

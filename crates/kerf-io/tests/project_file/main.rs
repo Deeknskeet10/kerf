@@ -96,6 +96,7 @@ fn plank(sold_in: &[&str]) -> Stock {
         grain: Grain::AlongLength,
         species: sold_in.iter().copied().map(SpeciesId::new).collect(),
         source: "made up for the tests".to_owned(),
+        rough_thickness: None,
     }
 }
 
@@ -116,6 +117,7 @@ fn sheet() -> Stock {
         grain: Grain::AlongLength,
         species: vec![SpeciesId::new("birch-ply")],
         source: "made up for the tests".to_owned(),
+        rough_thickness: None,
     }
 }
 
@@ -139,6 +141,7 @@ fn block() -> Stock {
         grain: Grain::None,
         species: Vec::new(),
         source: String::new(),
+        rough_thickness: None,
     }
 }
 
@@ -175,6 +178,7 @@ fn strip() -> Stock {
         grain: Grain::AlongLength,
         species: Vec::new(),
         source: String::new(),
+        rough_thickness: None,
     }
 }
 
@@ -1266,6 +1270,7 @@ impl Dice {
                         1 => format!(" {} ", self.name()),
                         _ => self.name(),
                     },
+                    rough_thickness: None,
                 }
             })
             .collect();
@@ -1338,6 +1343,7 @@ impl Dice {
             layers,
             parts,
             joints,
+            saw: kerf_core::Saw::default(),
         })
         .expect("the document made by chance is in order")
     }

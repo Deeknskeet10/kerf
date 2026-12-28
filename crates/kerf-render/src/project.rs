@@ -275,6 +275,7 @@ mod tests {
             grain: Grain::AlongLength,
             species: Vec::new(),
             source: "made up for the tests".to_owned(),
+            rough_thickness: None,
         }
     }
 

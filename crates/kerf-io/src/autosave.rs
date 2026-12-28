@@ -653,6 +653,7 @@ mod tests {
             grain: Grain::AlongLength,
             species: vec![SpeciesId::new("pine")],
             source: "made up for the tests".to_owned(),
+            rough_thickness: None,
         };
         let add = Command::AddStock {
             stock: stick.clone(),

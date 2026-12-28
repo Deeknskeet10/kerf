@@ -27,12 +27,12 @@
 //! removes parts together with their joints, as one step.
 
 use crate::document::{
-    already_joined, check_layer, check_size, check_sizing, check_species, check_stock, check_text,
-    same_parts,
+    already_joined, check_layer, check_saw, check_size, check_sizing, check_species, check_stock,
+    check_text, same_parts,
 };
 use crate::{
-    Document, Joint, JointId, Layer, LayerId, Length, ModelError, Part, PartId, Placement, Side,
-    Sizing, Species, SpeciesId, Stock, StockId, Units, Visibility,
+    Document, Joint, JointId, Layer, LayerId, Length, ModelError, Part, PartId, Placement, Saw,
+    Side, Sizing, Species, SpeciesId, Stock, StockId, Units, Visibility,
 };
 
 /// One change to a document.
@@ -163,6 +163,9 @@ pub enum Command {
     SetUnits(Units),
     /// Set the species a new part gets. Parts that exist keep theirs.
     SetDefaultSpecies(SpeciesId),
+    /// Set the saw: the width of its blade, and whether a cutting layout
+    /// leaves room for it. No part changes size by it.
+    SetSaw(Saw),
     /// Add a joint. Its number must be free, its two parts must be in the
     /// document, and no other joint may join the same two.
     AddJoint {
@@ -465,6 +468,11 @@ impl Document {
                 self.species_place(&species)?;
                 let species = std::mem::replace(&mut self.held.default_species, species);
                 Ok(Command::SetDefaultSpecies(species))
+            }
+            Command::SetSaw(saw) => {
+                check_saw(saw)?;
+                let saw = std::mem::replace(&mut self.held.saw, saw);
+                Ok(Command::SetSaw(saw))
             }
             Command::AddJoint { joint, at } => {
                 check_place(at, self.held.joints.len())?;

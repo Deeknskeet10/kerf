@@ -42,6 +42,7 @@ pub fn stock(key: &str, width: Length, thickness: Length) -> Stock {
         grain: Grain::AlongLength,
         species: Vec::new(),
         source: SOURCE.to_owned(),
+        rough_thickness: None,
     }
 }
 
@@ -142,6 +143,7 @@ pub fn document(
         layers: vec![Layer::new(LayerId::new(1), "Parts")],
         parts,
         joints,
+        saw: kerf_core::Saw::default(),
     })
 }
 

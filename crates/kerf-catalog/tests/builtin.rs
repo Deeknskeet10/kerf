@@ -1274,6 +1274,7 @@ fn a_project_can_hold_every_stock_and_every_species() {
         layers: vec![Layer::new(LayerId::new(1), "Layer 1")],
         parts: Vec::new(),
         joints: Vec::new(),
+        saw: kerf_core::Saw::default(),
     })
     .unwrap();
 
