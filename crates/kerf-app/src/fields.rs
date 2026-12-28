@@ -199,6 +199,12 @@ impl Fields {
     ) -> Option<Length> {
         let shown = show(value, units).to_string();
         let entered = self.text(ui, key, &shown, named, width)?;
+        if entered.trim() == shown {
+            // What the field showed, given back, is the stored length to
+            // the nanometre. A rounded length such as `~96 1/16"` read back
+            // would round the stored one, which the user did not change.
+            return Some(value);
+        }
         match read(&entered, units) {
             Ok(read) => Some(read.length),
             Err(error) => {
@@ -223,7 +229,7 @@ impl Fields {
     ) -> Option<Vec<Length>> {
         let shown = show_lengths(value, units);
         let entered = self.text(ui, key, &shown, named, width)?;
-        match read_lengths(&entered, units) {
+        match read_lengths(&entered, units, value) {
             Ok(read) => Some(read),
             Err(error) => {
                 self.refuse(ui.ctx(), key, error);
@@ -293,14 +299,25 @@ pub fn show_lengths(lengths: &[Length], units: Units) -> String {
 /// Reads a list of lengths separated by commas, each as a length field
 /// reads it. Nothing between two commas, or nothing at all, is no length.
 ///
+/// An entry written exactly as the field showed one of `stored` is that
+/// stored length, to the nanometre: a length the units round, such as
+/// 2440 mm shown as `~96 1/16"`, is kept as it was rather than read back
+/// rounded. Only what the user typed is read.
+///
 /// # Errors
 ///
 /// The reader's own words for the first length that cannot be read.
-pub fn read_lengths(text: &str, units: Units) -> Result<Vec<Length>, String> {
+pub fn read_lengths(text: &str, units: Units, stored: &[Length]) -> Result<Vec<Length>, String> {
     text.split(',')
         .map(str::trim)
         .filter(|each| !each.is_empty())
         .map(|each| {
+            if let Some(kept) = stored
+                .iter()
+                .find(|length| show(**length, units).to_string() == each)
+            {
+                return Ok(*kept);
+            }
             read(each, units)
                 .map(|read| read.length)
                 .map_err(|error| error.to_string())

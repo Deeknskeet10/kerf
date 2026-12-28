@@ -23,9 +23,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kerf_core::Document;
-use kerf_geom::{Mesh, Solid, rigid_mm, solid_mesh};
-use kerf_io::export::{self, Body, words::ModelFile};
-use kerf_io::shop::words;
+use kerf_geom::{Mesh, Solid};
+use kerf_io::export::{self, Body, ModelPart, words::ModelFile};
+use kerf_io::shop::Scope;
 use kerf_joints::Derived;
 
 use crate::shop::{Lists, Saved};
@@ -91,43 +91,24 @@ pub fn model(
         } else {
             ModelFile::ThreeMf
         };
-        let mut placed: Vec<(String, Mesh)> = Vec::new();
-        let mut unsure = 0;
-        for part in document.parts() {
-            let named_part = || words::part(&document, part.id);
-            let shaped = derived.parts.get(&part.id).ok_or_else(|| {
-                export::words::no_shape(&named_part(), export::words::NOT_WORKED_OUT)
-            })?;
-            let mesh =
-                match kept.get(&shaped.solid) {
-                    Some(mesh) => Arc::clone(mesh),
-                    None => Arc::new(solid_mesh(&shaped.solid).map_err(|error| {
-                        export::words::no_shape(&named_part(), &error.to_string())
-                    })?),
-                };
-            if mesh.is_empty() {
-                return Err(export::words::no_shape(
-                    &named_part(),
-                    export::words::NOTHING_LEFT,
-                ));
-            }
-            unsure += usize::from(shaped.unsure);
-            placed.push((part.name.clone(), mesh.placed(&rigid_mm(&part.placement))));
-        }
-        let bodies: Vec<Body<'_>> = placed
-            .iter()
-            .map(|(name, mesh)| Body { name, mesh })
-            .collect();
+        // Every part, whatever the lists cover (ADR 0016), as the command
+        // line has them, with the meshes the view already holds.
+        let parts = export::model_parts(&document, &derived, &Scope::Project, |solid| {
+            kept.get(solid).map(|mesh| &**mesh)
+        })
+        .map_err(|error| error.to_string())?;
+        let bodies: Vec<Body<'_>> = parts.iter().map(ModelPart::body).collect();
         let bytes = match kind {
             ModelFile::Stl => export::stl(&bodies),
             ModelFile::ThreeMf => export::three_mf(&bodies),
         }
         .map_err(|error| error.to_string())?;
         write(&file, &bytes)?;
+        let unsure = parts.iter().filter(|part| part.unsure).count();
         let mut said = format!(
             "Wrote {}: {}.",
             named(&file),
-            export::words::model_written(kind, placed.len(), unsure)
+            export::words::model_written(kind, parts.len(), unsure)
         );
         if let Some(note) = export::words::model_note(kind) {
             said.push(' ');

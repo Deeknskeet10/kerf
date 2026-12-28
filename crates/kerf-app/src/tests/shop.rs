@@ -281,6 +281,76 @@ fn the_lists_cover_the_layers_ticked_or_the_selection() {
     assert!(rows[0].starts_with("4x4, 2, Leg, "), "{rows:?}");
 }
 
+/// A layer added after the Layers cover was chosen starts ticked, so its
+/// parts stay on the lists.
+#[test]
+fn a_layer_added_later_is_ticked() {
+    let mut bench = reference_bench("lists-new-layer");
+    bench.show_page(Page::CutList);
+    bench.radio(Cover::Layers.name());
+    assert_eq!(bench.rows().len(), 10);
+    // A new layer, and the vise jaw (part 22, alone on its line) moved
+    // into it.
+    let session = bench.harness.state_mut().session_mut();
+    let layer = session.add_layer().expect("a layer is added");
+    let jaw = session
+        .document()
+        .parts()
+        .iter()
+        .find(|part| part.name == "Vise jaw")
+        .expect("the bench has a vise jaw")
+        .id;
+    session.select_only(jaw);
+    session
+        .move_selected_to_layer(layer)
+        .expect("the jaw is moved");
+    bench.harness.run();
+    let name = bench
+        .session()
+        .document()
+        .layer(layer)
+        .expect("the new layer")
+        .name
+        .clone();
+    assert_eq!(
+        bench
+            .harness
+            .get_by_role_and_label(egui::Role::CheckBox, &name)
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True),
+        "the new layer is ticked"
+    );
+    let rows = bench.rows();
+    assert_eq!(rows.len(), 10, "the jaw is still listed: {rows:#?}");
+    assert!(rows.iter().any(|row| row.contains("Vise jaw")));
+}
+
+/// Under the Selection cover a line is not a button: a click on it
+/// changes nothing, and the list stays as it is.
+#[test]
+fn under_the_selection_cover_a_line_is_not_a_button() {
+    let mut bench = reference_bench("lists-selection-lines");
+    bench.show_page(Page::CutList);
+    // The four legs and the top: two lines.
+    bench
+        .harness
+        .state_mut()
+        .session_mut()
+        .select_parts(&[1, 2, 3, 4, 15].map(PartId::new));
+    bench.radio(Cover::Selection.name());
+    assert_eq!(bench.rows().len(), 2, "{:#?}", bench.rows());
+    bench.row_starting(TOP).click();
+    bench.harness.run();
+    assert_eq!(bench.selected(), [1, 2, 3, 4, 15], "the selection stands");
+    assert_eq!(bench.rows().len(), 2);
+    assert_eq!(
+        bench.row_starting(TOP).accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::False),
+        "no line is marked: the list is the selection"
+    );
+}
+
 /// 4. A click on a line selects its parts, and the model shows them
 ///    selected.
 #[test]
@@ -344,6 +414,74 @@ fn the_blade_width_is_typed_and_a_wrong_one_refused() {
         "2",
         "the entry stays to be put right"
     );
+}
+
+/// A length the units round is kept exactly when its field is entered
+/// with it as shown: a stock sold in 2440 mm, in inches, shows
+/// `~96 1/16"` or `~96.063"` (2440 / 25.4 = 96.0630 in), and adding 120
+/// to the list leaves 2440 mm to the nanometre. Undo gives the list back.
+#[test]
+fn a_rounded_length_sold_is_kept_when_another_is_added() {
+    let millimetre = 1_000_000;
+    let sold = Length::from_nm(2440 * millimetre);
+    let legs = kerf_core::StockId::new("4x4");
+    for units in [
+        kerf_core::Units::FractionalInches,
+        kerf_core::Units::DecimalInches,
+    ] {
+        let mut bench = reference_bench("lists-rounded-lengths");
+        let session = bench.harness.state_mut().session_mut();
+        session.set_units(units).expect("the units are set");
+        session
+            .set_stock_lengths(&legs, vec![sold])
+            .expect("the lengths are set");
+        bench.harness.run();
+        bench.show_page(Page::Layout);
+        let field = lengths_field("4x4");
+        let shown = bench.shown_in(&field);
+        assert!(shown.starts_with('~'), "{shown} is rounded");
+        let added = match units {
+            kerf_core::Units::DecimalInches => "120\"",
+            _ => "120",
+        };
+        bench.enter(&field, &format!("{shown}, {added}"));
+        let lengths = |bench: &Bench| {
+            bench
+                .session()
+                .document()
+                .stock(&legs)
+                .expect("the 4x4")
+                .lengths
+                .clone()
+        };
+        assert_eq!(
+            lengths(&bench),
+            [sold, Length::from_nm(120 * INCH)],
+            "{units:?}"
+        );
+        bench.press_with(CTRL, egui::Key::Z);
+        assert_eq!(lengths(&bench), [sold], "{units:?}");
+    }
+
+    // The blade's width, 3 mm, shows rounded, `~1/8"` (3 / 25.4 = 0.118
+    // in); entered as shown, it stays 3 mm and nothing is changed.
+    let mut bench = reference_bench("lists-rounded-blade");
+    let blade = Length::from_nm(3 * millimetre);
+    let saw = bench.saw();
+    bench
+        .harness
+        .state_mut()
+        .session_mut()
+        .set_saw(Saw { kerf: blade, ..saw })
+        .expect("the blade is set");
+    bench.harness.run();
+    bench.show_page(Page::CutList);
+    let shown = bench.shown_in(BLADE);
+    assert!(shown.starts_with('~'), "{shown} is rounded");
+    let undo = bench.session().undo_label().map(str::to_owned);
+    bench.enter(BLADE, &shown);
+    assert_eq!(bench.saw().kerf, blade);
+    assert_eq!(bench.session().undo_label().map(str::to_owned), undo);
 }
 
 /// 6. The lengths a stock is sold in.

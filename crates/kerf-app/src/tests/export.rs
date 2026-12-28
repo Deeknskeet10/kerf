@@ -6,16 +6,15 @@
 //! and written on the worker, of the project as it stood when they were
 //! asked for, and the shared wording of the lists on their pages.
 //!
-//! The bytes a file should hold are built here from `kerf_joints::derive`,
-//! `kerf_geom::solid_mesh` and `Mesh::placed` and `kerf_io::export`, never
-//! read from a stored file.
+//! The bytes a file should hold are what `kerf_io::export` gives for the
+//! same document, worked out afresh in the test, never read from a stored
+//! file. What a person can count, such as the 22 parts, is written by hand.
 
 use std::time::{Duration, Instant};
 
 use eframe::egui;
 use kerf_core::{Document, Length, PartId};
-use kerf_geom::{Mesh, rigid_mm, solid_mesh};
-use kerf_io::export::{self, Body, words::ModelFile};
+use kerf_io::export::{self, Body, ModelPart, words::ModelFile};
 use kerf_io::shop::{self as io_shop, Scope};
 use kerf_joints::{Registry, derive};
 
@@ -53,35 +52,19 @@ impl Bench {
     }
 }
 
-/// The model of `document` as `kerf_io::export` writes it: every part in
-/// the document's order, its finished solid meshed and placed where it
-/// stands. With how many parts have a joint that does not fit.
-fn model_bytes(document: &Document, file: ModelFile) -> (Vec<u8>, usize) {
+/// What `kerf_io::export` writes for the model of `document`, every part
+/// worked out afresh, and how many parts have a joint that does not fit.
+fn what_kerf_io_writes(document: &Document, file: ModelFile) -> (Vec<u8>, usize) {
     let derived = derive(document, &Registry::builtin());
-    let placed: Vec<(String, Mesh)> = document
-        .parts()
-        .iter()
-        .map(|part| {
-            let solid = &derived.parts[&part.id].solid;
-            let mesh = solid_mesh(solid).expect("every part of the bench has a shape");
-            (part.name.clone(), mesh.placed(&rigid_mm(&part.placement)))
-        })
-        .collect();
-    let bodies: Vec<Body<'_>> = placed
-        .iter()
-        .map(|(name, mesh)| Body { name, mesh })
-        .collect();
+    let parts = export::model_parts(document, &derived, &Scope::Project, |_| None)
+        .expect("every part of the bench has a shape");
+    let bodies: Vec<Body<'_>> = parts.iter().map(ModelPart::body).collect();
     let bytes = match file {
         ModelFile::Stl => export::stl(&bodies),
         ModelFile::ThreeMf => export::three_mf(&bodies),
     }
     .expect("the bench is written");
-    let unsure = derived
-        .parts
-        .values()
-        .filter(|shaped| shaped.unsure)
-        .count();
-    (bytes, unsure)
+    (bytes, parts.iter().filter(|part| part.unsure).count())
 }
 
 /// The lists of `scope` as a PDF titled `title`.
@@ -168,7 +151,7 @@ fn the_model_is_written_as_3mf_and_stl() {
     assert_eq!(bench.shown_in(NAME_FIELD), "reference-bench.3mf");
     bench.press(egui::Key::Enter);
     bench.wait_for_export();
-    let (expected, unsure) = model_bytes(&document, ModelFile::ThreeMf);
+    let (expected, unsure) = what_kerf_io_writes(&document, ModelFile::ThreeMf);
     assert!(
         std::fs::read(bench.folder.path().join("reference-bench.3mf")).expect("the 3MF")
             == expected
@@ -185,7 +168,7 @@ fn the_model_is_written_as_3mf_and_stl() {
     assert_eq!(bench.shown_in(NAME_FIELD), "reference-bench.stl");
     bench.press(egui::Key::Enter);
     bench.wait_for_export();
-    let (expected, unsure) = model_bytes(&document, ModelFile::Stl);
+    let (expected, unsure) = what_kerf_io_writes(&document, ModelFile::Stl);
     assert!(
         std::fs::read(bench.folder.path().join("reference-bench.stl")).expect("the STL")
             == expected
@@ -268,8 +251,8 @@ fn an_export_waits_for_the_worker_and_is_of_the_project_as_asked() {
 
     release.send(()).expect("the worker is held");
     bench.wait_for_export();
-    let (expected, unsure) = model_bytes(&asked, ModelFile::ThreeMf);
-    let (now, _) = model_bytes(bench.session().document(), ModelFile::ThreeMf);
+    let (expected, unsure) = what_kerf_io_writes(&asked, ModelFile::ThreeMf);
+    let (now, _) = what_kerf_io_writes(bench.session().document(), ModelFile::ThreeMf);
     let written = std::fs::read(bench.folder.path().join("reference-bench.3mf")).expect("the 3MF");
     assert!(written == expected, "the file is of the project as asked");
     assert!(written != now, "and not of the project as it is now");
@@ -281,6 +264,85 @@ fn an_export_waits_for_the_worker_and_is_of_the_project_as_asked() {
         )
     );
     assert!(!bench.reads_in("Writing reference-bench"));
+}
+
+/// While the worker writes an export, closing the window is refused in
+/// words, by its close button and by Quit, and a list for a spreadsheet
+/// is still saved at once. Once the file is written the window closes, and
+/// no hidden file is left beside it.
+#[test]
+fn an_export_in_hand_holds_the_window_and_lets_a_csv_through() {
+    let mut bench = reference_bench("export-close");
+    let release = bench.app().shaper().hold();
+    bench.export(Saved::Stl);
+    bench.press(egui::Key::Enter);
+    assert!(bench.app().exporting().is_some());
+
+    let refused =
+        "Not done: Kerf is still writing reference-bench.stl; close the window once it is written";
+    bench.ask_to_close();
+    assert!(bench.put_the_close_off(), "the window stays open");
+    assert!(!bench.asked_to_close());
+    assert_eq!(bench.status(), refused);
+    bench.harness.run();
+    bench.click("File");
+    bench.click("Quit");
+    assert!(!bench.asked_to_close());
+    assert_eq!(bench.status(), refused);
+    assert!(bench.app().exporting().is_some(), "the export is not lost");
+
+    // A list for a spreadsheet goes through meanwhile.
+    bench.export(Saved::CutList);
+    assert_eq!(
+        *bench.dialog(),
+        Dialog::SaveList {
+            list: Saved::CutList
+        }
+    );
+    bench.press(egui::Key::Enter);
+    assert_eq!(
+        bench.status(),
+        "Saved the cut list as reference-bench-cut-list.csv."
+    );
+    assert!(
+        bench
+            .folder
+            .path()
+            .join("reference-bench-cut-list.csv")
+            .is_file()
+    );
+    assert!(bench.app().exporting().is_some());
+
+    release.send(()).expect("the worker is held");
+    bench.wait_for_export();
+    let (expected, _) = what_kerf_io_writes(bench.session().document(), ModelFile::Stl);
+    assert!(
+        std::fs::read(bench.folder.path().join("reference-bench.stl")).expect("the STL")
+            == expected
+    );
+    // Only the files asked for are there: no hidden file beside them.
+    let mut names: Vec<String> = std::fs::read_dir(bench.folder.path())
+        .expect("the folder")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|name| name.starts_with('.') || name.starts_with("reference-bench"))
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "reference-bench-cut-list.csv",
+            "reference-bench.kerf",
+            "reference-bench.stl"
+        ]
+    );
+    bench.ask_to_close();
+    assert!(!bench.put_the_close_off(), "now the window closes");
 }
 
 /// 5. A `.kerf` name is refused for each, and a folder that cannot be

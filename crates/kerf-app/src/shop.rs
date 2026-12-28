@@ -23,6 +23,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use kerf_core::{LayerId, PartId};
+use kerf_io::shop::table::{self, Layout, Table};
 use kerf_io::shop::{self, CutList, Plan, Scope, ShoppingList, words};
 
 use crate::session::{Revision, Session, UNTITLED};
@@ -213,6 +214,12 @@ pub struct Lists {
     pub plan: Plan,
     /// What to buy.
     pub shopping: ShoppingList,
+    /// The cut list as the PDF and the command line set it out.
+    pub cut_table: Table,
+    /// The shopping list as the PDF and the command line set it out.
+    pub shopping_table: Table,
+    /// The cutting layout as the PDF and the command line set it out.
+    pub layout: Layout,
 }
 
 impl Lists {
@@ -236,9 +243,10 @@ pub struct Shop {
     pub page: Page,
     /// Which parts the lists cover.
     pub cover: Cover,
-    /// The layers ticked for [`Cover::Layers`]. `None` until that is first
-    /// chosen for this project, when every layer starts ticked.
-    ticked: Option<BTreeSet<LayerId>>,
+    /// The layers whose tick for [`Cover::Layers`] has been taken off.
+    /// Every other layer is ticked, a layer added later too: a list errs
+    /// towards holding wood rather than leaving it out without a word.
+    unticked: BTreeSet<LayerId>,
     lists: Option<Lists>,
     /// How many times the lists have been worked out, for a test to see
     /// that it is not on every frame.
@@ -246,43 +254,29 @@ pub struct Shop {
 }
 
 impl Shop {
-    /// Chooses which parts the lists cover. Layers start all ticked the
-    /// first time they are chosen for a project.
-    pub fn choose_cover(&mut self, cover: Cover, session: &Session) {
-        if cover == Cover::Layers && self.ticked.is_none() {
-            self.ticked = Some(
-                session
-                    .document()
-                    .layers()
-                    .iter()
-                    .map(|layer| layer.id)
-                    .collect(),
-            );
-        }
+    /// Chooses which parts the lists cover.
+    pub const fn choose_cover(&mut self, cover: Cover) {
         self.cover = cover;
     }
 
     /// Ticks a layer for the lists, or takes the tick off.
     pub fn tick(&mut self, layer: LayerId, ticked: bool) {
-        let layers = self.ticked.get_or_insert_with(BTreeSet::new);
         if ticked {
-            layers.insert(layer);
+            self.unticked.remove(&layer);
         } else {
-            layers.remove(&layer);
+            self.unticked.insert(layer);
         }
     }
 
     /// Whether a layer is ticked for the lists.
     #[must_use]
     pub fn is_ticked(&self, layer: LayerId) -> bool {
-        self.ticked
-            .as_ref()
-            .is_some_and(|layers| layers.contains(&layer))
+        !self.unticked.contains(&layer)
     }
 
     /// Another project is open: its layers are not this one's.
     pub fn another_project(&mut self) {
-        self.ticked = None;
+        self.unticked.clear();
         self.lists = None;
         if self.cover == Cover::Layers {
             self.cover = Cover::Project;
@@ -342,12 +336,18 @@ fn work_out(session: &Session, revision: Revision, scope: Scope) -> Lists {
     let cut = shop::cut_list(document, derived, &scope);
     let plan = shop::plan(document, derived, &scope);
     let shopping = shop::shopping_list(document, &plan);
+    let cut_table = table::cut_list(document, &cut);
+    let shopping_table = table::shopping_list(document, &plan, &shopping);
+    let layout = table::layout(document, &plan, &shopping);
     Lists {
         revision,
         scope,
         cut,
         plan,
         shopping,
+        cut_table,
+        shopping_table,
+        layout,
     }
 }
 

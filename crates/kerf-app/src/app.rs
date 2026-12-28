@@ -609,7 +609,7 @@ impl KerfApp {
                 return Ok(None);
             }
             Action::CoverParts(cover) => {
-                self.shop.choose_cover(cover, session);
+                self.shop.choose_cover(cover);
                 return Ok(None);
             }
             Action::TickLayer(layer, ticked) => {
@@ -689,6 +689,9 @@ impl KerfApp {
                 None
             }
             Intent::Quit => {
+                if self.writing_holds_the_window() {
+                    return None;
+                }
                 // The copy of unsaved work goes with the changes: they
                 // are saved, or the user has said they are not wanted.
                 if let Err(error) = self.session.close() {
@@ -764,7 +767,9 @@ impl KerfApp {
             || file.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
-        if let Some(exporting) = &self.exporting {
+        // A list for a spreadsheet is written at once, here, so it goes
+        // through while the worker writes another file.
+        if let Some(exporting) = self.exporting.as_ref().filter(|_| list.on_the_worker()) {
             return Err(SessionError::Busy(exporting.file.clone()));
         }
         let document = self.session.document().clone();
@@ -853,13 +858,32 @@ impl KerfApp {
     /// The user asked the window to close, by its close button or the
     /// window manager. With changes that are not saved, the close is put
     /// off and the question is asked.
+    /// Whether an export being written keeps the window open. The close is
+    /// refused in words, as a second export is, so that no export is lost
+    /// without a word and no half-written file is left beside its place.
+    fn writing_holds_the_window(&mut self) -> bool {
+        let Some(exporting) = &self.exporting else {
+            return false;
+        };
+        self.status = Status::refused(SessionError::WritingOnClose(exporting.file.clone()));
+        true
+    }
+
     fn hear_close_request(&mut self, ctx: &egui::Context) {
         if !ctx.input(|input| input.viewport().close_requested()) {
             return;
         }
         // The app is closing itself, or stopping for a fault: a copy of
         // unsaved work stays where it is, to be offered next time.
-        if self.asked_to_close || self.outcome.failed() || self.may_close {
+        if self.asked_to_close || self.outcome.failed() {
+            return;
+        }
+        if self.writing_holds_the_window() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.request_repaint();
+            return;
+        }
+        if self.may_close {
             return;
         }
         if !self.session.is_changed() {

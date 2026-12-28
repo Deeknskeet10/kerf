@@ -345,7 +345,15 @@ fn control(
         (kind, value) => {
             let shown = shown_value(value, units);
             if let Some(entered) = fields.text(ui, key, &shown, Named::By(label), FIELD) {
-                match read_value(kind, &entered, units) {
+                // What the field showed, given back, is the value it showed,
+                // exactly: entered, it sets that value, and a rounded length
+                // is not read back rounded.
+                let read = if entered.trim() == shown {
+                    Ok(value.clone())
+                } else {
+                    read_value(kind, &entered, units)
+                };
+                match read {
                     Ok(value) => {
                         actions.push_from(key, Action::SetJointValue(joint, param.key, Some(value)))
                     }

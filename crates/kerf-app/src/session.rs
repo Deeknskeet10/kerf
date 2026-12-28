@@ -72,6 +72,10 @@ pub enum SessionError {
     /// being written.
     #[error("Kerf is still writing {0}; ask again once it is written")]
     Busy(String),
+    /// The window was to close while an export, to the file named, was
+    /// still being written.
+    #[error("Kerf is still writing {0}; close the window once it is written")]
+    WritingOnClose(String),
     /// A stock was named that the project does not hold.
     #[error("the project has no stock with the key \"{0}\"")]
     NoSuchStock(StockId),

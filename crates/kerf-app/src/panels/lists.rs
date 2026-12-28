@@ -14,7 +14,7 @@
 
 use eframe::egui;
 use kerf_core::{Document, Length, PartId, Saw, StockId};
-use kerf_io::shop::table::{self as shop_table, Item, Table};
+use kerf_io::shop::table::{Align, Item, Table};
 use kerf_io::shop::{Buy, words};
 
 use crate::action::{Action, Actions};
@@ -50,6 +50,9 @@ const LENGTHS_FIELD: f32 = 300.0;
 const STOCK_NAME_GAP: f32 = 16.0;
 /// The room in front of a line for the mark that it is selected.
 const GUTTER: f32 = 14.0;
+/// The room kept at the right of a table, for a selected line's colour,
+/// which reaches past its last cell.
+const EDGE: f32 = 4.0;
 /// The least a column that wraps its words may be.
 const LEAST_WRAPPED: f32 = 80.0;
 /// How tall a board's bar is.
@@ -209,8 +212,8 @@ pub fn show_page(
                 return;
             }
             match page {
-                Page::CutList => cut_list(ui, session, lists, actions),
-                Page::ShoppingList => shopping_list(ui, session, lists),
+                Page::CutList => cut_list(ui, session, lists, cover, actions),
+                Page::ShoppingList => shopping_list(ui, lists),
                 Page::Layout => layout(ui, session, lists, fields, actions),
                 Page::Model => {}
             }
@@ -388,30 +391,51 @@ fn widths(ui: &egui::Ui, columns: &[(&str, Fit)], rows: &[Vec<String>], room: f3
     widths
 }
 
-/// One line of a table: each cell in its column, wrapped to its width.
-/// With an `id` the line can be clicked, and the keyboard can reach it;
-/// a line that is `selected` is marked in front by a shape, and shown in
-/// the colour of a selection.
+/// A line of a table that stands for some parts: what a screen reader calls
+/// it, whether it is selected, and whether a click on it selects them.
+struct Line {
+    id: egui::Id,
+    name: String,
+    selected: bool,
+    /// Whether the line is a button. Under the Selection cover it is not:
+    /// a click would shrink the list to that line under the pointer.
+    button: bool,
+}
+
+/// One line of a table: each cell in its column, wrapped to its width,
+/// counts and sizes to the right of theirs. A `line` that is a button can
+/// be clicked, and the keyboard can reach it; one that is selected is
+/// marked in front by a shape, and shown in the colour of a selection.
 fn table_row(
     ui: &mut egui::Ui,
     widths: &[f32],
+    right: &[bool],
     cells: Vec<egui::RichText>,
-    clickable: Option<(egui::Id, String, bool)>,
+    line: Option<Line>,
     stripe: bool,
 ) -> Option<egui::Response> {
     let behind = ui.painter().add(egui::Shape::Noop);
-    let chosen = clickable.as_ref().is_some_and(|(_, _, selected)| *selected);
+    let chosen = line.as_ref().is_some_and(|line| line.selected);
     let drawn = ui.horizontal_top(|ui| {
         if chosen {
             // The words of a selected line stand out on its colour.
             ui.visuals_mut().override_text_color = Some(ui.visuals().selection.stroke.color);
         }
         ui.add_space(GUTTER);
-        for (cell, width) in cells.into_iter().zip(widths) {
-            ui.vertical(|ui| {
-                ui.set_width(*width);
-                ui.add(egui::Label::new(cell).wrap().selectable(false));
-            });
+        for (place, (cell, width)) in cells.into_iter().zip(widths).enumerate() {
+            let align = if right.get(place).copied().unwrap_or(false) {
+                egui::Align::Max
+            } else {
+                egui::Align::Min
+            };
+            ui.allocate_ui_with_layout(
+                egui::vec2(*width, 0.0),
+                egui::Layout::top_down(align),
+                |ui| {
+                    ui.set_width(*width);
+                    ui.add(egui::Label::new(cell).wrap().selectable(false));
+                },
+            );
         }
     });
     let rect = drawn
@@ -419,25 +443,31 @@ fn table_row(
         .rect
         .expand2(egui::vec2(2.0, ui.spacing().item_spacing.y / 2.0));
     let visuals = ui.visuals().clone();
-    let Some((id, name, selected)) = clickable else {
-        if stripe {
-            ui.painter().set(
-                behind,
-                egui::Shape::rect_filled(rect, 2.0, visuals.faint_bg_color),
-            );
-        }
-        return None;
-    };
-    let response = ui.interact(rect, id, egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Row, true, selected, &name));
-    let fill = if selected {
-        visuals.selection.bg_fill
-    } else if response.hovered() || response.has_focus() {
-        visuals.widgets.hovered.weak_bg_fill
-    } else if stripe {
+    let quiet = if stripe {
         visuals.faint_bg_color
     } else {
         egui::Color32::TRANSPARENT
+    };
+    let Some(line) = line else {
+        ui.painter()
+            .set(behind, egui::Shape::rect_filled(rect, 2.0, quiet));
+        return None;
+    };
+    let sense = if line.button {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let response = ui.interact(rect, line.id, sense);
+    let name = line.name;
+    let selected = line.selected;
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Row, true, selected, &name));
+    let fill = if selected {
+        visuals.selection.bg_fill
+    } else if line.button && (response.hovered() || response.has_focus()) {
+        visuals.widgets.hovered.weak_bg_fill
+    } else {
+        quiet
     };
     ui.painter()
         .set(behind, egui::Shape::rect_filled(rect, 2.0, fill));
@@ -455,7 +485,7 @@ fn table_row(
             egui::Stroke::NONE,
         ));
     }
-    if response.has_focus() {
+    if line.button && response.has_focus() {
         ui.painter().rect_stroke(
             rect,
             2.0,
@@ -474,32 +504,42 @@ fn table_view(
     salt: &str,
     widths: &[f32],
     columns: &[(&str, Fit)],
+    right: &[bool],
     body: impl FnOnce(&mut egui::Ui),
 ) {
     let spacing = ui.spacing().item_spacing.x;
-    let needed = widths.iter().sum::<f32>() + spacing * columns.len() as f32 + GUTTER + 4.0;
-    let width = needed.max(ui.available_width());
+    let needed = widths.iter().sum::<f32>() + spacing * columns.len() as f32 + GUTTER + EDGE;
+    let room = ui.available_width();
+    let lines = |ui: &mut egui::Ui| {
+        table_heading(ui, widths, columns, right);
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .id_salt(salt)
+            .auto_shrink([false, false])
+            .show(ui, body);
+    };
+    if needed <= room {
+        // It fits: no bar to scroll sideways, which would only say there
+        // is more to see when there is not.
+        lines(ui);
+        return;
+    }
     egui::ScrollArea::horizontal()
         .id_salt((salt, "across"))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.set_width(width);
-            table_heading(ui, widths, columns);
-            ui.separator();
-            egui::ScrollArea::vertical()
-                .id_salt(salt)
-                .auto_shrink([false, false])
-                .show(ui, body);
+            ui.set_width(needed);
+            lines(ui);
         });
 }
 
 /// The headings of a table's columns, which wrap at their spaces.
-fn table_heading(ui: &mut egui::Ui, widths: &[f32], columns: &[(&str, Fit)]) {
+fn table_heading(ui: &mut egui::Ui, widths: &[f32], columns: &[(&str, Fit)], right: &[bool]) {
     let cells = columns
         .iter()
         .map(|(heading, _)| egui::RichText::new(*heading).strong())
         .collect();
-    table_row(ui, widths, cells, None, false);
+    table_row(ui, widths, right, cells, None, false);
 }
 
 // ----- The lists as tables -----------------------------------------------------
@@ -514,6 +554,16 @@ fn columns(table: &Table) -> Vec<(&'static str, Fit)> {
             let fit = if column.wraps { Fit::Wrap } else { Fit::Whole };
             (column.heading, fit)
         })
+        .collect()
+}
+
+/// Which columns keep their cells to the right, as the table says: counts
+/// and sizes.
+fn rights(table: &Table) -> Vec<bool> {
+    table
+        .columns
+        .iter()
+        .map(|column| column.align == Align::Right)
         .collect()
 }
 
@@ -551,12 +601,22 @@ fn table_foot(ui: &mut egui::Ui, table: &Table) {
 
 // ----- The cut list ----------------------------------------------------------
 
-fn cut_list(ui: &mut egui::Ui, session: &Session, lists: &Lists, actions: &mut Actions) {
-    let document = session.document();
+fn cut_list(
+    ui: &mut egui::Ui,
+    session: &Session,
+    lists: &Lists,
+    cover: Cover,
+    actions: &mut Actions,
+) {
     let selection = session.selection();
-    let table = shop_table::cut_list(document, &lists.cut);
-    let columns = columns(&table);
-    let rows = all_rows(&table);
+    let table = &lists.cut_table;
+    let columns = columns(table);
+    let right = rights(table);
+    // Under the Selection cover the list is the selection: a click on a
+    // line would shrink it to that line under the pointer, so a line is
+    // not a button there, and not marked as selected, since all are.
+    let buttons = cover != Cover::Selection;
+    let rows = all_rows(table);
     // The cells whose colour draws the eye to a size that is not sure. The
     // words of the notes say so; the colour only points at them.
     let marked: Vec<usize> = columns
@@ -565,9 +625,9 @@ fn cut_list(ui: &mut egui::Ui, session: &Session, lists: &Lists, actions: &mut A
         .filter(|(_, (heading, _))| matches!(*heading, "Quantity" | "Notes"))
         .map(|(place, _)| place)
         .collect();
-    let widths = widths(ui, &columns, &rows, ui.available_width());
+    let widths = widths(ui, &columns, &rows, ui.available_width() - EDGE);
     let warn = ui.visuals().warn_fg_color;
-    table_view(ui, "kerf cut list", &widths, &columns, |ui| {
+    table_view(ui, "kerf cut list", &widths, &columns, &right, |ui| {
         // The table has a row for each line of the cut list, in its order.
         let mut lines = lists.cut.lines.iter();
         let mut place = 0;
@@ -579,8 +639,9 @@ fn cut_list(ui: &mut egui::Ui, session: &Session, lists: &Lists, actions: &mut A
                     break;
                 };
                 let name = row_name(cells);
-                let chosen =
-                    !selection.is_empty() && line.parts.iter().all(|part| selection.contains(part));
+                let chosen = buttons
+                    && !selection.is_empty()
+                    && line.parts.iter().all(|part| selection.contains(part));
                 let texts = cells
                     .iter()
                     .enumerate()
@@ -594,27 +655,33 @@ fn cut_list(ui: &mut egui::Ui, session: &Session, lists: &Lists, actions: &mut A
                     })
                     .collect();
                 let id = egui::Id::unique(("kerf cut list line", line.parts.first().copied()));
-                let row = table_row(ui, &widths, texts, Some((id, name, chosen)), place % 2 == 1);
-                if row.is_some_and(|row| row.clicked()) {
+                let line_of = Line {
+                    id,
+                    name,
+                    selected: chosen,
+                    button: buttons,
+                };
+                let row = table_row(ui, &widths, &right, texts, Some(line_of), place % 2 == 1);
+                if buttons && row.is_some_and(|row| row.clicked()) {
                     actions.push(Action::SelectParts(line.parts.clone()));
                 }
                 place += 1;
             }
             group_total(ui, &group.total);
         }
-        table_foot(ui, &table);
+        table_foot(ui, table);
     });
 }
 
 // ----- The shopping list -----------------------------------------------------
 
-fn shopping_list(ui: &mut egui::Ui, session: &Session, lists: &Lists) {
-    let document = session.document();
-    let table = shop_table::shopping_list(document, &lists.plan, &lists.shopping);
-    let columns = columns(&table);
-    let rows = all_rows(&table);
-    let widths = widths(ui, &columns, &rows, ui.available_width());
-    table_view(ui, "kerf shopping list", &widths, &columns, |ui| {
+fn shopping_list(ui: &mut egui::Ui, lists: &Lists) {
+    let table = &lists.shopping_table;
+    let columns = columns(table);
+    let right = rights(table);
+    let rows = all_rows(table);
+    let widths = widths(ui, &columns, &rows, ui.available_width() - EDGE);
+    table_view(ui, "kerf shopping list", &widths, &columns, &right, |ui| {
         let mut place = 0;
         for group in &table.groups {
             ui.add_space(4.0);
@@ -624,12 +691,12 @@ fn shopping_list(ui: &mut egui::Ui, session: &Session, lists: &Lists) {
                     .iter()
                     .map(|cell| egui::RichText::new(whole(cell)))
                     .collect();
-                table_row(ui, &widths, texts, None, place % 2 == 1);
+                table_row(ui, &widths, &right, texts, None, place % 2 == 1);
                 place += 1;
             }
             group_total(ui, &group.total);
         }
-        table_foot(ui, &table);
+        table_foot(ui, table);
     });
 }
 
@@ -643,7 +710,7 @@ fn layout(
     actions: &mut Actions,
 ) {
     let document = session.document();
-    let laid = shop_table::layout(document, &lists.plan, &lists.shopping);
+    let laid = &lists.layout;
     let unsure = words::unsure(document, &lists.plan);
     egui::ScrollArea::vertical()
         .id_salt("kerf cutting layout")
@@ -769,12 +836,19 @@ struct Scale {
 }
 
 impl Scale {
-    /// How far along a bar a length comes, in points.
+    /// How far along a bar a length comes, in points. Worked in whole
+    /// numbers, as the PDF works it: the length times the room in
+    /// thousandths of a point, over the longest. Only the point count that
+    /// comes out is a float; a length never is.
     fn of(self, length: Length) -> f32 {
         if !self.longest.is_positive() {
             return 0.0;
         }
-        (length.nm() as f64 / self.longest.nm() as f64 * f64::from(self.room)) as f32
+        // A room on screen is some thousands of points: its thousandths
+        // fit an i64 with room to spare, and the product an i128.
+        let room = i128::from((self.room.max(0.0) * 1000.0).round() as i64);
+        let thousandths = i128::from(length.nm()) * room / i128::from(self.longest.nm());
+        thousandths as f32 / 1000.0
     }
 }
 
