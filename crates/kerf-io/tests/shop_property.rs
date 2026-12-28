@@ -201,10 +201,10 @@ fn taken(lengths: impl Iterator<Item = Length>, allowance: Length) -> i128 {
     sum + (count - 1).max(0) * i128::from(allowance.nm())
 }
 
-/// Every promise of the plan for one project. Gives how often the
-/// shortest-board bound of one board for each part was beaten, for the
-/// report.
-fn check(document: &Document, made: &Plan, scope: &Scope) -> (usize, usize) {
+/// Every promise of the plan for one project. Gives how many entries had
+/// boards laid out, so the test can say it laid out enough to mean
+/// something.
+fn check(document: &Document, made: &Plan, scope: &Scope) -> usize {
     let allowance = made.saw.allowance();
     let wood_of = |id: PartId| {
         let part = document.part(id).unwrap();
@@ -212,7 +212,7 @@ fn check(document: &Document, made: &Plan, scope: &Scope) -> (usize, usize) {
     };
     let mut seen: BTreeMap<PartId, usize> = BTreeMap::new();
     let mut count = |id: PartId| *seen.entry(id).or_default() += 1;
-    let mut over_one_each = (0, 0);
+    let mut laid = 0;
 
     for entry in &made.boards {
         let stock = document.stock(&entry.stock).unwrap();
@@ -246,29 +246,14 @@ fn check(document: &Document, made: &Plan, scope: &Scope) -> (usize, usize) {
             );
             count(piece.part);
         }
-        // Never more than one board for each part of the shortest length
-        // that holds the longest of them, which is a board every try fits.
-        if let Some(longest) = all.iter().map(|piece| piece.length).max() {
-            let start = stock
-                .lengths
-                .iter()
-                .copied()
-                .find(|each| *each >= longest)
-                .unwrap();
+        // Never more length bought than one board for each part, each the
+        // shortest listed length that holds that part (ADR 0015).
+        if !all.is_empty() {
             let bought: i128 = entry
                 .boards
                 .iter()
                 .map(|board| i128::from(board.length.nm()))
                 .sum();
-            let bound = i128::try_from(all.len()).unwrap() * i128::from(start.nm());
-            assert!(
-                bought <= bound,
-                "no more than a board of {start:?} for each part"
-            );
-            assert!(entry.boards.len() <= all.len());
-            // The brief's tighter bound, one board for each part at the
-            // shortest length that holds that part: counted, not held,
-            // because the ADR's rule does not keep it (see the report).
             let each: i128 = all
                 .iter()
                 .map(|piece| {
@@ -280,10 +265,9 @@ fn check(document: &Document, made: &Plan, scope: &Scope) -> (usize, usize) {
                     i128::from(holds.nm())
                 })
                 .sum();
-            over_one_each.1 += 1;
-            if bought > each {
-                over_one_each.0 += 1;
-            }
+            assert!(bought <= each, "no more than a board for each part");
+            assert!(entry.boards.len() <= all.len());
+            laid += 1;
         }
     }
     for entry in &made.unlisted {
@@ -353,14 +337,14 @@ fn check(document: &Document, made: &Plan, scope: &Scope) -> (usize, usize) {
         sorted
     });
     assert!(seen.values().all(|times| *times == 1), "each part once");
-    over_one_each
+    laid
 }
 
 #[test]
 fn no_layout_exceeds_its_board_mixes_woods_or_loses_a_part() {
     let mut dice = Dice(SEED);
     let registry = Registry::builtin();
-    let (mut beaten, mut laid) = (0, 0);
+    let mut laid = 0;
     for round in 0..500 {
         let document = made_up_project(&mut dice);
         let scope = made_up_scope(&mut dice, &document);
@@ -370,9 +354,7 @@ fn no_layout_exceeds_its_board_mixes_woods_or_loses_a_part() {
             Derived::default()
         };
         let made = plan(&document, &derived, &scope);
-        let (over, of) = check(&document, &made, &scope);
-        beaten += over;
-        laid += of;
+        laid += check(&document, &made, &scope);
         // The shopping list has one line for each entry of the plan.
         let entries =
             made.boards.len() + made.unlisted.len() + made.sheets.len() + made.hardwood.len();
@@ -382,7 +364,6 @@ fn no_layout_exceeds_its_board_mixes_woods_or_loses_a_part() {
         laid > 200,
         "enough boards were laid out to mean something: {laid}"
     );
-    eprintln!("one board for each part was cheaper in {beaten} of {laid} layouts");
 }
 
 /// The seed: any number but nothing, fixed so that every run is the same.

@@ -54,33 +54,52 @@ fn longest_first(pieces: &mut [Piece]) {
     pieces.sort_by_key(|piece| (Reverse(piece.length), piece.part));
 }
 
-/// One try of the board rule: every piece on boards started at `start`,
-/// first fit, each board then cut down to the shortest listed length that
-/// still holds it. `lengths` are positive and shortest first; `pieces` are
-/// in order and none is longer than `start`.
+/// One try of the board rule from `start`: every piece on the first board
+/// that still holds it, in the order the boards were started. A piece no
+/// board holds starts a board of `start`, or, where it is longer than
+/// `start`, of the shortest listed length that holds it. Each board is then
+/// cut down to the shortest listed length that still holds what is on it.
+/// `lengths` are positive and shortest first; `pieces` are in order and
+/// none is longer than the longest of `lengths`.
 fn first_fit(pieces: &[Piece], lengths: &[Length], start: Length, allowance: Length) -> Vec<Board> {
-    // Each board: what it holds and what that takes.
-    let mut boards: Vec<(Vec<Piece>, i128)> = Vec::new();
+    // Each board: the length it was started at, what it holds and what
+    // that takes.
+    let mut boards: Vec<(Length, Vec<Piece>, i128)> = Vec::new();
     for piece in pieces {
         let found = boards
             .iter_mut()
-            .find(|(on, used)| holds(start, *used, on.len(), piece.length, allowance));
+            .find(|(length, on, used)| holds(*length, *used, on.len(), piece.length, allowance));
         match found {
-            Some((on, used)) => {
+            Some((_, on, used)) => {
                 *used += i128::from(allowance.nm()) + i128::from(piece.length.nm());
                 on.push(*piece);
             }
-            None => boards.push((vec![*piece], i128::from(piece.length.nm()))),
+            None => {
+                let length = if piece.length <= start {
+                    start
+                } else {
+                    // Step 1 kept out every piece longer than the longest
+                    // length, so one holds it; were none to, the piece's
+                    // own length stands in and the cut-down below finds
+                    // the board a listed length.
+                    lengths
+                        .iter()
+                        .copied()
+                        .find(|length| *length >= piece.length)
+                        .unwrap_or(piece.length)
+                };
+                boards.push((length, vec![*piece], i128::from(piece.length.nm())));
+            }
         }
     }
     boards
         .into_iter()
-        .map(|(on, used)| {
+        .map(|(started, on, used)| {
             let length = lengths
                 .iter()
                 .copied()
                 .find(|length| i128::from(length.nm()) >= used)
-                .unwrap_or(start);
+                .unwrap_or(started);
             Board {
                 length,
                 left_over: left_over(length, &on, allowance),
@@ -119,18 +138,14 @@ pub fn lay_out(
     let (too_long, rest): (Vec<Piece>, Vec<Piece>) = pieces
         .into_iter()
         .partition(|piece| longest_listed.is_none_or(|longest| piece.length > longest));
-    let Some(longest_part) = rest.first().map(|piece| piece.length) else {
+    if rest.is_empty() {
         return (Vec::new(), too_long);
-    };
-    // Steps 2 to 4: one try from each length that holds the longest part;
+    }
+    // Steps 2 to 4: one try from each listed length, shortest first;
     // the least length bought, then the fewest boards, then the try from
     // the shorter length, which is the earlier one.
     let mut best: Option<(i128, usize, Vec<Board>)> = None;
-    for start in lengths
-        .iter()
-        .copied()
-        .filter(|length| *length >= longest_part)
-    {
+    for start in lengths.iter().copied() {
         let boards = first_fit(&rest, &lengths, start, allowance);
         let bought: i128 = boards
             .iter()

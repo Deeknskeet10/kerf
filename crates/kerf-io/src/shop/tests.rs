@@ -184,23 +184,69 @@ fn pieces_go_on_longest_first_and_by_number_among_equals() {
     assert_eq!(order, [3, 5, 9]);
 }
 
-/// The ADR's rule can buy more than one board for each part would. Parts
-/// of 20 (1), 9 (2) and 1 1/2 (3), sold in 2, 10 and 20, blade left out.
-/// Only 20 holds the longest part, so there is one try: 20 | 9, 1 1/2
-/// (10 1/2), and the second board is cut down to the shortest length that
-/// holds 10 1/2, which is 20. 40 bought. One board each would be 20 + 10 +
-/// 2 = 32. This pins what the rule does; the report asks about it.
+/// No more than a board for each part (ADR 0015, as amended). Parts of 20
+/// (1), 9 (2) and 1 1/2 (3), sold in 2, 10 and 20, blade left out.
+///
+/// - From 2: the 20 starts a board of 20, the shortest that holds it; the
+///   9 does not fit beside it (29) and starts a board of 10; the 1 1/2
+///   fits neither (21 and 10 1/2) and starts a board of 2. 32, three
+///   boards.
+/// - From 10: boards of 20 and 10, and the 1 1/2 starts a board of 10 that
+///   is cut down to 2. 32, three boards: equal, so the try from 2 is kept.
+/// - From 20: 20, then 9 and 1 1/2 on a second 20 (10 1/2, which only 20
+///   holds). 40.
+///
+/// One board each would be 20 + 10 + 2 = 32, and that is what is bought.
 #[test]
-fn the_rule_can_buy_more_than_one_board_for_each_part() {
+fn a_try_from_a_length_shorter_than_the_longest_part_buys_a_board_for_each() {
     let pieces = [
         piece(1, inch(20, 0)),
         piece(2, inch(9, 0)),
         piece(3, inch(1, 32)),
     ];
     let lengths = [inch(2, 0), inch(10, 0), inch(20, 0)];
-    let (boards, _) = lay_out(&pieces, &lengths, Length::ZERO);
-    let bought: i64 = boards.iter().map(|on| on.length.nm()).sum();
-    assert_eq!(bought, inch(40, 0).nm());
+    let (boards, too_long) = lay_out(&pieces, &lengths, Length::ZERO);
+    assert!(too_long.is_empty());
+    assert_eq!(
+        boards,
+        [
+            board(inch(20, 0), vec![pieces[0]], Length::ZERO),
+            board(inch(10, 0), vec![pieces[1]], inch(1, 0)),
+            board(inch(2, 0), vec![pieces[2]], inch(0, 32)),
+        ]
+    );
+}
+
+/// A try from a shorter length wins outright, and a later part goes into
+/// the room on the board the long part started. Parts of 25 (1), 6 (2),
+/// 6 (3) and 5 (4), sold in 10 and 30, blade left out.
+///
+/// - From 10: the 25 starts a board of 30; the first 6 does not fit beside
+///   it (31) and starts a board of 10; the second 6 fits neither (31 and
+///   12) and starts another 10; the 5 fits on the first board, 25 + 5 = 30.
+///   30 + 10 + 10 = 50, three boards.
+/// - From 30: the 25 on a board of 30, both 6s on a second (12), the 5
+///   beside the 25 (30). The second board holds 12, so it stays 30: 60.
+///
+/// 50 is less than 60: three boards, 30 holding parts 1 and 4 with nothing
+/// left, and two of 10 each holding a 6 with 10 - 6 = 4 left.
+#[test]
+fn a_later_part_goes_on_the_board_a_longer_part_started() {
+    let pieces = [
+        piece(1, inch(25, 0)),
+        piece(2, inch(6, 0)),
+        piece(3, inch(6, 0)),
+        piece(4, inch(5, 0)),
+    ];
+    let (boards, _) = lay_out(&pieces, &[inch(10, 0), inch(30, 0)], Length::ZERO);
+    assert_eq!(
+        boards,
+        [
+            board(inch(30, 0), vec![pieces[0], pieces[3]], Length::ZERO),
+            board(inch(10, 0), vec![pieces[1]], inch(4, 0)),
+            board(inch(10, 0), vec![pieces[2]], inch(4, 0)),
+        ]
+    );
 }
 
 /// A kerf as wide as the widest a project holds, 1, between parts of 1/16
