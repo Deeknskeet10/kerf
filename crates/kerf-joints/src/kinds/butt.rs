@@ -155,6 +155,7 @@ impl JointKind for Butt {
         Ok(JointResult {
             cuts: [PartCut::default(), PartCut::default()],
             voids: Vec::new(),
+            accessories: Vec::new(),
             steps: vec![Step {
                 moves: 0,
                 along: site.parts[0].face.outward().reversed(),

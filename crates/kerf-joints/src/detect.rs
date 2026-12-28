@@ -18,7 +18,7 @@ use kerf_geom::{Extent, Which, contact, extent, overlaps};
 
 use crate::boxes::{face, shared, size};
 use crate::site::stance_of;
-use crate::{JointKind, Registry, Says, Site, says};
+use crate::{JointKind, Level, Registry, Says, Site, says};
 
 /// A part that can be joined: its sizes, its facing and its world box.
 struct Placed<'a> {
@@ -361,6 +361,17 @@ pub fn swapped(document: &Document, meeting: &Meeting) -> Option<Meeting> {
         .find(|candidate| Site::of(document, candidate).is_ok())
 }
 
+/// Whether one named entry of a kind fits two parts, for the chooser
+/// (`docs/adr/0021-the-library-and-joining-several.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// What the entry is called.
+    pub name: &'static str,
+    /// Whether a joint made from it fits: the kind fits, and with the
+    /// entry's settings nothing is wrong. Otherwise why not.
+    pub fits: Result<(), Says>,
+}
+
 /// Whether one kind fits two parts, for the chooser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
@@ -370,6 +381,9 @@ pub struct Offer {
     pub name: &'static str,
     /// Whether it fits, or why not.
     pub fits: Result<(), Says>,
+    /// The kind's named entries, in the order of
+    /// [`JointKind::variants`]: an entry's place here is its place there.
+    pub entries: Vec<Entry>,
 }
 
 /// What can join two parts.
@@ -382,8 +396,9 @@ pub struct Offers {
 }
 
 /// The meeting [`detect`] proposes for `first` and `second`, and for every
-/// kind in `registry`, in order, whether it fits that meeting or why not.
-/// Where the parts do not meet, every kind gives that reason.
+/// kind in `registry`, in order, whether it and each of its named entries
+/// fit that meeting or why not. Where the parts do not meet, every kind
+/// and entry gives that reason.
 #[must_use]
 pub fn offers(document: &Document, registry: &Registry, first: PartId, second: PartId) -> Offers {
     let meeting = detect(document, first, second);
@@ -393,13 +408,34 @@ pub fn offers(document: &Document, registry: &Registry, first: PartId, second: P
         .and_then(|meeting| Site::of(document, meeting));
     let kinds = registry
         .kinds()
-        .map(|kind| Offer {
-            key: kind.key(),
-            name: kind.name(),
-            fits: site
+        .map(|kind| {
+            let fits = site
                 .as_ref()
                 .map_err(Clone::clone)
-                .and_then(|site| kind.accepts(site)),
+                .and_then(|site| kind.accepts(site));
+            let entries = kind
+                .variants()
+                .into_iter()
+                .enumerate()
+                .map(|(place, variant)| Entry {
+                    name: variant.name,
+                    fits: fits.clone().and_then(|()| {
+                        let site = site.as_ref().map_err(Clone::clone)?;
+                        let joint = new_joint_as(document, kind, Some(place), site.meeting);
+                        let values = kind.resolve(site, &joint);
+                        kind.check(site, &values)
+                            .into_iter()
+                            .find(|finding| finding.level == Level::Wrong)
+                            .map_or(Ok(()), |finding| Err(finding.says))
+                    }),
+                })
+                .collect();
+            Offer {
+                key: kind.key(),
+                name: kind.name(),
+                fits,
+                entries,
+            }
         })
         .collect();
     Offers { meeting, kinds }
@@ -409,11 +445,28 @@ pub fn offers(document: &Document, registry: &Registry, first: PartId, second: P
 /// key and its present rules number, and nothing set.
 #[must_use]
 pub fn new_joint(document: &Document, kind: &dyn JointKind, meeting: Meeting) -> Joint {
+    new_joint_as(document, kind, None, meeting)
+}
+
+/// A new joint of `kind` for `meeting`, as [`new_joint`] makes it, with
+/// the settings of the kind's named entry at `entry` set
+/// ([`JointKind::variants`]). With no entry, or one the kind does not
+/// have, nothing is set.
+#[must_use]
+pub fn new_joint_as(
+    document: &Document,
+    kind: &dyn JointKind,
+    entry: Option<usize>,
+    meeting: Meeting,
+) -> Joint {
+    let settings = entry
+        .and_then(|place| kind.variants().into_iter().nth(place))
+        .map_or_else(Vec::new, |variant| variant.settings);
     Joint {
         id: document.next_joint_id(),
         kind: kind.key().to_owned(),
         rules: kind.rules(),
         meeting,
-        settings: Vec::new(),
+        settings,
     }
 }

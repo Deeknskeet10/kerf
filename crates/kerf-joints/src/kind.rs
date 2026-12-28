@@ -68,6 +68,31 @@ pub struct Case {
     pub document: Document,
 }
 
+/// A named entry of a kind in the library: a way of setting the kind that
+/// woodworkers know as a joint by a name of its own, such as a half-blind
+/// dovetail or a pegged tenon
+/// (`docs/adr/0021-the-library-and-joining-several.md`).
+///
+/// The chooser lists a kind and then its entries, each with its own name
+/// and picture. A joint made from an entry is a joint of the kind with
+/// the entry's settings set; it does not remember the entry, and nothing
+/// of the entry is in a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Variant {
+    /// What it is called: "Half-blind dovetail". No other entry and no
+    /// kind in a registry has the same name.
+    pub name: &'static str,
+    /// A sentence or two that say what it is and what it is good for, as
+    /// [`JointKind::about`] does for the kind.
+    pub about: &'static str,
+    /// The settings that make it. A joint made from the entry starts with
+    /// these set, and every other parameter worked out.
+    pub settings: Vec<Setting>,
+    /// Which of [`JointKind::cases`] is its picture, counted from nothing.
+    /// That case's joint has these settings.
+    pub case: usize,
+}
+
 /// A kind of joint.
 pub trait JointKind: Send + Sync {
     /// The key a file names the kind by, such as `mortise-and-tenon`. It
@@ -128,6 +153,12 @@ pub trait JointKind: Send + Sync {
     /// it must give. The contract suite runs every one
     /// (`docs/adr/0014-the-joint-contract.md`).
     fn refusals(&self) -> Vec<Refusal>;
+
+    /// The kind's named entries in the library, in the order the chooser
+    /// lists them after the kind itself. None for most kinds.
+    fn variants(&self) -> Vec<Variant> {
+        Vec::new()
+    }
 
     /// The settings of the joint between the mirrored copies of `joint`'s
     /// two parts (`docs/adr/0017-a-mirrored-copy.md`), in the order they

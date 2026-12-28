@@ -535,6 +535,7 @@ impl JointKind for HalfLap {
                     },
                 ],
                 voids: Vec::new(),
+                accessories: Vec::new(),
                 steps: vec![Step {
                     moves: 0,
                     along: u.reversed(),
@@ -581,6 +582,7 @@ impl JointKind for HalfLap {
                 },
             ],
             voids: Vec::new(),
+            accessories: Vec::new(),
             steps: vec![Step {
                 moves: 0,
                 along: k,

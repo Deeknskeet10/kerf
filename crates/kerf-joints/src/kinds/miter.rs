@@ -415,6 +415,7 @@ impl JointKind for Miter {
                 },
             ],
             voids: Vec::new(),
+            accessories: Vec::new(),
             steps: vec![Step {
                 moves: 0,
                 along: layout.n.reversed(),

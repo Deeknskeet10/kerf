@@ -685,6 +685,7 @@ pub(crate) fn cut(
             },
         ],
         voids,
+        accessories: Vec::new(),
         steps: vec![Step {
             moves: 0,
             along: n.reversed(),

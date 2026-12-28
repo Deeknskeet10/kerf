@@ -104,6 +104,7 @@ impl JointKind for EdgeStrip {
                 PartCut::default(),
             ],
             voids: Vec::new(),
+            accessories: Vec::new(),
             steps: vec![Step {
                 moves: 0,
                 along: Face::Top.outward(),

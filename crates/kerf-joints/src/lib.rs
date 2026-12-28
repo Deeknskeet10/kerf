@@ -41,14 +41,14 @@ mod work;
 
 pub use boxes::REACH;
 pub use clash::{Clash, Clashes, clashes};
-pub use derived::{Deed, Derived, Feature, JointState, Shaped, Worked};
-pub use detect::{Offer, Offers, detect, new_joint, offers, swapped};
-pub use kind::{Case, Finding, JointKind, Level, Refusal};
+pub use derived::{Deed, Derived, Feature, Fitted, JointState, Shaped, Worked};
+pub use detect::{Entry, Offer, Offers, detect, new_joint, new_joint_as, offers, swapped};
+pub use kind::{Case, Finding, JointKind, Level, Refusal, Variant};
 pub use kinds::named::*;
 pub use mirror::mirrored;
 pub use param::{Choice, Limits, Param, ParamKind, Resolved, Values};
 pub use registry::Registry;
-pub use result::{Growth, JointResult, PartCut, Piece, Step, Void};
+pub use result::{Accessory, Growth, JointResult, PartCut, Piece, Size, Source, Step, Void};
 pub use says::{Bit, Says};
 pub use site::{Seen, Site};
 pub use work::derive;

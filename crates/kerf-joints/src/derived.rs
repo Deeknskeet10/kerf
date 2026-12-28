@@ -13,10 +13,10 @@
 
 use std::collections::BTreeMap;
 
-use kerf_core::{Face, JointId, Length, Meeting, PartId, PartSize, Point3, SizeNote};
+use kerf_core::{Document, Face, JointId, Length, Meeting, PartId, PartSize, Point3, SizeNote};
 use kerf_geom::Solid;
 
-use crate::{Finding, JointResult, Piece, Says, Values};
+use crate::{Accessory, Finding, JointResult, Piece, Says, Values};
 
 /// Whether a joint could be cut.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,4 +103,42 @@ pub struct Derived {
     pub parts: BTreeMap<PartId, Shaped>,
     /// Every joint of the document.
     pub joints: BTreeMap<JointId, Worked>,
+}
+
+/// One accessory of a joint that fits, with the joint it comes from and
+/// the part it sits in (`docs/adr/0020-what-a-joint-brings-with-it.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fitted<'a> {
+    /// The joint.
+    pub joint: JointId,
+    /// The part the accessory sits in. Its solid is in that part's own
+    /// frame, and it is shown and hidden with that part.
+    pub part: PartId,
+    /// The accessory.
+    pub accessory: &'a Accessory,
+}
+
+impl Derived {
+    /// Every accessory of every joint of `document` that fits, in the
+    /// order of the joints' numbers and then as each joint lists them. A
+    /// joint that does not fit has none. `document` is the one this was
+    /// worked out from.
+    #[must_use]
+    pub fn accessories<'a>(&'a self, document: &Document) -> Vec<Fitted<'a>> {
+        self.joints
+            .iter()
+            .filter_map(|(id, worked)| {
+                let result = worked.result.as_ref()?;
+                let parts = document.joint(*id)?.meeting.parts();
+                Some(result.accessories.iter().filter_map(move |accessory| {
+                    Some(Fitted {
+                        joint: *id,
+                        part: *parts.get(accessory.within)?,
+                        accessory,
+                    })
+                }))
+            })
+            .flatten()
+            .collect()
+    }
 }

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What one joint does to its two parts.
+//! What one joint does to its two parts, and what it brings with it.
 //!
 //! The rule is in `docs/adr/0013-what-a-joint-does-to-a-part.md`. A joint
 //! never moves a part and never changes a stored size. Past a face of a
@@ -79,6 +79,84 @@ pub struct Step {
     pub travel: Length,
 }
 
+/// Whether a thing a joint brings with it is bought or made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Source {
+    /// Bought: a dowel, a biscuit, a screw. The shopping list counts it
+    /// under its hardware.
+    Bought,
+    /// Made in the shop from offcuts: a loose tenon, a spline, a peg, a
+    /// wedge, a tusk. The cut list names it to be made.
+    Made,
+}
+
+/// The size of an [`Accessory`], as the lists give it. The lengths are
+/// shown in the project's units like any other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Size {
+    /// Known by a trade name alone: a `#20` biscuit.
+    Named(&'static str),
+    /// Round: so far across and so long.
+    Round {
+        /// Across, as the circle's diameter
+        /// (`docs/adr/0022-round-and-slanted-cuts.md`).
+        diameter: Length,
+        /// Along its axis.
+        length: Length,
+    },
+    /// Flat: so wide, so thick and so long, the grain along its length.
+    /// For a piece that tapers, a wedge, the most it is each way.
+    Flat {
+        /// The wider size across its grain.
+        width: Length,
+        /// The thinner size across its grain.
+        thickness: Length,
+        /// Along its grain.
+        length: Length,
+    },
+    /// Known by its length alone: a screw.
+    Long {
+        /// From end to end.
+        length: Length,
+    },
+}
+
+/// Something a joint needs that is neither of its two parts: a dowel, a
+/// biscuit, a screw, a peg, a wedge, a spline, a loose tenon, a tusk
+/// (`docs/adr/0020-what-a-joint-brings-with-it.md`).
+///
+/// It is not a part. It is worked out with the joint each time, shown
+/// with the part it sits in, and named on a list: a bought one on the
+/// shopping list, a made one on the cut list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Accessory {
+    /// What it is, as one or two plain words in lower case: `dowel`,
+    /// `loose tenon`. A fixed word of the kind of joint. The lists count
+    /// together the accessories with the same label, source and size.
+    pub label: &'static str,
+    /// Whether it is bought or made.
+    pub source: Source,
+    /// Its size, as the lists give it. Where it has a solid, these are the
+    /// extents of that solid along its own axes.
+    pub size: Size,
+    /// Which of the two parts it sits in, and stays in when the joint is
+    /// taken apart: 0 or 1, by its place in `Meeting::members`.
+    pub within: usize,
+    /// The space it fills, in the own frame of that part. Nothing for a
+    /// thing whose shape Kerf does not model, a screw: the room cut for it
+    /// is then one of the joint's voids.
+    pub solid: Option<Solid>,
+    /// The way it is drawn out of the part it sits in, in that part's
+    /// frame.
+    pub out: Direction,
+    /// How far it is drawn before it is free of both parts.
+    pub travel: Length,
+    /// Whether it holds the two parts together, so that it comes out
+    /// before either can move: a peg through a tenon, a tusk, a screw.
+    /// The locking accessories come out in the order they are listed.
+    pub locks: bool,
+}
+
 /// What a joint cuts, as a kind of joint works it out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JointResult {
@@ -86,6 +164,9 @@ pub struct JointResult {
     pub cuts: [PartCut; 2],
     /// The spaces left empty on purpose.
     pub voids: Vec<Void>,
+    /// What the joint brings with it besides its two parts. Empty for a
+    /// joint that is all wood of the two.
+    pub accessories: Vec<Accessory>,
     /// How the joint comes apart, in order. At least one step.
     pub steps: Vec<Step>,
 }

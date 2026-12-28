@@ -719,6 +719,7 @@ impl JointKind for MortiseAndTenon {
                 },
             ],
             voids,
+            accessories: Vec::new(),
             steps: vec![Step {
                 moves: 0,
                 along: layout.n.reversed(),

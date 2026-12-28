@@ -198,6 +198,7 @@ impl JointKind for Anything {
         Ok(JointResult {
             cuts: [PartCut::default(), PartCut::default()],
             voids: Vec::new(),
+            accessories: Vec::new(),
             steps: vec![Step {
                 moves: 0,
                 along: kerf_core::Direction::plus(kerf_core::Axis::Z),
