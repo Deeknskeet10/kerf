@@ -97,7 +97,8 @@ fn heading(units: Units, name: &str) -> String {
 /// After the parts, a row for each thing the joints bring with them to be
 /// made ([`super::CutList::also_make`]), in the same columns so that a
 /// spreadsheet can sort and filter the file as one table: no species,
-/// `Also make` for the stock, and its sizes as a blank to cut.
+/// `Also make` for the stock, the layers of the parts it sits in, and its
+/// sizes as a blank to cut.
 #[must_use]
 pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
     let units = document.units();
@@ -370,8 +371,9 @@ fn lengths(size: Size) -> Vec<Length> {
 
 /// The cut list's rows for what to make besides the parts, after the
 /// parts: no species, `Also make` for the stock, the count, what it is
-/// for the names, and its thickness, width and length to cut as
-/// [`blank`] gives them. The notes say its size in words, that it is made
+/// for the names, the layers of the parts it sits in (a list of chosen
+/// layers takes it by those parts), and its thickness, width and length to
+/// cut as [`blank`] gives them. The notes say its size in words, that it is made
 /// from offcuts, and the parts it sits in.
 fn also_make_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<String>> {
     let units = document.units();
@@ -411,7 +413,7 @@ fn also_make_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<Strin
                 words::ALSO_MAKE.to_owned(),
                 each.count.to_string(),
                 words::accessory(each.label),
-                String::new(),
+                words::accessory_layers(document, each),
             ];
             row.extend(main);
             row.push(words::join_notes(&notes));
@@ -421,16 +423,6 @@ fn also_make_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<Strin
             row
         })
         .collect()
-}
-
-/// So many of what `label` names, as the Unit cell says it: `dowels`,
-/// `loose tenons`.
-fn plural(label: &str) -> String {
-    if label.ends_with(['s', 'x']) || label.ends_with("sh") || label.ends_with("ch") {
-        format!("{label}es")
-    } else {
-        format!("{label}s")
-    }
 }
 
 /// The shopping list's rows for the hardware, after the wood: no species,
@@ -473,7 +465,7 @@ fn hardware_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<String
                 String::new(),
                 words::HARDWARE.to_owned(),
                 each.count.to_string(),
-                plural(each.label),
+                words::plural(each.label),
                 size,
                 words::join_notes(&notes),
             ];

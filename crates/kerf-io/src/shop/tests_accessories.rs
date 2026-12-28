@@ -258,6 +258,27 @@ fn the_sentence_on_a_joint_that_does_not_fit_is_where_one_is() {
     );
 }
 
+/// The phrase for so many of one size, as the window's joint panel uses
+/// it: one alone is singular, more plural.
+#[test]
+fn a_count_of_one_size_reads_as_one_phrase() {
+    let units = Units::FractionalInches;
+    assert_eq!(
+        words::counted(units, "dowel", 2, dowel()),
+        "2 dowels, 3/8\" diameter, 2\" long"
+    );
+    assert_eq!(
+        words::counted(units, "biscuit", 1, Size::Named("#20")),
+        "1 biscuit, #20"
+    );
+    assert_eq!(
+        words::counted(units, "loose tenon", 3, tenon()),
+        "3 loose tenons, 1/4\" x 1 1/2\" x 2\""
+    );
+    assert_eq!(words::plural("box"), "boxes");
+    assert_eq!(words::plural("wedge"), "wedges");
+}
+
 /// In millimetres: 1/4 in is 6.35 mm, 1 1/2 is 38.1, 2 is 50.8, 3/8 is
 /// 9.525, 1 1/4 is 31.75 and 1 3/4 is 44.45, all exact.
 #[test]
@@ -298,10 +319,10 @@ fn the_cut_list_csv_ends_with_what_to_make() {
     let text = csv::cut_list_csv(&document, &list);
     assert!(
         text.ends_with(concat!(
-            ",Also make,2,Loose tenon,,\"1/4\"\"\",\"1 1/2\"\"\",\"2\"\"\",,",
+            ",Also make,2,Loose tenon,\"Parts, Back\",\"1/4\"\"\",\"1 1/2\"\"\",\"2\"\"\",,",
             "\"1/4\"\" x 1 1/2\"\" x 2\"\"; made from offcuts; sits in Rail (part 1), Rail (part 3)\",",
             "0.25,1.5,2,\r\n",
-            ",Also make,2,Peg,,\"1/4\"\"\",\"1/4\"\"\",\"1 3/4\"\"\",,",
+            ",Also make,2,Peg,Parts,\"1/4\"\"\",\"1/4\"\"\",\"1 3/4\"\"\",,",
             "\"1/4\"\" diameter, 1 3/4\"\" long; made from offcuts; sits in Post (part 2), Post (part 4)\",",
             "0.25,0.25,1.75,\r\n",
         )),
@@ -312,9 +333,9 @@ fn the_cut_list_csv_ends_with_what_to_make() {
     let text = csv::cut_list_csv(&document, &list);
     assert!(
         text.ends_with(concat!(
-            ",Also make,2,Loose tenon,,6.35,38.1,50.8,,",
+            ",Also make,2,Loose tenon,\"Parts, Back\",6.35,38.1,50.8,,",
             "\"6.35 mm x 38.1 mm x 50.8 mm; made from offcuts; sits in Rail (part 1), Rail (part 3)\"\r\n",
-            ",Also make,2,Peg,,6.35,6.35,44.45,,",
+            ",Also make,2,Peg,Parts,6.35,6.35,44.45,,",
             "\"6.35 mm diameter, 44.45 mm long; made from offcuts; sits in Post (part 2), Post (part 4)\"\r\n",
         )),
         "{text}"

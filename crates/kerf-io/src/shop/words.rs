@@ -851,6 +851,51 @@ pub fn accessory_size(units: Units, size: Size) -> String {
     }
 }
 
+/// The layers of the parts some accessories sit in, by name, each once, in
+/// the document's order of layers: the layers a list of chosen layers
+/// takes them by.
+#[must_use]
+pub fn accessory_layers(document: &Document, accessories: &Accessories) -> String {
+    document
+        .layers()
+        .iter()
+        .filter(|layer| {
+            accessories
+                .parts
+                .iter()
+                .filter_map(|id| document.part(*id))
+                .any(|part| part.layer == layer.id)
+        })
+        .map(|layer| layer.name.clone())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// More than one of what an accessory's `label` names: `dowels`, `loose
+/// tenons`. The shopping list's CSV gives it as the unit.
+#[must_use]
+pub fn plural(label: &str) -> String {
+    if label.ends_with(['s', 'x']) || label.ends_with("sh") || label.ends_with("ch") {
+        format!("{label}es")
+    } else {
+        format!("{label}s")
+    }
+}
+
+/// So many accessories of one label and size, in one phrase, as anything
+/// that says what a joint brings with it should word it, so that it reads
+/// as the lists do: `2 dowels, 3/8" diameter, 2" long`; `1 biscuit, #20`;
+/// `1 loose tenon, 1/4" x 1 1/2" x 2"`. The size is [`accessory_size`]'s.
+#[must_use]
+pub fn counted(units: Units, label: &str, count: usize, size: Size) -> String {
+    let what = if count == 1 {
+        label.to_owned()
+    } else {
+        plural(label)
+    };
+    format!("{count} {what}, {}", accessory_size(units, size))
+}
+
 /// The parts some accessories sit in, by name and number: `Rail (part 1),
 /// Post (part 2)`.
 #[must_use]
