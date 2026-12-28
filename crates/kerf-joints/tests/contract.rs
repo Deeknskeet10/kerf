@@ -332,6 +332,75 @@ fn comes_apart(
 /// length in some order, its width the larger across; a long one's
 /// longest extent is its length. A size known by a name has nothing to
 /// hold.
+/// A flat piece that lies on a slant: one prism whose outline is four
+/// corners and is not square to the axes, such as the spline of a splined
+/// miter. Its length along the prism's axis, and the squares of its
+/// outline's four sides, in nanometres.
+struct Slant {
+    along: i64,
+    sides: [i128; 4],
+}
+
+fn slanted(solid: &Solid) -> Option<Slant> {
+    let Solid::Prism(prism) = solid else {
+        return None;
+    };
+    let outline = prism.outline();
+    if outline.len() != 4 {
+        return None;
+    }
+    let square = |[one, other]: [[kerf_core::Length; 2]; 2]| {
+        let across = i128::from(other[0].nm() - one[0].nm());
+        let up = i128::from(other[1].nm() - one[1].nm());
+        (across * up != 0).then_some(across * across + up * up)
+    };
+    let mut sides = [0_i128; 4];
+    for (at, side) in sides.iter_mut().enumerate() {
+        *side = square([outline[at], outline[(at + 1) % 4]])?;
+    }
+    Some(Slant {
+        along: prism.to().nm() - prism.from().nm(),
+        sides,
+    })
+}
+
+/// Whether a slanted flat piece is not the size it is listed at: its
+/// length along its axis is one of the sizes exactly, its opposite sides
+/// are as long as each other, and each side is one of the other two
+/// sizes to within 2 nm. That is the grid's bound, not a tolerance on the
+/// joint: a corner on the slant is the nearest point of the nanometre
+/// grid, under half a nanometre each way, so 0.71 nm from where it would
+/// be, and a side with both ends moved is at most 1.42 nm out.
+fn slant_fault(slant: &Slant, sizes: &[i64], narrow: bool) -> Option<String> {
+    let found = format!(
+        "its slanted solid is {} nm along its axis with sides whose squares are {:?} nm2",
+        slant.along, slant.sides
+    );
+    let Some(at) = sizes.iter().position(|size| *size == slant.along) else {
+        return Some(found);
+    };
+    let others: Vec<i128> = sizes
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index != at)
+        .map(|(_, size)| i128::from(*size))
+        .collect();
+    let near = |square: i128, size: i128| {
+        let (low, high) = ((size - 2).max(0), size + 2);
+        low * low <= square && square <= high * high
+    };
+    let [one, two, three, four] = slant.sides;
+    let pairs_match = (near(one, others[0])
+        && near(three, others[0])
+        && near(two, others[1])
+        && near(four, others[1]))
+        || (near(one, others[1])
+            && near(three, others[1])
+            && near(two, others[0])
+            && near(four, others[0]));
+    (!pairs_match || narrow).then_some(found)
+}
+
 fn size_fault(accessory: &kerf_joints::Accessory) -> Option<String> {
     let solid = accessory.solid.as_ref()?;
     let Some(bounds) = solid.bounds() else {
@@ -362,6 +431,10 @@ fn size_fault(accessory: &kerf_joints::Accessory) -> Option<String> {
         } => {
             let mut sizes = vec![width.nm(), thickness.nm(), length.nm()];
             sizes.sort_unstable();
+            if let Some(slant) = slanted(solid) {
+                return slant_fault(&slant, &sizes, width < thickness)
+                    .map(|what| format!("{:?}, and {what}", accessory.size));
+            }
             extents.sort_unstable();
             (sizes != extents || width < thickness)
                 .then(|| format!("{:?}, and {}", accessory.size, found(&extents)))

@@ -48,7 +48,7 @@
 use kerf_core::{Axis, Document, Face, Length, PartId, Point3, Stock};
 use kerf_geom::{Prism, Solid, Volume, measure, part_blank};
 use kerf_joints::made_up::{self, inches_64, lying, part_at, plus, stock};
-use kerf_joints::{Deed, Derived, JointState, Level, Miter, Registry, Step, derive};
+use kerf_joints::{Deed, Derived, JointKind, JointState, Level, Miter, Registry, Step, derive};
 
 const ONE: PartId = PartId::new(1);
 const OTHER: PartId = PartId::new(2);
@@ -156,7 +156,15 @@ fn a_flat_frame_of_equal_rails_is_cut_at_45_degrees() {
     let derived = derive(&document, &Registry::builtin());
     let joint = &derived.joints[&document.joints()[0].id];
     assert_eq!(joint.state, JointState::Fits);
-    assert!(joint.values.as_ref().unwrap().0.is_empty());
+    // Its one setting, the spline, is off, and its sizes do not apply.
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.toggle("splined"), Some(false));
+    assert!(
+        values
+            .0
+            .iter()
+            .all(|value| value.key == "splined" || !value.applies)
+    );
 
     let rail = &derived.parts[&ONE];
     assert_eq!(rail.growth, [(Face::Bottom, inches_64(192))]);
@@ -193,8 +201,7 @@ fn a_flat_frame_of_equal_rails_is_cut_at_45_degrees() {
     assert_eq!(
         joint.findings[0].says.show(&document),
         "Glue alone holds a miter poorly: the end grain of Rail meets the end grain of Stile, \
-         which takes almost no glue. Kerf does not draw splines yet: plan splines or keys, or \
-         nails for a picture frame."
+         which takes almost no glue. Plan keys across the corner, or nails for a picture frame."
     );
 }
 
@@ -229,8 +236,8 @@ fn a_wider_rail_is_cut_from_corner_to_corner() {
     assert_eq!(
         joint.findings[0].says.show(&document),
         "Glue alone holds a miter poorly: the end grain of Rail meets the end grain of Stile, \
-         which takes almost no glue. Kerf does not draw splines yet: plan splines or keys, or \
-         nails for a picture frame. The two are not as wide as each other, so the cut is not \
+         which takes almost no glue. Plan keys across the corner, or nails for a picture \
+         frame. The two are not as wide as each other, so the cut is not \
          at 45 degrees: mark it by lengths. On Rail it crosses its 4\" while it runs 3\" along \
          it; on Stile it crosses its 3\" while it runs 4\" along it."
     );
@@ -247,4 +254,97 @@ fn a_box_corner_is_cut_across_the_thickness() {
     let derived = derive(&boxed(&thick), &Registry::builtin());
     assert_eq!(derived.parts[&ONE].growth, [(Face::Bottom, inches_64(32))]);
     both_lose(&derived, 1.125);
+}
+
+/// The splined box corner: boards 4 in wide and 3/4 in thick, T =
+/// 19,050,000 nm, the joint 4 in = 101,600,000 nm long.
+///
+/// Shares along each axis on the 45-degree slant, a size over the square
+/// root of two (0.70710678118) to the nearest nanometre:
+///
+/// - the slot's middle, 1/8 in + 1/16 in = 4,762,500 from the inside
+///   corner along the miter: m = 3,367,595.99, so 3,367,596;
+/// - half the 1/8 in spline, 1,587,500: a = 1,122,531.99, so 1,122,532;
+/// - the depth: the deepest corner two thirds across, 12,700,000, leaves
+///   12,700,000 - 3,367,596 - 1,122,532 = 8,209,872 along each axis,
+///   8,209,872 x 1.41421356 = 11,610,512 square to the miter; down to a
+///   whole 1/16 in (1,587,500), 7/16 in = 11,112,500, so b =
+///   7,857,724.1, 7,857,724.
+///
+/// The slot is a square-cornered outline with sides (2a, 2a) and (-2b,
+/// 2b) along the two axes: its area is 2a x 2b + 2a x 2b = 8ab =
+/// 8 x 1,122,532 x 7,857,724 = 70,564,373,097,344 nm2, against 1/8 in x
+/// 7/8 in = 70,564,375,000,000 nominal. Its middle is on the miter, so
+/// each board holds half, 4ab.
+/// The front's blank runs out to the outside corner, its growth
+/// included; it keeps the wedge of the T by T square on its side of the
+/// miter, less its half of the slot. The side loses the other wedge and
+/// its half. So per nanometre of the joint's length each board loses T^2
+/// / 2 + 4ab from its blank. The spline is 8ab x 101,600,000.
+#[test]
+fn a_spline_bridges_a_box_corner() {
+    let document = Miter
+        .cases()
+        .into_iter()
+        .find(|case| case.name == "a splined box corner, defaults")
+        .unwrap()
+        .document;
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits);
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.toggle("splined"), Some(true));
+    assert_eq!(values.length("spline-thickness").unwrap().nm(), 3_175_000);
+    assert_eq!(values.length("slot-depth").unwrap().nm(), 11_112_500);
+    assert_eq!(
+        joint.findings[0].says.show(&document),
+        "Saw the slots with the blade tilted to 45 degrees, square to the mitered faces, 1/8\" \
+         wide and 7/16\" deep, 1/8\" from the inside corner, and make the spline with its \
+         grain across the joint."
+    );
+
+    let (a, b, t, long) = (
+        1_122_532_i128,
+        7_857_724_i128,
+        19_050_000_i128,
+        101_600_000_i128,
+    );
+    let blank = |part: PartId| -> Volume {
+        let solid: Solid = part_blank(derived.parts[&part].blank).unwrap().into();
+        measure(&solid).unwrap().volume
+    };
+    let finished = |part: PartId| measure(&derived.parts[&part].solid).unwrap().volume;
+    let wedge = t * t / 2 * long;
+    let half_slot = 4 * a * b * long;
+    let lost = blank(ONE).less(finished(ONE));
+    assert!(
+        lost.equals(Volume::from_nm3(wedge + half_slot)),
+        "the front loses {lost}"
+    );
+    let lost = blank(OTHER).less(finished(OTHER));
+    assert!(
+        lost.equals(Volume::from_nm3(wedge + half_slot)),
+        "the side loses {lost}"
+    );
+
+    let result = joint.result.as_ref().unwrap();
+    assert_eq!(result.accessories.len(), 1);
+    let spline = &result.accessories[0];
+    assert_eq!(spline.label, "spline");
+    assert_eq!(spline.source, kerf_joints::Source::Made);
+    // Its grain across the joint: its length is its size across the
+    // miter, twice the depth; its width the joint's length.
+    assert_eq!(
+        spline.size,
+        kerf_joints::Size::Flat {
+            width: Length::from_nm(101_600_000),
+            thickness: Length::from_nm(3_175_000),
+            length: Length::from_nm(22_225_000),
+        }
+    );
+    assert!(spline.locks);
+    let held = measure(spline.solid.as_ref().unwrap()).unwrap().volume;
+    assert!(held.equals(Volume::from_nm3(8 * a * b * long)), "{held}");
+    // The front is drawn back as far as the side is thick.
+    assert_eq!(result.steps[0].travel.nm(), 19_050_000);
 }

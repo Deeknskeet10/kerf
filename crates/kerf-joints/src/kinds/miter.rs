@@ -64,29 +64,210 @@
 //! <https://rockler.com/learn/build-strong-miter-joints-splines>). That is
 //! true of every glued miter, so it is a note on every miter, not a
 //! warning (`docs/adr/0013-what-a-joint-does-to-a-part.md`), and it asks
-//! for nothing Kerf cannot draw: Kerf does not draw splines yet (they are
-//! milestone 4 joints), so the note says to plan splines or keys, or nails
-//! for a picture frame. Where the two parts are not as wide as each other
+//! for nothing Kerf cannot draw: the note names the splined miter below,
+//! keys, or nails for a picture frame. Where the two parts are not as wide as each other
 //! the cut is not at 45 degrees, and the note says how to mark it by
 //! lengths: each cut crosses its own part while it runs the other part's
 //! width along it. A miter has nothing to set, and nothing holds it as it
 //! is drawn: it comes apart at once.
+//!
+//! # The splined miter
+//!
+//! A setting, off unless it is set, and the library's entry "Splined
+//! miter": a slot is sawn into each mitered face and a thin strip of wood,
+//! the spline, is glued into both, bridging the joint. Kerf draws it for a
+//! box corner of boards as thick as each other, the case the sources
+//! describe:
+//!
+//! - **The slot.** "tilt the saw blade to 45°", and the slots are "square
+//!   to the mitered faces"; "the slot is cut near the heel of the mitered
+//!   face" and "place the slot about 1⁄8" from the edge of the heel."
+//!   ("Super-Strong Splined Miter Joints", Woodsmith, 30 August 2025, read
+//!   for Kerf on 28 December 2026 at
+//!   <https://www.woodsmith.com/article/super-strong-splined-miter-joints/>).
+//!   Woodcraft says the same of the inside: "position the slot close to
+//!   the inside edge, or root" ("Splined Miter Joint", Joe
+//!   Hurst-Wajszczuk, Woodcraft, 5 December 2015, read for Kerf on 28
+//!   December 2026 at
+//!   <https://www.woodcraft.com/blogs/shop-knowledge-guides/splined-miters>).
+//!   So the slot's near side is 1/8 in from the inside corner along the
+//!   miter, it runs square to the miter into both parts, and it runs the
+//!   whole length of the joint, out through both edges, as a table saw cuts
+//!   it.
+//! - **Its width**, the spline's thickness: a saw's kerf, "A full KERF
+//!   blade typically has a thickness of about 1/8 inch (3.175 mm)"
+//!   (ToolsToday, "What is the difference between full KERF and thin
+//!   KERF?", 29 July 2026, read for Kerf on 28 December 2026 at
+//!   <https://questions.toolstoday.com/7299755/What-is-the-difference-between-full-KERF-and-thin-KERF>).
+//! - **Its depth.** "Most often I cut a slot that extends through about
+//!   one half to two thirds the thickness of the workpiece." (Woodsmith,
+//!   as above). Kerf's own reading: the slot's deepest corner stops two
+//!   thirds of the way across each board's thickness from its inside face,
+//!   and the depth, measured square to the miter, is rounded down to a
+//!   whole 1/16 in.
+//! - **The spline's grain** runs across the joint: "the spline itself
+//!   should be made with the grain running across the joint." (Woodsmith,
+//!   as above), and Holton's frames have splines "with the grain running
+//!   perpendicular to the miter" (Timothy Holton, "A Joiner's Art: Frame
+//!   Making as Woodworking, Part 4", Picture Frame Magazine, January 2026,
+//!   read for Kerf on 28 December 2026 at
+//!   <https://www.holtonframes.com/wp-content/uploads/2026/02/PFM-2601-JoinersArt-IV.pdf>).
+//!   Grain along the slot would split along the joint line; grain across
+//!   it is long grain that bridges the two boards. So the spline's
+//!   `Size::Flat` length, along its grain, is its size across the miter
+//!   line, into both boards, and its width is its size along the slot.
+//!
+//! On the grid: the miter is at 45 degrees only where the boards are as
+//! thick as each other, and only then are the slot's corners sums of the
+//! parts' faces and of whole nanometres along both axes. Each of the
+//! three sizes on the slant is held as its share along each axis, the
+//! size over the square root of two, to the nearest nanometre, so the
+//! spline as drawn is within 1.5 nm of its listed size each way, and a
+//! mirror turns every corner over exactly. Where the boards differ in
+//! thickness, a splined miter is refused rather than drawn off the grid.
+//! A frame laid flat is refused as well: no source read cuts a through
+//! slot square to the miter of a flat frame, where it would show on both
+//! faces; frames are splined with keys across the corner or a spline
+//! parallel to the face (Holton, as above), which this entry does not
+//! draw.
+//!
+//! The spline locks the joint. It slides out along the slot, its whole
+//! length; then the boards come apart as a plain miter does. The step
+//! that parts them is as long as a board is thick, which, while the
+//! spline is in, runs the board into it.
 
-use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Point3};
+use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Point3, Setting, Value};
 use kerf_geom::{Cuboid, Extent, Prism, Solid};
 
 use crate::boxes::{beyond, face, size};
 use crate::made_up::{self, inches_64, lying, part_at, plus, stock};
 use crate::{
-    Case, Finding, Growth, JointKind, JointResult, Level, Param, PartCut, Piece, Refusal, Says,
-    Site, Step, Values, says,
+    Accessory, Case, Finding, Growth, JointKind, JointResult, Level, Limits, Param, ParamKind,
+    PartCut, Piece, Refusal, Resolved, Says, Site, Size, Source, Step, Values, Variant, says,
 };
 
-use super::{WHOLE, case, refusal};
+use super::{SIXTEENTH, WHOLE, case, down_to_sixteenth, refusal, set_length, set_toggle};
 
 /// The miter.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Miter;
+
+/// The keys of the parameters. They never change once a released Kerf
+/// has written them.
+const SPLINED: &str = "splined";
+const SPLINE_THICKNESS: &str = "spline-thickness";
+const SLOT_DEPTH: &str = "slot-depth";
+
+const PARAMS: &[Param] = &[
+    Param {
+        key: SPLINED,
+        label: "Spline",
+        help: "A slot sawn into both mitered faces and a strip of wood glued into them, its \
+               grain across the joint: much stronger than glue alone. For a box corner.",
+        group: "",
+        kind: ParamKind::Toggle,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: SPLINE_THICKNESS,
+        label: "Spline thickness",
+        help: "How wide the slot is sawn and how thick the spline is planed: a full-kerf \
+               blade's 1/8\" by default.",
+        group: "",
+        kind: ParamKind::Length,
+        only_where_it_applies: true,
+    },
+    Param {
+        key: SLOT_DEPTH,
+        label: "Slot depth",
+        help: "How deep the slot goes into each board, square to the mitered face. The spline \
+               is twice as wide across the joint.",
+        group: "",
+        kind: ParamKind::Length,
+        only_where_it_applies: true,
+    },
+];
+
+/// Which of the cases is the splined entry's picture.
+const SPLINED_CASE: usize = 9;
+
+/// 1/8 in: the spline's thickness, and how far the slot stands from the
+/// inside corner.
+const EIGHTH: Length = inches_64(8);
+
+/// `size` over the square root of two, to the nearest nanometre: the
+/// share along each axis of a size on the 45-degree slant.
+fn over_root_two(size: i64) -> i64 {
+    let twice = 2 * i128::from(size) * i128::from(size);
+    // The whole below size / sqrt 2 is the whole below sqrt(size^2 / 2).
+    let below = (twice / 4).isqrt();
+    // Up when (below + 1/2)^2 < size^2 / 2, that is (2 below + 1)^2 <
+    // 2 size^2.
+    let up = (2 * below + 1) * (2 * below + 1) < twice;
+    i64::try_from(below + i128::from(up)).unwrap_or(i64::MAX)
+}
+
+/// The slot, as shares along each axis on the corner's plane, counted
+/// from the inside corner (`Layout::slot`).
+#[derive(Debug, Clone, Copy)]
+struct Slot {
+    /// From the inside corner to the slot's middle, along the miter.
+    centre: i64,
+    /// Half the slot's width, along the miter.
+    half: i64,
+    /// The slot's depth into each part, square to the miter.
+    depth: i64,
+}
+
+impl Slot {
+    fn of(thickness: Length, depth: Length) -> Self {
+        Self {
+            centre: over_root_two(EIGHTH.nm() + thickness.nm() / 2),
+            half: over_root_two(thickness.nm() / 2),
+            depth: over_root_two(depth.nm()),
+        }
+    }
+
+    /// How far the slot's deepest corner reaches across either board's
+    /// thickness from its inside face.
+    const fn reach(&self) -> i64 {
+        self.centre + self.half + self.depth
+    }
+}
+
+/// The deepest slot by this module's rule, for boards `across` thick and
+/// a spline `thickness` thick: its deepest corner two thirds of the way
+/// across, the depth rounded down to a whole 1/16 in. Nothing where no
+/// slot fits.
+fn deepest(across: Length, thickness: Length) -> Length {
+    let start = Slot::of(thickness, Length::ZERO);
+    let room = 2 * across.nm() / 3 - start.centre - start.half;
+    if room <= 0 {
+        return Length::ZERO;
+    }
+    // The depth square to the miter is room x sqrt 2, to the whole below.
+    let depth = (2 * i128::from(room) * i128::from(room)).isqrt();
+    down_to_sixteenth(Length::from_nm(i64::try_from(depth).unwrap_or(i64::MAX)))
+}
+
+/// The spline's settings, as numbers, where it is set.
+#[derive(Debug, Clone, Copy)]
+struct Spline {
+    thickness: Length,
+    depth: Length,
+}
+
+impl Spline {
+    fn of(values: &Values) -> Option<Self> {
+        if values.toggle(SPLINED) != Some(true) {
+            return None;
+        }
+        Some(Self {
+            thickness: values.length(SPLINE_THICKNESS)?,
+            depth: values.length(SLOT_DEPTH)?,
+        })
+    }
+}
 
 /// The corner laid out in the first part's frame.
 #[derive(Debug, Clone, Copy)]
@@ -287,6 +468,141 @@ impl Layout {
             Length::from_nm(self.to.nm() + crate::REACH.nm()),
         )
     }
+
+    /// How wide the first part is across the corner, and the other.
+    fn widths(&self) -> (Length, Length) {
+        (
+            Length::from_nm((self.outer.nm() - self.inner.nm()).abs()),
+            Length::from_nm((self.far.nm() - self.shoulder.nm()).abs()),
+        )
+    }
+
+    /// Whether the corner lies across the parts' thickness, a box corner,
+    /// and not across their widths, a frame laid flat: the first part is
+    /// no wider across the corner than it is along the joint.
+    fn boxed(&self) -> bool {
+        self.widths().0.nm() <= self.to.nm() - self.from.nm()
+    }
+
+    /// The slot's outline across `t`. Counted from the inside corner `I`
+    /// in shares along `w` towards the outer side and along `n` towards
+    /// the far side, the miter runs along (1, 1), and (1, -1) runs square
+    /// to it into the first part. The slot's middle is `centre` along the
+    /// miter, and its corners are `half` along the miter and `depth`
+    /// square to it either way from there.
+    fn slot_outline(&self, slot: Slot) -> Vec<[Length; 2]> {
+        let sw = (self.outer.nm() - self.inner.nm()).signum();
+        let sn = (self.far.nm() - self.shoulder.nm()).signum();
+        let at = |along_w: i64, along_n: i64| {
+            self.corner(
+                self.inner.nm() + sw * along_w,
+                self.shoulder.nm() + sn * along_n,
+            )
+        };
+        let Slot {
+            centre: m,
+            half: a,
+            depth: b,
+        } = slot;
+        vec![
+            at(m - a + b, m - a - b),
+            at(m + a + b, m + a - b),
+            at(m + a - b, m + a + b),
+            at(m - a - b, m - a + b),
+        ]
+    }
+
+    /// The slot cut in both parts, out past both ends of the joint.
+    fn slot(&self, slot: Slot) -> Result<Prism, kerf_geom::SolidError> {
+        Prism::new(
+            self.t,
+            self.slot_outline(slot),
+            Length::from_nm(self.from.nm() - crate::REACH.nm()),
+            Length::from_nm(self.to.nm() + crate::REACH.nm()),
+        )
+    }
+
+    /// The spline, the length of the joint.
+    fn spline(&self, slot: Slot) -> Result<Prism, kerf_geom::SolidError> {
+        Prism::new(self.t, self.slot_outline(slot), self.from, self.to)
+    }
+}
+
+/// Why `spline` cannot go in the corner `layout`, or nothing.
+fn spline_wrong(site: &Site, layout: &Layout, spline: Spline) -> Option<(Says, &'static str)> {
+    let (one, other) = (site.parts[0].part, site.parts[1].part);
+    let (mine, theirs) = layout.widths();
+    if !layout.boxed() {
+        return Some((
+            says![
+                one,
+                " and ",
+                other,
+                " make a frame laid flat, where a slot square to the miter would show on both \
+                 faces. Kerf draws the splined miter for a box corner; plan keys across the \
+                 corner for a frame."
+            ],
+            SPLINED,
+        ));
+    }
+    if mine != theirs {
+        return Some((
+            says![
+                one,
+                " is ",
+                mine,
+                " thick and ",
+                other,
+                " ",
+                theirs,
+                ". Kerf draws a splined miter only for boards as thick as each other, where \
+                 the miter is at 45 degrees."
+            ],
+            SPLINED,
+        ));
+    }
+    if !spline.thickness.is_positive() {
+        return Some((
+            says!["The spline must be thicker than nothing."],
+            SPLINE_THICKNESS,
+        ));
+    }
+    if !spline.depth.is_positive() {
+        if deepest(mine, spline.thickness) == Length::ZERO {
+            return Some((
+                says![
+                    one,
+                    " and ",
+                    other,
+                    " are ",
+                    mine,
+                    " thick: too thin for a slot ",
+                    spline.thickness,
+                    " wide standing 1/8\" from the inside corner."
+                ],
+                SPLINED,
+            ));
+        }
+        return Some((says!["The slots must be deeper than nothing."], SLOT_DEPTH));
+    }
+    let slot = Slot::of(spline.thickness, spline.depth);
+    if slot.reach() >= mine.nm() {
+        return Some((
+            says![
+                "A slot ",
+                spline.depth,
+                " deep, 1/8\" from the inside corner, comes out through the outside of ",
+                one,
+                " and ",
+                other,
+                ", which are ",
+                mine,
+                " thick: make it shallower."
+            ],
+            SLOT_DEPTH,
+        ));
+    }
+    None
 }
 
 impl JointKind for Miter {
@@ -308,26 +624,88 @@ impl JointKind for Miter {
     }
 
     fn params(&self) -> &'static [Param] {
-        &[]
+        PARAMS
     }
 
     fn accepts(&self, site: &Site) -> Result<(), Says> {
         layout(site).map(|_| ())
     }
 
-    fn resolve(&self, _site: &Site, _joint: &Joint) -> Values {
-        Values::default()
+    fn resolve(&self, site: &Site, joint: &Joint) -> Values {
+        let Ok(layout) = layout(site) else {
+            return Values::default();
+        };
+        let splined = set_toggle(joint, SPLINED);
+        let on = splined == Some(true);
+        let thickness = set_length(joint, SPLINE_THICKNESS).unwrap_or(EIGHTH);
+        let across = layout.widths().0;
+        let depth = set_length(joint, SLOT_DEPTH).unwrap_or_else(|| deepest(across, thickness));
+        Values(vec![
+            Resolved {
+                key: SPLINED,
+                value: Value::Toggle(on),
+                set: splined.is_some(),
+                limits: Limits::None,
+                applies: true,
+            },
+            Resolved {
+                key: SPLINE_THICKNESS,
+                value: Value::Length(thickness),
+                set: set_length(joint, SPLINE_THICKNESS).is_some(),
+                limits: Limits::Length {
+                    least: Length::from_nm(SIXTEENTH.nm() / 2),
+                    most: across,
+                },
+                applies: on,
+            },
+            Resolved {
+                key: SLOT_DEPTH,
+                value: Value::Length(depth),
+                set: set_length(joint, SLOT_DEPTH).is_some(),
+                limits: Limits::Length {
+                    least: SIXTEENTH,
+                    most: across,
+                },
+                applies: on,
+            },
+        ])
     }
 
-    fn check(&self, site: &Site, _values: &Values) -> Vec<Finding> {
+    fn check(&self, site: &Site, values: &Values) -> Vec<Finding> {
         let (one, other) = (site.parts[0].part, site.parts[1].part);
+        if let (Some(spline), Ok(layout)) = (Spline::of(values), layout(site)) {
+            if let Some((says, about)) = spline_wrong(site, &layout, spline) {
+                return vec![Finding {
+                    level: Level::Wrong,
+                    says,
+                    about,
+                }];
+            }
+            return vec![Finding {
+                level: Level::Note,
+                says: says![
+                    "Saw the slots with the blade tilted to 45 degrees, square to the mitered \
+                     faces, ",
+                    spline.thickness,
+                    " wide and ",
+                    spline.depth,
+                    " deep, 1/8\" from the inside corner, and make the spline with its grain \
+                     across the joint."
+                ],
+                about: WHOLE,
+            }];
+        }
         let mut bits = says![
             "Glue alone holds a miter poorly: the end grain of ",
             one,
             " meets the end grain of ",
             other,
-            ", which takes almost no glue. Kerf does not draw splines yet: plan splines or \
-             keys, or nails for a picture frame."
+            ", which takes almost no glue. ",
+            if layout(site).is_ok_and(|layout| layout.boxed()) {
+                "Set a spline to hold it, or plan keys."
+            } else {
+                "Plan keys across the corner, or nails for a picture frame."
+            }
         ]
         .bits()
         .to_vec();
@@ -336,8 +714,7 @@ impl JointKind for Miter {
         // other part's width along it, from the inside corner to the
         // outside: lengths a woodworker can mark without an angle.
         if let Ok(layout) = layout(site) {
-            let mine = Length::from_nm((layout.outer.nm() - layout.inner.nm()).abs());
-            let theirs = Length::from_nm((layout.far.nm() - layout.shoulder.nm()).abs());
+            let (mine, theirs) = layout.widths();
             if mine != theirs {
                 bits.extend(
                     says![
@@ -369,10 +746,14 @@ impl JointKind for Miter {
         }]
     }
 
-    fn cut(&self, site: &Site, _values: &Values) -> Result<JointResult, Says> {
+    fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
         let layout = layout(site)?;
         let fault = |_| says!["Kerf could not build the shape of the miter. Please report it."];
-        let kept = layout.kept().map_err(fault)?;
+        let spline = Spline::of(values);
+        if let Some((says, _)) = spline.and_then(|spline| spline_wrong(site, &layout, spline)) {
+            return Err(says);
+        }
+        let kept: Solid = layout.kept().map_err(fault)?.into();
         let larger = site
             .stance(0)
             .solid(&layout.larger().map_err(fault)?.into())
@@ -393,7 +774,7 @@ impl JointKind for Miter {
             ),
         )
         .map_err(fault)?;
-        Ok(JointResult {
+        let mut result = JointResult {
             cuts: [
                 PartCut {
                     grows: vec![Growth {
@@ -401,7 +782,7 @@ impl JointKind for Miter {
                         by: size(layout.other, layout.n.axis),
                         keeps: vec![Piece {
                             label: "miter",
-                            solid: kept.into(),
+                            solid: kept.clone(),
                         }],
                     }],
                     removes: Vec::new(),
@@ -421,7 +802,44 @@ impl JointKind for Miter {
                 along: layout.n.reversed(),
                 travel: Length::ZERO,
             }],
-        })
+        };
+        let Some(spline) = spline else {
+            return Ok(result);
+        };
+        // The slot is cut through the wedge the first part keeps, the
+        // first part's own wood behind its end, and the other part; the
+        // spline fills it, the length of the joint.
+        let slot = Slot::of(spline.thickness, spline.depth);
+        let cut: Solid = layout.slot(slot).map_err(fault)?.into();
+        result.cuts[0].grows[0].keeps[0].solid =
+            Solid::Difference(Box::new(kept), vec![cut.clone()]);
+        result.cuts[0].removes.push(Piece {
+            label: "spline slot",
+            solid: cut.clone(),
+        });
+        result.cuts[1].removes.push(Piece {
+            label: "spline slot",
+            solid: site.stance(0).solid(&cut).map_err(fault)?,
+        });
+        let along = Length::from_nm(layout.to.nm() - layout.from.nm());
+        result.accessories.push(Accessory {
+            label: "spline",
+            source: Source::Made,
+            size: Size::Flat {
+                width: along,
+                thickness: spline.thickness,
+                length: Length::from_nm(2 * spline.depth.nm()),
+            },
+            within: 0,
+            solid: Some(layout.spline(slot).map_err(fault)?.into()),
+            out: Direction::plus(layout.t),
+            travel: along,
+            locks: true,
+        });
+        // Drawn back as far as the other board is thick: with the spline
+        // in, that runs the first board into it.
+        result.steps[0].travel = layout.widths().1;
+        Ok(result)
     }
 
     fn cases(&self) -> Vec<Case> {
@@ -430,6 +848,17 @@ impl JointKind for Miter {
 
     fn refusals(&self) -> Vec<Refusal> {
         refusals(self)
+    }
+
+    fn variants(&self) -> Vec<Variant> {
+        vec![Variant {
+            name: "Splined miter",
+            about: "A box corner mitered and splined: a slot sawn into both mitered faces with \
+                    the blade tilted, and a thin strip glued in with its grain across the joint, \
+                    much stronger than the miter alone.",
+            settings: vec![Setting::new(SPLINED, Value::Toggle(true))],
+            case: SPLINED_CASE,
+        }]
     }
 }
 
@@ -444,6 +873,17 @@ fn flat(
     lengths: [i64; 2],
     y: i64,
     z: i64,
+) -> Result<kerf_core::Document, String> {
+    flat_with(kind, stocks, lengths, [y, z], Vec::new())
+}
+
+/// The frame of [`flat`], with `settings`.
+fn flat_with(
+    kind: &Miter,
+    stocks: [&kerf_core::Stock; 2],
+    lengths: [i64; 2],
+    [y, z]: [i64; 2],
+    settings: Vec<Setting>,
 ) -> Result<kerf_core::Document, String> {
     let [rail, stile] = stocks;
     let along_x = lying(plus(Axis::Y), plus(Axis::X)).ok_or("no facing")?;
@@ -466,7 +906,7 @@ fn flat(
             Point3::default(),
         ),
     ];
-    made_up::joined(kind, both(rail, stile), parts, Vec::new())
+    made_up::joined(kind, both(rail, stile), parts, settings)
 }
 
 /// A box corner: a side standing on its edge along the world's Y, its box
@@ -478,6 +918,16 @@ fn boxed(
     kind: &Miter,
     stocks: [&kerf_core::Stock; 2],
     lengths: [i64; 2],
+) -> Result<kerf_core::Document, String> {
+    boxed_with(kind, stocks, lengths, Vec::new())
+}
+
+/// The box corner of [`boxed`], with `settings`.
+fn boxed_with(
+    kind: &Miter,
+    stocks: [&kerf_core::Stock; 2],
+    lengths: [i64; 2],
+    settings: Vec<Setting>,
 ) -> Result<kerf_core::Document, String> {
     let [front, side] = stocks;
     let along_x = lying(plus(Axis::Z), plus(Axis::X)).ok_or("no facing")?;
@@ -504,7 +954,7 @@ fn boxed(
             Point3::default(),
         ),
     ];
-    made_up::joined(kind, both(front, side), parts, Vec::new())
+    made_up::joined(kind, both(front, side), parts, settings)
 }
 
 /// The stock of two parts, once where they share it.
@@ -528,6 +978,10 @@ fn cases(kind: &Miter) -> Vec<Case> {
     let board = stock("box-board", inches_64(384), inches_64(32));
     let thick = stock("thick-board", inches_64(384), inches_64(48));
     let thin = stock("thin", inches_64(131), inches_64(13));
+    let splined_board = stock("splined-board", inches_64(256), inches_64(48));
+    let small = stock("small-box-board", inches_64(192), inches_64(32));
+    let chest = stock("chest-board", inches_64(512), inches_64(96));
+    let splined = || vec![Setting::new(SPLINED, Value::Toggle(true))];
     vec![
         case(
             "a frame laid flat, rails as wide as each other",
@@ -565,6 +1019,40 @@ fn cases(kind: &Miter) -> Vec<Case> {
             "a box corner of thin odd boards",
             boxed(kind, [&thin, &thin], [641, 449]),
         ),
+        case(
+            "a splined box corner, defaults",
+            boxed_with(
+                kind,
+                [&splined_board, &splined_board],
+                [512, 384],
+                splined(),
+            ),
+        ),
+        case(
+            "a splined box corner of 1/2 in boards",
+            boxed_with(kind, [&small, &small], [384, 320], splined()),
+        ),
+        case(
+            "a splined box corner of odd boards",
+            boxed_with(kind, [&odd, &odd], [641, 449], splined()),
+        ),
+        case(
+            "a splined box corner of heavy boards",
+            boxed_with(kind, [&chest, &chest], [768, 640], splined()),
+        ),
+        case(
+            "a splined box corner with a thin spline set",
+            boxed_with(
+                kind,
+                [&splined_board, &splined_board],
+                [512, 384],
+                vec![
+                    Setting::new(SPLINED, Value::Toggle(true)),
+                    Setting::new(SPLINE_THICKNESS, Value::Length(inches_64(6))),
+                    Setting::new(SLOT_DEPTH, Value::Length(inches_64(16))),
+                ],
+            ),
+        ),
     ]
 }
 
@@ -572,6 +1060,10 @@ fn cases(kind: &Miter) -> Vec<Case> {
 fn refusals(kind: &Miter) -> Vec<Refusal> {
     let frame = stock("frame", inches_64(192), inches_64(48));
     let wide = stock("wide-rail", inches_64(256), inches_64(48));
+    let board = stock("box-board", inches_64(384), inches_64(32));
+    let thick = stock("thick-board", inches_64(384), inches_64(48));
+    let thin = stock("thin", inches_64(131), inches_64(13));
+    let splined = || vec![Setting::new(SPLINED, Value::Toggle(true))];
     let spliced = {
         let along_x = lying(plus(Axis::Y), plus(Axis::X)).unwrap_or_default();
         let parts = vec![
@@ -627,6 +1119,39 @@ fn refusals(kind: &Miter) -> Vec<Refusal> {
             "two rails end to end",
             spliced,
             "Left and Right meet end to end. A miter joins two ends at a square corner.",
+        ),
+        refusal(
+            "a splined frame laid flat",
+            flat_with(kind, [&frame, &frame], [1152, 1536], [1344, 0], splined()),
+            "Rail and Stile make a frame laid flat, where a slot square to the miter would show \
+             on both faces. Kerf draws the splined miter for a box corner; plan keys across the \
+             corner for a frame.",
+        ),
+        refusal(
+            "a splined box corner of boards of two thicknesses",
+            boxed_with(kind, [&thick, &board], [1280, 768], splined()),
+            "Front is 3/4\" thick and Side 1/2\". Kerf draws a splined miter only for boards as \
+             thick as each other, where the miter is at 45 degrees.",
+        ),
+        refusal(
+            "a splined box corner of thin boards",
+            boxed_with(kind, [&thin, &thin], [641, 449], splined()),
+            "Front and Side are 13/64\" thick: too thin for a slot 1/8\" wide standing 1/8\" from \
+             the inside corner.",
+        ),
+        refusal(
+            "a spline slot too deep",
+            boxed_with(
+                kind,
+                [&thick, &thick],
+                [1280, 768],
+                vec![
+                    Setting::new(SPLINED, Value::Toggle(true)),
+                    Setting::new(SLOT_DEPTH, Value::Length(inches_64(64))),
+                ],
+            ),
+            "A slot 1\" deep, 1/8\" from the inside corner, comes out through the outside of \
+             Front and Side, which are 3/4\" thick: make it shallower.",
         ),
     ]
 }
