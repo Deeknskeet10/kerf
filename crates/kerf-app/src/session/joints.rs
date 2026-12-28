@@ -17,7 +17,7 @@
 use std::collections::BTreeSet;
 
 use kerf_core::{Command, Joint, JointId, Meeting, Member, PartId, Value};
-use kerf_joints::{JointKind, Param, Says, detect, new_joint, offers, swapped};
+use kerf_joints::{JointKind, Offer, Offers, Param, Says, detect, new_joint_as, offers, swapped};
 
 use super::{Change, Session, SessionError};
 
@@ -54,7 +54,21 @@ impl Session {
     /// [`SessionError::AlreadyJoined`], [`SessionError::DoNotMeet`] and
     /// [`SessionError::DoesNotFit`] with the engine's reason, and the
     /// document's refusal, as for a part in a locked layer.
+    #[cfg(test)]
     pub fn join(&mut self, kind: &str) -> Result<JointId, SessionError> {
+        self.join_as(kind, None)
+    }
+
+    /// Joins the two selected parts as [`Session::join`] does, with the
+    /// settings of the kind's named entry at `entry` set
+    /// (`docs/adr/0021-the-library-and-joining-several.md`). With `None`
+    /// nothing is set. The joint does not remember the entry.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Session::join`], and [`SessionError::DoesNotFit`] where the
+    /// entry's settings make the joint wrong for these parts.
+    pub fn join_as(&mut self, kind: &str, entry: Option<usize>) -> Result<JointId, SessionError> {
         let [one, other] = self.selected_pair()?;
         let document = self.document();
         if let Some(joint) = document.joint_between(one, other) {
@@ -71,28 +85,124 @@ impl Session {
         let meeting = found_offers
             .meeting
             .map_err(|why| SessionError::DoNotMeet(why.show(document)))?;
+        let name = entry_name(found, entry);
         if let Some(Err(why)) = found_offers
             .kinds
             .iter()
             .find(|offer| offer.key == kind)
-            .map(|offer| &offer.fits)
+            .map(|offer| fits_as(offer, entry))
         {
             return Err(SessionError::DoesNotFit {
-                kind: found.name().to_owned(),
+                kind: name.to_owned(),
                 why: why.show(document),
             });
         }
-        let joint = new_joint(document, found, meeting);
+        let joint = new_joint_as(document, found, entry, meeting);
         let id = joint.id;
         let label = format!(
             "Join {}: {}",
             self.pair_names(meeting.parts()),
-            lower_first(found.name())
+            lower_first(name)
         );
         let command = Command::add_joint(document, joint);
         self.run(label, command)?;
         self.current_joint = Some(id);
         Ok(id)
+    }
+
+    /// Every place where two of `parts` meet, for joining them all at once
+    /// (`docs/adr/0021-the-library-and-joining-several.md`): each pair that
+    /// meets and has no joint yet, with what fits it, and how many pairs
+    /// meet and are joined already. Pairs come in the order of their part
+    /// numbers.
+    #[must_use]
+    pub fn meetings_among(&self, parts: &[PartId]) -> Among {
+        let document = self.document();
+        let mut sorted: Vec<PartId> = parts.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        let mut among = Among::default();
+        for (place, one) in sorted.iter().enumerate() {
+            for other in &sorted[place + 1..] {
+                if document.joint_between(*one, *other).is_some() {
+                    if detect(document, *one, *other).is_ok() {
+                        among.joined += 1;
+                    }
+                    continue;
+                }
+                let found = offers(document, self.registry(), *one, *other);
+                if found.meeting.is_ok() {
+                    among.open.push(([*one, *other], found));
+                }
+            }
+        }
+        among
+    }
+
+    /// Joins the selected parts, three or more, with the kind `kind` and
+    /// its named entry at `entry`, at every place where two of them meet
+    /// with no joint yet and it fits, as one step that undoes as one. The
+    /// selection stays as it was. Says how many joints were made and how
+    /// many meetings are left without one.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::TooFewToJoin`], [`SessionError::UnknownKind`],
+    /// [`SessionError::FitsNoMeeting`] where it fits none of them, and the
+    /// document's refusal, as for a part in a locked layer: then nothing is
+    /// joined.
+    pub fn join_several(
+        &mut self,
+        kind: &str,
+        entry: Option<usize>,
+    ) -> Result<Joined, SessionError> {
+        let parts: Vec<PartId> = self.selection.iter().copied().collect();
+        if parts.len() < 3 {
+            return Err(SessionError::TooFewToJoin);
+        }
+        let found = self
+            .registry()
+            .kind(kind)
+            .ok_or_else(|| SessionError::UnknownKind(kind.to_owned()))?;
+        let name = entry_name(found, entry);
+        let among = self.meetings_among(&parts);
+        let fitting: Vec<_> = among
+            .open
+            .iter()
+            .filter_map(|(_, offers)| {
+                let offer = offers.kinds.iter().find(|offer| offer.key == kind)?;
+                let meeting = offers.meeting.as_ref().ok()?;
+                fits_as(offer, entry).is_ok().then_some(*meeting)
+            })
+            .collect();
+        if fitting.is_empty() {
+            return Err(SessionError::FitsNoMeeting {
+                kind: name.to_owned(),
+            });
+        }
+        // Each joint is worked out on the project as the ones before it
+        // leave it, so that each has a number of its own.
+        let mut scratch = self.document().clone();
+        let mut commands = Vec::with_capacity(fitting.len());
+        for meeting in fitting {
+            let joint = new_joint_as(&scratch, found, entry, meeting);
+            let command = Command::add_joint(&scratch, joint);
+            scratch.apply(command.clone())?;
+            commands.push(command);
+        }
+        let joined = Joined {
+            made: commands.len(),
+            left: among.open.len() - commands.len(),
+        };
+        let label = format!(
+            "Join {} parts: {} at {}",
+            parts.len(),
+            lower_first(name),
+            count_of(joined.made, "meeting", "meetings")
+        );
+        self.run(label, Command::All(commands))?;
+        self.current_joint = None;
+        Ok(joined)
     }
 
     /// Makes `joint` the current one and selects both its parts, so that
@@ -335,6 +445,131 @@ impl Session {
             .iter()
             .find(|param| param.key == key)
             .ok_or_else(|| SessionError::NoSuchParam(key.to_owned()))
+    }
+}
+
+/// The places where several parts meet with no joint yet, each with what
+/// fits it, and how many places where they meet are joined already.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Among {
+    /// Each pair that meets and has no joint, the lower number first, with
+    /// what can join it.
+    pub open: Vec<([PartId; 2], Offers)>,
+    /// How many pairs meet and have a joint already.
+    pub joined: usize,
+}
+
+/// How one kind, or one of its named entries, does at the places where
+/// several parts meet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tally {
+    /// How many of the places it fits.
+    pub fits: usize,
+    /// How many it does not fit.
+    pub fails: usize,
+    /// The reason most of the others give that it does not fit, or `None`
+    /// where it fits them all.
+    pub why_not: Option<Reason>,
+}
+
+/// A reason with the parts it names left out, each part a `None`: two
+/// reasons of one shape say the same of different parts.
+type Shape<'a> = Vec<Option<&'a kerf_joints::Bit>>;
+
+/// The reason most of the places a kind does not fit give.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reason {
+    /// How many places give it. Reasons that differ only in the parts they
+    /// name are one reason: "open at the end of Left stile" and "open at
+    /// the end of Right stile".
+    pub given: usize,
+    /// The first place that gives it, its two parts by name.
+    pub at: [PartId; 2],
+    /// What that place says, in words.
+    pub words: String,
+}
+
+impl Among {
+    /// How the kind `key`, or its named entry at `entry`, does here.
+    #[must_use]
+    pub fn tally(&self, document: &kerf_core::Document, key: &str, entry: Option<usize>) -> Tally {
+        let mut fits = 0;
+        let mut fails = 0;
+        // Each reason with the parts it names left out, how many give it,
+        // and the first place that does.
+        let mut reasons: Vec<(Shape<'_>, usize, [PartId; 2], &Says)> = Vec::new();
+        for (pair, offers) in &self.open {
+            let Some(offer) = offers.kinds.iter().find(|offer| offer.key == key) else {
+                continue;
+            };
+            match fits_as(offer, entry) {
+                Ok(()) => fits += 1,
+                Err(why) => {
+                    fails += 1;
+                    let shape: Shape<'_> = why
+                        .bits()
+                        .iter()
+                        .map(|bit| (!matches!(bit, kerf_joints::Bit::Part(_))).then_some(bit))
+                        .collect();
+                    match reasons.iter_mut().find(|(seen, ..)| *seen == shape) {
+                        Some((_, count, ..)) => *count += 1,
+                        None => reasons.push((shape, 1, *pair, why)),
+                    }
+                }
+            }
+        }
+        // The reason given most; of two given as often, the one met first.
+        let why_not = reasons
+            .into_iter()
+            .rev()
+            .max_by_key(|(_, count, ..)| *count)
+            .map(|(_, given, at, why)| Reason {
+                given,
+                at,
+                words: why.show(document),
+            });
+        Tally {
+            fits,
+            fails,
+            why_not,
+        }
+    }
+}
+
+/// What joining several parts at once did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Joined {
+    /// How many joints were made.
+    pub made: usize,
+    /// How many places where two of the parts meet are still without a
+    /// joint.
+    pub left: usize,
+}
+
+/// Whether a kind's offer fits as it is, or as its named entry at `entry`.
+/// An entry the kind does not have fits as the kind does.
+#[must_use]
+pub fn fits_as(offer: &Offer, entry: Option<usize>) -> &Result<(), Says> {
+    entry
+        .and_then(|place| offer.entries.get(place))
+        .map_or(&offer.fits, |found| &found.fits)
+}
+
+/// The name of a kind, or of its named entry at `entry` if it has one.
+#[must_use]
+pub fn entry_name(kind: &dyn JointKind, entry: Option<usize>) -> &'static str {
+    entry
+        .and_then(|place| kind.variants().into_iter().nth(place))
+        .map_or_else(|| kind.name(), |variant| variant.name)
+}
+
+/// "1 meeting" or "4 meetings".
+#[must_use]
+pub fn count_of(count: usize, one: &str, many: &str) -> String {
+    if count == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{count} {many}")
     }
 }
 

@@ -2,34 +2,51 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The chooser of joints for two parts, in a box over the window.
+//! The chooser of joints, in a box over the window: for two parts, or for
+//! every place where several selected parts meet.
 //!
-//! It is built from `kerf_joints::offers` and nothing else: how the two
-//! parts meet, in one sentence of shop words, and every kind in the
-//! registry's order with its name, what it is for and its picture. A kind
-//! that does not fit is listed greyed out, with its reason in words. If the
-//! parts do not meet, the reason is all there is, and nothing can be
-//! chosen. No kind is named here: a kind added to the registry is in the
-//! chooser with no change to this file.
+//! It is built from `kerf_joints::offers` and nothing else. For two parts:
+//! how they meet, in one sentence of shop words, and every kind in the
+//! registry's order with its name, what it is for and its picture, each
+//! followed by its named entries (`JointKind::variants`), each with its own
+//! name, words and picture (`docs/adr/0021-the-library-and-joining-several.md`).
+//! A kind or an entry that does not fit is listed greyed out, with its
+//! reason in words. If the parts do not meet, the reason is all there is,
+//! and nothing can be chosen. No kind is named here: a kind added to the
+//! registry, and every entry it gives, is in the chooser with no change to
+//! this file.
 //!
-//! Each kind's button joins the parts with it at once, as one step. Tab
-//! goes from one to the next, and Enter or the space bar presses one.
-//! Escape, a click outside the box, or Cancel closes it with nothing done.
+//! For several parts the list is the same, and each kind and entry says
+//! at how many of the places where two of the parts meet with no joint yet
+//! it fits ("Fits 4 of 8 meetings"). One that fits none says why, in the
+//! words most of those places give.
+//!
+//! Each button joins with its kind or entry at once, as one step. Tab goes
+//! from one to the next, and Enter or the space bar presses one. Escape, a
+//! click outside the box, or Cancel closes it with nothing done.
 
 use std::collections::HashMap;
 
 use eframe::egui;
 use kerf_core::{Axis, Document, Face, Meeting, PartId, PartSize};
-use kerf_joints::Offer;
+use kerf_joints::{JointKind, Offer};
 
 use crate::fields::problem_text;
+use crate::joint_pictures::picture_key;
 use crate::session::Session;
+use crate::session::joints::{Among, Reason, Tally, count_of};
 
 /// What the user chose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Chosen {
-    /// The kind with this key.
-    Kind(String),
+    /// The kind with this key, as it is or as its named entry at this
+    /// place in its list.
+    Kind {
+        /// The kind's key.
+        key: String,
+        /// The entry's place, or `None` for the kind as it is.
+        entry: Option<usize>,
+    },
     /// Nothing: the box is closed.
     Cancel,
 }
@@ -40,9 +57,11 @@ pub const CANCEL: &str = "Cancel";
 /// it; the grey only draws the eye away.
 pub const DOES_NOT_FIT: &str = "Does not fit:";
 
-/// How wide the chooser is, and how big a picture is, in points.
+/// How wide the chooser is, how big a picture is, and how far an entry is
+/// set in under its kind, in points.
 const WIDTH: f32 = 560.0;
 const PICTURE: egui::Vec2 = egui::vec2(120.0, 90.0);
+const ENTRY_INDENT: f32 = 28.0;
 
 /// The heading of the chooser for two parts.
 #[must_use]
@@ -50,15 +69,47 @@ pub fn heading(session: &Session, parts: [PartId; 2]) -> String {
     format!("Join {}", session.pair_names(parts))
 }
 
-/// The name of the button that joins the parts with a kind.
+/// The heading of the chooser for several parts.
+#[must_use]
+pub fn several_heading(parts: usize) -> String {
+    format!("Join {parts} parts")
+}
+
+/// The name of the button that joins the parts with a kind, or with one
+/// of its named entries.
 #[must_use]
 pub fn kind_button(name: &str) -> String {
     format!("Join with {name}")
 }
 
+/// What a kind or an entry says of the places it fits among several parts:
+/// "Fits 4 of 8 meetings."
+#[must_use]
+pub fn fits_count(fits: usize, of: usize) -> String {
+    format!("Fits {fits} of {}.", count_of(of, "meeting", "meetings"))
+}
+
+/// One line of the chooser: a kind or one of its entries.
+struct Row {
+    /// Its name, on its button.
+    name: &'static str,
+    /// What it is, under its name.
+    about: &'static str,
+    /// The key of its picture.
+    picture: String,
+    /// Whether it can be chosen.
+    fits: bool,
+    /// What is said under it besides: how many places it fits, and why it
+    /// does not fit, each a line, the second as a problem.
+    count: Option<String>,
+    why_not: Option<String>,
+    /// Whether it is an entry, set in under its kind.
+    entry: bool,
+}
+
 /// Draws the chooser for `parts` and says what was chosen, if anything was
-/// in this frame. `pictures` holds the picture of each kind that has one,
-/// by its key.
+/// in this frame. `pictures` holds the picture of each kind and entry that
+/// has one, by its [`picture_key`].
 pub fn show(
     ctx: &egui::Context,
     session: &Session,
@@ -68,11 +119,8 @@ pub fn show(
     let document = session.document();
     let found = kerf_joints::offers(document, session.registry(), parts[0], parts[1]);
     let joined = document.joint_between(parts[0], parts[1]);
-    let mut chosen = None;
-    let modal = egui::Modal::new(egui::Id::unique("kerf join chooser")).show(ctx, |ui| {
-        ui.set_width(WIDTH);
-        ui.heading(heading(session, parts));
-        ui.add_space(4.0);
+    let can_join = found.meeting.is_ok() && joined.is_none();
+    framed(&heading(session, parts), |ui| {
         match &found.meeting {
             Ok(meeting) => {
                 ui.add(egui::Label::new(meeting_words(document, meeting)).wrap());
@@ -100,54 +148,263 @@ pub fn show(
                 .wrap(),
             );
         }
-        ui.add_space(8.0);
-        let can_join = found.meeting.is_ok() && joined.is_none();
-        egui::ScrollArea::vertical()
-            .max_height((ctx.content_rect().height() - 220.0).max(160.0))
-            .show(ui, |ui| {
-                // The kinds that fit come first, each group in the
-                // registry's order: what can be chosen is not left below
-                // the fold behind what cannot.
-                let (fitting, others): (Vec<&Offer>, Vec<&Offer>) =
-                    found.kinds.iter().partition(|offer| offer.fits.is_ok());
-                for offer in fitting.into_iter().chain(others) {
-                    if let Some(key) = offer_row(ui, session, offer, can_join, pictures) {
-                        chosen = Some(Chosen::Kind(key));
-                    }
-                    ui.separator();
-                }
-            });
-        ui.add_space(6.0);
-        if ui.button(CANCEL).clicked() {
-            chosen = Some(Chosen::Cancel);
+    })
+    .rows(ctx, pictures, |rows| {
+        // The kinds that fit come first, each group in the registry's
+        // order: what can be chosen is not left below the fold behind what
+        // cannot. Each kind's entries follow it.
+        let (fitting, others): (Vec<&Offer>, Vec<&Offer>) =
+            found.kinds.iter().partition(|offer| offer.fits.is_ok());
+        for offer in fitting.into_iter().chain(others) {
+            let Some(kind) = session.registry().kind(offer.key) else {
+                continue;
+            };
+            let why = |fits: &Result<(), kerf_joints::Says>| match fits {
+                Err(why) if can_join => Some(format!("{DOES_NOT_FIT} {}", why.show(document))),
+                _ => None,
+            };
+            let mut group = vec![(
+                None,
+                Row {
+                    name: offer.name,
+                    about: kind.about(),
+                    picture: picture_key(offer.key, None),
+                    fits: offer.fits.is_ok() && can_join,
+                    count: None,
+                    why_not: why(&offer.fits),
+                    entry: false,
+                },
+            )];
+            for (place, (entry, variant)) in offer.entries.iter().zip(kind.variants()).enumerate() {
+                group.push((
+                    Some(place),
+                    Row {
+                        name: entry.name,
+                        about: variant.about,
+                        picture: picture_key(offer.key, Some(place)),
+                        fits: entry.fits.is_ok() && can_join,
+                        count: None,
+                        why_not: why(&entry.fits),
+                        entry: true,
+                    },
+                ));
+            }
+            rows.push((offer.key, group));
         }
-    });
-    if chosen.is_none() && modal.should_close() {
-        chosen = Some(Chosen::Cancel);
-    }
-    chosen
+    })
 }
 
-/// One kind in the chooser: its picture, its button, what it is for, and
-/// why it does not fit if it does not. Returns its key if it was chosen.
-fn offer_row(
-    ui: &mut egui::Ui,
+/// Draws the chooser for joining every place where two of `parts` meet,
+/// three parts or more, and says what was chosen, if anything was in this
+/// frame. `among` is what [`Session::meetings_among`] found for them.
+pub fn show_several(
+    ctx: &egui::Context,
     session: &Session,
-    offer: &Offer,
-    can_join: bool,
+    parts: &[PartId],
+    among: &Among,
     pictures: &HashMap<String, egui::TextureHandle>,
-) -> Option<String> {
-    let about = session
-        .registry()
-        .kind(offer.key)
-        .map_or("", |kind| kind.about());
-    let fits = offer.fits.is_ok() && can_join;
-    let mut chosen = None;
+) -> Option<Chosen> {
+    let document = session.document();
+    let open = among.open.len();
+    framed(&several_heading(parts.len()), |ui| {
+        let joined = match among.joined {
+            0 => String::new(),
+            1 => " One more is joined already.".to_owned(),
+            more => format!(" {more} more are joined already."),
+        };
+        if open == 0 {
+            let words = if among.joined == 0 {
+                "No two of these parts meet, so there is nothing to join. Move them so that \
+                 they touch, or select the parts that do."
+                    .to_owned()
+            } else {
+                format!(
+                    "Every place where two of these parts meet has a joint already, {} in \
+                     all. Click a joint's mark to change it.",
+                    among.joined
+                )
+            };
+            ui.add(egui::Label::new(problem_text(ui, &words)).wrap());
+        } else {
+            ui.add(
+                egui::Label::new(format!(
+                    "These parts meet in {} with no joint yet.{joined} Each choice joins every \
+                     one of them it fits, as one step.",
+                    count_of(open, "place", "places")
+                ))
+                .wrap(),
+            );
+        }
+    })
+    .rows(ctx, pictures, |rows| {
+        // With no place to join, a list of kinds none of which can be
+        // chosen would only be read for nothing: the words above and
+        // Cancel are all there is.
+        if open == 0 {
+            return;
+        }
+        let registry = session.registry();
+        let mut fitting = Vec::new();
+        let mut others = Vec::new();
+        for kind in registry.kinds() {
+            let tally = among.tally(document, kind.key(), None);
+            let mut group = vec![(None, several_row(session, kind, None, &tally, open))];
+            for (place, _) in kind.variants().iter().enumerate() {
+                let tally = among.tally(document, kind.key(), Some(place));
+                group.push((
+                    Some(place),
+                    several_row(session, kind, Some(place), &tally, open),
+                ));
+            }
+            if tally.fits > 0 {
+                fitting.push((kind.key(), group));
+            } else {
+                others.push((kind.key(), group));
+            }
+        }
+        rows.extend(fitting);
+        rows.extend(others);
+    })
+}
+
+/// The line of a kind, or of its entry at `entry`, among several parts
+/// that meet in `open` places with no joint yet.
+fn several_row(
+    session: &Session,
+    kind: &dyn JointKind,
+    entry: Option<usize>,
+    tally: &Tally,
+    open: usize,
+) -> Row {
+    let variant = entry.and_then(|place| kind.variants().into_iter().nth(place));
+    let (name, about) = variant
+        .as_ref()
+        .map_or((kind.name(), kind.about()), |variant| {
+            (variant.name, variant.about)
+        });
+    let count = (tally.fits > 0).then(|| fits_count(tally.fits, open));
+    let why_not = tally
+        .why_not
+        .as_ref()
+        .map(|reason| not_fitting(session, tally, reason));
+    Row {
+        name,
+        about,
+        picture: picture_key(kind.key(), entry),
+        fits: tally.fits > 0,
+        count,
+        why_not,
+        entry: entry.is_some(),
+    }
+}
+
+/// Why a kind does not fit some of the places where several parts meet,
+/// in words: the reason most of them give, with the place it is quoted
+/// from where more than one place does not fit, since the words name that
+/// place's parts.
+///
+/// - It fits none, and one place: "Does not fit: …".
+/// - It fits none, all for one reason: "Does not fit at any of the 8. At
+///   Left stile and Bottom rail: …".
+/// - It fits none, for several reasons: "Does not fit at any of the 8. At 4
+///   of them, as at Left stile and Bottom rail: …".
+/// - It fits some: "At the other 6, as at …: …", or "At 4 of the other 6,
+///   as at …: …".
+#[must_use]
+pub fn not_fitting(session: &Session, tally: &Tally, reason: &Reason) -> String {
+    let at = session.pair_names(reason.at);
+    let words = &reason.words;
+    let fails = tally.fails;
+    match (tally.fits, fails, reason.given == fails) {
+        (0, 1, _) => format!("{DOES_NOT_FIT} {words}"),
+        (0, _, true) => format!("Does not fit at any of the {fails}. At {at}: {words}"),
+        (0, _, false) => format!(
+            "Does not fit at any of the {fails}. At {} of them, as at {at}: {words}",
+            reason.given
+        ),
+        (_, 1, _) => format!("At the other one, {at}: {words}"),
+        (_, _, true) => format!("At the other {fails}, as at {at}: {words}"),
+        (_, _, false) => format!(
+            "At {} of the other {fails}, as at {at}: {words}",
+            reason.given
+        ),
+    }
+}
+
+/// The chooser's box, with what is said above its list.
+struct Framed<'a, F: FnOnce(&mut egui::Ui)> {
+    heading: &'a str,
+    above: F,
+}
+
+/// The chooser's box with `heading`, and `above` drawing what is said
+/// above its list.
+fn framed<F: FnOnce(&mut egui::Ui)>(heading: &str, above: F) -> Framed<'_, F> {
+    Framed { heading, above }
+}
+
+/// The groups of the list: each a kind's key, then its rows, the kind's
+/// own first and then its entries', each with its entry's place.
+type Groups = Vec<(&'static str, Vec<(Option<usize>, Row)>)>;
+
+impl<F: FnOnce(&mut egui::Ui)> Framed<'_, F> {
+    /// Draws the box, with the list `fill` makes, and says what was
+    /// chosen.
+    fn rows(
+        self,
+        ctx: &egui::Context,
+        pictures: &HashMap<String, egui::TextureHandle>,
+        fill: impl FnOnce(&mut Groups),
+    ) -> Option<Chosen> {
+        let mut groups: Groups = Vec::new();
+        fill(&mut groups);
+        let mut chosen = None;
+        let modal = egui::Modal::new(egui::Id::unique("kerf join chooser")).show(ctx, |ui| {
+            ui.set_width(WIDTH);
+            ui.heading(self.heading);
+            ui.add_space(4.0);
+            (self.above)(ui);
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical()
+                .max_height((ctx.content_rect().height() - 220.0).max(160.0))
+                .show(ui, |ui| {
+                    for (key, group) in &groups {
+                        for (entry, row) in group {
+                            if draw_row(ui, row, pictures) {
+                                chosen = Some(Chosen::Kind {
+                                    key: (*key).to_owned(),
+                                    entry: *entry,
+                                });
+                            }
+                        }
+                        ui.separator();
+                    }
+                });
+            ui.add_space(6.0);
+            if ui.button(CANCEL).clicked() {
+                chosen = Some(Chosen::Cancel);
+            }
+        });
+        if chosen.is_none() && modal.should_close() {
+            chosen = Some(Chosen::Cancel);
+        }
+        chosen
+    }
+}
+
+/// One kind or entry in the chooser: its picture, its button, what it is
+/// for, how many places it fits, and why it does not fit if it does not.
+/// Returns whether it was chosen.
+fn draw_row(ui: &mut egui::Ui, row: &Row, pictures: &HashMap<String, egui::TextureHandle>) -> bool {
+    let mut chosen = false;
     ui.horizontal(|ui| {
+        if row.entry {
+            ui.add_space(ENTRY_INDENT);
+        }
         let (rect, _) = ui.allocate_exact_size(PICTURE, egui::Sense::hover());
-        match pictures.get(offer.key) {
+        match pictures.get(&row.picture) {
             Some(picture) => {
-                let tint = if fits {
+                let tint = if row.fits {
                     egui::Color32::WHITE
                 } else {
                     egui::Color32::from_gray(110)
@@ -169,24 +426,19 @@ fn offer_row(
         ui.vertical(|ui| {
             let button = ui
                 .add_enabled(
-                    fits,
-                    egui::Button::new(egui::RichText::new(offer.name).strong()),
+                    row.fits,
+                    egui::Button::new(egui::RichText::new(row.name).strong()),
                 )
-                .accessible_name(kind_button(offer.name));
+                .accessible_name(kind_button(row.name));
             if button.clicked() {
-                chosen = Some(offer.key.to_owned());
+                chosen = true;
             }
-            ui.add(egui::Label::new(egui::RichText::new(about).weak()).wrap());
-            if let Err(why) = &offer.fits
-                && can_join
-            {
-                ui.add(
-                    egui::Label::new(problem_text(
-                        ui,
-                        &format!("{DOES_NOT_FIT} {}", why.show(session.document())),
-                    ))
-                    .wrap(),
-                );
+            ui.add(egui::Label::new(egui::RichText::new(row.about).weak()).wrap());
+            if let Some(count) = &row.count {
+                ui.add(egui::Label::new(count.as_str()).wrap());
+            }
+            if let Some(why) = &row.why_not {
+                ui.add(egui::Label::new(problem_text(ui, why)).wrap());
             }
         });
     });

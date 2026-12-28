@@ -49,7 +49,7 @@ use crate::panels::properties::TurnEntry;
 use crate::panels::status::Status;
 use crate::panels::{array, layers, library, lists, menu, notices, properties, status, toolbar};
 use crate::pictures::{PicturePlan, Pictures};
-use crate::session::joints::{Deleted, lower_first};
+use crate::session::joints::{Deleted, count_of, entry_name, lower_first};
 use crate::session::{Session, SessionError, UNTITLED, axis_name};
 use crate::shaper::Shaper;
 use crate::shop::{self, Page, Saved, Shop};
@@ -129,6 +129,16 @@ pub enum Dialog {
     Join {
         /// The two parts, the lower number first.
         parts: [kerf_core::PartId; 2],
+    },
+    /// The chooser of joints for every place where two of these parts
+    /// meet, three or more (`docs/adr/0021-the-library-and-joining-several.md`).
+    JoinSeveral {
+        /// The parts, in the order of their numbers.
+        parts: Vec<kerf_core::PartId>,
+        /// Where they meet with no joint yet, and what fits each place,
+        /// found when the chooser opened. Nothing can change the project
+        /// while it is open.
+        among: crate::session::joints::Among,
     },
     /// The file dialog, asking where to save a list for a spreadsheet.
     SaveList {
@@ -457,6 +467,14 @@ impl KerfApp {
                     self.dialog = Dialog::Join { parts };
                     return Ok(None);
                 }
+                // Three or more: every place where two of them meet.
+                if session.selection().len() > 2 {
+                    let parts: Vec<kerf_core::PartId> =
+                        session.selection().iter().copied().collect();
+                    let among = session.meetings_among(&parts);
+                    self.dialog = Dialog::JoinSeveral { parts, among };
+                    return Ok(None);
+                }
                 self.joining = Joining::First;
                 JOIN_FIRST.to_owned()
             }
@@ -487,21 +505,44 @@ impl KerfApp {
                 self.joining = Joining::Off;
                 JOIN_STOPPED.to_owned()
             }
-            Action::Join(kind) => {
-                let joint = session.join(&kind)?;
+            Action::Join(kind, entry) => {
+                let joint = session.join_as(&kind, entry)?;
                 self.dialog = Dialog::None;
                 let parts = session
                     .document()
                     .joint(joint)
                     .map(|joint| joint.meeting.parts());
+                let name = session.registry().kind(&kind).map_or_else(
+                    || session.kind_name(&kind),
+                    |found| entry_name(found, entry).to_owned(),
+                );
                 match parts {
                     Some(parts) => format!(
                         "Joined {} with a {}. Its sizes are in the panel on the right.",
                         session.pair_names(parts),
-                        lower_first(&session.kind_name(&kind))
+                        lower_first(&name)
                     ),
                     None => "Joined the parts.".to_owned(),
                 }
+            }
+            Action::JoinAll(kind, entry) => {
+                let joined = session.join_several(&kind, entry)?;
+                self.dialog = Dialog::None;
+                let name = session
+                    .registry()
+                    .kind(&kind)
+                    .map_or_else(String::new, |found| lower_first(entry_name(found, entry)));
+                let left = match joined.left {
+                    0 => "Every place where two of them meet is joined.".to_owned(),
+                    1 => "1 place where two of them meet is left without a joint.".to_owned(),
+                    many => {
+                        format!("{many} places where two of them meet are left without a joint.")
+                    }
+                };
+                format!(
+                    "Made {} with a {name}. {left} Undo takes them all away.",
+                    count_of(joined.made, "joint", "joints")
+                )
             }
             Action::SelectJoint(joint) => {
                 session.select_joint(joint)?;
@@ -1234,10 +1275,29 @@ impl KerfApp {
                         self.dialog = Dialog::None;
                         ctx.request_repaint();
                     }
-                    Some(Chosen::Kind(key)) => self.carry_out(
+                    Some(Chosen::Kind { key, entry }) => self.carry_out(
                         ctx,
                         Asked {
-                            action: Action::Join(key),
+                            action: Action::Join(key, entry),
+                            field: None,
+                        },
+                    ),
+                }
+            }
+            Dialog::JoinSeveral { parts, among } => {
+                self.keep_pictures(ctx);
+                let chosen =
+                    chooser::show_several(ctx, &self.session, &parts, &among, &self.joint_pictures);
+                match chosen {
+                    None => {}
+                    Some(Chosen::Cancel) => {
+                        self.dialog = Dialog::None;
+                        ctx.request_repaint();
+                    }
+                    Some(Chosen::Kind { key, entry }) => self.carry_out(
+                        ctx,
+                        Asked {
+                            action: Action::JoinAll(key, entry),
                             field: None,
                         },
                     ),
@@ -1246,16 +1306,23 @@ impl KerfApp {
         }
     }
 
-    /// Asks for the picture of each kind of joint that has not been asked
-    /// for, and keeps each that has come as a texture the chooser shows.
+    /// Asks for the picture of each kind of joint, and of each of its named
+    /// entries, that has not been asked for, and keeps each that has come
+    /// as a texture the chooser shows.
     fn keep_pictures(&mut self, ctx: &egui::Context) {
         crate::joint_pictures::ask_all(&mut self.shaper, &self.session);
-        for kind in self.session.registry().kinds() {
-            let key = kind.key();
-            if self.joint_pictures.contains_key(key) {
+        let keys: Vec<String> = self
+            .session
+            .registry()
+            .kinds()
+            .flat_map(crate::joint_pictures::pictures_of)
+            .map(|(key, _)| key)
+            .collect();
+        for key in keys {
+            if self.joint_pictures.contains_key(&key) {
                 continue;
             }
-            if let Some(Ok(image)) = self.shaper.picture(key) {
+            if let Some(Ok(image)) = self.shaper.picture(&key) {
                 let size = [image.size.width as usize, image.size.height as usize];
                 let picture = egui::ColorImage::from_rgba_unmultiplied(size, &image.rgba);
                 let texture = ctx.load_texture(
@@ -1263,7 +1330,7 @@ impl KerfApp {
                     picture,
                     egui::TextureOptions::LINEAR,
                 );
-                self.joint_pictures.insert(key.to_owned(), texture);
+                self.joint_pictures.insert(key, texture);
             }
         }
     }
@@ -1308,6 +1375,7 @@ impl KerfApp {
             | Dialog::Unsaved { .. }
             | Dialog::Recovery
             | Dialog::Join { .. }
+            | Dialog::JoinSeveral { .. }
             | Dialog::Array(_) => Ok(None),
         };
         match done {

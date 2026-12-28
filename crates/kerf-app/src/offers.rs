@@ -71,7 +71,8 @@ pub enum Offer {
 
     /// Copy the selected parts.
     Duplicate,
-    /// Join two parts: the chooser for the two selected, or a click on each.
+    /// Join parts: the chooser for the two selected, or for every place
+    /// where several selected meet, or a click on each of two.
     Join,
     /// Grow the selection through joints.
     SelectJoined,
@@ -736,8 +737,9 @@ impl Offer {
             Self::Join => {
                 fill(
                     menu::JOIN,
-                    "With two parts selected, opens the choice of joints for them. Otherwise \
-                     asks you to click the two parts, in the status line. Esc stops it.",
+                    "With two parts selected, opens the choice of joints for them; with more, \
+                     the choice for every place where two of them meet, all joined in one step. \
+                     Otherwise asks you to click the two parts, in the status line. Esc stops it.",
                     ActsOn::Selection,
                     Action::OpenJoin,
                 );

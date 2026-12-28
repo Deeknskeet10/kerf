@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A picture of each kind of joint, for the chooser.
+//! A picture of each kind of joint, and of each of its named entries, for
+//! the chooser.
 //!
 //! The picture is of the kind's first case (`kerf_joints::JointKind::cases`)
 //! pulled apart by its own steps, so that what each part is cut to can be
@@ -16,8 +17,10 @@ use std::sync::Arc;
 
 use kerf_core::{Axis, Document, Length, PartId, Point3};
 use kerf_geom::{Extent, Stance, point_mm, rigid_mm, solid_mesh};
-use kerf_joints::{Derived, JointState};
-use kerf_render::{Camera, Ground, ImageSize, Item, Look, Mark, Scene, render_scene_offscreen};
+use kerf_joints::{Derived, JointKind, JointState};
+use kerf_render::{
+    Camera, Ground, ImageSize, Item, Look, Mark, Scene, accessory_colour, render_scene_offscreen,
+};
 
 use crate::session::Session;
 use crate::shaper::{PictureJob, Shaper};
@@ -34,23 +37,57 @@ pub const SIZE: ImageSize = ImageSize {
 /// them.
 const SHADES: [[u8; 3]; 2] = [[222, 186, 132], [150, 104, 66]];
 
-/// Asks the worker for the picture of every kind in the session's registry
-/// that has not been asked for.
+/// The key a picture is kept under: the kind's own key for the kind, and
+/// the kind's key with the entry's place for one of its named entries
+/// (`docs/adr/0021-the-library-and-joining-several.md`). A kind's key has
+/// no `#` in it, so the two never meet.
+#[must_use]
+pub fn picture_key(kind: &str, entry: Option<usize>) -> String {
+    match entry {
+        None => kind.to_owned(),
+        Some(place) => format!("{kind}#{place}"),
+    }
+}
+
+/// Every picture the chooser shows for `kind`: the kind's, of its first
+/// case, then each named entry's, of the case the entry names. Each is its
+/// key and the place of its case in [`kerf_joints::JointKind::cases`].
+#[must_use]
+pub fn pictures_of(kind: &dyn JointKind) -> Vec<(String, usize)> {
+    std::iter::once((picture_key(kind.key(), None), 0))
+        .chain(
+            kind.variants()
+                .into_iter()
+                .enumerate()
+                .map(|(place, variant)| (picture_key(kind.key(), Some(place)), variant.case)),
+        )
+        .collect()
+}
+
+/// Asks the worker for the picture of every kind in the session's registry,
+/// and of every named entry of each, that has not been asked for.
 pub fn ask_all(shaper: &mut Shaper, session: &Session) {
     for kind in session.registry().kinds() {
-        if shaper.picture_asked(kind.key()) {
+        let wanted: Vec<(String, usize)> = pictures_of(kind)
+            .into_iter()
+            .filter(|(key, _)| !shaper.picture_asked(key))
+            .collect();
+        if wanted.is_empty() {
             continue;
         }
-        let Some(case) = kind.cases().into_iter().next() else {
-            continue;
-        };
-        // Worked out here, where it is quick; meshed and drawn there.
-        let derived = session.derive(&case.document);
-        let document = case.document;
-        shaper.ask_picture(PictureJob {
-            key: kind.key().to_owned(),
-            draw: Box::new(move || draw(&document, &derived)),
-        });
+        let cases = kind.cases();
+        for (key, case) in wanted {
+            let Some(case) = cases.get(case) else {
+                continue;
+            };
+            // Worked out here, where it is quick; meshed and drawn there.
+            let derived = session.derive(&case.document);
+            let document = case.document.clone();
+            shaper.ask_picture(PictureJob {
+                key,
+                draw: Box::new(move || draw(&document, &derived)),
+            });
+        }
     }
 }
 
@@ -127,6 +164,52 @@ pub fn draw(document: &Document, derived: &Derived) -> Result<kerf_render::Image
             mesh: Arc::new(mesh),
             placement: rigid_mm(&placement),
             colour: SHADES[place],
+            look: Look::Solid,
+            mark: Mark::None,
+            pickable: false,
+            troubled: false,
+        });
+    }
+    // What the joint brings with it rides with the part it sits in, as it
+    // does when the joint is taken apart; one that locks the joint is drawn
+    // out of its part first, as far as it travels and a little more.
+    for accessory in &result.accessories {
+        let Some(solid) = &accessory.solid else {
+            continue;
+        };
+        let place = accessory.within & 1;
+        let Some(stored) = document.part(parts[place]) else {
+            continue;
+        };
+        let mut placement = stored.placement.clone();
+        let mut by = moved[place];
+        if accessory.locks
+            && let Some(stance) = Stance::of(&placement)
+        {
+            let way = stance.direction(accessory.out);
+            let far = accessory.travel.nm().saturating_add(apart / 2);
+            by = by
+                .checked_add(Point3::default().with(
+                    way.axis,
+                    Length::from_nm(if way.positive { far } else { -far }),
+                ))
+                .ok_or("the parts would be pulled too far")?;
+        }
+        placement.origin = placement
+            .origin
+            .checked_add(by)
+            .ok_or("the parts would be pulled too far")?;
+        let mesh = solid_mesh(solid).map_err(|error| error.to_string())?;
+        if let (Some(own), Some(stance)) = (solid.bounds(), Stance::of(&placement))
+            && let Some(world) = stance.extent(own)
+        {
+            framed = Some(framed.map_or(world, |so_far| hull(so_far, world)));
+        }
+        items.push(Item {
+            id: parts[place].get(),
+            mesh: Arc::new(mesh),
+            placement: rigid_mm(&placement),
+            colour: accessory_colour(SHADES[place]),
             look: Look::Solid,
             mark: Mark::None,
             pickable: false,

@@ -368,6 +368,10 @@ pub struct Viewport {
     /// The scene on show, and what it was built from. The renderer holds
     /// the same scene; this copy is what the pointer is tried against.
     scene: Option<(Shows, Scene)>,
+    /// The scene on show with the parts alone, without what their joints
+    /// bring with them: what the tape measure catches corners and faces
+    /// on, since its snapping stays on parts.
+    parts_scene: Scene,
     /// How many scenes have been handed to the renderer.
     scenes: u64,
     /// What the last scene that could not be shown was built from, so that
@@ -481,6 +485,7 @@ impl Viewport {
             camera: empty_view(),
             tool: Tool::Idle,
             scene: None,
+            parts_scene: Scene::default(),
             scenes: 0,
             refused: None,
             hovered: None,
@@ -1153,10 +1158,13 @@ impl Viewport {
     /// The point the tape measure takes at a place in the window: the
     /// corner of a part's finished shape within [`CATCH_REACH`] of it, as
     /// the scene finds it, or else the point where the line of sight meets
-    /// a part's face. Empty space gives nothing. In the X-ray look a corner
-    /// behind a part can be caught, since it can be seen.
+    /// a part's face. What a joint brings with it, a dowel or a peg, is
+    /// passed through: the tape is laid on parts. Empty space gives nothing.
+    /// In the X-ray look a corner behind a part can be caught, since it can
+    /// be seen.
     fn catch_at(&self, at: egui::Pos2, rect: egui::Rect) -> Option<Caught> {
-        let (_, scene) = self.scene.as_ref()?;
+        self.scene.as_ref()?;
+        let scene = &self.parts_scene;
         let view = [f64::from(rect.width()), f64::from(rect.height())];
         let local = at - rect.min;
         let corner = scene.corner_near(
@@ -1173,7 +1181,7 @@ impl Viewport {
                 corner: true,
             });
         }
-        let hit = self.hit_at(at, rect)?;
+        let hit = scene.pick(&self.ray_at(at, rect)?)?;
         Some(Caught {
             point: point_from_mm(hit.point_mm)?,
             at,
@@ -1860,6 +1868,20 @@ impl Viewport {
                         self.previewed = previewed;
                     }
                 }
+                self.parts_scene = Scene {
+                    items: scene
+                        .items
+                        .iter()
+                        .filter(|item| {
+                            !shapes.accessories.iter().any(|accessory| {
+                                accessory.part.get() == item.id
+                                    && std::sync::Arc::ptr_eq(&accessory.mesh, &item.mesh)
+                            })
+                        })
+                        .cloned()
+                        .collect(),
+                    ground: None,
+                };
                 self.scene = Some((wanted, scene));
                 self.scenes += 1;
                 self.refused = None;
