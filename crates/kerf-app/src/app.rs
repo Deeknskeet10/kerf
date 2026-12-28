@@ -132,6 +132,23 @@ pub enum Dialog {
     },
 }
 
+/// An export under way on the worker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exporting {
+    /// The errand's number.
+    number: u64,
+    /// The file's name, as the window says it.
+    file: String,
+}
+
+impl Exporting {
+    /// What the window says while it runs: `Writing bench.3mf…`.
+    #[must_use]
+    pub fn said(&self) -> String {
+        format!("Writing {}\u{2026}", self.file)
+    }
+}
+
 /// The app.
 pub struct KerfApp {
     session: Session,
@@ -148,6 +165,11 @@ pub struct KerfApp {
     library: Library,
     /// What the middle of the window shows, and the lists on it.
     shop: Shop,
+    /// The export the worker is working out and writing, if one is.
+    exporting: Option<Exporting>,
+    /// How many errands have been handed to the worker: the next one's
+    /// number.
+    errands: u64,
     /// The angle typed in the properties panel, and the axis chosen for it.
     turn: TurnEntry,
     status: Status,
@@ -242,6 +264,8 @@ impl KerfApp {
             fields: Fields::default(),
             library: Library::default(),
             shop: Shop::default(),
+            exporting: None,
+            errands: 0,
             turn: TurnEntry::default(),
             status,
             in_passing: None,
@@ -618,6 +642,11 @@ impl KerfApp {
                 }
             }
             Action::SaveList(list) => {
+                if let Some(exporting) = self.exporting.as_ref().filter(|_| list.on_the_worker()) {
+                    // Refused before the dialog opens, so that nobody picks
+                    // a name for a file that will not be written.
+                    return Err(SessionError::Busy(exporting.file.clone()));
+                }
                 self.ask_where_to_save_list(list);
                 return Ok(None);
             }
@@ -707,7 +736,7 @@ impl KerfApp {
         self.dialog = Dialog::SaveFile { then };
     }
 
-    /// Opens the file dialog to save a list for a spreadsheet, with a name
+    /// Opens the file dialog to export a list or the model, with a name
     /// made from the project's.
     fn ask_where_to_save_list(&mut self, list: Saved) {
         let name = list.file_name(&self.session.name());
@@ -715,7 +744,7 @@ impl KerfApp {
         self.files.ask(
             Request::Export {
                 name,
-                extension: shop::CSV,
+                extension: list.extension(),
                 heading: list.heading(),
             },
             &folder,
@@ -723,20 +752,80 @@ impl KerfApp {
         self.dialog = Dialog::SaveList { list };
     }
 
-    /// Writes a list for a spreadsheet to `file`, as the lists stand now.
-    /// A project file is never written over this way.
+    /// Exports to `file`: a list for a spreadsheet at once, as the lists
+    /// stand now; the lists as PDF or the model handed to the worker, as
+    /// the project stands now. A project file is never written over this
+    /// way.
     fn save_list(&mut self, list: Saved, file: &Path) -> Result<Option<String>, SessionError> {
         if files::has_extension(file, kerf_io::EXTENSION) {
-            return Err(SessionError::NotAList(file.to_owned()));
+            return Err(SessionError::NotAnExport(file.to_owned()));
         }
-        let lists = self.shop.lists(&self.session);
-        let text = shop::csv(&self.session, lists, list);
-        kerf_io::write_in_one_step(file, text.as_bytes())?;
         let name = file.file_name().map_or_else(
             || file.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
-        Ok(Some(format!("Saved {} as {name}.", list.said())))
+        if let Some(exporting) = &self.exporting {
+            return Err(SessionError::Busy(exporting.file.clone()));
+        }
+        let document = self.session.document().clone();
+        let work = match list {
+            Saved::CutList | Saved::ShoppingList => {
+                let lists = self.shop.lists(&self.session);
+                if let Some(text) = shop::csv(&self.session, lists, list) {
+                    kerf_io::write_in_one_step(file, text.as_bytes())?;
+                }
+                return Ok(Some(format!("Saved {} as {name}.", list.said())));
+            }
+            Saved::Lists => {
+                let lists = self.shop.lists(&self.session).clone();
+                let title = kerf_io::export::words::lists_title(
+                    &document,
+                    &shop::stem(&self.session.name()),
+                    lists.scope(),
+                );
+                crate::export::lists(document, title, lists, file.to_owned())
+            }
+            Saved::ThreeMf | Saved::Stl => {
+                let derived = self.session.derived().clone();
+                let kept = crate::export::kept_meshes(&derived, |solid| self.shaper.mesh(solid));
+                crate::export::model(document, derived, kept, list, file.to_owned())
+            }
+        };
+        self.errands += 1;
+        let exporting = Exporting {
+            number: self.errands,
+            file: name,
+        };
+        self.shaper.send_errand(crate::shaper::Errand {
+            number: exporting.number,
+            work,
+        });
+        let said = exporting.said();
+        self.exporting = Some(exporting);
+        Ok(Some(said))
+    }
+
+    /// Takes the answer of the export under way, if it has come, and says
+    /// what it did or why it did not.
+    fn take_export(&mut self) {
+        let Some(exporting) = &self.exporting else {
+            return;
+        };
+        let done = match self.shaper.take_errand(exporting.number) {
+            Some(done) => done,
+            // No answer will come from a worker that has stopped.
+            None if self.shaper.gone() => Err(format!(
+                "{} was not written: {}",
+                exporting.file,
+                crate::shaper::WORKER_STOPPED
+            )),
+            None => return,
+        };
+        self.exporting = None;
+        self.status = match done {
+            Ok(said) => Status::did(said),
+            Err(why) => Status::refused(why),
+        };
     }
 
     /// The folder the file dialog opens in: the one it was last used in,
@@ -1001,6 +1090,7 @@ impl KerfApp {
             turn,
             status,
             in_passing,
+            exporting,
             ..
         } = self;
 
@@ -1008,7 +1098,7 @@ impl KerfApp {
             menu::show_bar(ui, session, shop.page, actions);
         });
         egui::Panel::bottom("kerf status line").show(ui, |ui| {
-            status::show_line(ui, session, status);
+            status::show_line(ui, session, status, exporting.as_ref().map(Exporting::said));
         });
         let mut hint = None;
         egui::Panel::left("kerf library")
@@ -1178,6 +1268,11 @@ impl KerfApp {
         &self.session
     }
 
+    /// The export the worker is writing, if one is.
+    pub const fn exporting(&self) -> Option<&Exporting> {
+        self.exporting.as_ref()
+    }
+
     /// The project that is open, for a test to set a scene up with.
     pub fn session_mut(&mut self) -> &mut Session {
         &mut self.session
@@ -1307,6 +1402,7 @@ impl eframe::App for KerfApp {
         // What the worker has finished since the last frame, and the check
         // for clashes of the project as it now is.
         self.shaper.take_answers();
+        self.take_export();
         self.shaper.ask_clashes(
             self.session.revision(),
             self.session.document(),

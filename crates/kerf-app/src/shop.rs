@@ -23,7 +23,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use kerf_core::{LayerId, PartId};
-use kerf_io::shop::{self, CutList, Plan, Scope, ShoppingList};
+use kerf_io::shop::{self, CutList, Plan, Scope, ShoppingList, words};
 
 use crate::session::{Revision, Session, UNTITLED};
 
@@ -50,9 +50,9 @@ impl Page {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Model => "Model",
-            Self::CutList => "Cut list",
-            Self::ShoppingList => "Shopping list",
-            Self::Layout => "Cutting layout",
+            Self::CutList => words::CUT_LIST,
+            Self::ShoppingList => words::SHOPPING_LIST,
+            Self::Layout => words::CUTTING_LAYOUT,
         }
     }
 }
@@ -84,31 +84,80 @@ impl Cover {
     }
 }
 
-/// A list that can be saved as a file.
+/// A file the window exports: a list for a spreadsheet, the three lists
+/// for printing, or the model for another program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Saved {
-    /// The cut list.
+    /// The cut list, as CSV.
     CutList,
-    /// The shopping list.
+    /// The shopping list, as CSV.
     ShoppingList,
+    /// The three lists, as PDF.
+    Lists,
+    /// The model, as 3MF.
+    ThreeMf,
+    /// The model, as binary STL.
+    Stl,
 }
 
 impl Saved {
-    /// The list's name in a sentence: `the cut list`.
+    /// Every export, in the order the File menu lists them.
+    pub const ALL: [Self; 5] = [
+        Self::CutList,
+        Self::ShoppingList,
+        Self::Lists,
+        Self::ThreeMf,
+        Self::Stl,
+    ];
+
+    /// What is saved, in a sentence: `the cut list`.
     #[must_use]
     pub const fn said(self) -> &'static str {
         match self {
             Self::CutList => "the cut list",
             Self::ShoppingList => "the shopping list",
+            Self::Lists => "the lists",
+            Self::ThreeMf | Self::Stl => "the model",
         }
     }
 
-    /// What the file's name ends with, after the project's: `cut-list`.
+    /// What the file's name ends with.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::CutList | Self::ShoppingList => CSV,
+            Self::Lists => PDF,
+            Self::ThreeMf => THREE_MF,
+            Self::Stl => STL,
+        }
+    }
+
+    /// What comes after the project's name in the file's: `-cut-list`.
     const fn tail(self) -> &'static str {
         match self {
-            Self::CutList => "cut-list",
-            Self::ShoppingList => "shopping-list",
+            Self::CutList => "-cut-list",
+            Self::ShoppingList => "-shopping-list",
+            Self::Lists => "-lists",
+            Self::ThreeMf | Self::Stl => "",
         }
+    }
+
+    /// The kind of file, as the File menu and the dialog name it.
+    #[must_use]
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::CutList | Self::ShoppingList => "CSV",
+            Self::Lists => "PDF",
+            Self::ThreeMf => "3MF",
+            Self::Stl => "STL",
+        }
+    }
+
+    /// Whether it is worked out and written on the worker, out of the
+    /// window's way, rather than at once.
+    #[must_use]
+    pub const fn on_the_worker(self) -> bool {
+        matches!(self, Self::Lists | Self::ThreeMf | Self::Stl)
     }
 
     /// The heading of the file dialog that asks where to save it.
@@ -117,23 +166,39 @@ impl Saved {
         match self {
             Self::CutList => "Save the cut list as CSV",
             Self::ShoppingList => "Save the shopping list as CSV",
+            Self::Lists => "Save the lists as PDF",
+            Self::ThreeMf => "Save the model as 3MF",
+            Self::Stl => "Save the model as STL",
         }
     }
 
     /// The name the file dialog starts with: the project's name, without
-    /// its `.kerf`, then the list's, as `bench-cut-list.csv`.
+    /// its `.kerf`, then what is saved, as `bench-cut-list.csv`,
+    /// `bench-lists.pdf` or `bench.3mf`.
     #[must_use]
     pub fn file_name(self, project: &str) -> String {
-        let stem = Path::new(project).file_stem().map_or_else(
-            || UNTITLED.to_owned(),
-            |stem| stem.to_string_lossy().into_owned(),
-        );
-        format!("{stem}-{}.{CSV}", self.tail())
+        format!("{}{}.{}", stem(project), self.tail(), self.extension())
     }
+}
+
+/// A project's name without its `.kerf`, as the files exported from it
+/// and the title of its lists begin: `Untitled` for none.
+#[must_use]
+pub fn stem(project: &str) -> String {
+    Path::new(project).file_stem().map_or_else(
+        || UNTITLED.to_owned(),
+        |stem| stem.to_string_lossy().into_owned(),
+    )
 }
 
 /// What a list saved for a spreadsheet ends with.
 pub const CSV: &str = "csv";
+/// What the lists saved for printing end with.
+pub const PDF: &str = "pdf";
+/// What a model saved as 3MF ends with.
+pub const THREE_MF: &str = "3mf";
+/// What a model saved as STL ends with.
+pub const STL: &str = "stl";
 
 /// The lists for one state of the project and one set of parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,6 +220,12 @@ impl Lists {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.cut.lines.is_empty()
+    }
+
+    /// The parts they cover.
+    #[must_use]
+    pub const fn scope(&self) -> &Scope {
+        &self.scope
     }
 }
 
@@ -280,13 +351,15 @@ fn work_out(session: &Session, revision: Revision, scope: Scope) -> Lists {
     }
 }
 
-/// The bytes of a list saved for a spreadsheet, as `kerf_io` writes them.
+/// The bytes of a list saved for a spreadsheet, as `kerf_io` writes them,
+/// or `None` for what is not a list for a spreadsheet.
 #[must_use]
-pub fn csv(session: &Session, lists: &Lists, list: Saved) -> String {
+pub fn csv(session: &Session, lists: &Lists, list: Saved) -> Option<String> {
     let document = session.document();
     match list {
-        Saved::CutList => shop::csv::cut_list_csv(document, &lists.cut),
-        Saved::ShoppingList => shop::csv::shopping_list_csv(document, &lists.shopping),
+        Saved::CutList => Some(shop::csv::cut_list_csv(document, &lists.cut)),
+        Saved::ShoppingList => Some(shop::csv::shopping_list_csv(document, &lists.shopping)),
+        Saved::Lists | Saved::ThreeMf | Saved::Stl => None,
     }
 }
 
@@ -306,5 +379,11 @@ mod tests {
         );
         assert_eq!(Saved::CutList.file_name(UNTITLED), "Untitled-cut-list.csv");
         assert_eq!(Saved::CutList.file_name(""), "Untitled-cut-list.csv");
+        assert_eq!(
+            Saved::Lists.file_name("reference-bench.kerf"),
+            "reference-bench-lists.pdf"
+        );
+        assert_eq!(Saved::ThreeMf.file_name("bench.kerf"), "bench.3mf");
+        assert_eq!(Saved::Stl.file_name("bench.kerf"), "bench.stl");
     }
 }

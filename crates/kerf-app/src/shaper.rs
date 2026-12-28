@@ -31,6 +31,8 @@
 //!   a clash never makes its notice flick away.
 //! - **Pictures** of each kind of joint for the chooser are drawn here too,
 //!   once each, and kept. They wait behind every mesh and check.
+//! - **Errands** the window waits on, such as an export, are done in turn
+//!   with the meshes and checks, and answered by their number.
 //! - **A fault in Kerf itself.** Each job runs under `catch_unwind`: one
 //!   that panics is answered as a failure of that job (its part is drawn
 //!   as its box with the mark, and the notices say why) and the worker
@@ -77,6 +79,16 @@ pub struct PictureJob {
     pub draw: Box<dyn FnOnce() -> Result<kerf_render::Image, String> + Send>,
 }
 
+/// Work the window hands the worker and waits on: an export, which is the
+/// project as it stood when it was asked for, worked out and written
+/// whole. It answers with what to say once it is done, or why it was not.
+pub struct Errand {
+    /// Its number, by which its answer is known.
+    pub number: u64,
+    /// The work. It runs on the worker.
+    pub work: Box<dyn FnOnce() -> Result<String, String> + Send>,
+}
+
 /// What the worker is asked to do.
 enum Job {
     /// The mesh of a finished solid.
@@ -89,6 +101,11 @@ enum Job {
     },
     /// A picture.
     Picture(PictureJob),
+    /// An errand the window is waiting on, such as writing a file.
+    Errand(Errand),
+    /// Holds the worker until the test lets it go.
+    #[cfg(test)]
+    Gate(Receiver<()>),
     /// A fault planted by a test, for the jobs that come after it.
     #[cfg(test)]
     Plant(WorkerFault),
@@ -118,6 +135,8 @@ pub enum Answer {
     ClashesFault(u64, String),
     /// A picture, or why it could not be drawn, by what it is of.
     Picture(String, Result<kerf_render::Image, String>),
+    /// What an errand said it did, or why it did not, by its number.
+    Errand(u64, Result<String, String>),
 }
 
 /// The jobs the worker has been handed and not yet done, in the order it
@@ -324,6 +343,16 @@ fn work(
                 let drawn = run(job.draw).unwrap_or_else(|why| Err(fault_words(&why)));
                 Answer::Picture(job.key, drawn)
             }
+            Job::Errand(errand) => {
+                let done = run(errand.work).unwrap_or_else(|why| Err(fault_words(&why)));
+                Answer::Errand(errand.number, done)
+            }
+            #[cfg(test)]
+            Job::Gate(gate) => {
+                // Held until the test sends, or lets go of its end.
+                let _ = gate.recv();
+                continue;
+            }
             #[cfg(test)]
             Job::Plant(fault) => {
                 assert!(fault != WorkerFault::Die, "a planted fault ends the worker");
@@ -373,6 +402,8 @@ pub struct Shaper {
     pictures: HashMap<String, Result<kerf_render::Image, String>>,
     /// The kinds a picture has been asked for.
     pictures_asked: BTreeSet<String>,
+    /// The errands that have answered and the window has not yet taken.
+    errands: Vec<(u64, Result<String, String>)>,
     /// A planted fault, for the tests that prove they would see it.
     #[cfg(test)]
     pub fault: ShaperFault,
@@ -413,6 +444,7 @@ impl Shaper {
             gone: false,
             pictures: HashMap::new(),
             pictures_asked: BTreeSet::new(),
+            errands: Vec::new(),
             #[cfg(test)]
             fault: ShaperFault::None,
         }
@@ -493,6 +525,10 @@ impl Shaper {
             }
             Answer::Picture(key, picture) => {
                 self.pictures.insert(key, picture);
+                true
+            }
+            Answer::Errand(number, done) => {
+                self.errands.push((number, done));
                 true
             }
         }
@@ -674,6 +710,37 @@ impl Shaper {
         if self.pictures_asked.insert(job.key.clone()) {
             self.worker.send(Job::Picture(job));
         }
+    }
+
+    /// The mesh kept for `solid`, if the worker has worked one out.
+    #[must_use]
+    pub fn mesh(&self, solid: &Solid) -> Option<Arc<Mesh>> {
+        match self.meshes.get(solid)? {
+            Ok(mesh) => Some(Arc::clone(mesh)),
+            Err(_) => None,
+        }
+    }
+
+    /// Hands the worker an errand. It is done after the meshes and checks
+    /// asked for before it, and before any picture.
+    pub fn send_errand(&self, errand: Errand) {
+        self.worker.send(Job::Errand(errand));
+    }
+
+    /// The answer of the errand `number`, once it has come; it is taken.
+    pub fn take_errand(&mut self, number: u64) -> Option<Result<String, String>> {
+        let place = self.errands.iter().position(|(each, _)| *each == number)?;
+        Some(self.errands.remove(place).1)
+    }
+
+    /// Holds the worker before whatever it is sent next, until the
+    /// returned end is sent on or let go of.
+    #[cfg(test)]
+    #[must_use]
+    pub fn hold(&self) -> Sender<()> {
+        let (release, gate) = mpsc::channel();
+        self.worker.send(Job::Gate(gate));
+        release
     }
 
     /// Whether a picture of the kind `key` has been asked for.
@@ -865,6 +932,8 @@ mod tests {
                 Job::Clashes { round, .. } => format!("check {round}"),
                 Job::Picture(picture) => format!("picture {}", picture.key),
                 Job::Plant(_) => "plant".to_owned(),
+                Job::Errand(errand) => format!("errand {}", errand.number),
+                Job::Gate(_) => "gate".to_owned(),
             });
         }
         assert_eq!(
