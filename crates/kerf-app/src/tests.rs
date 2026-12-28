@@ -32,6 +32,7 @@ mod joints;
 mod keeping;
 mod measure;
 mod offers;
+mod rough;
 mod sheet;
 mod shell;
 mod shop;

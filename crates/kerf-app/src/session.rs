@@ -187,6 +187,16 @@ pub struct Change {
     pub said: String,
 }
 
+/// A stock the library offers, and the wood its search named, if one: what
+/// the Add button asks for and what a drag out of the library carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offered {
+    /// The stock.
+    pub stock: StockId,
+    /// The wood the search named, for a stock sold in it.
+    pub wood: Option<SpeciesId>,
+}
+
 /// A part that is about to be added from the library, with the stock and
 /// the wood the project may have to take in with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -496,6 +506,20 @@ impl Session {
         woods
     }
 
+    /// Every wood there is ([`Session::all_woods`]), the ones the project
+    /// uses first: the woods of its parts and the wood new parts get. Each
+    /// list keeps the library's order. The Project menu offers them so,
+    /// so that the woods in hand are not lost among the two dozen others.
+    #[must_use]
+    pub fn woods_in_use_first(&self) -> (Vec<&Species>, Vec<&Species>) {
+        let document = self.document();
+        let in_use = |wood: &&Species| {
+            wood.id == *document.default_species()
+                || document.parts().iter().any(|part| part.species == wood.id)
+        };
+        self.all_woods().into_iter().partition(in_use)
+    }
+
     /// Every wood there is to choose from: the library's, in its order, and
     /// then any the project holds that the library does not, as a project
     /// made elsewhere may. Where both hold a wood, the project's copy is
@@ -780,8 +804,23 @@ impl Session {
     ///
     /// [`SessionError::NotInLibrary`] for a key the library does not list,
     /// and the document's own refusal, as when the current layer is locked.
+    #[cfg(test)]
     pub fn add_from_library(&mut self, id: &StockId) -> Result<PartId, SessionError> {
-        let new = self.new_part(id)?;
+        self.add_offered(&Offered {
+            stock: id.clone(),
+            wood: None,
+        })
+    }
+
+    /// Adds a part of a stock the library offered, of the wood the
+    /// library's search named if the stock is sold in it, as
+    /// [`Session::add_from_library`] does otherwise.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::add_from_library`].
+    pub fn add_offered(&mut self, offered: &Offered) -> Result<PartId, SessionError> {
+        let new = self.new_offered(offered)?;
         let placement = place::free_place(self.document(), new.part.size(&new.stock))?;
         let part = new.part.id;
         self.commit(self.placing(&new, placement))?;
@@ -794,14 +833,35 @@ impl Session {
     /// # Errors
     ///
     /// [`SessionError::NotInLibrary`] for a key the library does not list.
+    #[cfg(test)]
     pub fn new_part(&self, id: &StockId) -> Result<NewPart, SessionError> {
+        self.new_offered(&Offered {
+            stock: id.clone(),
+            wood: None,
+        })
+    }
+
+    /// A part of a stock the library offered, as [`Session::new_part`] gives
+    /// one, of the wood `offered` names when its stock is sold in that
+    /// wood: a part found by a search for walnut is walnut. A wood the
+    /// stock is not sold in is passed over, and the project's wood for
+    /// the stock is used.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::new_part`].
+    pub fn new_offered(&self, offered: &Offered) -> Result<NewPart, SessionError> {
+        let id = &offered.stock;
         let document = self.editor.document();
-        let offered = self
+        let offered_stock = self
             .catalog
             .stock(id)
             .ok_or_else(|| SessionError::NotInLibrary(id.clone()))?;
-        let stock = document.stock_or(offered).clone();
-        let wood = document.species_for(&stock);
+        let stock = document.stock_or(offered_stock).clone();
+        let wood = match &offered.wood {
+            Some(wood) if stock.species.contains(wood) => wood.clone(),
+            _ => document.species_for(&stock),
+        };
         let species = self
             .wood(&wood)
             .ok_or_else(|| SessionError::NoSuchWood(wood.clone()))?

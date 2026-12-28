@@ -69,6 +69,10 @@ const WOOD: [egui::Color32; 2] = [
 const ON_WOOD: egui::Color32 = egui::Color32::from_rgb(30, 20, 10);
 /// What is left over: grey, and hatched, so that it is told by its lines
 /// as well as its colour.
+/// How a tight board is named to a screen reader and to the tests.
+pub const TIGHT_BOARD: &str = "Tight board: outlined in dashes";
+/// The width of a tight board's dashed outline, in points.
+const TIGHT_LINE: f32 = 3.0;
 const LEFT_OVER: egui::Color32 = egui::Color32::from_rgb(80, 80, 80);
 /// The hatching over what is left over.
 const HATCH: egui::Color32 = egui::Color32::from_rgb(130, 130, 130);
@@ -750,7 +754,8 @@ fn layout(
                     match item {
                         Item::Board { words, board } => {
                             paragraph(ui, words, Ink::Weak);
-                            draw_board(ui, session, board, laid.cut, scale, actions);
+                            let tight = board.short_by(lists.plan.saw).is_some();
+                            draw_board(ui, session, board, (laid.cut, tight), scale, actions);
                         }
                         Item::Line(text) => {
                             let ink = if Some(text) == left_out.as_ref() {
@@ -859,7 +864,7 @@ fn draw_board(
     ui: &mut egui::Ui,
     session: &Session,
     board: &kerf_io::shop::Board,
-    cut: Length,
+    (cut, tight): (Length, bool),
     scale: Scale,
     actions: &mut Actions,
 ) {
@@ -973,12 +978,41 @@ fn draw_board(
             );
         }
     }
-    painter.rect_stroke(
-        whole,
-        2.0,
-        egui::Stroke::new(1.0, ui.visuals().strong_text_color()),
-        egui::StrokeKind::Outside,
-    );
+    if tight {
+        // A tight board is outlined in heavy dashes, as well as said in
+        // the words above it: the colour is not the only sign.
+        let ring = whole.expand(2.0);
+        let corners = [
+            ring.left_top(),
+            ring.right_top(),
+            ring.right_bottom(),
+            ring.left_bottom(),
+            ring.left_top(),
+        ];
+        painter.extend(egui::Shape::dashed_line(
+            &corners,
+            egui::Stroke::new(TIGHT_LINE, ui.visuals().error_fg_color),
+            7.0,
+            4.0,
+        ));
+        let named = ui.interact(
+            whole,
+            egui::Id::unique((
+                "kerf tight board",
+                board.length,
+                board.pieces.first().map(|piece| piece.part),
+            )),
+            egui::Sense::hover(),
+        );
+        named.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, TIGHT_BOARD));
+    } else {
+        painter.rect_stroke(
+            whole,
+            2.0,
+            egui::Stroke::new(1.0, ui.visuals().strong_text_color()),
+            egui::StrokeKind::Outside,
+        );
+    }
     painter.text(
         egui::pos2(whole.right() + 8.0, rect.center().y),
         egui::Align2::LEFT_CENTER,

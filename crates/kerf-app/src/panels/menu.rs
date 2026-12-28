@@ -155,18 +155,32 @@ fn project_menu(ui: &mut egui::Ui, now: &Now<'_>, actions: &mut Actions) {
         .max_height(room)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            for species in session.all_woods() {
-                let entry = Offer::DefaultWood(species.id.clone()).entry(now);
-                let choice = ui
-                    .radio(entry.on == Some(true), &entry.words)
-                    .accessible_name(default_wood_entry(&entry.words));
-                if choice.clicked() {
-                    actions.push(entry.action);
-                    ui.close();
+            // The woods the project uses first, then the others.
+            let (in_use, others) = session.woods_in_use_first();
+            for (heading, woods) in [(WOODS_IN_USE, in_use), (OTHER_WOODS, others)] {
+                if woods.is_empty() {
+                    continue;
                 }
+                ui.label(egui::RichText::new(heading).weak());
+                for species in woods {
+                    let entry = Offer::DefaultWood(species.id.clone()).entry(now);
+                    let choice = ui
+                        .radio(entry.on == Some(true), &entry.words)
+                        .accessible_name(default_wood_entry(&entry.words));
+                    if choice.clicked() {
+                        actions.push(entry.action);
+                        ui.close();
+                    }
+                }
+                ui.add_space(4.0);
             }
         });
 }
+
+/// The heading over the woods the project uses, in the Project menu.
+pub const WOODS_IN_USE: &str = "Used in this project";
+/// The heading over the rest.
+pub const OTHER_WOODS: &str = "Other woods";
 
 /// The File menu's entry that holds the files Kerf writes for other
 /// programs.

@@ -65,7 +65,7 @@ use eframe::egui;
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
-use kerf_core::{Axis, Command, Document, JointId, PartId, Point3, StockId, Visibility};
+use kerf_core::{Axis, Command, Document, JointId, PartId, Point3, Visibility};
 use kerf_geom::{point_from_mm, point_mm};
 use kerf_joints::{Derived, JointState, Level};
 use kerf_render::{Camera, Ground, RenderError, Scene, SceneBuilder, SceneRenderer, Showing};
@@ -76,7 +76,7 @@ use crate::offers::Now;
 use crate::orbit::Drag;
 use crate::panels::context::{self, Target};
 use crate::panels::plate;
-use crate::session::{Revision, Session, axis_name};
+use crate::session::{Offered, Revision, Session, axis_name};
 use crate::shaper::Shaper;
 use crate::tool::measuring::{self, Measuring};
 use crate::tool::resizing::{self, End};
@@ -814,7 +814,7 @@ impl Viewport {
             view.gesture(Gesture::Cancelled, Some(session), view_points);
             view.gesture(Gesture::Released, Some(session), view_points);
         };
-        let Some(stock) = egui::DragAndDrop::payload::<StockId>(ui.ctx()) else {
+        let Some(stock) = egui::DragAndDrop::payload::<Offered>(ui.ctx()) else {
             if self.carrying {
                 give_up(self);
             }
@@ -832,7 +832,7 @@ impl Viewport {
         if ui.input(|input| input.pointer.any_released()) {
             // What is put down is what was on show: the pointer's place in
             // this frame is not looked at.
-            if over_the_view && response.dnd_release_payload::<StockId>().is_some() {
+            if over_the_view && response.dnd_release_payload::<Offered>().is_some() {
                 self.carrying = false;
                 self.gesture(Gesture::Released, Some(session), view_points);
             } else {

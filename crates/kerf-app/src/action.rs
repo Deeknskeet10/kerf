@@ -100,7 +100,7 @@ pub enum Action {
     MeasureAt(kerf_core::Point3),
 
     /// Add one part of this stock from the library.
-    AddStock(StockId),
+    AddStock(crate::session::Offered),
     /// Make the change a tool in the view showed before the button came
     /// up: a part put down, parts moved, an end pulled.
     Commit(Box<Change>),

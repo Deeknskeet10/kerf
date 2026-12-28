@@ -347,7 +347,9 @@ fn one_part(
                 stock.name,
                 library::section(stock, units)
             ))
-            .truncate(),
+            // Whole, on two lines if it needs them: a sheet's section is
+            // long, and cut short it hid the thickness it comes at.
+            .wrap(),
         )
         .on_hover_text(library::hover_text(stock, units));
     });

@@ -655,7 +655,7 @@ impl KerfApp {
             }
 
             Action::AddStock(stock) => {
-                let part = session.add_from_library(&stock)?;
+                let part = session.add_offered(&stock)?;
                 self.view.reveal(part);
                 added_note(session, part)
             }
