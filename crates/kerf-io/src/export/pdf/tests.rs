@@ -197,6 +197,79 @@ fn any_name_exports() {
     assert!(all.iter().any(|text| text.contains('🌲')), "{all:?}");
 }
 
+/// A name of 200 characters with no space does not squeeze the sizes:
+/// only the columns that wrap give way, so every size cell and every
+/// heading word of the cut list stays on one line, and the name is broken
+/// inside its own column. The vise block (part 22) is 1 1/2 x 3 1/2 x
+/// 9 1/2, 38.1 x 88.9 x 241.3 mm.
+#[test]
+fn a_long_name_without_a_space_leaves_the_sizes_whole() {
+    for (units, sizes) in [
+        (
+            Units::FractionalInches,
+            [
+                "1 1/2\"", "3 1/2\"", "9 1/2\"", "35 1/4\"", "~47/64\"", "25 5/8\"",
+            ],
+        ),
+        (
+            Units::Millimetres,
+            [
+                "38.1 mm",
+                "88.9 mm",
+                "241.3 mm",
+                "895.35 mm",
+                "~20.638 mm",
+                "650.875 mm",
+            ],
+        ),
+    ] {
+        let mut document = bench(units);
+        let name = "W".repeat(kerf_core::MAX_NAME_CHARS);
+        document
+            .apply(Command::SetPartName {
+                part: PartId::new(22),
+                name: name.clone(),
+            })
+            .unwrap();
+        let pages = set_out(&document);
+        let cut: Vec<&str> = pages
+            .iter()
+            .filter(|page| page.list == words::CUT_LIST)
+            .flat_map(texts)
+            .collect();
+        for size in sizes {
+            assert!(cut.contains(&size), "{size} is not one line: {cut:?}");
+        }
+        let words_seen: Vec<&str> = cut.iter().flat_map(|text| text.split(' ')).collect();
+        for heading in [
+            "Stock",
+            "Quantity",
+            "Names",
+            "Thickness",
+            "Width",
+            "Length",
+            "to",
+            "cut",
+            "Between",
+            "shoulders",
+            "Layers",
+            "Notes",
+        ] {
+            assert!(
+                words_seen.contains(&heading),
+                "the heading word {heading} is broken: {cut:?}"
+            );
+        }
+        // The name is all there, in pieces, each piece only W's.
+        let pieces: String = cut
+            .iter()
+            .filter(|text| !text.is_empty() && text.chars().all(|letter| letter == 'W'))
+            .copied()
+            .collect();
+        assert_eq!(pieces, name);
+    }
+}
+
 #[test]
 fn a_word_wider_than_its_column_is_cut_between_characters() {
     let fonts = Fonts::new().unwrap();

@@ -283,8 +283,11 @@ fn wrap(fonts: &Fonts, text: &str, width: Pt, size: Pt) -> Vec<String> {
 /// A column is at least as wide as its widest word (for a size, its widest
 /// cell), and grows towards its widest cell with what room is left, each
 /// column in proportion to how much it wants. Where even the narrowest
-/// will not fit, every column is narrowed in proportion and its words are
-/// cut between characters.
+/// will not fit, only the columns that wrap give way: a column of sizes or
+/// numbers keeps its width, a column that wraps keeps room for its
+/// heading's widest word and shares what is left, and a word too long for
+/// it is cut between characters inside it. Only where the sizes and those
+/// headings alone do not fit is every column narrowed in proportion.
 fn widths(fonts: &Fonts, table: &Table, wide: Pt) -> Vec<Pt> {
     let room = (wide - GAP * table.columns.len().saturating_sub(1) as Pt).max(0.0);
     let cells = |index: usize| {
@@ -295,6 +298,7 @@ fn widths(fonts: &Fonts, table: &Table, wide: Pt) -> Vec<Pt> {
             .filter_map(move |row| row.get(index))
     };
     let mut least = Vec::new();
+    let mut floor = Vec::new();
     let mut unbroken = Vec::new();
     let mut most = Vec::new();
     for (index, column) in table.columns.iter().enumerate() {
@@ -317,13 +321,30 @@ fn widths(fonts: &Fonts, table: &Table, wide: Pt) -> Vec<Pt> {
             });
         }
         least.push(narrow + 2.0 * PAD);
+        // The least a column may be given: a size's column all of its
+        // least; a wrapping column its heading's widest word.
+        floor.push(if column.wraps {
+            widest_word(column.heading) + 2.0 * PAD
+        } else {
+            narrow + 2.0 * PAD
+        });
         unbroken.push(cells_full.max(narrow) + 2.0 * PAD);
         most.push(full + 2.0 * PAD);
     }
     let needed: Pt = least.iter().sum();
     if needed >= room {
-        let share = if needed > 0.0 { room / needed } else { 0.0 };
-        return least.iter().map(|each| each * share).collect();
+        let floors: Pt = floor.iter().sum();
+        if floors >= room {
+            let share = if floors > 0.0 { room / floors } else { 0.0 };
+            return floor.iter().map(|each| each * share).collect();
+        }
+        // The wrapping columns share what the floors leave, each in
+        // proportion to how much more than its floor it would take; a
+        // column whose words are short, as a stock's name, has room for
+        // them first, so that only a long word is broken.
+        let short: Vec<Pt> = least.iter().map(|each| each.min(room / 4.0)).collect();
+        let grown = grow(&floor, &short, room);
+        return grow(&grown, &least, room);
     }
     // Then every cell on one line, its heading broken if need be; then,
     // with what room is left, the headings on one line too.
