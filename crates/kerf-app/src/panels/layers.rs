@@ -15,7 +15,8 @@ use kerf_core::{Layer, LayerId, Visibility};
 
 use crate::action::{Action, Actions};
 use crate::fields::{FieldKey, Fields, Named, show_problem};
-
+use crate::offers::{self, Now};
+use crate::panels::context;
 use crate::session::{Session, Shift};
 
 /// How much room the count of parts is given beside a layer's name, in
@@ -105,12 +106,8 @@ pub fn selected_said(session: &Session, layer: LayerId) -> String {
 }
 
 /// Draws the panel.
-pub fn show_panel(
-    ui: &mut egui::Ui,
-    session: &Session,
-    fields: &mut Fields,
-    actions: &mut Actions,
-) {
+pub fn show_panel(ui: &mut egui::Ui, now: &Now<'_>, fields: &mut Fields, actions: &mut Actions) {
+    let session = now.session;
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.heading("Layers");
@@ -130,7 +127,7 @@ pub fn show_panel(
             for (place, layer) in document.layers().iter().enumerate() {
                 let holds = document.parts_in(layer.id).count();
                 let is_current = session.current_layer() == layer.id;
-                egui::Frame::group(ui.style()).show(ui, |ui| {
+                let block = egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     one_layer(
                         ui,
@@ -144,6 +141,11 @@ pub fn show_panel(
                         fields,
                         actions,
                     );
+                });
+                // A right click anywhere on the block offers what its
+                // widgets do, and adding its parts to the selection.
+                block.response.container_context_menu(|ui| {
+                    offers::menu_list(ui, &context::layer_list(layer.id), now, actions);
                 });
             }
         });

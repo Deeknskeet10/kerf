@@ -422,7 +422,10 @@ fn a_click_on_a_mark_picks_the_joint_and_delete_removes_it() {
     bench.click_at(at, egui::Modifiers::NONE);
     assert_eq!(bench.session().current_joint(), Some(joint));
     bench.click("Edit");
-    assert_eq!(bench.entry_is_offered(menu::DELETE_JOINT), Some(true));
+    // With a joint current the Edit menu offers Remove joint in Delete's
+    // place: one name for one action (it was "Delete the joint").
+    assert_eq!(bench.entry_is_offered(menu::REMOVE_JOINT), Some(true));
+    assert_eq!(bench.entry_is_offered(menu::DELETE), None);
     bench.close_menu();
     bench.click_at(at, egui::Modifiers::NONE);
     bench.press(egui::Key::Delete);
@@ -1252,6 +1255,14 @@ fn a_click_is_not_lost_when_a_notice_goes_while_the_button_is_down() {
     assert!(bench.mentions(crate::panels::notices::CLASH));
     assert_eq!(bench.parts().len(), 2);
 
+    // With the notice in its strip the button may be partly under it, out
+    // of the list's sight: a hand would scroll to it first. (Since the
+    // toolbar took a row, it is.)
+    bench
+        .harness
+        .get_by_label(&properties::delete_button(1))
+        .scroll_to_me();
+    bench.harness.run();
     let at = bench
         .harness
         .get_by_label(&properties::delete_button(1))

@@ -30,6 +30,7 @@ mod gallery;
 mod joints;
 mod keeping;
 mod measure;
+mod offers;
 mod sheet;
 mod shell;
 mod shop;
@@ -484,8 +485,12 @@ impl Bench {
 
     /// Clicks the widget with this name and lets the app settle. The
     /// pointer is taken away afterwards, so that it marks nothing.
+    ///
+    /// A button of the toolbar is not it: the toolbar has its own buttons
+    /// for what the panels offer, by the same names. [`Bench::press_tool`]
+    /// clicks those.
     fn click(&mut self, name: &str) {
-        self.harness.get_by_label(name).click();
+        self.widget(name).click();
         self.harness.remove_cursor();
         self.harness.run();
     }
@@ -531,6 +536,26 @@ impl Bench {
             crate::panels::library::add_button_name(stock)
         };
         self.click_in_list(&name);
+    }
+
+    /// The widget with this name outside the toolbar.
+    fn widget<'a>(&'a self, name: &'a str) -> egui_kittest::Node<'a> {
+        self.harness
+            .get_by(move |node| !in_the_toolbar(node) && node.label().as_deref() == Some(name))
+    }
+
+    /// The toolbar's button with these words.
+    fn tool<'a>(&'a self, words: &'a str) -> egui_kittest::Node<'a> {
+        self.harness
+            .get_by(move |node| in_the_toolbar(node) && node.label().as_deref() == Some(words))
+    }
+
+    /// Clicks the toolbar's button with these words, with the pointer, and
+    /// lets the app settle.
+    fn press_tool(&mut self, words: &str) {
+        self.tool(words).click();
+        self.harness.remove_cursor();
+        self.harness.run();
     }
 
     /// Opens a menu and clicks one of its entries.
@@ -673,6 +698,18 @@ fn in_a_menu(node: &egui_kittest::kittest::AccessKitNode<'_>) -> bool {
     let mut above = node.parent();
     while let Some(up) = above {
         if up.role() == eframe::egui::accesskit::Role::Menu {
+            return true;
+        }
+        above = up.parent();
+    }
+    false
+}
+
+/// Whether a node is one of the toolbar's.
+fn in_the_toolbar(node: &egui_kittest::kittest::AccessKitNode<'_>) -> bool {
+    let mut above = node.parent();
+    while let Some(up) = above {
+        if up.role() == eframe::egui::accesskit::Role::Toolbar {
             return true;
         }
         above = up.parent();

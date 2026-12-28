@@ -2,21 +2,23 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The menu bar: File, Edit, View and Project. The View menu also chooses
-//! what the middle of the window shows, as its tabs do.
+//! The menu bar: File, Edit, Selection, View and Project. The View menu
+//! also chooses what the middle of the window shows, as its tabs do.
 //!
-//! Every entry is one [`Action`], the same one its shortcut asks for. Undo
-//! and Redo say what they would undo and do again. The Project menu holds
-//! what is set once for the whole project: the wood a new part gets.
+//! Every menu but Project is a list of offers ([`crate::offers`]): the
+//! table gives each entry its words, its key and whether it can be chosen
+//! now. The Selection menu holds every offer that acts on the selected
+//! parts. The Project menu holds what is set once for the whole project:
+//! the wood a new part gets.
 
 use eframe::egui;
 use kerf_core::units::show;
-use kerf_core::{Length, Units};
+use kerf_core::{Axis, Length, Units};
 
-use crate::action::{Action, Actions};
+use crate::action::Actions;
+use crate::offers::{self, Now, Offer, Slot};
 use crate::session::Session;
 use crate::shop::{Page, Saved};
-use crate::shortcuts;
 
 /// The Undo entry when there is nothing to undo.
 pub const UNDO: &str = "Undo";
@@ -24,14 +26,21 @@ pub const UNDO: &str = "Undo";
 pub const REDO: &str = "Redo";
 /// The entry that copies the selected parts.
 pub const DUPLICATE: &str = "Duplicate";
+/// The entry that deletes the selected parts, or the current joint.
+pub const DELETE: &str = "Delete";
 /// The entry that opens the chooser of joints for the two selected parts.
 pub const JOIN: &str = "Join\u{2026}";
-/// The entry that removes the current joint and leaves its parts.
+/// The entry that removes the current joint and leaves its parts, in the
+/// Edit menu and in the joint's panel alike.
 pub const REMOVE_JOINT: &str = "Remove joint";
-/// What the Delete entry says while a joint is current.
-pub const DELETE_JOINT: &str = "Delete the joint";
 /// The entry that grows the selection through joints.
 pub const SELECT_JOINED: &str = "Select everything joined";
+/// The menu of what can be done to the selected parts.
+pub const SELECTION: &str = "Selection";
+/// The Selection menu's submenu of woods.
+pub const WOOD: &str = "Wood";
+/// The Selection menu's submenu of layers.
+pub const MOVE_TO_LAYER: &str = "Move to layer";
 
 /// The Undo entry for a step with this label.
 #[must_use]
@@ -50,14 +59,27 @@ pub fn redo_entry(label: &str) -> String {
 /// setting writes exactly.
 #[must_use]
 pub fn units_entry(units: Units) -> String {
-    let name = match units {
+    // 57 half inches. A length for show, not the size of anything.
+    let example = Length::from_nm(57 * (Length::NM_PER_INCH / 2));
+    format!("{}, as in {}", units_name(units), show(example, units))
+}
+
+/// The short name of a units setting, as the toolbar's choice shows it.
+#[must_use]
+pub const fn units_short(units: Units) -> &'static str {
+    match units {
+        Units::FractionalInches => "Inches, 1/16",
+        Units::DecimalInches => "Inches, 0.01",
+        Units::Millimetres => "Millimetres",
+    }
+}
+
+const fn units_name(units: Units) -> &'static str {
+    match units {
         Units::FractionalInches => "Fractional inches",
         Units::DecimalInches => "Decimal inches",
         Units::Millimetres => "Millimetres",
-    };
-    // 57 half inches. A length for show, not the size of anything.
-    let example = Length::from_nm(57 * (Length::NM_PER_INCH / 2));
-    format!("{name}, as in {}", show(example, units))
+    }
 }
 
 /// The menu that holds what is set for the whole project.
@@ -113,7 +135,8 @@ fn default_wood_name(session: &Session) -> String {
 /// under the heading. Every wood is a round button, and the one in use
 /// holds a dot: which it is, is told by its name and by a shape, and not by
 /// a colour.
-fn project_menu(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
+fn project_menu(ui: &mut egui::Ui, now: &Now<'_>, actions: &mut Actions) {
+    let session = now.session;
     ui.set_width(PROJECT_WIDTH);
     let room = (ui.ctx().content_rect().height() - ROUND_THE_WOODS).max(80.0);
     // A menu is given a height to start from, which is less than the list
@@ -127,19 +150,18 @@ fn project_menu(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
         ui.add(egui::Label::new(egui::RichText::new(DEFAULT_WOOD_RULE).weak()).wrap());
     });
     ui.add_space(2.0);
-    let now = session.document().default_species();
     egui::ScrollArea::vertical()
         .id_salt("kerf wood for new parts")
         .max_height(room)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             for species in session.all_woods() {
-                let chosen = species.id == *now;
+                let entry = Offer::DefaultWood(species.id.clone()).entry(now);
                 let choice = ui
-                    .radio(chosen, &species.name)
-                    .accessible_name(default_wood_entry(&species.name));
+                    .radio(entry.on == Some(true), &entry.words)
+                    .accessible_name(default_wood_entry(&entry.words));
                 if choice.clicked() {
-                    actions.push(Action::SetDefaultWood(species.id.clone()));
+                    actions.push(entry.action);
                     ui.close();
                 }
             }
@@ -163,238 +185,167 @@ pub fn export_entry(saved: Saved) -> String {
     format!("{what} as {}\u{2026}", saved.kind())
 }
 
-/// Draws the menu bar. `page` is what the middle of the window shows.
-pub fn show_bar(ui: &mut egui::Ui, session: &Session, page: Page, actions: &mut Actions) {
-    egui::MenuBar::new().ui(ui, |ui| {
-        ui.menu_button("File", |ui| {
-            entry(ui, "New", Some(&shortcuts::NEW), true, Action::New, actions);
-            entry(
-                ui,
-                "Open\u{2026}",
-                Some(&shortcuts::OPEN),
-                true,
-                Action::Open,
-                actions,
-            );
-            ui.separator();
-            entry(
-                ui,
-                "Save",
-                Some(&shortcuts::SAVE),
-                true,
-                Action::Save,
-                actions,
-            );
-            entry(
-                ui,
-                "Save As\u{2026}",
-                Some(&shortcuts::SAVE_AS),
-                true,
-                Action::SaveAs,
-                actions,
-            );
-            ui.separator();
-            ui.menu_button(EXPORT, |ui| {
-                for saved in Saved::ALL {
-                    // The lists for a spreadsheet, the lists for printing,
-                    // and the model, each a group of its own.
-                    if matches!(saved, Saved::Lists | Saved::ThreeMf) {
-                        ui.separator();
-                    }
-                    entry(
-                        ui,
-                        &export_entry(saved),
-                        None,
-                        true,
-                        Action::SaveList(saved),
-                        actions,
-                    );
-                }
-            });
-            ui.separator();
-            entry(ui, "Quit", None, true, Action::Quit, actions);
-        });
-
-        ui.menu_button("Edit", |ui| {
-            let undo = session
-                .undo_label()
-                .map_or_else(|| UNDO.to_owned(), undo_entry);
-            entry(
-                ui,
-                &undo,
-                Some(&shortcuts::UNDO),
-                session.undo_label().is_some(),
-                Action::Undo,
-                actions,
-            );
-            let redo = session
-                .redo_label()
-                .map_or_else(|| REDO.to_owned(), redo_entry);
-            entry(
-                ui,
-                &redo,
-                Some(&shortcuts::REDO),
-                session.redo_label().is_some(),
-                Action::Redo,
-                actions,
-            );
-            ui.separator();
-            let some_selected = !session.selection().is_empty();
-            let some_parts = !session.document().parts().is_empty();
-            entry(
-                ui,
-                DUPLICATE,
-                Some(&shortcuts::DUPLICATE),
-                some_selected,
-                Action::Duplicate,
-                actions,
-            );
-            // With a joint current, Delete takes the joint and leaves its
-            // parts: the entry says which it will do.
-            let delete = if session.current_joint().is_some() {
-                DELETE_JOINT
-            } else {
-                "Delete"
-            };
-            entry(
-                ui,
-                delete,
-                Some(&shortcuts::DELETE),
-                some_selected,
-                Action::DeleteSelected,
-                actions,
-            );
-            entry(
-                ui,
-                "Select all",
-                Some(&shortcuts::SELECT_ALL),
-                some_parts,
-                Action::SelectAll,
-                actions,
-            );
-            ui.separator();
-            entry(
-                ui,
-                JOIN,
-                Some(&shortcuts::JOIN),
-                session.selection().len() == 2,
-                Action::OpenJoin,
-                actions,
-            );
-            match session.current_joint() {
-                Some(joint) => entry(
-                    ui,
-                    REMOVE_JOINT,
-                    None,
-                    true,
-                    Action::RemoveJoint(joint),
-                    actions,
-                ),
-                None => {
-                    ui.add_enabled(false, egui::Button::new(REMOVE_JOINT))
-                        .on_disabled_hover_text("Click a joint's mark first.");
-                }
-            }
-            entry(
-                ui,
-                SELECT_JOINED,
-                Some(&shortcuts::SELECT_JOINED),
-                some_selected && !session.document().joints().is_empty(),
-                Action::SelectJoined,
-                actions,
-            );
-            ui.separator();
-            // The keyboard's way to pick parts: one at a time, and one more.
-            for (text, shortcut, forward, adding) in [
-                ("Select the next part", &shortcuts::SELECT_NEXT, true, false),
-                (
-                    "Select the part before",
-                    &shortcuts::SELECT_BEFORE,
-                    false,
-                    false,
-                ),
-                ("Select the next part too", &shortcuts::ADD_NEXT, true, true),
-                (
-                    "Select the part before too",
-                    &shortcuts::ADD_BEFORE,
-                    false,
-                    true,
-                ),
-            ] {
-                entry(
-                    ui,
-                    text,
-                    Some(shortcut),
-                    some_parts,
-                    Action::SelectNeighbour { forward, adding },
-                    actions,
-                );
-            }
-        });
-
-        ui.menu_button("View", |ui| {
-            for each in Page::ALL {
-                if ui.radio(page == each, each.name()).clicked() {
-                    if page != each {
-                        actions.push(Action::ShowPage(each));
-                    }
-                    ui.close();
-                }
-            }
-            ui.separator();
-            let now = session.document().units();
-            for units in Units::ALL {
-                if ui.radio(now == units, units_entry(units)).clicked() {
-                    actions.push(Action::SetUnits(units));
-                    ui.close();
-                }
-            }
-            ui.separator();
-            entry(
-                ui,
-                "Frame all",
-                Some(&shortcuts::FRAME_ALL),
-                true,
-                Action::FrameAll,
-                actions,
-            );
-            entry(
-                ui,
-                "Zoom in",
-                Some(&shortcuts::ZOOM_IN),
-                true,
-                Action::ZoomIn,
-                actions,
-            );
-            entry(
-                ui,
-                "Zoom out",
-                Some(&shortcuts::ZOOM_OUT),
-                true,
-                Action::ZoomOut,
-                actions,
-            );
-        });
-
-        ui.menu_button(PROJECT, |ui| project_menu(ui, session, actions));
-    });
+/// The File menu.
+#[must_use]
+pub fn file_list() -> Vec<Slot> {
+    let mut export = Vec::new();
+    for saved in Saved::ALL {
+        // The lists for a spreadsheet, the lists for printing, and the
+        // model, each a group of its own.
+        if matches!(saved, Saved::Lists | Saved::ThreeMf) {
+            export.push(Slot::Gap);
+        }
+        export.push(Slot::Offer(Offer::Export(saved)));
+    }
+    vec![
+        Slot::Offer(Offer::New),
+        Slot::Offer(Offer::Open),
+        Slot::Gap,
+        Slot::Offer(Offer::Save),
+        Slot::Offer(Offer::SaveAs),
+        Slot::Gap,
+        Slot::Sub(EXPORT, export),
+        Slot::Gap,
+        Slot::Offer(Offer::Quit),
+    ]
 }
 
-/// One entry of a menu, with its shortcut beside it.
-fn entry(
-    ui: &mut egui::Ui,
-    text: &str,
-    shortcut: Option<&egui::KeyboardShortcut>,
-    enabled: bool,
-    action: Action,
-    actions: &mut Actions,
-) {
-    let mut button = egui::Button::new(text);
-    if let Some(shortcut) = shortcut {
-        button = button.shortcut_text(ui.ctx().format_shortcut(shortcut));
+/// The Edit menu. With a joint current, Delete takes the joint and leaves
+/// its parts, so the entry in Delete's place is Remove joint, and says so.
+#[must_use]
+pub fn edit_list(now: &Now<'_>) -> Vec<Slot> {
+    let joint = now.session.current_joint();
+    let mut slots = vec![
+        Slot::Offer(Offer::Undo),
+        Slot::Offer(Offer::Redo),
+        Slot::Gap,
+        Slot::Offer(Offer::Duplicate),
+    ];
+    if joint.is_none() {
+        slots.push(Slot::Offer(Offer::Delete));
     }
-    if ui.add_enabled(enabled, button).clicked() {
-        actions.push(action);
-        ui.close();
+    slots.extend([
+        Slot::Offer(Offer::SelectAll),
+        Slot::Gap,
+        Slot::Offer(Offer::Join),
+        Slot::Offer(Offer::RemoveJoint(joint)),
+        Slot::Offer(Offer::SelectJoined),
+        Slot::Gap,
+    ]);
+    // The keyboard's way to pick parts: one at a time, and one more.
+    for (forward, adding) in [(true, false), (false, false), (true, true), (false, true)] {
+        slots.push(Slot::Offer(Offer::Neighbour { forward, adding }));
     }
+    slots
+}
+
+/// The Selection menu: every offer that acts on the selected parts.
+#[must_use]
+pub fn selection_list(now: &Now<'_>) -> Vec<Slot> {
+    let mut slots = vec![
+        Slot::Offer(Offer::Duplicate),
+        Slot::Offer(Offer::DeleteParts),
+        Slot::Gap,
+        Slot::Offer(Offer::Join),
+        Slot::Offer(Offer::SelectJoined),
+        Slot::Gap,
+    ];
+    for about in Axis::ALL {
+        slots.push(Slot::Offer(Offer::QuarterTurn(about)));
+    }
+    for about in Axis::ALL {
+        slots.push(Slot::Offer(Offer::TurnBack(about)));
+    }
+    slots.extend([
+        Slot::Offer(Offer::SquareUp),
+        Slot::Gap,
+        Slot::Sub(WOOD, wood_slots(now)),
+        Slot::Sub(MOVE_TO_LAYER, layer_slots(now)),
+        Slot::Gap,
+        Slot::Offer(Offer::Hide),
+        Slot::Offer(Offer::Isolate),
+    ]);
+    slots
+}
+
+/// The woods the selected parts can be made of, as a submenu's entries:
+/// those their stock is sold in first.
+#[must_use]
+pub fn wood_slots(now: &Now<'_>) -> Vec<Slot> {
+    let session = now.session;
+    let mut slots = Vec::new();
+    let usual = session.woods_for_selection();
+    if usual.is_empty() && !session.selection().is_empty() {
+        slots.push(Slot::Note(
+            crate::panels::properties::NO_WOOD_FOR_ALL.to_owned(),
+        ));
+    }
+    let count = usual.len();
+    for (place, wood) in offers::wood_choices(session).into_iter().enumerate() {
+        if place == count && count > 0 {
+            slots.push(Slot::Gap);
+        }
+        slots.push(Slot::Offer(Offer::Wood(wood)));
+    }
+    slots
+}
+
+/// The layers the selected parts can be moved to, as a submenu's entries.
+#[must_use]
+pub fn layer_slots(now: &Now<'_>) -> Vec<Slot> {
+    now.session
+        .document()
+        .layers()
+        .iter()
+        .map(|layer| Slot::Offer(Offer::ToLayer(layer.id)))
+        .collect()
+}
+
+/// The View menu: the pages, the units, the view's own moves and what it
+/// leaves out, and its switches.
+#[must_use]
+pub fn view_list() -> Vec<Slot> {
+    let mut slots: Vec<Slot> = Page::ALL
+        .into_iter()
+        .map(|page| Slot::Offer(Offer::Page(page)))
+        .collect();
+    slots.push(Slot::Gap);
+    slots.extend(Units::ALL.map(|units| Slot::Offer(Offer::Units(units))));
+    slots.extend([
+        Slot::Gap,
+        Slot::Offer(Offer::FrameAll),
+        Slot::Offer(Offer::ZoomIn),
+        Slot::Offer(Offer::ZoomOut),
+        Slot::Gap,
+        Slot::Offer(Offer::Hide),
+        Slot::Offer(Offer::Isolate),
+        Slot::Offer(Offer::ShowAll),
+        Slot::Gap,
+        Slot::Offer(Offer::XRay),
+        Slot::Offer(Offer::JointMarks),
+        Slot::Offer(Offer::SelectSeveral),
+    ]);
+    slots
+}
+
+/// Every list the menu bar holds, with the menu it is under: for the test
+/// of the lists.
+#[must_use]
+pub fn every_list(now: &Now<'_>) -> Vec<(&'static str, Vec<Slot>)> {
+    vec![
+        ("File", file_list()),
+        ("Edit", edit_list(now)),
+        (SELECTION, selection_list(now)),
+        ("View", view_list()),
+    ]
+}
+
+/// Draws the menu bar.
+pub fn show_bar(ui: &mut egui::Ui, now: &Now<'_>, actions: &mut Actions) {
+    egui::MenuBar::new().ui(ui, |ui| {
+        for (name, list) in every_list(now) {
+            ui.menu_button(name, |ui| offers::menu_list(ui, &list, now, actions));
+        }
+        ui.menu_button(PROJECT, |ui| project_menu(ui, now, actions));
+    });
 }

@@ -42,11 +42,12 @@ use crate::dialogs::{self, Answer, Intent, Recovery};
 use crate::error::{AppError, one_line};
 use crate::fields::Fields;
 use crate::files::{self, FileDialog, InAppDialog, Reply, Request};
+use crate::offers::{Now, Switches};
 use crate::outcome::Outcome;
 use crate::panels::library::Library;
 use crate::panels::properties::TurnEntry;
 use crate::panels::status::Status;
-use crate::panels::{layers, library, lists, menu, notices, properties, status};
+use crate::panels::{layers, library, lists, menu, notices, properties, status, toolbar};
 use crate::pictures::{PicturePlan, Pictures};
 use crate::session::joints::{Deleted, lower_first};
 use crate::session::{Session, SessionError, UNTITLED, axis_name};
@@ -149,6 +150,34 @@ impl Exporting {
     }
 }
 
+/// Where Join is in asking for its parts by clicks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Joining {
+    /// It is not asking.
+    #[default]
+    Off,
+    /// It asks for the first part.
+    First,
+    /// It has the first part and asks for the part that meets it.
+    Second(kerf_core::PartId),
+}
+
+/// What the status line says while Join asks for the first part.
+pub const JOIN_FIRST: &str = "Click the first part to join.";
+/// What the status line says while Join asks for the second part.
+pub const JOIN_SECOND: &str = "Click the part it meets.";
+
+/// What the status line says when Join stops asking for its parts.
+pub const JOIN_STOPPED: &str = "Stopped joining. No parts were joined.";
+
+/// "1 part" or "3 parts".
+fn count_parts(count: usize) -> String {
+    match count {
+        1 => "1 part".to_owned(),
+        many => format!("{many} parts"),
+    }
+}
+
 /// The app.
 pub struct KerfApp {
     session: Session,
@@ -206,6 +235,11 @@ pub struct KerfApp {
     /// Whether the app has asked its window to close because the command
     /// line's frames are up.
     asked_to_close: bool,
+    /// The window's switches: Select several, X-ray and the joints'
+    /// marks. They are the window's, not the project's.
+    switches: Switches,
+    /// Where Join is in asking for its parts.
+    joining: Joining,
     device_report: DeviceReport,
     outcome: Outcome,
 }
@@ -282,6 +316,8 @@ impl KerfApp {
             frames_shown: 0,
             counted_frame: None,
             asked_to_close: false,
+            switches: Switches::default(),
+            joining: Joining::Off,
             device_report,
             outcome,
         })
@@ -377,9 +413,46 @@ impl KerfApp {
                 count => format!("Deleted {count} parts."),
             },
             Action::OpenJoin => {
-                let parts = session.selected_pair()?;
-                self.dialog = Dialog::Join { parts };
-                return Ok(None);
+                if self.joining != Joining::Off {
+                    self.joining = Joining::Off;
+                    return Ok(Some(JOIN_STOPPED.to_owned()));
+                }
+                // Two parts selected: they are the two to join. Otherwise
+                // Join asks for them by clicks, if there are two to click.
+                if session.selection().len() == 2 || session.document().parts().len() < 2 {
+                    let parts = session.selected_pair()?;
+                    self.dialog = Dialog::Join { parts };
+                    return Ok(None);
+                }
+                self.joining = Joining::First;
+                JOIN_FIRST.to_owned()
+            }
+            Action::PickToJoin(part) => match self.joining {
+                Joining::Off => return Ok(None),
+                _ if !session.can_select(part) => return Ok(None),
+                Joining::First => {
+                    session.select_only(part);
+                    self.joining = Joining::Second(part);
+                    JOIN_SECOND.to_owned()
+                }
+                Joining::Second(first) if first == part => {
+                    format!("That is the first part. {JOIN_SECOND}")
+                }
+                Joining::Second(first) => {
+                    session.select_only(first);
+                    session.toggle(part);
+                    self.joining = Joining::Off;
+                    let parts = session.selected_pair()?;
+                    self.dialog = Dialog::Join { parts };
+                    return Ok(None);
+                }
+            },
+            Action::StopJoining => {
+                if self.joining == Joining::Off {
+                    return Ok(None);
+                }
+                self.joining = Joining::Off;
+                JOIN_STOPPED.to_owned()
             }
             Action::Join(kind) => {
                 let joint = session.join(&kind)?;
@@ -483,6 +556,58 @@ impl KerfApp {
             Action::ZoomOut => {
                 self.view.zoom(1.0 / KEY_ZOOM);
                 return Ok(None);
+            }
+            Action::Hide => {
+                let count = session.hide_selected()?;
+                format!(
+                    "{} out of sight. Show all brings {} back.",
+                    count_parts(count),
+                    if count == 1 { "it" } else { "them" }
+                )
+            }
+            Action::Isolate => {
+                let count = session.isolate_selected()?;
+                format!(
+                    "Only the selected parts are on show: {} out of sight. Show all brings \
+                     them back.",
+                    count_parts(count)
+                )
+            }
+            Action::ShowAll => match session.show_all() {
+                0 => "Every part is on show already.".to_owned(),
+                count => format!("{} back in sight.", count_parts(count)),
+            },
+            Action::SetXRay(on) => {
+                self.switches.xray = on;
+                if on {
+                    "X-ray: parts are see-through and show every edge. Parts can still be \
+                     clicked."
+                        .to_owned()
+                } else {
+                    "X-ray is off: parts are solid.".to_owned()
+                }
+            }
+            Action::SetJointMarks(on) => {
+                self.switches.joint_marks = on;
+                if on {
+                    "The joints' marks are shown. Click one to pick its joint.".to_owned()
+                } else {
+                    "The joints' marks are taken away. No joint can be clicked until they \
+                     are shown again."
+                        .to_owned()
+                }
+            }
+            Action::SetSeveral(on) => {
+                self.switches.several = on;
+                if on {
+                    "Select several: each click adds a part or takes it away.".to_owned()
+                } else {
+                    "Select several is off: a click selects one part.".to_owned()
+                }
+            }
+            Action::AddLayerToSelection(layer) => {
+                session.add_layer_to_selection(layer);
+                selection_note(session)
             }
 
             Action::AddStock(stock) => {
@@ -1115,14 +1240,32 @@ impl KerfApp {
             status,
             in_passing,
             exporting,
+            switches,
+            joining,
             ..
         } = self;
+        let session: &Session = session;
+        let now = Now {
+            session,
+            page: shop.page,
+            switches: *switches,
+            joining: *joining != Joining::Off,
+        };
 
         egui::Panel::top("kerf menu bar").show(ui, |ui| {
-            menu::show_bar(ui, session, shop.page, actions);
+            menu::show_bar(ui, &now, actions);
+        });
+        egui::Panel::top("kerf toolbar").show(ui, |ui| {
+            toolbar::show(ui, &now, actions);
         });
         egui::Panel::bottom("kerf status line").show(ui, |ui| {
-            status::show_line(ui, session, status, exporting.as_ref().map(Exporting::said));
+            status::show_line(
+                ui,
+                &now,
+                status,
+                exporting.as_ref().map(Exporting::said),
+                actions,
+            );
         });
         let mut hint = None;
         egui::Panel::left("kerf library")
@@ -1142,7 +1285,7 @@ impl KerfApp {
                     .default_size(LAYERS_HEIGHT)
                     .min_size(120.0)
                     .show(ui, |ui| {
-                        layers::show_panel(ui, session, fields, actions);
+                        layers::show_panel(ui, &now, fields, actions);
                     });
                 // The notices have a strip of their own, under the
                 // properties. They come and go with the worker's answers,
@@ -1182,7 +1325,7 @@ impl KerfApp {
                                 .scope_id(egui::Id::unique("kerf properties held")),
                             |ui| {
                                 *joint_change =
-                                    properties::show_panel(ui, session, fields, turn, actions);
+                                    properties::show_panel(ui, &now, fields, turn, actions);
                             },
                         );
                     });
@@ -1193,6 +1336,7 @@ impl KerfApp {
         let extras = Extras {
             shaper,
             joint_change: joint_change.as_ref(),
+            now: &now,
         };
         let drawn = egui::CentralPanel::no_frame()
             .show(ui, |ui| {
@@ -1332,6 +1476,26 @@ impl KerfApp {
         self.joint_pictures.contains_key(key)
     }
 
+    /// The window's switches.
+    pub const fn switches(&self) -> Switches {
+        self.switches
+    }
+
+    /// Where Join is in asking for its parts.
+    pub const fn joining(&self) -> Joining {
+        self.joining
+    }
+
+    /// How things stand, as the table of offers reads them.
+    pub fn now(&self) -> Now<'_> {
+        Now {
+            session: &self.session,
+            page: self.shop.page,
+            switches: self.switches,
+            joining: self.joining != Joining::Off,
+        }
+    }
+
     /// What is open over the window.
     pub fn dialog(&self) -> &Dialog {
         &self.dialog
@@ -1412,10 +1576,32 @@ impl eframe::App for KerfApp {
         if save.is_some() && typing {
             self.fields.enter_now();
         }
+        // Join asks for parts only while there are parts it can be given.
+        if let Joining::Second(first) = self.joining
+            && !self.session.can_select(first)
+        {
+            self.joining = Joining::First;
+        }
+        // A dialog over the window, as New and Open bring, ends it too.
+        if self.joining != Joining::Off
+            && (self.session.document().parts().len() < 2 || self.dialog != Dialog::None)
+        {
+            self.joining = Joining::Off;
+        }
         if nothing_open && !typing && !self.view.is_dragging() {
-            shortcuts::take(&ctx, &mut actions);
+            let now = Now {
+                session: &self.session,
+                page: self.shop.page,
+                switches: self.switches,
+                joining: self.joining != Joining::Off,
+            };
+            shortcuts::take(&ctx, &now, &mut actions);
             let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
-            if escape && !self.session.selection().is_empty() {
+            // Escape leaves Join's asking first, and the selection with a
+            // second press.
+            if escape && self.joining != Joining::Off {
+                actions.push(Action::StopJoining);
+            } else if escape && !self.session.selection().is_empty() {
                 actions.push(Action::ClearSelection);
             }
         }
@@ -1490,7 +1676,7 @@ pub const HOW_TO_START: &str =
     "To start, drag a stock from the library on the left into the view, or press its Add button.";
 
 /// Gives the window its look.
-fn set_the_look(ctx: &egui::Context) {
+pub(crate) fn set_the_look(ctx: &egui::Context) {
     // One look, whatever the desktop's setting: the 3D view's own colours
     // do not change with it.
     ctx.set_theme(egui::Theme::Dark);
