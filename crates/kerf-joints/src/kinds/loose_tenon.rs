@@ -220,21 +220,24 @@ const S: [bool; 2] = [true, false];
 const B: [bool; 2] = [true, true];
 const L: [bool; 2] = [false, true];
 
+/// The sizes sold, each named as the catalogue writes its size ("6 x 20 x
+/// 40 mm"), the same words as the panel's choice, so that the panel, the
+/// shopping list and the box agree.
 const DOMINOS: [Sold; 14] = [
-    sold(4, 17, 20, "4x17x20", "Domino 4x17x20", S),
-    sold(5, 19, 30, "5x19x30", "Domino 5x19x30", S),
-    sold(6, 20, 40, "6x20x40", "Domino 6x20x40", S),
-    sold(8, 22, 40, "8x22x40", "Domino 8x22x40", S),
-    sold(8, 22, 50, "8x22x50", "Domino 8x22x50", B),
-    sold(8, 22, 80, "8x22x80", "Domino 8x22x80", L),
-    sold(8, 22, 100, "8x22x100", "Domino 8x22x100", L),
-    sold(10, 24, 50, "10x24x50", "Domino 10x24x50", B),
-    sold(10, 24, 80, "10x24x80", "Domino 10x24x80", L),
-    sold(10, 24, 100, "10x24x100", "Domino 10x24x100", L),
-    sold(12, 26, 100, "12x26x100", "Domino 12x26x100", L),
-    sold(12, 26, 140, "12x26x140", "Domino 12x26x140", L),
-    sold(14, 28, 100, "14x28x100", "Domino 14x28x100", L),
-    sold(14, 28, 140, "14x28x140", "Domino 14x28x140", L),
+    sold(4, 17, 20, "4x17x20", "Domino 4 x 17 x 20 mm", S),
+    sold(5, 19, 30, "5x19x30", "Domino 5 x 19 x 30 mm", S),
+    sold(6, 20, 40, "6x20x40", "Domino 6 x 20 x 40 mm", S),
+    sold(8, 22, 40, "8x22x40", "Domino 8 x 22 x 40 mm", S),
+    sold(8, 22, 50, "8x22x50", "Domino 8 x 22 x 50 mm", B),
+    sold(8, 22, 80, "8x22x80", "Domino 8 x 22 x 80 mm", L),
+    sold(8, 22, 100, "8x22x100", "Domino 8 x 22 x 100 mm", L),
+    sold(10, 24, 50, "10x24x50", "Domino 10 x 24 x 50 mm", B),
+    sold(10, 24, 80, "10x24x80", "Domino 10 x 24 x 80 mm", L),
+    sold(10, 24, 100, "10x24x100", "Domino 10 x 24 x 100 mm", L),
+    sold(12, 26, 100, "12x26x100", "Domino 12 x 26 x 100 mm", L),
+    sold(12, 26, 140, "12x26x140", "Domino 12 x 26 x 140 mm", L),
+    sold(14, 28, 100, "14x28x100", "Domino 14 x 28 x 100 mm", L),
+    sold(14, 28, 140, "14x28x140", "Domino 14 x 28 x 140 mm", L),
 ];
 
 const DOMINO_CHOICES: &[Choice] = &[
@@ -890,7 +893,7 @@ fn refusals(kind: &LooseTenon) -> Vec<Refusal> {
                 false,
                 bought("12x26x100"),
             ),
-            "A Domino 12x26x100 is cut with the DF 700, not the DF 500: set the joiner to the DF \
+            "A Domino 12 x 26 x 100 mm is cut with the DF 700, not the DF 500: set the joiner to the DF \
              700, or choose a size the DF 500 cuts.",
         ),
         refusal(
@@ -906,7 +909,7 @@ fn refusals(kind: &LooseTenon) -> Vec<Refusal> {
                 settings.push(Setting::new(MACHINE, Value::Choice(DF_700.to_owned())));
                 settings
             }),
-            "A Domino 14x28x140 is 28 mm wide, wider than the 1\" of the joint: choose a \
+            "A Domino 14 x 28 x 140 mm is 28 mm wide, wider than the 1\" of the joint: choose a \
              smaller one.",
         ),
         refusal(

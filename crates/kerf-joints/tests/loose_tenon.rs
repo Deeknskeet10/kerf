@@ -120,7 +120,7 @@ fn a_domino_joins_the_same_apron() {
     assert!(result.voids.is_empty());
     let tenon = &result.accessories[0];
     assert_eq!(tenon.source, Source::Bought);
-    assert_eq!(tenon.size, Size::Named("Domino 6x20x40"));
+    assert_eq!(tenon.size, Size::Named("Domino 6 x 20 x 40 mm"));
     holds(
         measure(tenon.solid.as_ref().unwrap()).unwrap().volume,
         6 * 20 * 40 * MM * MM * MM,

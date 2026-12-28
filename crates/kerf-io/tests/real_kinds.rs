@@ -44,7 +44,7 @@
 //!   2 7/16 in is 61.9125 mm, shown to the 0.001 mm as ~61.913.
 //! - **Loose tenon, bought.** The thickest Domino no thicker than 1/4 in
 //!   (6.35 mm) is 6 mm, sold 20 wide and 40 long only; half of 40, 20 mm,
-//!   is under three quarters of either part. One "Domino 6x20x40", in part
+//!   is under three quarters of either part. One "Domino 6 x 20 x 40 mm", in part
 //!   9.
 //! - **Splined miter.** Boards 4 in wide and 3/4 thick; a spline 1/8 thick
 //!   (a full kerf), the slot 1/8 from the inside corner. The slot starts
@@ -296,7 +296,7 @@ fn the_shopping_list_says_what_to_buy() {
                 [
                     "1",
                     "Loose tenon",
-                    "Domino 6x20x40",
+                    "Domino 6 x 20 x 40 mm",
                     "Domino apron (part 9)",
                 ],
             ),
@@ -358,7 +358,7 @@ fn the_shopping_list_csv_ends_with_the_hardware() {
         text.ends_with(concat!(
             ",Hardware,3,biscuits,#20,sits in Biscuited board (part 3),\r\n",
             ",Hardware,2,dowels,\"1/4\"\" diameter, 1 1/2\"\" long\",sits in Dowelled apron (part 1),0.25 x 1.5\r\n",
-            ",Hardware,1,loose tenons,Domino 6x20x40,sits in Domino apron (part 9),\r\n",
+            ",Hardware,1,loose tenons,Domino 6 x 20 x 40 mm,sits in Domino apron (part 9),\r\n",
             ",Hardware,1,\"pocket screws, #7 fine thread, Maxi-Loc head\",\"1 1/4\"\" long\",",
             "sits in Face-frame rail (part 5),1.25\r\n",
         )),
@@ -371,7 +371,7 @@ fn the_shopping_list_csv_ends_with_the_hardware() {
         text.ends_with(concat!(
             ",Hardware,3,biscuits,,#20; sits in Biscuited board (part 3)\r\n",
             ",Hardware,2,dowels,6.35 x 38.1,\"6.35 mm diameter, 38.1 mm long; sits in Dowelled apron (part 1)\"\r\n",
-            ",Hardware,1,loose tenons,,Domino 6x20x40; sits in Domino apron (part 9)\r\n",
+            ",Hardware,1,loose tenons,,Domino 6 x 20 x 40 mm; sits in Domino apron (part 9)\r\n",
             ",Hardware,1,\"pocket screws, #7 fine thread, Maxi-Loc head\",31.75,",
             "31.75 mm long; sits in Face-frame rail (part 5)\r\n",
         )),
