@@ -157,9 +157,9 @@ impl Site {
     /// parts stand, by the rule [`crate::detect`] keeps (the meeting
     /// part's far side level with an end of the other, the top end
     /// first), except that a stored corner's own end, while it is still
-    /// level, comes before either. So lengthening a leg leaves its rails' joints standing as
-    /// butts, and they follow it. Which parts and which faces are never
-    /// guessed again: every other meeting is as stored.
+    /// level, comes before either. So lengthening a leg leaves its rails'
+    /// joints standing as butts, and they follow it. Which parts and which
+    /// faces are never guessed again: every other meeting is as stored.
     fn as_it_stands(&self) -> Meeting {
         let (meets, receives) = match self.meeting {
             Meeting::Butt { meets, receives }

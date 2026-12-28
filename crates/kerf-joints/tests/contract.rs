@@ -597,7 +597,7 @@ fn check_mirrored(
     for part in joint.meeting.parts() {
         let (was, is) = (&derived.parts[&part], &again.parts[&part]);
         // The same piece of wood to cut, grown past the faces that are the
-        // images of the ones grown before: right and left change names.
+        // images of the ones grown before: top and bottom change names.
         let mut grown: Vec<_> = was
             .growth
             .iter()

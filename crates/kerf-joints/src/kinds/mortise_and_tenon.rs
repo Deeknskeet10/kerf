@@ -29,16 +29,18 @@
 //! - Across the thickness axis the tenon is centred on the rail.
 //! - Along the width axis it stands back by the *set-back* from the
 //!   rail's side nearer the end of the post where the width runs along the
-//!   post's grain (at a corner, the end that is level with the rail; with
-//!   the rail exactly midway, the top, or the bottom when the joint is set
-//!   to measure from the other edge), and nearer the side of the post
-//!   where it runs across (the side along the rail's own positive axis on
-//!   a tie): that is the wood left between the mortise and that end or
-//!   side. By default it is centred. A mirror swaps the names top and
-//!   bottom, so a mirrored copy turns the other-edge setting over
-//!   (`docs/adr/0017-a-mirrored-copy.md`); the
-//!   rail's own axes across it are images, so its tie between sides needs
-//!   nothing.
+//!   post's grain (at a corner, the end that is level with the rail), and
+//!   nearer the side of the post where it runs across (the side along the
+//!   rail's own positive axis on a tie): that is the wood left between the
+//!   mortise and that end or side. By default it is centred. With the rail
+//!   exactly midway along the post's grain, a set-back the user set is
+//!   measured from the post's top, or from its bottom when the joint is set
+//!   to measure from the other edge; one worked out centres the tenon by
+//!   the rail's own sides, the odd half nanometre to its high side. A
+//!   mirror swaps the names top and bottom, so a mirrored copy turns the
+//!   other-edge setting over (`docs/adr/0017-a-mirrored-copy.md`); the
+//!   rail's own axes across it are images, so its centring and its tie
+//!   between sides need nothing.
 //! - The mortise is the tenon's own box carried into the post's frame
 //!   (`kerf_geom::Stance`), so tenon and mortise are complementary to the
 //!   nanometre. Where it runs out through a face of the post, through the
@@ -200,9 +202,10 @@ const PARAMS: &[Param] = &[
     Param {
         key: OTHER_EDGE,
         label: "Set back from the other edge",
-        help: "The rail is exactly midway along the other part, so neither end of it is nearer, \
-               and the set-back is measured from one edge of the rail. Turn this on to measure \
-               it from the other edge.",
+        help: "The rail is exactly midway along the other part, so no end is nearer: this \
+               measures the set-back from the rail's other edge, moving the tenon across. On a \
+               mirrored copy it is set the opposite way to its original so that the two match, \
+               and \"Work out\" here would undo that.",
         group: "Tenon",
         kind: ParamKind::Toggle,
         // A rail exactly midway is rare; a greyed row in every panel of
@@ -271,11 +274,14 @@ impl Layout {
     }
 
     /// The layout with the end the set-back is measured towards taken from
-    /// the joint where the rail stands midway: the post's top, as laid out,
-    /// unless the joint is set to measure from the other edge, which is
-    /// the post's bottom. That looks the other way along its grain.
+    /// the joint where the rail stands midway with a set-back the user
+    /// set: the post's top, as laid out, unless the joint is set to
+    /// measure from the other edge, which is the post's bottom. That looks
+    /// the other way along its grain. With the set-back worked out, the
+    /// tenon is centred ([`Sizes::centred`]) and the end does not matter.
     fn with_midway_choice(self, values: &Values) -> Self {
-        if self.midway && values.toggle(OTHER_EDGE) == Some(true) {
+        let applies = values.get(OTHER_EDGE).is_some_and(|other| other.applies);
+        if applies && values.toggle(OTHER_EDGE) == Some(true) {
             Self {
                 towards_end: self.towards_end.reversed(),
                 ..self
@@ -421,6 +427,9 @@ struct Sizes {
     /// blind, the post's depth and the proud length when through.
     reach: Length,
     set_back: Length,
+    /// Whether the tenon is centred across the rail's width by the rail's
+    /// own sides: the rail stands midway and its set-back is worked out.
+    centred: bool,
     proud: Length,
     deeper: Length,
     /// How deep the mortise is from the side the rail enters.
@@ -449,6 +458,7 @@ fn sizes(layout: &Layout, values: &Values) -> Sizes {
         width: length(WIDTH),
         reach,
         set_back: length(SET_BACK),
+        centred: layout.midway && !values.get(SET_BACK).is_some_and(|set_back| set_back.set),
         proud,
         deeper,
         mortise,
@@ -471,7 +481,22 @@ fn footprint(layout: &Layout, sizes: &Sizes) -> Extent {
     found.max = found
         .max
         .with(axis, Length::from_nm(low + sizes.thickness.nm()));
-    // Along the width axis, stood back from the rail's side towards the end.
+    // Along the width axis, with the rail midway and its set-back worked
+    // out, centred on the rail in the same way: by the rail's own side and
+    // not by an end of the post, which only a name tells apart there, so
+    // that a mirrored copy, whose own X and Y are the images of its
+    // original's, is centred the same way with nothing set.
+    let axis = layout.width_axis;
+    let spare = layout.rail_size(axis).nm() - sizes.width.nm();
+    if sizes.centred && spare >= 0 {
+        let low = layout.rail.min.along(axis).nm() + spare.div_euclid(2);
+        found.min = found.min.with(axis, Length::from_nm(low));
+        found.max = found
+            .max
+            .with(axis, Length::from_nm(low + sizes.width.nm()));
+        return found;
+    }
+    // Otherwise stood back from the rail's side towards the end.
     let towards = layout.towards_end;
     let near = step(
         face(layout.rail, towards),
@@ -570,7 +595,8 @@ impl JointKind for MortiseAndTenon {
         let thickness = set_length(joint, THICKNESS).unwrap_or(thickness_default);
         let length = set_length(joint, LENGTH).unwrap_or_else(|| worked_length(thickness, depth));
         // Centred: the half nanometre of an odd difference goes to the
-        // side away from the end.
+        // side away from the end, or, with the rail midway, to the rail's
+        // own high side (`footprint`); the value shown is the same.
         // A tenon set wider than the rail is wrong of itself; its set-back
         // is then nothing, so that only the width is said to be wrong.
         let set_back_default = Length::from_nm((rail_width.nm() - width.nm()).div_euclid(2).max(0));
@@ -626,7 +652,9 @@ impl JointKind for MortiseAndTenon {
                 value: Value::Toggle(other_edge_set.unwrap_or(false)),
                 set: other_edge_set.is_some(),
                 limits: Limits::None,
-                applies: layout.midway,
+                // With the set-back worked out the tenon is centred, and
+                // which edge it is measured from moves nothing.
+                applies: layout.midway && set_length(joint, SET_BACK).is_some(),
             },
             length_param(PROUD, proud, limits(Length::ZERO, depth), through),
             length_param(
@@ -1153,6 +1181,7 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
     let beam = stock("beam", inches_64(605), inches_64(459));
     let timber = stock("timber", inches_64(617), inches_64(617));
     let one_by = stock("one-by", inches_64(224), inches_64(48));
+    let narrow = stock("narrow-board", inches_64(160), inches_64(48));
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
     let schwarz = |settings: Vec<kerf_core::Setting>, top: i64| {
@@ -1380,8 +1409,28 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
             midway_odd(Vec::new()),
         ),
         case(
-            "odd sizes, rail midway up a post, from the other edge",
+            "odd sizes, rail midway up a post, other edge on but no set-back set",
             midway_odd(vec![other_edge()]),
+        ),
+        // A board laid flat, centred across the post: 160/64 in of board in
+        // 224/64 in of post leaves 32/64 in either side, so neither side is
+        // nearer, and a set-back is measured from the side along the
+        // board's own positive axis, which a mirror carries as it is.
+        case(
+            "board laid flat, centred across a post, set back 1/4 in from a side",
+            made_up::joined(
+                kind,
+                vec![narrow.clone(), post.clone()],
+                rail_and_post(
+                    &narrow,
+                    &post,
+                    inches_64(1280),
+                    inches_64(1920),
+                    inches_64(1664),
+                    true,
+                ),
+                vec![set(SET_BACK, length(16))],
+            ),
         ),
     ]
 }
