@@ -68,8 +68,8 @@ pub fn units_entry(units: Units) -> String {
 #[must_use]
 pub const fn units_short(units: Units) -> &'static str {
     match units {
-        Units::FractionalInches => "Inches, 1/16",
-        Units::DecimalInches => "Inches, 0.01",
+        Units::FractionalInches => "Inches, fractions",
+        Units::DecimalInches => "Inches, decimals",
         Units::Millimetres => "Millimetres",
     }
 }
@@ -155,18 +155,32 @@ fn project_menu(ui: &mut egui::Ui, now: &Now<'_>, actions: &mut Actions) {
         .max_height(room)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            for species in session.all_woods() {
-                let entry = Offer::DefaultWood(species.id.clone()).entry(now);
-                let choice = ui
-                    .radio(entry.on == Some(true), &entry.words)
-                    .accessible_name(default_wood_entry(&entry.words));
-                if choice.clicked() {
-                    actions.push(entry.action);
-                    ui.close();
+            // The woods the project uses first, then the others.
+            let (in_use, others) = session.woods_in_use_first();
+            for (heading, woods) in [(WOODS_IN_USE, in_use), (OTHER_WOODS, others)] {
+                if woods.is_empty() {
+                    continue;
                 }
+                ui.label(egui::RichText::new(heading).weak());
+                for species in woods {
+                    let entry = Offer::DefaultWood(species.id.clone()).entry(now);
+                    let choice = ui
+                        .radio(entry.on == Some(true), &entry.words)
+                        .accessible_name(default_wood_entry(&entry.words));
+                    if choice.clicked() {
+                        actions.push(entry.action);
+                        ui.close();
+                    }
+                }
+                ui.add_space(4.0);
             }
         });
 }
+
+/// The heading over the woods the project uses, in the Project menu.
+pub const WOODS_IN_USE: &str = "Used in this project";
+/// The heading over the rest.
+pub const OTHER_WOODS: &str = "Other woods";
 
 /// The File menu's entry that holds the files Kerf writes for other
 /// programs.
@@ -242,14 +256,14 @@ pub fn edit_list(now: &Now<'_>) -> Vec<Slot> {
 /// The Selection menu: every offer that acts on the selected parts.
 #[must_use]
 pub fn selection_list(now: &Now<'_>) -> Vec<Slot> {
-    let mut slots = vec![
-        Slot::Offer(Offer::Duplicate),
+    let mut slots = copy_slots();
+    slots.extend([
         Slot::Offer(Offer::DeleteParts),
         Slot::Gap,
         Slot::Offer(Offer::Join),
         Slot::Offer(Offer::SelectJoined),
         Slot::Gap,
-    ];
+    ]);
     for about in Axis::ALL {
         slots.push(Slot::Offer(Offer::QuarterTurn(about)));
     }
@@ -264,6 +278,22 @@ pub fn selection_list(now: &Now<'_>) -> Vec<Slot> {
         Slot::Gap,
         Slot::Offer(Offer::Hide),
         Slot::Offer(Offer::Isolate),
+    ]);
+    slots
+}
+
+/// The copies, the mirrors, the array and the groups: the head of the
+/// Selection menu and of a part's right-click menu.
+#[must_use]
+pub fn copy_slots() -> Vec<Slot> {
+    let mut slots = vec![Slot::Offer(Offer::Duplicate)];
+    slots.extend(Axis::ALL.map(|across| Slot::Offer(Offer::Mirror(across))));
+    slots.extend([
+        Slot::Offer(Offer::Array),
+        Slot::Gap,
+        Slot::Offer(Offer::Group),
+        Slot::Offer(Offer::Ungroup),
+        Slot::Gap,
     ]);
     slots
 }
@@ -324,6 +354,8 @@ pub fn view_list() -> Vec<Slot> {
         Slot::Offer(Offer::XRay),
         Slot::Offer(Offer::JointMarks),
         Slot::Offer(Offer::SelectSeveral),
+        Slot::Gap,
+        Slot::Offer(Offer::Measure),
     ]);
     slots
 }

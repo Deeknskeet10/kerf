@@ -1,0 +1,245 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The array's dialog: how many copies, how far apart, and which way.
+//!
+//! What is typed is checked as it is typed, and each field says beside it
+//! what is wrong with it. The rules are the session's: the dialog reads the
+//! text, hands the numbers to [`Session::array_preview`], and puts each
+//! refusal beside the field it is about. While the numbers are good, the
+//! view shows the copies as ghosts before they are made (the app passes
+//! [`Checked::preview`] to the view).
+
+use eframe::egui;
+use kerf_core::units::{self, read};
+use kerf_core::{Axis, Command, Length, PartId};
+
+use crate::session::{Session, SessionError, axis_name};
+
+/// The dialog's heading.
+pub const HEADING: &str = "Array";
+/// The count field's name.
+pub const COUNT: &str = "How many copies";
+/// The distance field's name.
+pub const DISTANCE: &str = "Distance between copies";
+/// The axis choice's name.
+pub const ALONG: &str = "Along";
+/// The button that makes the copies.
+pub const MAKE: &str = "Make the copies";
+/// The button that closes the dialog and makes nothing.
+pub const CANCEL: &str = "Cancel";
+
+/// What is typed in the dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// The count, as typed.
+    pub count: String,
+    /// The distance from one copy to the next, as typed.
+    pub distance: String,
+    /// The axis the row runs along.
+    pub along: Axis,
+}
+
+impl Asked {
+    /// The dialog as it opens: three copies along X, each the selection's
+    /// own reach along X beyond the one before, so they touch.
+    #[must_use]
+    pub fn opening(session: &Session) -> Self {
+        let along = Axis::X;
+        Self {
+            count: "3".to_owned(),
+            distance: reach_text(session, along),
+            along,
+        }
+    }
+}
+
+/// The selection's reach along `along`, as the project writes lengths, or
+/// nothing if it has none.
+fn reach_text(session: &Session, along: Axis) -> String {
+    session
+        .selection_reach(along)
+        .map(|reach| units::show(reach, session.document().units()).to_string())
+        .unwrap_or_default()
+}
+
+/// What the dialog's fields come to.
+#[derive(Debug, Clone, Default)]
+pub struct Checked {
+    /// What is wrong with the count, if anything.
+    pub count_problem: Option<String>,
+    /// What is wrong with the distance, if anything.
+    pub distance_problem: Option<String>,
+    /// What is wrong with the array as a whole, if anything.
+    pub problem: Option<String>,
+    /// The array to make, when nothing is wrong: the count, the step and
+    /// the axis.
+    pub ready: Option<(u32, Length, Axis)>,
+    /// The step it would be, and its copies, to show as ghosts.
+    pub preview: Option<(Command, Vec<PartId>)>,
+}
+
+/// Checks what is typed, by the session's rules.
+#[must_use]
+pub fn check(session: &Session, asked: &Asked) -> Checked {
+    let mut checked = Checked::default();
+    let count = match asked.count.trim().parse::<u32>() {
+        Ok(count) => Some(count),
+        Err(_) => {
+            checked.count_problem = Some(format!(
+                "Type a whole number of copies, such as 4; \u{201c}{}\u{201d} is not one.",
+                asked.count.trim()
+            ));
+            None
+        }
+    };
+    let step = match read(&asked.distance, session.document().units()) {
+        Ok(read) => Some(read.length),
+        Err(error) => {
+            checked.distance_problem = Some(error.to_string());
+            None
+        }
+    };
+    let (Some(count), Some(step)) = (count, step) else {
+        return checked;
+    };
+    match session.array_preview(count, step, asked.along) {
+        Ok((command, copies)) => match session.preview(&command) {
+            Ok(_) => {
+                checked.ready = Some((count, step, asked.along));
+                checked.preview = Some((command, copies));
+            }
+            Err(error) => checked.problem = Some(error.to_string()),
+        },
+        Err(error @ SessionError::CopiesOutOfRange { .. }) => {
+            checked.count_problem = Some(error.to_string());
+        }
+        Err(error @ (SessionError::NoDistance | SessionError::TooFar)) => {
+            checked.distance_problem = Some(error.to_string());
+        }
+        Err(error) => checked.problem = Some(error.to_string()),
+    }
+    checked
+}
+
+/// What the user answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// Make this many copies, this far apart, along this axis.
+    Make(u32, Length, Axis),
+    /// Make nothing.
+    Cancel,
+}
+
+/// Shows the dialog over the window. Escape, or a click outside it, is
+/// Cancel; Enter in a field is Make when nothing is wrong.
+pub fn show(ctx: &egui::Context, session: &Session, asked: &mut Asked) -> Option<Answer> {
+    let mut answer = None;
+    let checked = check(session, asked);
+    let modal = egui::Modal::new(egui::Id::unique("kerf array")).show(ctx, |ui| {
+        ui.set_width(380.0);
+        ui.heading(HEADING);
+        ui.add_space(4.0);
+        ui.add(
+            egui::Label::new(
+                "Copies of the selected parts in a row, each the distance beyond the one \
+                 before, with the joints between them. The copies are shown faintly until \
+                 they are made.",
+            )
+            .wrap(),
+        );
+        ui.add_space(8.0);
+        let mut entered = false;
+        egui::Grid::new("kerf array fields")
+            .num_columns(2)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                ui.label(COUNT);
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut asked.count)
+                        .desired_width(80.0)
+                        .id_salt("kerf array count"),
+                );
+                let field = field.accessible_name(COUNT);
+                if field.gained_focus() {
+                    // As every field: what it holds is selected, so typing
+                    // replaces it.
+                    crate::fields::select_all(ui.ctx(), field.id, &asked.count);
+                }
+                entered |=
+                    field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                ui.end_row();
+
+                ui.label(DISTANCE);
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut asked.distance)
+                        .desired_width(140.0)
+                        .id_salt("kerf array distance"),
+                );
+                let field = field.accessible_name(DISTANCE);
+                if field.gained_focus() {
+                    crate::fields::select_all(ui.ctx(), field.id, &asked.distance);
+                }
+                entered |=
+                    field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                ui.end_row();
+
+                ui.label(ALONG);
+                ui.horizontal(|ui| {
+                    for axis in Axis::ALL {
+                        let chosen = asked.along == axis;
+                        if ui
+                            .selectable_label(chosen, axis_name(axis))
+                            .on_hover_text(format!("The row runs along {}.", axis_name(axis)))
+                            .clicked()
+                            && !chosen
+                        {
+                            // The distance follows the axis while it is
+                            // still the one the dialog gave.
+                            if asked.distance == reach_text(session, asked.along) {
+                                asked.distance = reach_text(session, axis);
+                            }
+                            asked.along = axis;
+                        }
+                    }
+                });
+                ui.end_row();
+            });
+        for problem in [
+            checked.count_problem.as_deref().map(|why| (COUNT, why)),
+            checked
+                .distance_problem
+                .as_deref()
+                .map(|why| (DISTANCE, why)),
+            checked.problem.as_deref().map(|why| ("", why)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let (field, why) = problem;
+            let words = if field.is_empty() {
+                why.to_owned()
+            } else {
+                format!("{field}: {why}")
+            };
+            ui.add(egui::Label::new(crate::fields::problem_text(ui, &words)).wrap());
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let make = ui.add_enabled(checked.ready.is_some(), egui::Button::new(MAKE));
+            if (make.clicked() || entered)
+                && let Some((count, step, along)) = checked.ready
+            {
+                answer = Some(Answer::Make(count, step, along));
+            }
+            if ui.button(CANCEL).clicked() {
+                answer = Some(Answer::Cancel);
+            }
+        });
+    });
+    if answer.is_none() && modal.should_close() {
+        answer = Some(Answer::Cancel);
+    }
+    answer
+}

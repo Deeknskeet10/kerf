@@ -23,6 +23,7 @@ use super::{Bench, Setup, keep};
 use crate::app::Dialog;
 use crate::chooser::{self, DOES_NOT_FIT};
 use crate::files::in_app::NAME_FIELD;
+use crate::offers::Offer;
 use crate::panels::{joint, menu, properties};
 use crate::shaper::ShaperFault;
 use crate::test_folder::TestFolder;
@@ -561,11 +562,22 @@ fn a_joint_that_does_not_fit_says_why_and_is_fitted_again() {
     bench.press(egui::Key::PageDown);
     assert!(bench.says(properties::NOT_KNOWN));
     bench.click(&properties::joint_entry("Mortise and tenon", "Post", false));
+    // The panel's button and the menu's entry read the one offer.
+    let offered = |bench: &Bench| {
+        Offer::FitAgain(joint)
+            .entry(&bench.app().now())
+            .why_not
+            .is_none()
+    };
+    assert!(offered(&bench));
+    assert!(bench.harness.query_by_label(joint::FIT_AGAIN).is_some());
     bench.click(joint::FIT_AGAIN);
     assert_eq!(
         bench.session().worked(joint).expect("again").state,
         JointState::Fits
     );
+    assert!(!offered(&bench));
+    assert!(bench.harness.query_by_label(joint::FIT_AGAIN).is_none());
     assert_eq!(marks(&bench)[0].2, Fit::Fits);
 }
 

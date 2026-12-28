@@ -103,10 +103,17 @@ impl Moving {
         camera: &Camera,
         sight: &Sight<'_>,
     ) -> Result<Self, String> {
+        // A part that is not selected is moved with its group, as a click
+        // on it would select (ADR 0018).
         let parts = if session.selection().contains(&pressed) {
             session.selection().clone()
         } else {
-            BTreeSet::from([pressed])
+            let group = session.group_of(pressed);
+            if group.is_empty() {
+                BTreeSet::from([pressed])
+            } else {
+                group
+            }
         };
         if let Some(why) = parts.iter().find_map(|part| session.why_not_changed(*part)) {
             return Err(why);

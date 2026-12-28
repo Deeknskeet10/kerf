@@ -6,20 +6,20 @@
 //!
 //! Each is a few lines on a square of [`SIZE`] points, in one colour: the
 //! button's text colour, so a picture follows the window's look and greys
-//! out with its button. No picture comes from a font or a file (ADR 0019).
+//! out with its button. No picture comes from a font or a file (ADR 0019),
+//! but for the letter of an axis.
 //!
-//! A line one point wide lies on the middle of a pixel row, at half a
-//! point, and a line two points wide on a whole point, so that both are
-//! crisp at one pixel to the point and at two. The squares are laid on
-//! whole points.
+//! The lines are heavy enough to be read at a glance at one pixel to the
+//! point: two points for an outline, three for what the picture is about.
+//! A line two points wide lies on a whole point, so it is crisp at one
+//! pixel to the point and at two; a line three wide lies on a half point.
+//! The squares are laid on whole points.
 //!
 //! A picture never stands alone: every button that shows one says its name,
 //! its key and what it does when the pointer rests on it.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use kerf_core::Axis;
-
-use crate::session::axis_name;
 
 /// How wide and tall a picture is, in points.
 pub const SIZE: f32 = 20.0;
@@ -39,8 +39,16 @@ pub enum Drawing {
     Duplicate,
     /// A bin.
     Delete,
-    /// The axis, with an arrow turning round it and its letter.
+    /// The axis's letter, large, with an arrow going round it.
     Turn(Axis),
+    /// A shape, the mirror as a dashed line, and the shape's image.
+    Mirror,
+    /// A row of three blocks, the first solid.
+    Array,
+    /// Two blocks in one dashed frame.
+    Group,
+    /// The same two blocks, their frame struck through.
+    Ungroup,
     /// An eye, struck through.
     Hide,
     /// One block, and a dashed frame round the place the others were.
@@ -51,29 +59,37 @@ pub enum Drawing {
     XRay,
     /// A joint's mark in the view: a tick on a leader from a dot.
     JointMarks,
+    /// A rule with its marks: the tape measure.
+    Measure,
     /// A box between the four corners of a frame.
     FrameAll,
 }
 
 impl Drawing {
-    /// Every picture, for the sheet that shows them all.
+    /// Every picture, with the words of the offer it stands for, for the
+    /// sheet that shows them all.
     #[cfg(test)]
-    pub const ALL: [Self; 15] = [
-        Self::Undo,
-        Self::Redo,
-        Self::SelectSeveral,
-        Self::Join,
-        Self::Duplicate,
-        Self::Delete,
-        Self::Turn(Axis::X),
-        Self::Turn(Axis::Y),
-        Self::Turn(Axis::Z),
-        Self::Hide,
-        Self::Isolate,
-        Self::ShowAll,
-        Self::XRay,
-        Self::JointMarks,
-        Self::FrameAll,
+    pub const ALL: [(Self, &'static str); 20] = [
+        (Self::Undo, "Undo"),
+        (Self::Redo, "Redo"),
+        (Self::SelectSeveral, "Select several"),
+        (Self::Join, "Join"),
+        (Self::Duplicate, "Duplicate"),
+        (Self::Delete, "Delete"),
+        (Self::Turn(Axis::X), "Quarter turn about X"),
+        (Self::Turn(Axis::Y), "Quarter turn about Y"),
+        (Self::Turn(Axis::Z), "Quarter turn about Z"),
+        (Self::Mirror, "Mirror"),
+        (Self::Array, "Array"),
+        (Self::Group, "Group"),
+        (Self::Ungroup, "Ungroup"),
+        (Self::Hide, "Hide"),
+        (Self::Isolate, "Isolate"),
+        (Self::ShowAll, "Show all"),
+        (Self::XRay, "X-ray"),
+        (Self::JointMarks, "Joint marks"),
+        (Self::Measure, "Tape measure"),
+        (Self::FrameAll, "Frame all"),
     ];
 }
 
@@ -83,81 +99,100 @@ pub fn draw(painter: &egui::Painter, corner: Pos2, drawing: Drawing, colour: Col
     let pen = Pen {
         painter,
         corner,
-        thin: Stroke::new(1.0, colour),
-        thick: Stroke::new(2.0, colour),
+        thin: Stroke::new(2.0, colour),
+        thick: Stroke::new(3.0, colour),
         colour,
     };
     match drawing {
         Drawing::Undo => pen.bent_arrow(false),
         Drawing::Redo => pen.bent_arrow(true),
         Drawing::SelectSeveral => {
-            // The pointer: an arrow head with a short tail.
-            pen.outline(&[
-                (4.5, 2.5),
-                (4.5, 15.5),
-                (7.5, 12.5),
-                (10.0, 17.5),
-                (12.0, 16.5),
-                (9.5, 11.5),
-                (13.5, 11.5),
-            ]);
+            // The pointer: a solid arrow head and its tail.
+            pen.solid(&[(3.0, 1.0), (3.0, 15.0), (13.0, 10.5)]);
+            pen.thick_line((6.0, 11.0), (9.5, 18.0));
             // The plus: two parts at once.
-            pen.thick_line((16.0, 11.0), (16.0, 19.0));
-            pen.thick_line((12.0, 15.0), (20.0, 15.0));
+            pen.thick_line((16.5, 10.0), (16.5, 20.0));
+            pen.thick_line((11.5, 15.0), (20.0, 15.0));
         }
         Drawing::Join => {
-            // A post, and a rail that meets its side; the line where they
-            // meet is the heavy one.
-            pen.rect((2.5, 2.5), (7.5, 17.5));
-            pen.rect((8.5, 7.5), (17.5, 12.5));
-            pen.thick_line((8.0, 6.0), (8.0, 14.0));
+            // A post, and a rail that meets its side, solid.
+            pen.rect((2.0, 1.0), (8.0, 19.0));
+            pen.filled_rect((9.0, 7.0), (19.0, 13.0));
         }
         Drawing::Duplicate => {
-            pen.rect((2.5, 2.5), (12.5, 12.5));
-            pen.filled_rect((7.0, 7.0), (18.0, 18.0));
-            pen.rect((7.5, 7.5), (17.5, 17.5));
+            pen.rect((2.0, 2.0), (12.0, 12.0));
+            pen.filled_rect((7.0, 7.0), (19.0, 19.0));
         }
         Drawing::Delete => {
             // The lid and its handle.
-            pen.thin_line((2.5, 4.5), (17.5, 4.5));
-            pen.outline_open(&[(7.5, 4.5), (7.5, 2.5), (12.5, 2.5), (12.5, 4.5)]);
+            pen.thin_line((1.0, 4.0), (19.0, 4.0));
+            pen.open(&[(7.0, 4.0), (7.0, 1.0), (13.0, 1.0), (13.0, 4.0)]);
             // The bin, narrower at its foot.
-            pen.outline(&[(4.5, 6.5), (15.5, 6.5), (14.5, 17.5), (5.5, 17.5)]);
-            pen.thin_line((8.5, 8.5), (8.5, 15.5));
-            pen.thin_line((11.5, 8.5), (11.5, 15.5));
+            pen.outline(&[(4.0, 6.0), (16.0, 6.0), (15.0, 19.0), (5.0, 19.0)]);
+            pen.thin_line((8.0, 9.0), (8.0, 16.0));
+            pen.thin_line((12.0, 9.0), (12.0, 16.0));
         }
         Drawing::Turn(axis) => pen.turn(axis),
+        Drawing::Mirror => {
+            // The mirror: a dashed upright line down the middle.
+            pen.dashed((10.0, 0.0), (10.0, 20.0));
+            // A shape on the left, solid, and its image on the right.
+            pen.solid(&[(1.0, 3.0), (7.0, 17.0), (1.0, 17.0)]);
+            pen.outline(&[(19.0, 3.0), (13.0, 17.0), (19.0, 17.0)]);
+        }
+        Drawing::Array => {
+            pen.filled_rect((0.0, 6.0), (6.0, 14.0));
+            pen.rect((8.0, 7.0), (12.0, 13.0));
+            pen.rect((15.0, 7.0), (19.0, 13.0));
+        }
+        Drawing::Group => {
+            pen.dashed_rect((1.0, 1.0), (19.0, 19.0));
+            pen.filled_rect((4.0, 4.0), (10.0, 10.0));
+            pen.filled_rect((11.0, 11.0), (16.0, 16.0));
+        }
+        Drawing::Ungroup => {
+            pen.dashed_rect((1.0, 1.0), (19.0, 19.0));
+            pen.rect((4.0, 4.0), (9.0, 9.0));
+            pen.rect((12.0, 12.0), (16.0, 16.0));
+            pen.thick_line((2.5, 17.5), (17.5, 2.5));
+        }
         Drawing::Hide => {
             pen.eye(false);
-            pen.thick_line((3.0, 17.0), (17.0, 3.0));
+            pen.thick_line((2.5, 17.5), (17.5, 2.5));
         }
         Drawing::Isolate => {
-            pen.dashed_rect((1.5, 1.5), (18.5, 18.5));
+            pen.dashed_rect((1.0, 1.0), (19.0, 19.0));
             pen.filled_rect((6.0, 6.0), (14.0, 14.0));
         }
         Drawing::ShowAll => {
             pen.eye(true);
             // Rays: everything comes back into sight.
-            pen.thin_line((10.5, 0.5), (10.5, 3.5));
-            pen.thin_line((3.5, 2.5), (5.5, 4.5));
-            pen.thin_line((17.5, 2.5), (15.5, 4.5));
+            pen.thin_line((10.0, 0.0), (10.0, 3.0));
+            pen.thin_line((3.0, 1.0), (5.0, 4.0));
+            pen.thin_line((17.0, 1.0), (15.0, 4.0));
         }
         Drawing::XRay => {
             // A box seen from above and to one side: its front face, its
             // top, its right side, solid; the three edges behind, dashed.
-            let front = [(2.5, 7.5), (12.5, 7.5), (12.5, 17.5), (2.5, 17.5)];
-            pen.outline(&front);
-            pen.outline_open(&[(2.5, 7.5), (7.5, 2.5), (17.5, 2.5), (12.5, 7.5)]);
-            pen.outline_open(&[(17.5, 2.5), (17.5, 12.5), (12.5, 17.5)]);
-            pen.dashed((7.5, 2.5), (7.5, 12.5));
-            pen.dashed((7.5, 12.5), (17.5, 12.5));
-            pen.dashed((7.5, 12.5), (2.5, 17.5));
+            pen.outline(&[(2.0, 7.0), (12.0, 7.0), (12.0, 18.0), (2.0, 18.0)]);
+            pen.open(&[(2.0, 7.0), (7.0, 2.0), (18.0, 2.0), (12.0, 7.0)]);
+            pen.open(&[(18.0, 2.0), (18.0, 13.0), (12.0, 18.0)]);
+            pen.dashed((7.0, 2.0), (7.0, 13.0));
+            pen.dashed((7.0, 13.0), (18.0, 13.0));
         }
         Drawing::JointMarks => {
             // The leader from a dot on the joint to the mark, and the tick.
-            pen.dot((4.5, 15.5), 2.0);
-            pen.thin_line((4.5, 15.5), (8.5, 11.5));
-            pen.thick_polyline(&[(8.0, 8.0), (11.0, 11.0), (18.0, 3.0)]);
+            pen.dot((3.5, 16.5), 2.5);
+            pen.thin_line((3.5, 16.5), (8.0, 12.0));
+            pen.thick_polyline(&[(7.0, 7.5), (10.5, 11.0), (18.5, 2.0)]);
+        }
+        Drawing::Measure => {
+            // A rule, its marks along its top edge, long at each inch.
+            pen.rect((1.0, 7.0), (19.0, 15.0));
+            for (place, x) in [4.0_f32, 7.0, 10.0, 13.0, 16.0].into_iter().enumerate() {
+                let reach = if place % 2 == 0 { 12.0 } else { 10.0 };
+                pen.thin_line((x, 7.0), (x, reach));
+            }
         }
         Drawing::FrameAll => {
             for (corner, across, down) in [
@@ -167,9 +202,9 @@ pub fn draw(painter: &egui::Painter, corner: Pos2, drawing: Drawing, colour: Col
                 ((19.0, 19.0), -1.0, -1.0),
             ] {
                 let (x, y) = corner;
-                pen.thick_polyline(&[(x, y + 5.0 * down), (x, y), (x + 5.0 * across, y)]);
+                pen.polyline(&[(x, y + 5.0 * down), (x, y), (x + 5.0 * across, y)]);
             }
-            pen.rect((6.5, 7.5), (13.5, 12.5));
+            pen.filled_rect((6.0, 7.0), (14.0, 13.0));
         }
     }
 }
@@ -200,29 +235,53 @@ impl Pen<'_> {
             .line_segment([self.at(from), self.at(to)], self.thick);
     }
 
+    fn polyline(&self, points: &[(f32, f32)]) {
+        let points = points.iter().map(|point| self.at(*point)).collect();
+        self.painter.add(Shape::line(points, self.thin));
+    }
+
     fn thick_polyline(&self, points: &[(f32, f32)]) {
         let points = points.iter().map(|point| self.at(*point)).collect();
         self.painter.add(Shape::line(points, self.thick));
     }
 
-    /// A closed outline, one point wide.
+    /// A closed outline.
     fn outline(&self, points: &[(f32, f32)]) {
         let points = points.iter().map(|point| self.at(*point)).collect();
         self.painter.add(Shape::closed_line(points, self.thin));
     }
 
-    /// An open run of lines, one point wide.
-    fn outline_open(&self, points: &[(f32, f32)]) {
-        let points = points.iter().map(|point| self.at(*point)).collect();
-        self.painter.add(Shape::line(points, self.thin));
+    /// An open run of lines.
+    fn open(&self, points: &[(f32, f32)]) {
+        self.polyline(points);
+    }
+
+    /// A filled shape. egui fills convex shapes only, so a shape that is
+    /// not convex is filled as a fan of triangles from its first corner,
+    /// which is right for the shapes drawn here: each can be seen whole
+    /// from that corner.
+    fn solid(&self, points: &[(f32, f32)]) {
+        let Some((first, rest)) = points.split_first() else {
+            return;
+        };
+        for pair in rest.windows(2) {
+            self.painter.add(Shape::convex_polygon(
+                vec![self.at(*first), self.at(pair[0]), self.at(pair[1])],
+                self.colour,
+                Stroke::NONE,
+            ));
+        }
+        self.outline(points);
     }
 
     fn rect(&self, from: (f32, f32), to: (f32, f32)) {
+        // A two-point line drawn inside the box, so that the box is as big
+        // as it says and its lines fall on whole points.
         self.painter.rect_stroke(
             Rect::from_two_pos(self.at(from), self.at(to)),
             0.0,
             self.thin,
-            egui::StrokeKind::Middle,
+            egui::StrokeKind::Inside,
         );
     }
 
@@ -234,11 +293,11 @@ impl Pen<'_> {
         );
     }
 
-    /// A line of dashes two points long with gaps of two, one point wide.
+    /// A line of dashes three points long with gaps of two.
     fn dashed(&self, from: (f32, f32), to: (f32, f32)) {
         let points = [self.at(from), self.at(to)];
         self.painter
-            .extend(Shape::dashed_line(&points, self.thin, 2.0, 2.0));
+            .extend(Shape::dashed_line(&points, self.thin, 3.0, 2.0));
     }
 
     fn dashed_rect(&self, from: (f32, f32), to: (f32, f32)) {
@@ -252,7 +311,7 @@ impl Pen<'_> {
             self.at((left, top)),
         ];
         self.painter
-            .extend(Shape::dashed_line(&corners, self.thin, 2.0, 2.0));
+            .extend(Shape::dashed_line(&corners, self.thin, 3.0, 2.0));
     }
 
     fn dot(&self, at: (f32, f32), radius: f32) {
@@ -269,19 +328,19 @@ impl Pen<'_> {
         let arc: Vec<Pos2> = (0..=12)
             .map(|step| {
                 let angle = std::f32::consts::PI * step as f32 / 12.0;
-                let (x, y) = (11.0 + 6.0 * angle.cos(), 12.0 - 6.0 * angle.sin());
+                let (x, y) = (11.0 + 6.5 * angle.cos(), 12.0 - 6.5 * angle.sin());
                 self.at(flip((x, y)))
             })
             .collect();
         self.painter.add(Shape::line(arc, self.thick));
         // The tail goes down from the right end; the head points down at
         // the left end.
-        self.thick_line(flip((17.0, 12.0)), flip((17.0, 17.0)));
+        self.thick_line(flip((17.5, 12.0)), flip((17.5, 18.0)));
         self.painter.add(Shape::convex_polygon(
             vec![
-                self.at(flip((1.5, 11.0))),
-                self.at(flip((8.5, 11.0))),
-                self.at(flip((5.0, 16.0))),
+                self.at(flip((0.5, 10.5))),
+                self.at(flip((8.5, 10.5))),
+                self.at(flip((4.5, 17.0))),
             ],
             self.colour,
             Stroke::NONE,
@@ -295,9 +354,9 @@ impl Pen<'_> {
             (0..=12)
                 .map(|step| {
                     let along = step as f32 / 12.0;
-                    let x = 1.5 + 17.0 * along;
-                    let bulge = (std::f32::consts::PI * along).sin() * 5.5;
-                    let y = if above { 10.5 - bulge } else { 10.5 + bulge };
+                    let x = 1.0 + 18.0 * along;
+                    let bulge = (std::f32::consts::PI * along).sin() * 6.0;
+                    let y = if above { 11.0 - bulge } else { 11.0 + bulge };
                     self.at((x, y))
                 })
                 .collect()
@@ -305,52 +364,39 @@ impl Pen<'_> {
         self.painter.add(Shape::line(lid(true), self.thin));
         self.painter.add(Shape::line(lid(false), self.thin));
         if open {
-            self.dot((10.0, 10.5), 3.0);
+            self.dot((10.0, 11.0), 3.5);
         } else {
             self.painter
-                .circle_stroke(self.at((10.0, 10.5)), 2.5, self.thin);
+                .circle_stroke(self.at((10.0, 11.0)), 3.0, self.thin);
         }
     }
 
-    /// A quarter turn about an axis: the axis as a line through the middle
-    /// the way the view shows it, an arrow round it, and its letter in the
-    /// corner.
+    /// A quarter turn about an axis: the axis's letter, large, in the
+    /// middle, so that the axis is the first thing seen, and an arrow going
+    /// round it.
     fn turn(&self, axis: Axis) {
-        let middle = (10.0, 11.0);
-        // The axis, and the ring round it: square to the axis, so seen
-        // nearly edge on as a flat ellipse across it.
-        let (from, to, across, along) = match axis {
-            // Up the picture, as the view's Z.
-            Axis::Z => ((10.0, 2.0), (10.0, 19.0), (7.0, 0.0), (0.0, 2.5)),
-            // Across the picture.
-            Axis::X => ((1.0, 11.0), (19.0, 11.0), (0.0, 6.5), (2.5, 0.0)),
-            // Slanting back into the picture.
-            Axis::Y => ((4.0, 17.0), (16.0, 5.0), (4.6, 4.6), (-1.8, 1.8)),
-        };
-        self.thin_line(from, to);
-        // The arrow round the axis: most of an ellipse about the middle,
-        // with a head at its end.
+        let middle = (10.0, 10.0);
+        let radius = 8.5;
         let point = |angle: f32| {
             let (sine, cosine) = angle.sin_cos();
-            (
-                middle.0 + across.0 * cosine + along.0 * sine,
-                middle.1 + across.1 * cosine + along.1 * sine,
-            )
+            (middle.0 + radius * cosine, middle.1 - radius * sine)
         };
-        let start = 0.35 * std::f32::consts::PI;
-        let end = 1.75 * std::f32::consts::PI;
-        let ring: Vec<Pos2> = (0..=20)
-            .map(|step| self.at(point(start + (end - start) * step as f32 / 20.0)))
+        // Most of a circle, counter-clockwise from the lower right round
+        // over the top, ending at the lower left: a gap at the foot for the
+        // head.
+        let start = -0.3 * std::f32::consts::PI;
+        let end = 1.15 * std::f32::consts::PI;
+        let ring: Vec<Pos2> = (0..=24)
+            .map(|step| self.at(point(start + (end - start) * step as f32 / 24.0)))
             .collect();
-        self.painter.add(Shape::line(ring, self.thick));
-        // The head: a small triangle on the end of the ring, pointing on
-        // round it.
-        let tip = point(end + 0.35);
-        let back = point(end - 0.15);
+        self.painter.add(Shape::line(ring, self.thin));
+        // The head on the ring's end, pointing on round it.
+        let tip = point(end + 0.42);
+        let back = point(end - 0.05);
         let (dx, dy) = (tip.0 - back.0, tip.1 - back.1);
         let length = (dx * dx + dy * dy).sqrt().max(0.01);
         let (ux, uy) = (dx / length, dy / length);
-        let side = (-uy * 2.5, ux * 2.5);
+        let side = (-uy * 3.5, ux * 3.5);
         self.painter.add(Shape::convex_polygon(
             vec![
                 self.at(tip),
@@ -360,14 +406,22 @@ impl Pen<'_> {
             self.colour,
             Stroke::NONE,
         ));
-        // The axis's letter, in the top left corner, clear of the ring.
-        self.painter.text(
-            self.at((0.0, -1.0)),
-            egui::Align2::LEFT_TOP,
-            axis_name(axis),
-            egui::FontId::proportional(9.0),
-            self.colour,
-        );
+        // The letter, large and drawn in lines as heavy as the ring's, from
+        // (7, 6) to (13, 14): a letter from a font is grey at its edges at
+        // one pixel to the point, and the three would look alike.
+        match axis {
+            Axis::X => {
+                self.thin_line((7.0, 6.0), (13.0, 14.0));
+                self.thin_line((13.0, 6.0), (7.0, 14.0));
+            }
+            Axis::Y => {
+                self.polyline(&[(7.0, 6.0), (10.0, 10.0), (13.0, 6.0)]);
+                self.thin_line((10.0, 10.0), (10.0, 14.0));
+            }
+            Axis::Z => {
+                self.polyline(&[(7.0, 6.0), (13.0, 6.0), (7.0, 14.0), (13.0, 14.0)]);
+            }
+        }
     }
 }
 

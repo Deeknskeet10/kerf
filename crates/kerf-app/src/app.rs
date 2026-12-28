@@ -23,7 +23,7 @@
 //! while it counts frames for `--exit-after-frames` or waits to take a
 //! picture of the window.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,8 +31,8 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use eframe::egui::mutex::Mutex;
 use eframe::wgpu;
-use kerf_core::Angle;
 use kerf_core::units::show_angle;
+use kerf_core::{Angle, PartId};
 use kerf_io::Recovered;
 use kerf_render::AdapterReport;
 
@@ -42,18 +42,19 @@ use crate::dialogs::{self, Answer, Intent, Recovery};
 use crate::error::{AppError, one_line};
 use crate::fields::Fields;
 use crate::files::{self, FileDialog, InAppDialog, Reply, Request};
-use crate::offers::{Now, Switches};
+use crate::offers::{self, Now, Switches};
 use crate::outcome::Outcome;
 use crate::panels::library::Library;
 use crate::panels::properties::TurnEntry;
 use crate::panels::status::Status;
-use crate::panels::{layers, library, lists, menu, notices, properties, status, toolbar};
+use crate::panels::{array, layers, library, lists, menu, notices, properties, status, toolbar};
 use crate::pictures::{PicturePlan, Pictures};
 use crate::session::joints::{Deleted, lower_first};
 use crate::session::{Session, SessionError, UNTITLED, axis_name};
 use crate::shaper::Shaper;
 use crate::shop::{self, Page, Saved, Shop};
 use crate::shortcuts;
+use crate::tool::measuring::{self, Measuring};
 use crate::viewport::{Extras, KEY_ZOOM, Told, Viewport};
 
 /// The app's name, which ends the window's title.
@@ -131,6 +132,8 @@ pub enum Dialog {
         /// The list.
         list: Saved,
     },
+    /// The array's dialog, with what is typed in it.
+    Array(array::Asked),
 }
 
 /// An export under way on the worker.
@@ -169,6 +172,13 @@ pub const JOIN_SECOND: &str = "Click the part it meets.";
 
 /// What the status line says when Join stops asking for its parts.
 pub const JOIN_STOPPED: &str = "Stopped joining. No parts were joined.";
+/// What the status line says when the tape measure is taken up.
+pub const MEASURE_FIRST: &str =
+    "Tape measure: click a corner or a face for the first point. Escape puts it away.";
+/// What the status line says once the first point is taken.
+pub const MEASURE_SECOND: &str = "Now click the second point.";
+/// What the status line says when the tape measure is put away.
+pub const MEASURE_PUT_AWAY: &str = "Put the tape measure away.";
 
 /// "1 part" or "3 parts".
 fn count_parts(count: usize) -> String {
@@ -240,6 +250,8 @@ pub struct KerfApp {
     switches: Switches,
     /// Where Join is in asking for its parts.
     joining: Joining,
+    /// The tape measure: whether it is in use, and its points.
+    measuring: Measuring,
     device_report: DeviceReport,
     outcome: Outcome,
 }
@@ -318,6 +330,7 @@ impl KerfApp {
             asked_to_close: false,
             switches: Switches::default(),
             joining: Joining::Off,
+            measuring: Measuring::Off,
             device_report,
             outcome,
         })
@@ -417,6 +430,9 @@ impl KerfApp {
                     self.joining = Joining::Off;
                     return Ok(Some(JOIN_STOPPED.to_owned()));
                 }
+                // Join takes over from the tape measure.
+                self.measuring = self.measuring.cancel();
+                self.switches.measure = false;
                 // Two parts selected: they are the two to join. Otherwise
                 // Join asks for them by clicks, if there are two to click.
                 if session.selection().len() == 2 || session.document().parts().len() < 2 {
@@ -534,9 +550,13 @@ impl KerfApp {
                 session.select_only(part);
                 selection_note(session)
             }
-            Action::Toggle(part) => {
-                session.toggle(part);
+            Action::ClickPart { part, adding } => {
+                session.click_part(part, adding);
                 selection_note(session)
+            }
+            Action::SelectForMenu(part) => {
+                session.select_for_menu(part);
+                return Ok(None);
             }
 
             Action::SetUnits(units) => {
@@ -605,13 +625,37 @@ impl KerfApp {
                     "Select several is off: a click selects one part.".to_owned()
                 }
             }
+            Action::SetMeasure(on) => {
+                self.measuring = if on {
+                    self.joining = Joining::Off;
+                    self.measuring.start()
+                } else {
+                    self.measuring.cancel()
+                };
+                self.switches.measure = on;
+                if on {
+                    MEASURE_FIRST.to_owned()
+                } else {
+                    MEASURE_PUT_AWAY.to_owned()
+                }
+            }
+            Action::MeasureAt(point) => {
+                self.measuring = self.measuring.click(point);
+                match self.measuring {
+                    Measuring::From(_) => MEASURE_SECOND.to_owned(),
+                    Measuring::Between(from, to) => {
+                        measuring::said(from, to, session.document().units())
+                    }
+                    Measuring::Off | Measuring::First => return Ok(None),
+                }
+            }
             Action::AddLayerToSelection(layer) => {
                 session.add_layer_to_selection(layer);
                 selection_note(session)
             }
 
             Action::AddStock(stock) => {
-                let part = session.add_from_library(&stock)?;
+                let part = session.add_offered(&stock)?;
                 self.view.reveal(part);
                 added_note(session, part)
             }
@@ -635,6 +679,51 @@ impl KerfApp {
                         format!("Made {count} copies beside the parts. The copies are selected.")
                     }
                 }
+            }
+            Action::Mirror(across) => {
+                let count = session.mirror_selected(across)?;
+                if let Some(copy) = session.selection().first() {
+                    self.view.reveal(*copy);
+                }
+                format!(
+                    "Mirrored {} {}. The {} selected.",
+                    count_parts(count),
+                    offers::mirror_words(across)
+                        .trim_start_matches("Mirror ")
+                        .to_owned(),
+                    if count == 1 { "copy is" } else { "copies are" }
+                )
+            }
+            Action::OpenArray => {
+                session.require_selection()?;
+                self.dialog = Dialog::Array(array::Asked::opening(session));
+                return Ok(None);
+            }
+            Action::Array { count, step, along } => {
+                let made = session.array_selected(count, step, along)?;
+                self.dialog = Dialog::None;
+                // The last copy is the farthest: the view backs off to take
+                // the row in if it runs out of sight.
+                if let Some(last) = session.selection().last() {
+                    self.view.reveal(*last);
+                }
+                format!(
+                    "Made {} along {}. The copies are selected with the parts they copy.",
+                    count_parts(made),
+                    axis_name(along)
+                )
+            }
+            Action::Group => {
+                let count = session.group_selected()?;
+                format!(
+                    "Grouped {count} parts. A click on one selects them all; a second click \
+                     the one."
+                )
+            }
+            Action::Ungroup => {
+                let count = session.ungroup_selected()?;
+                format!("Took {} out of {{their}} group.", count_parts(count))
+                    .replace("{their}", if count == 1 { "its" } else { "their" })
             }
             Action::QuarterTurn(about, quarters) => {
                 session.turn_selected(about, Angle::from_degrees(90).times(quarters))?;
@@ -1063,6 +1152,28 @@ impl KerfApp {
                 self.answer_recovery(answer);
                 ctx.request_repaint();
             }
+            Dialog::Array(mut asked) => {
+                let answer = array::show(ctx, &self.session, &mut asked);
+                match answer {
+                    None => {
+                        if self.dialog != Dialog::Array(asked.clone()) {
+                            self.dialog = Dialog::Array(asked);
+                            ctx.request_repaint();
+                        }
+                    }
+                    Some(array::Answer::Cancel) => {
+                        self.dialog = Dialog::None;
+                        ctx.request_repaint();
+                    }
+                    Some(array::Answer::Make(count, step, along)) => self.carry_out(
+                        ctx,
+                        Asked {
+                            action: Action::Array { count, step, along },
+                            field: None,
+                        },
+                    ),
+                }
+            }
             Dialog::Join { parts } => {
                 self.keep_pictures(ctx);
                 let chosen = chooser::show(ctx, &self.session, parts, &self.joint_pictures);
@@ -1133,9 +1244,11 @@ impl KerfApp {
                 }
             }),
             Dialog::SaveList { list } => self.save_list(list, &file),
-            Dialog::None | Dialog::Unsaved { .. } | Dialog::Recovery | Dialog::Join { .. } => {
-                Ok(None)
-            }
+            Dialog::None
+            | Dialog::Unsaved { .. }
+            | Dialog::Recovery
+            | Dialog::Join { .. }
+            | Dialog::Array(_) => Ok(None),
         };
         match done {
             Ok(Some(said)) => self.status = Status::did(said),
@@ -1242,6 +1355,8 @@ impl KerfApp {
             exporting,
             switches,
             joining,
+            measuring,
+            dialog,
             ..
         } = self;
         let session: &Session = session;
@@ -1333,10 +1448,24 @@ impl KerfApp {
         if let Some(hint) = hint {
             *status = Status::did(hint);
         }
+        // While the array's dialog is open and what it holds is good, its
+        // copies are shown as ghosts before they are made.
+        let array_shown = match dialog {
+            Dialog::Array(asked) => array::check(session, asked).preview,
+            _ => None,
+        };
+        let ghosts: Option<BTreeSet<PartId>> = array_shown
+            .as_ref()
+            .map(|(_, copies)| copies.iter().copied().collect());
         let extras = Extras {
             shaper,
-            joint_change: joint_change.as_ref(),
+            joint_change: array_shown
+                .as_ref()
+                .map(|(command, _)| command)
+                .or(joint_change.as_ref()),
             now: &now,
+            measuring: *measuring,
+            ghosted: ghosts.as_ref(),
         };
         let drawn = egui::CentralPanel::no_frame()
             .show(ui, |ui| {
@@ -1486,6 +1615,11 @@ impl KerfApp {
         self.joining
     }
 
+    /// Where the tape measure is.
+    pub const fn measuring(&self) -> Measuring {
+        self.measuring
+    }
+
     /// How things stand, as the table of offers reads them.
     pub fn now(&self) -> Now<'_> {
         Now {
@@ -1597,10 +1731,12 @@ impl eframe::App for KerfApp {
             };
             shortcuts::take(&ctx, &now, &mut actions);
             let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
-            // Escape leaves Join's asking first, and the selection with a
-            // second press.
+            // Escape leaves Join's asking first, then the tape measure, and
+            // the selection with a further press.
             if escape && self.joining != Joining::Off {
                 actions.push(Action::StopJoining);
+            } else if escape && self.measuring.is_on() {
+                actions.push(Action::SetMeasure(false));
             } else if escape && !self.session.selection().is_empty() {
                 actions.push(Action::ClearSelection);
             }

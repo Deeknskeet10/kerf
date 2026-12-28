@@ -31,7 +31,7 @@
 use std::collections::BTreeSet;
 
 use kerf_core::units::{drag_step, round_to};
-use kerf_core::{Axis, Length, Orientation, PartId, Placement, Point3, StockId};
+use kerf_core::{Axis, Length, Orientation, PartId, Placement, Point3};
 use kerf_geom::{extent, length_from_mm, snap_move};
 use kerf_render::Camera;
 
@@ -39,7 +39,7 @@ use super::Preview;
 use super::sight::{FARTHEST_MM, Pointer, Sight, length, sub};
 use super::snaps;
 use crate::session::place::lying_flat;
-use crate::session::{NewPart, Session};
+use crate::session::{NewPart, Offered, Session};
 
 /// A face looks upward if its outward direction rises this steeply or
 /// more: within about 45 degrees of straight up.
@@ -69,8 +69,10 @@ impl Placing {
     ///
     /// The refusal's own words if no part can be added: the library has no
     /// such stock, or the layer new parts go to is locked.
-    pub fn start(session: &Session, stock: &StockId) -> Result<Self, String> {
-        let new = session.new_part(stock).map_err(|error| error.to_string())?;
+    pub fn start(session: &Session, stock: &Offered) -> Result<Self, String> {
+        let new = session
+            .new_offered(stock)
+            .map_err(|error| error.to_string())?;
         // Whether a part may be added at all does not depend on where: ask
         // before the drag goes anywhere.
         let trial = session.placing(&new, Placement::default());

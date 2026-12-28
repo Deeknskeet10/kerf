@@ -29,7 +29,7 @@ use kerf_core::{Category, Dimension, Side, Species, Stock, StockId, Units};
 
 use crate::action::{Action, Actions};
 use crate::panels::plate;
-use crate::session::Session;
+use crate::session::{Offered, Session};
 
 /// The name of the search field.
 pub const SEARCH_FIELD: &str = "Search the library";
@@ -183,6 +183,38 @@ pub fn woods_searched_for<'a>(woods: &[&'a Species], search: &str) -> Vec<&'a st
         .collect()
 }
 
+/// The wood a part from a row is to be, by what is typed in the search
+/// field: of the woods the row's stock is sold in (`sold_in`), the one whose
+/// name holds the most of the typed words, if one holds more than any
+/// other. "walnut" names walnut; "red oak" names red oak and not white
+/// oak; "oak" alone names no one oak, and the part is of the stock's usual
+/// wood.
+#[must_use]
+pub fn searched_wood(sold_in: &[&Species], search: &str) -> Option<kerf_core::SpeciesId> {
+    let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
+    let mut best: Option<(&Species, usize)> = None;
+    let mut tied = false;
+    for wood in sold_in {
+        let name = wood.name.to_lowercase();
+        let held = words
+            .iter()
+            .filter(|word| name.contains(word.as_str()))
+            .count();
+        if held == 0 {
+            continue;
+        }
+        match best {
+            Some((_, most)) if held < most => {}
+            Some((_, most)) if held == most => tied = true,
+            _ => {
+                best = Some((wood, held));
+                tied = false;
+            }
+        }
+    }
+    best.filter(|_| !tied).map(|(wood, _)| wood.id.clone())
+}
+
 /// What stands under the search field when a word typed there is in the
 /// name of a wood.
 #[must_use]
@@ -250,7 +282,7 @@ pub fn show_panel(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let mut under: Option<Category> = None;
-            for (offered, _) in &listed {
+            for (offered, sold_in) in &listed {
                 if under != Some(offered.category) {
                     if under.is_some() {
                         ui.add_space(6.0);
@@ -262,7 +294,11 @@ pub fn show_panel(
                 // user measured.
                 let stock = session.stock_for(offered);
                 let picked = library.picked.as_ref() == Some(&stock.id);
-                match stock_row(ui, stock, units, picked, enter) {
+                let asked_for = Offered {
+                    stock: stock.id.clone(),
+                    wood: searched_wood(sold_in, &library.search),
+                };
+                match stock_row(ui, stock, &asked_for, units, picked, enter) {
                     Asked::Nothing => {}
                     Asked::Pick => {
                         library.picked = Some(stock.id.clone());
@@ -274,7 +310,7 @@ pub fn show_panel(
                     }
                     Asked::Add => {
                         library.picked = Some(stock.id.clone());
-                        actions.push(Action::AddStock(stock.id.clone()));
+                        actions.push(Action::AddStock(asked_for));
                     }
                 }
             }
@@ -295,7 +331,7 @@ pub fn show_panel(
 /// that the hand is carrying something.
 fn show_carried(ui: &egui::Ui, session: &Session) {
     let ctx = ui.ctx();
-    let Some(carried) = egui::DragAndDrop::payload::<StockId>(ctx) else {
+    let Some(carried) = egui::DragAndDrop::payload::<Offered>(ctx) else {
         return;
     };
     let Some(at) = ctx.input(|input| input.pointer.latest_pos()) else {
@@ -303,8 +339,8 @@ fn show_carried(ui: &egui::Ui, session: &Session) {
     };
     let name = session
         .catalog()
-        .stock(&carried)
-        .map_or_else(|| carried.to_string(), |stock| stock.name.clone());
+        .stock(&carried.stock)
+        .map_or_else(|| carried.stock.to_string(), |stock| stock.name.clone());
     let over_everything = egui::LayerId::new(
         egui::Order::Tooltip,
         egui::Id::unique("kerf stock in the hand"),
@@ -351,7 +387,14 @@ fn row_lines(stock: &Stock, units: Units, room: f32, width_of: impl Fn(&str) -> 
 
 /// One row: the Add button at the right, and the stock's name and section
 /// in the room that is left.
-fn stock_row(ui: &mut egui::Ui, stock: &Stock, units: Units, picked: bool, enter: bool) -> Asked {
+fn stock_row(
+    ui: &mut egui::Ui,
+    stock: &Stock,
+    asked_for: &Offered,
+    units: Units,
+    picked: bool,
+    enter: bool,
+) -> Asked {
     let mut asked = Asked::Nothing;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -381,7 +424,7 @@ fn stock_row(ui: &mut egui::Ui, stock: &Stock, units: Units, picked: bool, enter
                     .accessible_name(one_line)
                     .on_hover_text(hover_text(stock, units));
                 // A drag carries the stock to the view, which puts it down.
-                row.dnd_set_drag_payload(stock.id.clone());
+                row.dnd_set_drag_payload(asked_for.clone());
                 if row.double_clicked() || (row.has_focus() && enter) {
                     asked = Asked::Add;
                 } else if row.clicked() {
@@ -651,6 +694,34 @@ mod tests {
         assert!(matches(&sheet, &[], "sheet"));
         assert!(matches(&sheet, &[], "PLY"));
         assert!(!matches(&sheet, &[], "lumber"));
+    }
+
+    /// The wood a part from a searched row is made of: the one wood whose
+    /// name holds the most typed words. By hand, from the catalogue's list
+    /// for 4/4 hardwood (red oak, white oak, ..., walnut): "walnut" names
+    /// walnut alone; "red oak" holds two words of Red oak and one of White
+    /// oak, so red oak; "oak" holds one word of each oak, a tie, so none;
+    /// "4/4" names no wood.
+    #[test]
+    fn the_wood_searched_for_is_the_one_named_most_fully() {
+        let catalog = Catalog::builtin().expect("the built-in catalogue loads");
+        let board = stock("hardwood-4/4");
+        let woods = sold_in(&catalog, &board);
+        let named = |search: &str| {
+            searched_wood(&woods, search).map(|id| {
+                catalog
+                    .species(&id)
+                    .expect("the catalogue has the wood")
+                    .name
+                    .clone()
+            })
+        };
+        assert_eq!(named("walnut").as_deref(), Some("Walnut"));
+        assert_eq!(named("WALNUT 4/4").as_deref(), Some("Walnut"));
+        assert_eq!(named("red oak").as_deref(), Some("Red oak"));
+        assert_eq!(named("oak"), None);
+        assert_eq!(named("4/4"), None);
+        assert_eq!(named(""), None);
     }
 
     /// The woods a stock is sold in, as the catalogue lists them.

@@ -65,8 +65,8 @@ use eframe::egui;
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
-use kerf_core::{Axis, Command, Document, JointId, PartId, StockId, Visibility};
-use kerf_geom::point_mm;
+use kerf_core::{Axis, Command, Document, JointId, PartId, Point3, Visibility};
+use kerf_geom::{point_from_mm, point_mm};
 use kerf_joints::{Derived, JointState, Level};
 use kerf_render::{Camera, Ground, RenderError, Scene, SceneBuilder, SceneRenderer, Showing};
 
@@ -76,8 +76,9 @@ use crate::offers::Now;
 use crate::orbit::Drag;
 use crate::panels::context::{self, Target};
 use crate::panels::plate;
-use crate::session::{Revision, Session, axis_name};
+use crate::session::{Offered, Revision, Session, axis_name};
 use crate::shaper::Shaper;
+use crate::tool::measuring::{self, Measuring};
 use crate::tool::resizing::{self, End};
 use crate::tool::sight::{Pointer, Sight};
 use crate::tool::snaps::place_of;
@@ -103,6 +104,9 @@ pub const HANDLE_HINT: &str = "Drag to change the length";
 
 /// Half the width of the mark painted where a snap holds, in points.
 const SNAP_MARK: f32 = 7.0;
+/// How near the pointer must come to a corner, in points, for the tape
+/// measure to catch it.
+const CATCH_REACH: f32 = 10.0;
 
 /// The compass: how long its longest line is, how far its middle is from
 /// the left and the bottom of the view, and how far beyond the end of a
@@ -284,6 +288,22 @@ pub struct Extras<'a> {
     /// The table of offers as things stand, for the menu of a right
     /// click, and the switches that change what a click does.
     pub now: &'a Now<'a>,
+    /// The tape measure: whether it is in use, and its points.
+    pub measuring: Measuring,
+    /// Parts drawn as ghosts over the project, as the array's copies are
+    /// before they are made. They are in `joint_change`'s project.
+    pub ghosted: Option<&'a BTreeSet<PartId>>,
+}
+
+/// A point the tape measure has caught.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Caught {
+    /// The point, in the project.
+    pub point: Point3,
+    /// Where it is seen in the window.
+    pub at: egui::Pos2,
+    /// Whether it is a corner of a part, and not a point on a face.
+    pub corner: bool,
 }
 
 /// What the window's switches and Join ask of a click in the view, and how
@@ -298,6 +318,9 @@ struct Picking {
     joint_marks: bool,
     /// Parts are drawn see-through, with all their edges.
     xray: bool,
+    /// The tape measure is in use: a click takes a point, and a drag on a
+    /// part turns the view.
+    measure: bool,
 }
 
 impl Default for Picking {
@@ -307,6 +330,7 @@ impl Default for Picking {
             joining: false,
             joint_marks: true,
             xray: false,
+            measure: false,
         }
     }
 }
@@ -382,6 +406,15 @@ pub struct Viewport {
     picking: Picking,
     /// What the last right click landed on, while its menu is open.
     menu_target: Option<Target>,
+    /// A right click's menu waits a frame to open, so that it is drawn
+    /// for the selection the click made and not the one before.
+    menu_waiting: bool,
+    /// Where the right click was that the menu opens at.
+    menu_at: Option<egui::Pos2>,
+    /// The tape measure as the app last said.
+    measuring: Measuring,
+    /// The point the tape measure has caught under the pointer.
+    caught: Option<Caught>,
     shown: Option<Shown>,
     /// How many frames in a row the view has been shown at the size it has
     /// now, not counting the first at that size.
@@ -412,6 +445,12 @@ pub struct Viewport {
     /// where in the window, and the shape it was given.
     #[cfg(test)]
     marks_shown: Vec<(JointId, [f32; 2], Fit)>,
+    /// The point the tape measure had caught when it was last painted.
+    #[cfg(test)]
+    caught_shown: Option<Caught>,
+    /// Whether a joint's label was painted beside its mark.
+    #[cfg(test)]
+    mark_label_shown: bool,
     /// The shapes the last scene was built with.
     #[cfg(test)]
     shapes_shown: kerf_render::Shapes,
@@ -452,6 +491,10 @@ impl Viewport {
             hot_mark: None,
             picking: Picking::default(),
             menu_target: None,
+            menu_waiting: false,
+            menu_at: None,
+            measuring: Measuring::Off,
+            caught: None,
             shown: None,
             steady_frames: 0,
             #[cfg(test)]
@@ -470,6 +513,10 @@ impl Viewport {
             compass_shown: Vec::new(),
             #[cfg(test)]
             marks_shown: Vec::new(),
+            #[cfg(test)]
+            caught_shown: None,
+            #[cfg(test)]
+            mark_label_shown: false,
             #[cfg(test)]
             shapes_shown: kerf_render::Shapes::default(),
         })
@@ -674,13 +721,20 @@ impl Viewport {
             shaper,
             joint_change,
             now,
+            measuring,
+            ghosted,
         } = extras;
+        self.measuring = measuring;
         self.picking = Picking {
             several: now.switches.several,
             joining: now.joining,
             joint_marks: now.switches.joint_marks,
             xray: now.switches.xray,
+            measure: measuring.is_on(),
         };
+        if !measuring.is_on() {
+            self.caught = None;
+        }
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, VIEW_LABEL));
@@ -699,7 +753,7 @@ impl Viewport {
 
         // The scene the pointer is tried against is the project as it is
         // now, with the mark of the last frame's pointer.
-        self.sync_scene(session, shaper, joint_change)?;
+        self.sync_scene(session, shaper, joint_change, ghosted)?;
 
         // Escape comes first. egui ends a drag itself when Escape is pressed,
         // so in that frame the pointer reports the drag as over: the tool
@@ -722,7 +776,7 @@ impl Viewport {
         // another change to show. A change that was just handed over stays
         // on show as it is: the app makes it once the frame is drawn.
         if !self.handed_over {
-            self.sync_scene(session, shaper, joint_change)?;
+            self.sync_scene(session, shaper, joint_change, ghosted)?;
         }
         self.settle_camera(view_points);
 
@@ -760,7 +814,7 @@ impl Viewport {
             view.gesture(Gesture::Cancelled, Some(session), view_points);
             view.gesture(Gesture::Released, Some(session), view_points);
         };
-        let Some(stock) = egui::DragAndDrop::payload::<StockId>(ui.ctx()) else {
+        let Some(stock) = egui::DragAndDrop::payload::<Offered>(ui.ctx()) else {
             if self.carrying {
                 give_up(self);
             }
@@ -778,7 +832,7 @@ impl Viewport {
         if ui.input(|input| input.pointer.any_released()) {
             // What is put down is what was on show: the pointer's place in
             // this frame is not looked at.
-            if over_the_view && response.dnd_release_payload::<StockId>().is_some() {
+            if over_the_view && response.dnd_release_payload::<Offered>().is_some() {
                 self.carrying = false;
                 self.gesture(Gesture::Released, Some(session), view_points);
             } else {
@@ -849,8 +903,10 @@ impl Viewport {
                 (slide, pointer.press_origin(), pointer.interact_pos())
             });
             // What the button went down on decides what the drag does.
+            // With the tape measure in use nothing is moved: a drag turns
+            // the view.
             let grab = origin
-                .filter(|_| !slide)
+                .filter(|_| !slide && !self.picking.measure)
                 .and_then(|at| self.grab_at(at, rect, session));
             match grab.zip(pointer_in(ui, rect)) {
                 Some((grab, pointer)) => {
@@ -909,7 +965,13 @@ impl Viewport {
 
         // While a drag is under way the marks stay where they were: they
         // would only flicker as parts pass under the pointer.
-        if self.tool.is_idle() {
+        if self.tool.is_idle() && self.picking.measure {
+            // The tape measure catches a point; nothing else lights up.
+            self.caught = response.hover_pos().and_then(|at| self.catch_at(at, rect));
+            self.hot_handle = None;
+            self.hot_mark = None;
+            self.hovered = None;
+        } else if self.tool.is_idle() {
             let at = response.hover_pos();
             self.hot_handle = at
                 .and_then(|at| self.handle_at(at, rect, session))
@@ -933,7 +995,17 @@ impl Viewport {
 
         // Enter and the space bar count as a click on whatever has the
         // keyboard. Only a click of the pointer selects.
-        if response.clicked_by(egui::PointerButton::Primary) {
+        if response.clicked_by(egui::PointerButton::Primary) && self.picking.measure {
+            response.request_focus();
+            // The point under the click, caught again where the button
+            // came up. Empty space is no point: nothing is taken.
+            let caught = response
+                .interact_pointer_pos()
+                .and_then(|at| self.catch_at(at, rect));
+            if let Some(caught) = caught {
+                actions.push(Action::MeasureAt(caught.point));
+            }
+        } else if response.clicked_by(egui::PointerButton::Primary) {
             response.request_focus();
             let adding = ui.input(|input| {
                 input.modifiers.command || input.modifiers.ctrl || input.modifiers.shift
@@ -963,8 +1035,9 @@ impl Viewport {
                         actions.push(Action::SelectJoint(joint));
                     }
                 }
-                (Some(part), true) => actions.push(Action::Toggle(part)),
-                (Some(part), false) => actions.push(Action::SelectOnly(part)),
+                // By the rule of groups (ADR 0018): the session says what
+                // a click on a part of a group selects.
+                (Some(part), adding) => actions.push(Action::ClickPart { part, adding }),
                 // A click on nothing with Ctrl or Shift held was most
                 // likely a miss, and the selection is kept.
                 (None, true) => {}
@@ -1004,31 +1077,39 @@ impl Viewport {
                     Target::Joint(joint)
                 }
                 (None, Some(part)) => {
-                    if !now.session.selection().contains(&part) {
-                        actions.push(Action::SelectOnly(part));
-                    }
+                    // A part of a group brings its group (ADR 0018).
+                    actions.push(Action::SelectForMenu(part));
                     Target::Part(part)
                 }
                 (None, None) => Target::Empty,
             };
             self.menu_target = Some(target);
-            open = Some(egui::SetOpenCommand::Bool(true));
+            self.menu_at = at;
+            // The menu opens in the next frame, once the app has made the
+            // selection this click asks for: drawn now, it would offer
+            // what the selection before the click could do.
+            self.menu_waiting = true;
+            response.ctx.request_repaint();
+            return;
         } else if right || response.clicked() {
             open = Some(egui::SetOpenCommand::Bool(false));
         }
         let Some(target) = self.menu_target else {
             return;
         };
-        let shown = egui::Popup::context_menu(response)
-            .open_memory(open)
-            .show(|ui| {
-                // In the frame of the click the menu is drawn for the
-                // selection as it was. The app selects the part once the
-                // frame is drawn, and the next frame's menu is for it.
-                context::show(ui, target, now, actions);
-            });
+        if std::mem::take(&mut self.menu_waiting) && open.is_none() {
+            open = Some(egui::SetOpenCommand::Bool(true));
+        }
+        let mut popup = egui::Popup::context_menu(response).open_memory(open);
+        if let Some(at) = self.menu_at {
+            popup = popup.at_position(at);
+        }
+        let shown = popup.show(|ui| {
+            context::show(ui, target, now, actions);
+        });
         if shown.is_none() {
             self.menu_target = None;
+            self.menu_at = None;
         }
     }
 
@@ -1048,6 +1129,37 @@ impl Viewport {
     /// What is met first along the line of sight through a place in the
     /// window, if anything that can be picked is there. A ghosted part is
     /// passed through, and a hidden one is not in the scene.
+    /// The point the tape measure takes at a place in the window: the
+    /// corner of a part's finished shape within [`CATCH_REACH`] of it, as
+    /// the scene finds it, or else the point where the line of sight meets
+    /// a part's face. Empty space gives nothing. In the X-ray look a corner
+    /// behind a part can be caught, since it can be seen.
+    fn catch_at(&self, at: egui::Pos2, rect: egui::Rect) -> Option<Caught> {
+        let (_, scene) = self.scene.as_ref()?;
+        let view = [f64::from(rect.width()), f64::from(rect.height())];
+        let local = at - rect.min;
+        let corner = scene.corner_near(
+            &self.camera,
+            view,
+            [f64::from(local.x), f64::from(local.y)],
+            f64::from(CATCH_REACH),
+            self.picking.xray,
+        );
+        if let Some(corner) = corner {
+            return Some(Caught {
+                point: point_from_mm(corner.point_mm)?,
+                at: rect.min + egui::vec2(corner.at_px[0] as f32, corner.at_px[1] as f32),
+                corner: true,
+            });
+        }
+        let hit = self.hit_at(at, rect)?;
+        Some(Caught {
+            point: point_from_mm(hit.point_mm)?,
+            at,
+            corner: false,
+        })
+    }
+
     fn hit_at(&self, at: egui::Pos2, rect: egui::Rect) -> Option<kerf_render::Hit> {
         let (_, scene) = self.scene.as_ref()?;
         scene.pick(&self.ray_at(at, rect)?)
@@ -1158,7 +1270,7 @@ impl Viewport {
     /// pulled there is that end's handle, where the tool shows the end.
     fn handles(&self, session: &Session, rect: egui::Rect) -> Vec<(PartId, End, egui::Pos2)> {
         let pulled = self.tool.pulled();
-        if !self.tool.is_idle() && pulled.is_none() {
+        if self.picking.measure || !self.tool.is_idle() && pulled.is_none() {
             return Vec::new();
         }
         let mut selected = session.selection().iter();
@@ -1317,7 +1429,10 @@ impl Viewport {
             }
             shown.push((mark.joint, at, mark.fit));
         }
+        // No label while a menu is open: it would lie over the menu.
+        let mut labelled = false;
         if self.tool.is_idle()
+            && !egui::Popup::is_any_open(ui.ctx())
             && let Some((mark, _, at)) = places
                 .iter()
                 .find(|(mark, _, _)| self.hot_mark == Some(mark.joint))
@@ -1329,16 +1444,87 @@ impl Viewport {
                 &mark.words,
                 rect,
             );
+            labelled = true;
         }
         drop(places);
         #[cfg(test)]
         {
+            self.mark_label_shown = labelled;
             self.marks_shown = shown
                 .iter()
                 .map(|(joint, at, fit)| (*joint, [at.x, at.y], *fit))
                 .collect();
         }
-        let _ = shown;
+        let _ = (shown, labelled);
+    }
+
+    /// Paints the tape measure: the point caught under the pointer, a
+    /// hollow square on a corner and a ring on a face, so that which it is
+    /// shows by its shape; the tape from the first point to the pointer;
+    /// and once both points are taken, the tape between them with its
+    /// reading beside its middle.
+    fn paint_tape(
+        &mut self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        session: &Session,
+    ) {
+        if !self.picking.measure {
+            return;
+        }
+        let units = session.document().units();
+        let seen = |point: Point3| self.seen_at(point_mm(point), rect);
+        let outline = egui::Stroke::new(2.0, MARK_LINE);
+        let tape = |from: egui::Pos2, to: egui::Pos2| {
+            painter.line_segment([from, to], egui::Stroke::new(4.0, MARK_LINE));
+            painter.line_segment([from, to], egui::Stroke::new(2.0, MARK_HOT));
+        };
+        let end = |at: egui::Pos2| painter.circle(at, 3.5, MARK_FILL, outline);
+        let (from, to) = match self.measuring {
+            Measuring::From(first) => (Some(first), self.caught.map(|caught| caught.point)),
+            Measuring::Between(first, second) => (Some(first), Some(second)),
+            Measuring::Off | Measuring::First => (None, None),
+        };
+        let mut reading = None;
+        if let Some(first) = from.and_then(|first| seen(first).map(|at| (first, at))) {
+            if let Some(second) = to.and_then(|second| seen(second).map(|at| (second, at))) {
+                tape(first.1, second.1);
+                end(second.1);
+                reading = Some((
+                    first.1 + (second.1 - first.1) / 2.0,
+                    measuring::plate_words(first.0, second.0, units),
+                ));
+            }
+            end(first.1);
+        }
+        if let Some(caught) = self.caught {
+            if caught.corner {
+                let square = egui::Rect::from_center_size(caught.at, egui::vec2(12.0, 12.0));
+                painter.rect_stroke(
+                    square,
+                    0.0,
+                    egui::Stroke::new(4.0, MARK_LINE),
+                    egui::StrokeKind::Middle,
+                );
+                painter.rect_stroke(
+                    square,
+                    0.0,
+                    egui::Stroke::new(2.0, MARK_HOT),
+                    egui::StrokeKind::Middle,
+                );
+            } else {
+                painter.circle_stroke(caught.at, 5.0, egui::Stroke::new(4.0, MARK_LINE));
+                painter.circle_stroke(caught.at, 5.0, egui::Stroke::new(2.0, MARK_FILL));
+            }
+        }
+        if let Some((at, words)) = reading {
+            plate(ui, painter, at + egui::vec2(12.0, -12.0), &words, rect);
+        }
+        #[cfg(test)]
+        {
+            self.caught_shown = self.caught;
+        }
     }
 
     /// Paints what lies over the picture: the joints' marks, a mark where
@@ -1348,6 +1534,7 @@ impl Viewport {
         let painter = ui.painter_at(rect);
         let outline = egui::Stroke::new(2.0, MARK_LINE);
         self.paint_marks(ui, &painter, rect, session);
+        self.paint_tape(ui, &painter, rect, session);
 
         let preview = self.tool.preview();
         let marks: Vec<egui::Pos2> = preview
@@ -1563,6 +1750,7 @@ impl Viewport {
         session: &Session,
         shaper: &mut Shaper,
         joint_change: Option<&Command>,
+        ghosted: Option<&BTreeSet<PartId>>,
     ) -> Result<(), AppError> {
         let preview = self.tool.preview();
         // A tool's change is the one on show while it is in hand. A value
@@ -1596,7 +1784,8 @@ impl Viewport {
                 None => Showing {
                     selected: session.selection().clone(),
                     hovered: self.hovered,
-                    ghosted: BTreeSet::new(),
+                    // The array's copies, while its dialog shows them.
+                    ghosted: joint_change.and(ghosted).cloned().unwrap_or_default(),
                     out_of_sight: session.out_of_sight().clone(),
                     xray: self.picking.xray,
                 },
@@ -1838,6 +2027,17 @@ impl Viewport {
     /// the window, and the shape it was given.
     pub fn marks_shown(&self) -> &[(JointId, [f32; 2], Fit)] {
         &self.marks_shown
+    }
+
+    /// The point the tape measure had caught when it was last painted.
+    pub fn caught_shown(&self) -> Option<Caught> {
+        self.caught_shown
+    }
+
+    /// Whether a joint's label was painted beside its mark in the last
+    /// frame.
+    pub const fn mark_label_shown(&self) -> bool {
+        self.mark_label_shown
     }
 
     /// The end whose handle the pointer is on, if it is on one.

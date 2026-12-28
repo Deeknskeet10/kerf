@@ -369,7 +369,10 @@ fn an_export_is_never_a_project_and_a_folder_refused_is_said() {
     }
     assert_eq!(std::fs::read(&project).expect("the project"), before);
 
-    // The folder may not be written to.
+    // The folder cannot be written to: it is taken away after the dialog
+    // has gone into it. A read-only folder would do on Linux, but Windows
+    // lets new files into a read-only folder; a folder that is not there
+    // takes no file on any system.
     let listing = |bench: &Bench| {
         let mut names: Vec<String> = std::fs::read_dir(bench.folder.path())
             .expect("the folder")
@@ -385,24 +388,28 @@ fn an_export_is_never_a_project_and_a_folder_refused_is_said() {
         names
     };
     let was = listing(&bench);
-    set_read_only(bench.folder.path(), true);
+    let gone = bench.folder.path().join(GONE);
     for saved in [Saved::Lists, Saved::Stl] {
+        std::fs::create_dir(&gone).expect("the folder to take away");
         bench.export(saved);
-        bench.press(egui::Key::Enter);
+        // The first time the dialog opens in the project's folder; after
+        // that, where it was last used.
+        if egui_kittest::kittest::Queryable::query_by_label(&bench.harness, GONE).is_some() {
+            bench.click(GONE);
+        }
+        std::fs::remove_dir(&gone).expect("the folder is taken away");
+        bench.click("Save");
         bench.wait_for_export();
         let status = bench.status();
         assert!(status.starts_with("Not done: "), "{status}");
+        assert!(!gone.exists(), "the folder is not made again");
         assert_eq!(listing(&bench), was, "nothing is left behind");
     }
-    set_read_only(bench.folder.path(), false);
 }
 
-/// Takes the right to write away from `folder`, or gives it back.
-fn set_read_only(folder: &std::path::Path, read_only: bool) {
-    let mut permissions = std::fs::metadata(folder).expect("the folder").permissions();
-    permissions.set_readonly(read_only);
-    std::fs::set_permissions(folder, permissions).expect("the folder's permissions");
-}
+/// The folder [`an_export_is_never_a_project_and_a_folder_refused_is_said`]
+/// takes away under the dialog.
+const GONE: &str = "Taken away";
 
 /// 6. The lists say what the PDF and the command line say: each species'
 ///    total, the cut list's total, the shopping list's totals, and the

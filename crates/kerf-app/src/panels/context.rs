@@ -43,14 +43,14 @@ pub fn part_list(now: &Now<'_>, part: PartId) -> Vec<Slot> {
             Slot::Offer(Offer::Isolate),
         ];
     }
-    let mut slots = vec![
-        Slot::Offer(Offer::Duplicate),
+    let mut slots = menu::copy_slots();
+    slots.extend([
         Slot::Offer(Offer::DeleteParts),
         Slot::Gap,
         Slot::Offer(Offer::Join),
         Slot::Offer(Offer::SelectJoined),
         Slot::Gap,
-    ];
+    ]);
     for about in Axis::ALL {
         slots.push(Slot::Offer(Offer::QuarterTurn(about)));
     }

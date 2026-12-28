@@ -34,9 +34,9 @@ use std::time::Duration;
 
 use kerf_catalog::Catalog;
 use kerf_core::{
-    Angle, Axis, Command, Dimension, Document, Editor, JointId, Layer, LayerId, Length, ModelError,
-    Orientation, Part, PartId, Placement, Point3, Saw, Side, Sizing, Species, SpeciesId, StateId,
-    Stock, StockId, Units, Visibility,
+    Angle, Axis, Command, Dimension, Document, Editor, GroupId, JointId, Layer, LayerId, Length,
+    ModelError, Orientation, Part, PartId, Placement, Point3, Saw, Side, Sizing, Species,
+    SpeciesId, StateId, Stock, StockId, Units, Visibility,
 };
 use kerf_geom::{extent, middle};
 use kerf_io::{AUTOSAVE_INTERVAL, Autosave, ProjectError, Recovered};
@@ -108,6 +108,25 @@ pub enum SessionError {
     /// selected.
     #[error("select exactly two parts to join them")]
     NotTwoParts,
+    /// An array was asked for with too few or too many copies.
+    #[error("give from {least} to {most} copies; {asked} is not in that range")]
+    CopiesOutOfRange {
+        /// How many were asked for.
+        asked: u32,
+        /// The fewest an array makes.
+        least: u32,
+        /// The most an array makes in one step.
+        most: u32,
+    },
+    /// An array was asked for with copies no distance apart.
+    #[error("the copies would stand on top of each other: give a distance that is not 0")]
+    NoDistance,
+    /// Group was asked for with fewer than two parts selected.
+    #[error("select two parts or more to group them")]
+    TooFewToGroup,
+    /// Ungroup was asked for and no selected part is in a group.
+    #[error("no selected part is in a group")]
+    NotGrouped,
     /// A joint was named that the project does not hold.
     #[error("{0} is not in the project")]
     NoSuchJoint(JointId),
@@ -166,6 +185,16 @@ pub struct Change {
     pub revision: Revision,
     /// What the status line says once it is made.
     pub said: String,
+}
+
+/// A stock the library offers, and the wood its search named, if one: what
+/// the Add button asks for and what a drag out of the library carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offered {
+    /// The stock.
+    pub stock: StockId,
+    /// The wood the search named, for a stock sold in it.
+    pub wood: Option<SpeciesId>,
 }
 
 /// A part that is about to be added from the library, with the stock and
@@ -477,6 +506,20 @@ impl Session {
         woods
     }
 
+    /// Every wood there is ([`Session::all_woods`]), the ones the project
+    /// uses first: the woods of its parts and the wood new parts get. Each
+    /// list keeps the library's order. The Project menu offers them so,
+    /// so that the woods in hand are not lost among the two dozen others.
+    #[must_use]
+    pub fn woods_in_use_first(&self) -> (Vec<&Species>, Vec<&Species>) {
+        let document = self.document();
+        let in_use = |wood: &&Species| {
+            wood.id == *document.default_species()
+                || document.parts().iter().any(|part| part.species == wood.id)
+        };
+        self.all_woods().into_iter().partition(in_use)
+    }
+
     /// Every wood there is to choose from: the library's, in its order, and
     /// then any the project holds that the library does not, as a project
     /// made elsewhere may. Where both hold a wood, the project's copy is
@@ -543,6 +586,78 @@ impl Session {
         if !self.selection.remove(&part) && self.can_select(part) {
             self.selection.insert(part);
         }
+    }
+
+    /// What a click on `part` stands for: the members of its group that
+    /// can be picked, or the part alone if it is in no group. A part that
+    /// cannot be picked stands for nothing.
+    #[must_use]
+    pub fn group_of(&self, part: PartId) -> BTreeSet<PartId> {
+        if !self.can_select(part) {
+            return BTreeSet::new();
+        }
+        let group = self.document().part(part).and_then(|held| held.group);
+        match group {
+            Some(group) => self
+                .document()
+                .group_members(group)
+                .map(|member| member.id)
+                .filter(|member| self.can_select(*member))
+                .collect(),
+            None => BTreeSet::from([part]),
+        }
+    }
+
+    /// A click on a part, by the rule of groups (ADR 0018).
+    ///
+    /// - Without `adding`: a part of a group selects the whole group, and a
+    ///   part of a group that is already wholly selected selects that part
+    ///   alone. A part in no group is selected alone.
+    /// - With `adding` (Shift, Ctrl or Select several): the whole group,
+    ///   or the part, is taken out if it is all selected, and otherwise
+    ///   added.
+    pub fn click_part(&mut self, part: PartId, adding: bool) {
+        self.current_joint = None;
+        let group = self.group_of(part);
+        if group.is_empty() {
+            if !adding {
+                self.selection.clear();
+            }
+            return;
+        }
+        let wholly = group.is_subset(&self.selection);
+        if adding {
+            if wholly {
+                self.selection.retain(|held| !group.contains(held));
+            } else {
+                self.selection.extend(group);
+            }
+        } else if wholly && group.len() > 1 {
+            self.selection.clear();
+            self.selection.insert(part);
+        } else {
+            self.selection = group;
+        }
+    }
+
+    /// A right click on a part: a part that is not selected is selected
+    /// with its group, so the menu acts on what is seen to be selected. A
+    /// part that is selected leaves the selection as it is.
+    pub fn select_for_menu(&mut self, part: PartId) {
+        if !self.selection.contains(&part) {
+            self.current_joint = None;
+            self.selection = self.group_of(part);
+        }
+    }
+
+    /// The group the selection is, if it is exactly every member of one
+    /// group that can be picked, with how many parts that is.
+    #[must_use]
+    pub fn selected_group(&self) -> Option<(GroupId, usize)> {
+        let first = self.selection.first()?;
+        let group = self.document().part(*first)?.group?;
+        let members = self.group_of(*first);
+        (members.len() > 1 && members == self.selection).then_some((group, members.len()))
     }
 
     /// Selects nothing.
@@ -689,8 +804,23 @@ impl Session {
     ///
     /// [`SessionError::NotInLibrary`] for a key the library does not list,
     /// and the document's own refusal, as when the current layer is locked.
+    #[cfg(test)]
     pub fn add_from_library(&mut self, id: &StockId) -> Result<PartId, SessionError> {
-        let new = self.new_part(id)?;
+        self.add_offered(&Offered {
+            stock: id.clone(),
+            wood: None,
+        })
+    }
+
+    /// Adds a part of a stock the library offered, of the wood the
+    /// library's search named if the stock is sold in it, as
+    /// [`Session::add_from_library`] does otherwise.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::add_from_library`].
+    pub fn add_offered(&mut self, offered: &Offered) -> Result<PartId, SessionError> {
+        let new = self.new_offered(offered)?;
         let placement = place::free_place(self.document(), new.part.size(&new.stock))?;
         let part = new.part.id;
         self.commit(self.placing(&new, placement))?;
@@ -703,14 +833,35 @@ impl Session {
     /// # Errors
     ///
     /// [`SessionError::NotInLibrary`] for a key the library does not list.
+    #[cfg(test)]
     pub fn new_part(&self, id: &StockId) -> Result<NewPart, SessionError> {
+        self.new_offered(&Offered {
+            stock: id.clone(),
+            wood: None,
+        })
+    }
+
+    /// A part of a stock the library offered, as [`Session::new_part`] gives
+    /// one, of the wood `offered` names when its stock is sold in that
+    /// wood: a part found by a search for walnut is walnut. A wood the
+    /// stock is not sold in is passed over, and the project's wood for
+    /// the stock is used.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::new_part`].
+    pub fn new_offered(&self, offered: &Offered) -> Result<NewPart, SessionError> {
+        let id = &offered.stock;
         let document = self.editor.document();
-        let offered = self
+        let offered_stock = self
             .catalog
             .stock(id)
             .ok_or_else(|| SessionError::NotInLibrary(id.clone()))?;
-        let stock = document.stock_or(offered).clone();
-        let wood = document.species_for(&stock);
+        let stock = document.stock_or(offered_stock).clone();
+        let wood = match &offered.wood {
+            Some(wood) if stock.species.contains(wood) => wood.clone(),
+            _ => document.species_for(&stock),
+        };
         let species = self
             .wood(&wood)
             .ok_or_else(|| SessionError::NoSuchWood(wood.clone()))?
@@ -904,6 +1055,145 @@ impl Session {
         Ok(parts.len())
     }
 
+    /// Makes mirrored copies of the selected parts in a plane square to
+    /// `across`, against them on its high side (ADR 0017), as one step,
+    /// and selects the copies. Returns how many parts were copied.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`], [`SessionError::TooFar`] for a
+    /// copy out of reach, and the document's refusal if a part is in a
+    /// locked layer.
+    pub fn mirror_selected(&mut self, across: Axis) -> Result<usize, SessionError> {
+        let parts = self.selected()?;
+        let (command, copies) =
+            arrange::mirrored(self.document(), self.registry(), &parts, across)?;
+        let label = match parts.as_slice() {
+            [one] => format!("Mirror {}", self.part_name(*one)),
+            many => format!("Mirror {} parts", many.len()),
+        };
+        self.run(label, command)?;
+        self.selection = copies.into_iter().collect();
+        self.settle();
+        Ok(parts.len())
+    }
+
+    /// How far the selected parts reach along `axis`: the distance an
+    /// array starts with, so that its copies touch.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`] and [`SessionError::NoBox`].
+    pub fn selection_reach(&self, axis: Axis) -> Result<Length, SessionError> {
+        let parts = self.selected()?;
+        arrange::reach_along(self.document(), &parts, axis)
+    }
+
+    /// The step an array of the selected parts would be, and its copies,
+    /// without making it: the array's dialog shows it before it is made.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::array_selected`], but for a locked layer, which only
+    /// the making finds.
+    pub fn array_preview(
+        &self,
+        count: u32,
+        step: Length,
+        along: Axis,
+    ) -> Result<(Command, Vec<PartId>), SessionError> {
+        let parts = self.selected()?;
+        arrange::arrayed(self.document(), &parts, count, step, along)
+    }
+
+    /// Makes `count` copies of the selected parts in a row along `along`,
+    /// each `step` beyond the one before, as one step, and selects them
+    /// with the originals. Returns how many parts were made.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::CopiesOutOfRange`], [`SessionError::NoDistance`],
+    /// [`SessionError::NothingSelected`], [`SessionError::TooFar`], and the
+    /// document's refusal if a part is in a locked layer.
+    pub fn array_selected(
+        &mut self,
+        count: u32,
+        step: Length,
+        along: Axis,
+    ) -> Result<usize, SessionError> {
+        let parts = self.selected()?;
+        let (command, copies) = self.array_preview(count, step, along)?;
+        let label = match parts.as_slice() {
+            [one] => format!("Array of {count}: {}", self.part_name(*one)),
+            many => format!("Array of {count}: {} parts", many.len()),
+        };
+        self.run(label, command)?;
+        let made = copies.len();
+        self.selection.extend(copies);
+        self.settle();
+        Ok(made)
+    }
+
+    /// Puts the selected parts in one new group, as one step. Returns how
+    /// many parts the group holds.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::TooFewToGroup`] with fewer than two selected, and
+    /// the document's refusal if a part is in a locked layer.
+    pub fn group_selected(&mut self) -> Result<usize, SessionError> {
+        let parts = self.selected()?;
+        if parts.len() < 2 {
+            return Err(SessionError::TooFewToGroup);
+        }
+        let group = Some(self.document().next_group_id());
+        let command = Command::All(
+            parts
+                .iter()
+                .map(|part| Command::SetGroup { part: *part, group })
+                .collect(),
+        );
+        self.run(format!("Group {} parts", parts.len()), command)?;
+        Ok(parts.len())
+    }
+
+    /// Takes every selected part that is in a group out of it, as one
+    /// step. Returns how many.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`], [`SessionError::NotGrouped`], and
+    /// the document's refusal if a part is in a locked layer.
+    pub fn ungroup_selected(&mut self) -> Result<usize, SessionError> {
+        let parts = self.selected()?;
+        let grouped: Vec<PartId> = parts
+            .into_iter()
+            .filter(|part| {
+                self.document()
+                    .part(*part)
+                    .is_some_and(|held| held.group.is_some())
+            })
+            .collect();
+        if grouped.is_empty() {
+            return Err(SessionError::NotGrouped);
+        }
+        let command = Command::All(
+            grouped
+                .iter()
+                .map(|part| Command::SetGroup {
+                    part: *part,
+                    group: None,
+                })
+                .collect(),
+        );
+        let label = match grouped.as_slice() {
+            [one] => format!("Ungroup {}", self.part_name(*one)),
+            many => format!("Ungroup {} parts", many.len()),
+        };
+        self.run(label, command)?;
+        Ok(grouped.len())
+    }
+
     /// Removes every selected part, as one step, and with them every joint
     /// that joins one of them: a joint cannot outlast a part it cuts.
     /// Returns how many parts.
@@ -937,11 +1227,21 @@ impl Session {
 
     /// Sets a part's length.
     ///
+    /// The part stays where the panel says it is, as for a width or a
+    /// thickness ([`Session::set_side`]): for a part that stands square,
+    /// its lowest corner. A part whose own length runs down a world axis,
+    /// as a mirrored leg's or a part turned over does, is moved back along
+    /// its length by the difference, so it grows away from that corner as
+    /// its upright twin does; the length and the move are one step to
+    /// undo. A part at a free angle keeps its bottom end.
+    ///
     /// # Errors
     ///
     /// The document's refusal: a length of nothing, a locked layer.
+    /// [`SessionError::TooFar`] if the part cannot be kept where it is.
     pub fn set_length(&mut self, part: PartId, length: Length) -> Result<(), SessionError> {
-        self.run("Set length", Command::SetLength { part, length })?;
+        let command = self.kept_in_place(part, Command::SetLength { part, length })?;
+        self.run("Set length", command)?;
         Ok(())
     }
 
@@ -1014,7 +1314,12 @@ impl Session {
         side: Side,
         sizing: Sizing,
     ) -> Result<Command, SessionError> {
-        let resize = Command::SetSizing { part, side, sizing };
+        self.kept_in_place(part, Command::SetSizing { part, side, sizing })
+    }
+
+    /// `resize`, a change of one of `part`'s sizes, and the move that
+    /// keeps the part where the panel says it is ([`Session::sized_in_place`]).
+    fn kept_in_place(&self, part: PartId, resize: Command) -> Result<Command, SessionError> {
         let before = self.document();
         let held = before.part(part).ok_or(SessionError::NoSuchPart(part))?;
         // The model says what size the part then has, or why it may not.
@@ -1625,6 +1930,15 @@ impl Session {
     /// Works the project out again, as it is now.
     fn rework(&mut self) {
         self.derived = derive(self.editor.document(), &self.registry);
+    }
+
+    /// Refuses when nothing is selected.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`].
+    pub fn require_selection(&self) -> Result<(), SessionError> {
+        self.selected().map(|_| ())
     }
 
     /// The selected parts, in order.

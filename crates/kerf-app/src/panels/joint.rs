@@ -114,11 +114,11 @@ pub fn show_panel(
         if session.swap_of(id).is_some() {
             offers::button(ui, &Offer::SwapJoint(id).entry(now), actions);
         }
-        let refits = worked.is_some_and(|worked| {
-            matches!(worked.state, JointState::DoesNotFit(_)) && worked.values.is_none()
-        });
-        if refits {
-            offers::button(ui, &Offer::FitAgain(id).entry(now), actions);
+        // Fit again acts on the project as it stands, not on a value still
+        // being typed: the button and the menu read the one entry.
+        let fit_again = Offer::FitAgain(id).entry(now);
+        if fit_again.why_not.is_none() {
+            offers::button(ui, &fit_again, actions);
         }
         // One name for the one action, here and in the Edit menu.
         offers::button(ui, &Offer::RemoveJoint(Some(id)).entry(now), actions);
@@ -398,13 +398,37 @@ fn typed_change(
     params.sort_by_key(|param| !focused(param));
     params.into_iter().find_map(|param| {
         let text = fields.draft(FieldKey::JointValue(joint, param.key))?;
-        let value = read_value(param.kind, text, units).ok()?;
+        let stored = session
+            .worked(joint)
+            .and_then(|worked| worked.values.as_ref())
+            .and_then(|values| values.get(param.key))
+            .map(|stored| &stored.value);
+        let value = typed_value(param.kind, text, stored, units)?;
         let change = session
             .joint_value_change(joint, param.key, Some(value))
             .ok()?;
         let (_, derived) = session.preview_derived(&change.command).ok()?;
         Some((change.command, derived))
     })
+}
+
+/// The value a draft in a joint's field would set, for the live preview:
+/// what is typed, read in full. A draft that reads as the field shows the
+/// value now (`~25/64"` for a stored 10 mm) is the stored value and no
+/// change, as Enter takes it: read back, the rounded words would preview
+/// a value that is not the one stored and not the one typed. `None` for
+/// that, and for words that cannot be read.
+#[must_use]
+pub fn typed_value(
+    kind: ParamKind,
+    text: &str,
+    stored: Option<&Value>,
+    units: Units,
+) -> Option<Value> {
+    if stored.is_some_and(|stored| text.trim() == shown_value(stored, units)) {
+        return None;
+    }
+    read_value(kind, text, units).ok()
 }
 
 /// A value as its field shows it.
@@ -485,6 +509,36 @@ pub fn limits_hint(limits: Limits, units: Units) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kerf_core::Length;
+
+    /// A tenon 10 mm thick in a project shown in inch fractions is shown
+    /// `~25/64"`. By hand: 25/64 in is 25 x 396 875 nm = 9 921 875 nm, not
+    /// the 10 000 000 nm stored. A draft that reads as the field shows the
+    /// value previews no change; one typed otherwise previews what is typed,
+    /// in full: 10.5 mm is 10 500 000 nm, not a 64th rounded.
+    #[test]
+    fn the_live_preview_reads_the_value_as_typed_and_not_a_rounded_draft() {
+        let units = Units::FractionalInches;
+        let stored = Value::Length(Length::from_nm(10_000_000));
+        let shown = shown_value(&stored, units);
+        assert_eq!(shown, "~25/64\"");
+        assert_eq!(
+            typed_value(ParamKind::Length, &shown, Some(&stored), units),
+            None
+        );
+        assert_eq!(
+            typed_value(ParamKind::Length, " ~25/64\" ", Some(&stored), units),
+            None
+        );
+        assert_eq!(
+            typed_value(ParamKind::Length, "10.5mm", Some(&stored), units),
+            Some(Value::Length(Length::from_nm(10_500_000)))
+        );
+        assert_eq!(
+            typed_value(ParamKind::Length, "25/64", Some(&stored), units),
+            Some(Value::Length(Length::from_nm(9_921_875)))
+        );
+    }
 
     #[test]
     fn a_slope_is_read_as_a_rise_in_a_run() {

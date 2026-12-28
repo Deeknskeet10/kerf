@@ -160,6 +160,15 @@ pub fn delete_button(count: usize) -> String {
     }
 }
 
+/// The fold that holds the two parts' own sections while a joint is current.
+pub const JOINTS_PARTS: &str = "The two parts";
+
+/// What the panel says of a selection that is one whole group.
+#[must_use]
+pub fn group_words(members: usize) -> String {
+    format!("A group of {members} parts")
+}
+
 /// Draws the panel. Returns the change a value typed in the joint's panel
 /// would make, which the view shows before it is made.
 pub fn show_panel(
@@ -198,18 +207,40 @@ pub fn show_panel(
         if session.current_joint().is_some() {
             joint_change = joint::show_panel(ui, now, fields, actions);
             ui.separator();
+            // The joint is what was picked: its parts' own sections fold
+            // away under it, closed until they are asked for.
+            egui::CollapsingHeader::new(JOINTS_PARTS)
+                .id_salt("kerf properties the joint's parts")
+                .default_open(false)
+                .show(ui, |ui| {
+                    parts_sections(ui, now, first, fields, turn, actions)
+                });
+        } else {
+            parts_sections(ui, now, first, fields, turn, actions);
         }
-        match (first, selection.len()) {
-            (None, _) => {}
-            (Some(part), 1) => one_part(ui, now, part, fields, actions),
-            (Some(_), count) => several_parts(ui, now, count, actions),
-        }
-        ui.separator();
-        turn_section(ui, now, turn, actions);
-        ui.separator();
-        offers::button(ui, &Offer::DeleteParts.entry(now), actions);
     });
     joint_change
+}
+
+/// The selected parts' own sections: the part's or the parts', the Turn
+/// section, and Delete.
+fn parts_sections(
+    ui: &mut egui::Ui,
+    now: &Now<'_>,
+    first: Option<PartId>,
+    fields: &mut Fields,
+    turn: &mut TurnEntry,
+    actions: &mut Actions,
+) {
+    match (first, now.session.selection().len()) {
+        (None, _) => {}
+        (Some(part), 1) => one_part(ui, now, part, fields, actions),
+        (Some(_), count) => several_parts(ui, now, count, actions),
+    }
+    ui.separator();
+    turn_section(ui, now, turn, actions);
+    ui.separator();
+    offers::button(ui, &Offer::DeleteParts.entry(now), actions);
 }
 
 /// The Turn section: quarter turns about each world axis and back, a turn
@@ -316,7 +347,9 @@ fn one_part(
                 stock.name,
                 library::section(stock, units)
             ))
-            .truncate(),
+            // Whole, on two lines if it needs them: a sheet's section is
+            // long, and cut short it hid the thickness it comes at.
+            .wrap(),
         )
         .on_hover_text(library::hover_text(stock, units));
     });
@@ -561,6 +594,13 @@ fn several_parts(ui: &mut egui::Ui, now: &Now<'_>, count: usize, actions: &mut A
     };
     ui.strong(count_heading(count));
     ui.add_space(2.0);
+    if let Some((_, members)) = session.selected_group() {
+        ui.horizontal(|ui| {
+            ui.label(group_words(members));
+            offers::button(ui, &Offer::Ungroup.entry(now), actions);
+        });
+        ui.add_space(2.0);
+    }
 
     let wood = shared(parts().map(|part| &part.species));
     row(ui, WOOD, |ui, label| {

@@ -59,6 +59,7 @@
 //! is seen, and the view handles both while the tool is `Idle`. Turning and
 //! sliding the view change no part, so neither is an undo step.
 
+pub mod measuring;
 pub mod moving;
 pub mod placing;
 pub mod resizing;
@@ -67,7 +68,7 @@ pub mod snaps;
 
 use std::collections::BTreeSet;
 
-use kerf_core::{Document, Length, PartId, StockId};
+use kerf_core::{Document, Length, PartId};
 use kerf_render::Camera;
 
 use self::moving::Moving;
@@ -117,7 +118,7 @@ pub enum Gesture {
     /// The main button went down on a part or a handle, and a drag began.
     Grabbed(Grab, Pointer),
     /// A stock is being dragged out of the library.
-    Carried(StockId),
+    Carried(crate::session::Offered),
     /// The pointer is here, with a part, an end or a stock in hand.
     Pointed(Pointer),
     /// The pointer has left the view with a stock in hand.
@@ -561,7 +562,10 @@ mod tests {
             step(Tool::Idle, start(), Gesture::Grabbed(grab, pointer)),
             (Tool::Idle, start())
         );
-        let stock = StockId::new("2x4");
+        let stock = crate::session::Offered {
+            stock: kerf_core::StockId::new("2x4"),
+            wood: None,
+        };
         assert_eq!(
             step(Tool::Idle, start(), Gesture::Carried(stock)),
             (Tool::Idle, start())
