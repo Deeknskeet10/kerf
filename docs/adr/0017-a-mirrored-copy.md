@@ -1,6 +1,6 @@
 # 0017. A mirrored copy
 
-Status: accepted on 2026-12-28, at the start of milestone 3A. It settles item B9 of `docs/spec-risks.md`, which ADR 0001 and ADR 0009 left open until mirror was scheduled.
+Status: accepted on 2026-12-28, at the start of milestone 3A, and amended the same day while it was built: the copy's own Z is turned over, not its own X as first written (see the last section). It settles item B9 of `docs/spec-risks.md`, which ADR 0001 and ADR 0009 left open until mirror was scheduled.
 
 ## Context
 
@@ -8,16 +8,17 @@ The SPEC lists mirror among what is always available. A woodworker builds one en
 
 A placement is an origin and a turn (ADR 0009): one of 24 facings, then turns about world axes. A mirror image is not a turn. There were two ways to store one. A reflected placement keeps every face name true to the wood, but every consumer must then accept a transform that is not a turn: the kernel, the renderer, the snapping, the STEP shim, which refuses one today. A turned copy needs no new kind of placement, and the names of two faces change.
 
-Every part is a box cut from stock, standing with its own origin at the centre of its bottom end. A box is its own mirror image. So the mirror image of a part is the same box, turned.
+Every part is a box cut from stock. A box is its own mirror image. So the mirror image of a part is the same box, turned.
 
 ## Decision
 
 - **A mirrored copy is a part with an ordinary placement.** No placement is ever a mirror image, as before.
-- **The mirror is a plane square to a world axis**, at a whole number of nanometres along it. The copy's origin is the origin's reflection, which is exact.
-- **The copy's own X is turned over.** Its facing is the reflection of the original's three axes with the X axis negated, which is again one of the 24 facings. Its Z, the grain, and its Y are the reflections of the original's, so the bottom end of the copy is the image of the bottom end of the original.
+- **The mirror is a plane square to a world axis**, at a whole number of nanometres along it.
+- **The copy's own Z is turned over.** Its facing is the reflection of the original's three axes with the Z axis negated, which is again one of the 24 facings. Its own X and Y are the reflections of the original's.
+- **The copy's origin is the image of the centre of the original's top end**, so the bottom end of the copy is the image of the top end of the original. For a part that stands square this is exact. For a part at a free angle the top end is not on the nanometre grid, so `kerf-geom` works it out and rounds it to the nanometre, as it does for a free turn about a point (ADR 0009).
 - **Free turns reflect exactly.** A turn about the axis the mirror is square to keeps its angle. A turn about either other axis has its angle negated. Both are whole millionths of a degree about a world axis, as ADR 0009 stores them.
-- **Right and left change names; the other four faces keep theirs.** `Face::mirrored` says so in one place, and a joint's stored meeting is carried over through it.
-- **Each kind of joint says how its settings reflect.** `JointKind` gains one method with a default that keeps every setting as it is. A kind with a setting measured along a part's own X, or one that names a side, overrides it. So a new joint still changes only its module, its tests and the registry.
+- **Top and bottom change names; the four sides keep theirs.** `Face::mirrored` says so in one place, and a joint's stored meeting is carried over through it.
+- **Each kind of joint says how its settings reflect.** `JointKind` gains one method with a default that keeps every setting as it is. A kind with a setting measured along a part's own Z other than from an end the meeting names, or one with a handedness, overrides it. So a new joint still changes only its module, its tests and the registry.
 - **The contract suite gains a clause** (ADR 0014): for every case of every kind, the mirrored copy of the two parts and their joint, worked out, gives each part the mirror image of the shape the original gives it. The suite compares the solids, not the settings.
 - **Mirror makes copies.** The joints among the copied parts are copied with them, as Duplicate copies them. A joint to a part that is not copied is not copied. There is no "mirror in place".
 - **Widths and thicknesses are untouched.** A part's sizes, wood, layer and name are the original's.
@@ -25,6 +26,17 @@ Every part is a box cut from stock, standing with its own origin at the centre o
 ## Consequences
 
 - The kernel, the renderer, the snapping and the STEP shim are unchanged: they never see a mirror image.
-- A copy's right face is the image of the original's left face. On screen a face is described by what it does (ADR 0012), so the user does not meet the change of name.
-- If a part ever gains a feature that is not symmetric across its own X, a shop operation that names one edge, it must say how it reflects, as a joint's settings do.
+- A copy's top end is the image of the original's bottom end. On screen a face is described by what it does (ADR 0012), so the user does not meet the change of name.
+- A shop operation that names one edge or one side, a rip or a groove, needs no rule to reflect: the copy's sides are the images of the original's sides of the same name. One that names an end follows `Face::mirrored`.
 - A kind whose settings reflect wrongly fails the contract suite, not the user's project.
+- The mirrored copy of a part at a free angle can stand up to a nanometre from the true image. Joints are worked out between parts that stand square, so no joint sees it.
+
+## Why Z and not X (amended 2026-12-28)
+
+As first written, the copy's own X was turned over and its origin was the plain reflection of the original's. That was wrong for half of all sizes.
+
+A part's section is centred on its origin, and its origin is on the nanometre grid. A width that is an odd number of nanometres cannot be centred on a grid point: `kerf-geom` gives the odd half nanometre to the high side. Any size with an odd number of 64ths of an inch is odd in nanometres. Turn the copy's own X over and that half nanometre lands on the other side, so the copy's box is one nanometre from the mirror image, and a joint that fitted the original did not fit the copy. Shifting the origin by a nanometre mends the box and not the joints: a tenon centred across an odd thickness has the same half nanometre.
+
+A part's length is not centred on anything. It runs from the origin, a whole number of nanometres. Turning Z over and standing the copy on the image of the original's top end is exact for every size, and everything a joint centres across a part's section is carried across unchanged.
+
+The first form was built and tested in `kerf-core` (round K1) before the contract's new clause ran it over odd sizes and failed. Nothing outside `kerf-core` had used it.
