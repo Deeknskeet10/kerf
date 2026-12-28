@@ -8,17 +8,24 @@
 //! A small generator of its own, from a fixed seed, so every run makes the
 //! same projects. Every stock is made up and says so; none is a size a mill
 //! sells by (`AGENTS.md`).
+//!
+//! The made-up projects have no joints, so every length to cut here is the
+//! part's own length. Working out joints is `kerf-joints`' work, and the
+//! lengths to cut it gives are held to hand arithmetic in
+//! `tests/reference_bench.rs`; this test checks that the layout lays out
+//! whatever lengths to cut the cut list gives.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeMap;
 
+use kerf_core::PartSize;
 use kerf_core::{
     Category, Colour, Contents, Dimension, Document, Grain, Layer, LayerId, Length, MAX_SIZE,
     Orientation, Part, PartId, Placement, Point3, Saw, Sizing, Species, SpeciesId, SpeciesKind,
     Stock, StockId, Units,
 };
-use kerf_io::shop::{Piece, Plan, Scope, plan, shopping_list};
+use kerf_io::shop::{Piece, Plan, Scope, cut_list, plan, shopping_list};
 use kerf_joints::{Derived, Registry, derive};
 
 const MADE_UP: &str = "Made up for Kerf's layout property test. Not a size any mill sells by.";
@@ -204,8 +211,20 @@ fn taken(lengths: impl Iterator<Item = Length>, allowance: Length) -> i128 {
 /// Every promise of the plan for one project. Gives how many entries had
 /// boards laid out, so the test can say it laid out enough to mean
 /// something.
-fn check(document: &Document, made: &Plan, scope: &Scope) -> usize {
+fn check(
+    document: &Document,
+    made: &Plan,
+    scope: &Scope,
+    to_cut: &BTreeMap<PartId, PartSize>,
+) -> usize {
     let allowance = made.saw.allowance();
+    // Each piece is as long as its part's length to cut.
+    let is_to_cut = |piece: &Piece| {
+        assert_eq!(
+            piece.length, to_cut[&piece.part].length,
+            "a piece is its length to cut"
+        );
+    };
     let wood_of = |id: PartId| {
         let part = document.part(id).unwrap();
         (part.species.clone(), part.stock.clone())
@@ -230,16 +249,30 @@ fn check(document: &Document, made: &Plan, scope: &Scope) -> usize {
                 left,
                 "left over as the ADR words it"
             );
+            // Board rule step 3: the board is the shortest listed length
+            // that holds what is on it.
+            for shorter in stock.lengths.iter().filter(|each| **each < board.length) {
+                assert!(
+                    used > i128::from(shorter.nm()),
+                    "a board of {shorter} would hold what is on one of {}",
+                    board.length
+                );
+            }
             assert!(!board.pieces.is_empty());
             all.extend(&board.pieces);
         }
         let longest_listed = stock.longest().unwrap();
         for piece in &entry.too_long {
-            assert!(piece.length > longest_listed);
+            assert!(
+                stock.lengths.iter().all(|listed| piece.length > *listed),
+                "a piece too long is longer than every listed length"
+            );
+            is_to_cut(piece);
             count(piece.part);
         }
         for piece in &all {
             assert!(piece.length <= longest_listed);
+            is_to_cut(piece);
             assert_eq!(
                 wood_of(piece.part),
                 (entry.species.clone(), entry.stock.clone())
@@ -284,6 +317,7 @@ fn check(document: &Document, made: &Plan, scope: &Scope) -> usize {
                 wood_of(piece.part),
                 (entry.species.clone(), entry.stock.clone())
             );
+            is_to_cut(piece);
             count(piece.part);
         }
     }
@@ -309,12 +343,20 @@ fn check(document: &Document, made: &Plan, scope: &Scope) -> usize {
                     let part = document.part(piece.part).unwrap();
                     let size = part.size(document.stock(&part.stock).unwrap());
                     assert!(size.width <= strip.width, "a part no wider than its strip");
+                    is_to_cut(piece);
                     count(piece.part);
                 }
             }
         }
         for part in &entry.too_big {
             assert_eq!(wood_of(*part), (entry.species.clone(), entry.stock.clone()));
+            // No part is turned, so one fits no sheet if it is wider or
+            // longer than the sheet.
+            let size = to_cut[part];
+            assert!(
+                size.width > entry.width || size.length > entry.length,
+                "a part too big for a sheet fits none"
+            );
             count(*part);
         }
     }
@@ -354,7 +396,12 @@ fn no_layout_exceeds_its_board_mixes_woods_or_loses_a_part() {
             Derived::default()
         };
         let made = plan(&document, &derived, &scope);
-        laid += check(&document, &made, &scope);
+        let to_cut: BTreeMap<PartId, PartSize> = cut_list(&document, &derived, &scope)
+            .lines
+            .iter()
+            .flat_map(|line| line.parts.iter().map(|part| (*part, line.to_cut)))
+            .collect();
+        laid += check(&document, &made, &scope, &to_cut);
         // The shopping list has one line for each entry of the plan.
         let entries =
             made.boards.len() + made.unlisted.len() + made.sheets.len() + made.hardwood.len();
