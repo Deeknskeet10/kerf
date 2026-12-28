@@ -430,6 +430,54 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
         }
     }
 
+    // A growth reaches as far as the pieces it keeps, and no further: the
+    // blank, and so the cut list, is the stored length and the growth, and
+    // a growth past its pieces lists the board too long. A growth that
+    // keeps nothing is not a growth.
+    for (place, part) in parts.iter().enumerate() {
+        let stored = stored(document, *part);
+        for growth in &result.cuts[place].grows {
+            let outward = growth.face.outward();
+            let face = if outward.positive {
+                stored.max().along(outward.axis).nm()
+            } else {
+                stored.min().along(outward.axis).nm()
+            };
+            let end = if outward.positive {
+                face + growth.by.nm()
+            } else {
+                face - growth.by.nm()
+            };
+            let kept = Solid::Union(
+                growth
+                    .keeps
+                    .iter()
+                    .map(|piece| piece.solid.clone())
+                    .collect(),
+            )
+            .bounds();
+            let reached = kept.map(|kept| {
+                if outward.positive {
+                    kept.max.along(outward.axis).nm()
+                } else {
+                    kept.min.along(outward.axis).nm()
+                }
+            });
+            if reached != Some(end) {
+                fail(
+                    "growth reach",
+                    format!(
+                        "{part} grows {} nm at {:?}, to {end} nm along its {:?}, and the pieces \
+                         it keeps reach {reached:?}",
+                        growth.by.nm(),
+                        growth.face,
+                        outward.axis
+                    ),
+                );
+            }
+        }
+    }
+
     // 2. No gap that was not meant. The accessories are wood.
     let mut envelope: Vec<Solid> = parts
         .iter()
