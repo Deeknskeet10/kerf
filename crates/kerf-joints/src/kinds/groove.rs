@@ -66,6 +66,7 @@ const PARAMS: &[Param] = &[
                thickness.",
         group: "",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
     },
     housing::ROOM_PARAM,
 ];

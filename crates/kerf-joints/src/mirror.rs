@@ -9,9 +9,11 @@
 //! and Y are the images of the original's. Its top and bottom change
 //! names, so a joint's stored meeting goes through `Meeting::mirrored`.
 //! Its settings are the kind's to say, through
-//! [`crate::JointKind::mirrored`]: every kind built in keeps every value,
-//! because each measures them across a part's section, or along a part's
-//! length from an end the meeting names.
+//! [`crate::JointKind::mirrored`]: every kind built in keeps every value
+//! it measures across a part's section, or along a part's length from an
+//! end the meeting names. A rail midway up a post measures a mortise and
+//! tenon's set-back from the post's top, or from its bottom when set to
+//! measure from the other edge; the copy's setting is turned over.
 //!
 //! A stand that is the same both ways round is told apart only by a name.
 //! Where the original's parts stand at a corner at both ends of one of
@@ -80,7 +82,9 @@ mod tests {
     /// becomes its top, the post's right side stays its right, and the
     /// corner's top end becomes its bottom. Every kind built in keeps its
     /// settings, in their order, and so does a kind the registry does not
-    /// know. The joint's number, kind and rules are left as they were.
+    /// know; the mortise and tenon adds its other-edge setting, switched
+    /// on, the image of the top it takes when nothing is set.
+    /// The joint's number, kind and rules are left as they were.
     #[test]
     fn a_mirrored_joint_carries_its_meeting_over_and_keeps_its_settings() {
         let registry = Registry::builtin();
@@ -102,10 +106,41 @@ mod tests {
                     end: Face::Bottom,
                 }
             );
-            assert_eq!(image.settings, original.settings, "{kind}");
+            let mut kept = original.settings.clone();
+            if kind == "mortise-and-tenon" {
+                kept.push(Setting::new("from-other-edge", Value::Toggle(true)));
+            }
+            assert_eq!(image.settings, kept, "{kind}");
             assert_eq!(
                 (image.id, &image.kind, image.rules),
                 (original.id, &original.kind, original.rules)
+            );
+        }
+    }
+
+    /// The mortise and tenon's other-edge setting is turned over, both
+    /// ways; a value that is not yes or no is left as it is, and so is
+    /// every other setting.
+    #[test]
+    fn a_mirrored_mortise_and_tenon_measures_from_the_other_edge() {
+        let registry = Registry::builtin();
+        let document = crate::made_up::document(Vec::new(), Vec::new(), Vec::new()).unwrap();
+        let with = |other_edge: Value| Joint {
+            settings: vec![
+                Setting::new("from-other-edge", other_edge),
+                Setting::new("through", Value::Toggle(true)),
+            ],
+            ..joint("mortise-and-tenon")
+        };
+        let wrong = || Value::Choice("bottom".to_owned());
+        for (was, is) in [
+            (Value::Toggle(false), Value::Toggle(true)),
+            (Value::Toggle(true), Value::Toggle(false)),
+            (wrong(), wrong()),
+        ] {
+            assert_eq!(
+                mirrored(&registry, &document, &with(was)).settings,
+                with(is).settings
             );
         }
     }

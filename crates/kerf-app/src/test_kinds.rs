@@ -44,6 +44,7 @@ const PARAMS: &[Param] = &[
         help: "A length the made-up joint keeps between its parts.",
         group: SIZES,
         kind: ParamKind::Length,
+        only_where_it_applies: false,
     },
     Param {
         key: "pins",
@@ -51,6 +52,7 @@ const PARAMS: &[Param] = &[
         help: "How many pins the made-up joint has.",
         group: SIZES,
         kind: ParamKind::Count,
+        only_where_it_applies: false,
     },
     Param {
         key: "glued",
@@ -58,6 +60,7 @@ const PARAMS: &[Param] = &[
         help: "Whether the made-up joint is glued.",
         group: "",
         kind: ParamKind::Toggle,
+        only_where_it_applies: false,
     },
     Param {
         key: "finish",
@@ -65,6 +68,7 @@ const PARAMS: &[Param] = &[
         help: "How the made-up joint is finished.",
         group: "",
         kind: ParamKind::Choice(FINISHES),
+        only_where_it_applies: false,
     },
     Param {
         key: "lean",
@@ -72,6 +76,7 @@ const PARAMS: &[Param] = &[
         help: "The slope the made-up joint leans at. It means nothing unless the joint is glued.",
         group: "",
         kind: ParamKind::Slope,
+        only_where_it_applies: false,
     },
 ];
 

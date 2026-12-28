@@ -118,6 +118,7 @@ const PARAMS: &[Param] = &[
                crosses. The first part keeps the rest. Half is the usual rule.",
         group: "",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
     },
     Param {
         key: FLIP,
@@ -126,6 +127,7 @@ const PARAMS: &[Param] = &[
                where the parts' faces are level on both sides.",
         group: "",
         kind: ParamKind::Toggle,
+        only_where_it_applies: false,
     },
     Param {
         key: LENGTH,
@@ -133,6 +135,7 @@ const PARAMS: &[Param] = &[
         help: "How far the laps of two parts joined end to end run along each other.",
         group: "Splice",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
     },
 ];
 

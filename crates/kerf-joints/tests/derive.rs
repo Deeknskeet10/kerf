@@ -39,6 +39,7 @@ const BY: &[Param] = &[Param {
     help: "How far the strip stands past the edge.",
     group: "",
     kind: ParamKind::Length,
+    only_where_it_applies: false,
 }];
 
 impl JointKind for EdgeStrip {

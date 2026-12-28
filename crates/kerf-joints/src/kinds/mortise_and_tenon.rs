@@ -29,10 +29,16 @@
 //! - Across the thickness axis the tenon is centred on the rail.
 //! - Along the width axis it stands back by the *set-back* from the
 //!   rail's side nearer the end of the post where the width runs along the
-//!   post's grain (at a corner, the end that is level with the rail), and
-//!   nearer the side of the post where it runs across (the side along the
-//!   rail's own positive axis on a tie): that is the wood left between the
-//!   mortise and that end or side. By default it is centred.
+//!   post's grain (at a corner, the end that is level with the rail; with
+//!   the rail exactly midway, the top, or the bottom when the joint is set
+//!   to measure from the other edge), and nearer the side of the post
+//!   where it runs across (the side along the rail's own positive axis on
+//!   a tie): that is the wood left between the mortise and that end or
+//!   side. By default it is centred. A mirror swaps the names top and
+//!   bottom, so a mirrored copy turns the other-edge setting over
+//!   (`docs/adr/0017-a-mirrored-copy.md`); the
+//!   rail's own axes across it are images, so its tie between sides needs
+//!   nothing.
 //! - The mortise is the tenon's own box carried into the post's frame
 //!   (`kerf_geom::Stance`), so tenon and mortise are complementary to the
 //!   nanometre. Where it runs out through a face of the post, through the
@@ -113,7 +119,7 @@
 //!   its thickness: then it cuts through most of the long grain holding
 //!   the post together there.
 
-use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Value};
+use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Setting, Value};
 use kerf_geom::Extent;
 
 use crate::boxes::{face, reach_out, solid, step, with_face};
@@ -138,6 +144,7 @@ const LENGTH: &str = "length";
 const SET_BACK: &str = "set-back";
 const PROUD: &str = "proud";
 const DEEPER: &str = "mortise-deeper";
+const OTHER_EDGE: &str = "from-other-edge";
 
 /// The least wood left between a mortise and the end of the part it is
 /// cut in, whatever the tenon: 3/8 in (Fine Woodworking, as quoted in the
@@ -151,6 +158,7 @@ const PARAMS: &[Param] = &[
         help: "The tenon goes right through the part it enters and shows on the far side.",
         group: "",
         kind: ParamKind::Toggle,
+        only_where_it_applies: false,
     },
     Param {
         key: THICKNESS,
@@ -159,6 +167,7 @@ const PARAMS: &[Param] = &[
                or of the part the mortise is cut in where that is thinner, is the usual rule.",
         group: "Tenon",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
     },
     Param {
         key: WIDTH,
@@ -167,6 +176,7 @@ const PARAMS: &[Param] = &[
                of the other part. Half the rail's width is the usual rule.",
         group: "Tenon",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
     },
     Param {
         key: LENGTH,
@@ -175,6 +185,7 @@ const PARAMS: &[Param] = &[
                well where it fits; less than twice its thickness holds poorly.",
         group: "Tenon",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
     },
     Param {
         key: SET_BACK,
@@ -184,6 +195,19 @@ const PARAMS: &[Param] = &[
                when the parts are moved. This is the wood left beyond the mortise there.",
         group: "Tenon",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: OTHER_EDGE,
+        label: "Set back from the other edge",
+        help: "The rail is exactly midway along the other part, so neither end of it is nearer, \
+               and the set-back is measured from one edge of the rail. Turn this on to measure \
+               it from the other edge.",
+        group: "Tenon",
+        kind: ParamKind::Toggle,
+        // A rail exactly midway is rare; a greyed row in every panel of
+        // the joint used most would be clutter.
+        only_where_it_applies: true,
     },
     Param {
         key: PROUD,
@@ -191,6 +215,7 @@ const PARAMS: &[Param] = &[
         help: "How far a through tenon stands out of the far side, to be trimmed or shaped.",
         group: "Through",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
     },
     Param {
         key: DEEPER,
@@ -199,6 +224,7 @@ const PARAMS: &[Param] = &[
                long.",
         group: "Mortise",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
     },
 ];
 
@@ -221,6 +247,11 @@ struct Layout {
     /// The way to the end or side of the post the set-back is measured
     /// towards, along `width_axis`.
     towards_end: Direction,
+    /// Whether the rail stands exactly midway between the post's ends,
+    /// with no corner, so that `towards_end` is the post's top only by its
+    /// name, until [`Layout::with_midway_choice`] reads the joint's
+    /// other-edge setting.
+    midway: bool,
     /// How deep the post is along `n`.
     depth: Length,
     /// Whether `width_axis` runs along the post's grain, so that the faces
@@ -237,6 +268,21 @@ impl Layout {
     /// The post's size along `axis`.
     fn post_size(&self, axis: Axis) -> Length {
         crate::boxes::size(self.post, axis)
+    }
+
+    /// The layout with the end the set-back is measured towards taken from
+    /// the joint where the rail stands midway: the post's top, as laid out,
+    /// unless the joint is set to measure from the other edge, which is
+    /// the post's bottom. That looks the other way along its grain.
+    fn with_midway_choice(self, values: &Values) -> Self {
+        if self.midway && values.toggle(OTHER_EDGE) == Some(true) {
+            Self {
+                towards_end: self.towards_end.reversed(),
+                ..self
+            }
+        } else {
+            self
+        }
     }
 }
 
@@ -313,11 +359,15 @@ fn layout(site: &Site) -> Result<Layout, Says> {
     let along_grain = width_axis == grain;
     let towards = |end: Face| site.face_in(1, end, 0);
     let corner_end = end.filter(|end| towards(*end).axis == width_axis);
+    let mut midway = false;
     let towards_end = match corner_end {
         Some(end) => towards(end),
         None if along_grain => {
-            // The end of the post nearer the rail; the top on a tie.
+            // The end of the post nearer the rail; the top on a tie, unless
+            // the joint is set to measure from the other edge
+            // (`Layout::with_midway_choice`).
             let [from_bottom, from_top] = site.from_ends(1);
+            midway = from_bottom == from_top;
             towards(if from_bottom < from_top {
                 Face::Bottom
             } else {
@@ -343,6 +393,7 @@ fn layout(site: &Site) -> Result<Layout, Says> {
         width_axis,
         thickness_axis,
         towards_end,
+        midway,
         depth: crate::boxes::size(post_box, n.axis),
         along_grain,
     })
@@ -452,6 +503,33 @@ impl JointKind for MortiseAndTenon {
         1
     }
 
+    /// A rail midway measures its set-back from the post's top, or from
+    /// its bottom when set to measure from the other edge, and a mirror
+    /// swaps the names top and bottom (ADR 0017): the copy's setting is
+    /// turned over, so that it measures from the image of the end the
+    /// original measures from. A joint that set nothing measures from the
+    /// top, so its copy is set on. The setting is written whether or not
+    /// the parts stand midway now, so that it holds wherever they are moved
+    /// to later. A value that is not yes or no is kept as it is: it is said
+    /// to be wrong, and the joint is not cut, in the copy as in the
+    /// original. Every other setting is measured from an end the meeting
+    /// names, or across the rail, and is kept.
+    fn mirrored(&self, joint: &Joint) -> Vec<Setting> {
+        let mut settings = joint.settings.clone();
+        match settings
+            .iter_mut()
+            .find(|setting| setting.key == OTHER_EDGE)
+        {
+            Some(setting) => {
+                if let Value::Toggle(on) = setting.value {
+                    setting.value = Value::Toggle(!on);
+                }
+            }
+            None => settings.push(Setting::new(OTHER_EDGE, Value::Toggle(true))),
+        }
+        settings
+    }
+
     fn name(&self) -> &'static str {
         "Mortise and tenon"
     }
@@ -497,6 +575,7 @@ impl JointKind for MortiseAndTenon {
         // is then nothing, so that only the width is said to be wrong.
         let set_back_default = Length::from_nm((rail_width.nm() - width.nm()).div_euclid(2).max(0));
         let set_back = set_length(joint, SET_BACK).unwrap_or(set_back_default);
+        let other_edge_set = set_toggle(joint, OTHER_EDGE);
         let proud = set_length(joint, PROUD).unwrap_or(Length::ZERO);
         let deeper = set_length(joint, DEEPER).unwrap_or(Length::ZERO);
 
@@ -542,6 +621,13 @@ impl JointKind for MortiseAndTenon {
                 limits(Length::ZERO, Length::from_nm(rail_width.nm() - width.nm())),
                 true,
             ),
+            Resolved {
+                key: OTHER_EDGE,
+                value: Value::Toggle(other_edge_set.unwrap_or(false)),
+                set: other_edge_set.is_some(),
+                limits: Limits::None,
+                applies: layout.midway,
+            },
             length_param(PROUD, proud, limits(Length::ZERO, depth), through),
             length_param(
                 DEEPER,
@@ -559,12 +645,13 @@ impl JointKind for MortiseAndTenon {
         let Ok(layout) = layout(site) else {
             return Vec::new();
         };
+        let layout = layout.with_midway_choice(values);
         let sizes = sizes(&layout, values);
         check(site, &layout, &sizes)
     }
 
     fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
-        let layout = layout(site)?;
+        let layout = layout(site)?.with_midway_choice(values);
         let sizes = sizes(&layout, values);
         let fault = |_| says!["Kerf could not build the tenon's shape. Please report it."];
         let foot = footprint(&layout, &sizes);
@@ -1098,6 +1185,29 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
             settings,
         )
     };
+    // A rail exactly midway up a post, 848/64 in from either end of the
+    // 1920/64 in post (849/64 of 1921/64 for the odd sizes): only the name
+    // of an end says which the set-back is measured from. The odd
+    // rail's default tenon is 108/64 in wide in 223/64, so the default
+    // set-back, half of an odd 115/64 in, is half a nanometre off centre.
+    let midway_odd = |settings: Vec<kerf_core::Setting>| {
+        made_up::joined(
+            kind,
+            vec![odd_rail.clone(), odd_post.clone()],
+            rail_and_post(
+                &odd_rail,
+                &odd_post,
+                inches_64(1279),
+                inches_64(1921),
+                inches_64(1072),
+                false,
+            ),
+            settings,
+        )
+    };
+    let other_edge = || set(OTHER_EDGE, Value::Toggle(true));
+    // The first case is the one the app's tests and pictures take for the
+    // kind, so new cases go at the end.
     vec![
         case("rail into a post, defaults", schwarz(Vec::new(), 1664)),
         case(
@@ -1252,6 +1362,26 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
                 ),
                 Vec::new(),
             ),
+        ),
+        case("rail midway up a post, defaults", schwarz(Vec::new(), 1072)),
+        case(
+            "rail midway up a post, tenon flush with an edge",
+            schwarz(vec![set(SET_BACK, Value::Length(Length::ZERO))], 1072),
+        ),
+        case(
+            "rail midway up a post, tenon flush with the other edge",
+            schwarz(
+                vec![set(SET_BACK, Value::Length(Length::ZERO)), other_edge()],
+                1072,
+            ),
+        ),
+        case(
+            "odd sizes, rail midway up a post, defaults",
+            midway_odd(Vec::new()),
+        ),
+        case(
+            "odd sizes, rail midway up a post, from the other edge",
+            midway_odd(vec![other_edge()]),
         ),
     ]
 }

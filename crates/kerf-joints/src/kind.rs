@@ -143,9 +143,13 @@ pub trait JointKind: Send + Sync {
     ///
     /// A kind overrides this for a setting measured along a part's own Z
     /// from an end the meeting does not name, for one that names a top or
-    /// bottom end itself, and for one with a handedness. The contract suite
-    /// holds every kind to it: the mirrored copies, worked out, are the
-    /// mirror image of the originals.
+    /// bottom end itself, and for one with a handedness. A tie the kind
+    /// breaks by a name, the top first, is the same: where the parts stand
+    /// the same both ways round only the name says which way, and a mirror
+    /// swaps it, so the choice has to be a setting the copy turns over
+    /// (the mortise and tenon's other edge for a rail midway). The contract
+    /// suite holds every kind to it: the mirrored copies, worked out, are
+    /// the mirror image of the originals.
     fn mirrored(&self, joint: &Joint) -> Vec<Setting> {
         joint.settings.clone()
     }

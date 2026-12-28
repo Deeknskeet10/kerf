@@ -32,6 +32,11 @@ pub struct Param {
     pub group: &'static str,
     /// What sort of value it takes.
     pub kind: ParamKind,
+    /// Whether the panel shows it only where it applies
+    /// ([`Resolved::applies`]), for a parameter that means something only
+    /// in a rare stand of the parts. Otherwise, as for most, it is always
+    /// shown, and greyed out where it does not apply.
+    pub only_where_it_applies: bool,
 }
 
 /// The sort of value a parameter takes.

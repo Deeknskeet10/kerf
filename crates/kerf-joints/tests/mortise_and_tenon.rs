@@ -361,6 +361,72 @@ fn at_a_corner_the_tenon_keeps_back_from_the_end() {
     assert!(derived.joints[&enough.joints()[0].id].findings.is_empty());
 }
 
+/// A rail exactly midway up the 30 in post: its upper edge 1072/64 =
+/// 16 3/4 in up, so it runs from 16 3/4 - 3 1/2 = 13 1/4 in up, 13 1/4 in
+/// from the post's bottom and 30 - 16 3/4 = 13 1/4 in from its top. Neither
+/// end is nearer, so only the joint says which edge of the rail the
+/// set-back is measured from: the upper, by the top of the post, unless
+/// it is set to measure from the other edge. The setting applies only
+/// here, and is shown only here.
+///
+/// Set back nothing, the 1 3/4 in tenon stands level with the rail's upper
+/// edge, from 16 3/4 - 1 3/4 = 15 in up to 16 3/4 in (381 to 425.45 mm);
+/// from the other edge, level with its lower edge, from 13 1/4 in up to 15 in
+/// (336.55 to 381 mm). Either way the mortise runs from the tenon's tip,
+/// 2 1/2 in into the post from its right face at 1 3/4 in (-19.05 mm), to
+/// 1/64 in past that face, and is 1/2 in thick, centred (+-6.35 mm).
+#[test]
+fn a_rail_midway_measures_its_set_back_from_the_edge_the_joint_says() {
+    let flush = Setting::new("set-back", Value::Length(Length::ZERO));
+    let mortise_of = |document: &Document| {
+        let derived = worked(document);
+        let joint = &derived.joints[&document.joints()[0].id];
+        assert_eq!(joint.state, JointState::Fits);
+        let midway = joint
+            .values
+            .as_ref()
+            .unwrap()
+            .get("from-other-edge")
+            .unwrap();
+        let Solid::Difference(_, cuts) = &derived.parts[&POST].solid else {
+            panic!("the post has a mortise cut out of it");
+        };
+        (midway.clone(), cuts[0].clone())
+    };
+    let mortise = |low: i64, high: i64| {
+        cuboid(
+            [-19_050_000, -6_350_000, low],
+            [44_450_000 + 396_875, 6_350_000, high],
+        )
+    };
+
+    let (midway, cut) = mortise_of(&joined(1072, vec![flush.clone()]));
+    assert_eq!(midway.value, Value::Toggle(false));
+    assert!(midway.applies && !midway.set);
+    assert_eq!(cut, mortise(381_000_000, 425_450_000));
+
+    let (midway, cut) = mortise_of(&joined(
+        1072,
+        vec![
+            flush.clone(),
+            Setting::new("from-other-edge", Value::Toggle(true)),
+        ],
+    ));
+    assert_eq!(midway.value, Value::Toggle(true));
+    assert!(midway.applies && midway.set);
+    assert_eq!(cut, mortise(336_550_000, 381_000_000));
+
+    // 1/64 in higher, the rail is nearer the top: the setting does nothing
+    // and is not shown, and the tenon is level with the upper edge,
+    // 1/64 in (396,875 nm) higher than before.
+    let (midway, cut) = mortise_of(&joined(
+        1073,
+        vec![flush, Setting::new("from-other-edge", Value::Toggle(true))],
+    ));
+    assert!(!midway.applies);
+    assert_eq!(cut, mortise(381_000_000 + 396_875, 425_450_000 + 396_875));
+}
+
 /// A made-up 1x4, 3 1/2 in by 3/4 in, laid flat into the post with its
 /// upper face level with the post's top, 30 in up. The tenon follows the
 /// rail and lies flat: its thickness, a third of the rail's 3/4 in (the

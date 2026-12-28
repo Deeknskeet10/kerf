@@ -113,6 +113,7 @@ pub(crate) const ROOM_PARAM: Param = Param {
            is usual; plywood, and an end, need none.",
     group: "",
     kind: ParamKind::Length,
+    only_where_it_applies: false,
 };
 
 /// Where on the receiving part a housing lies.

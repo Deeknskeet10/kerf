@@ -127,13 +127,45 @@ pub fn show_panel(
     let kind = kind?;
     match worked.and_then(|worked| worked.values.as_ref().map(|values| (worked, values))) {
         Some((worked, values)) => {
+            // A parameter declared to be shown only where it applies is not
+            // drawn where it does not; anything the kind says of it still
+            // is, below its heading.
+            let hidden = |param: &Param| {
+                param.only_where_it_applies
+                    && values
+                        .get(param.key)
+                        .is_some_and(|resolved| !resolved.applies)
+            };
             for group in groups(kind.params()) {
+                let in_group = || {
+                    kind.params()
+                        .iter()
+                        .filter(move |param| param.group == group)
+                };
+                if in_group().all(hidden)
+                    && in_group().all(|param| {
+                        !worked
+                            .findings
+                            .iter()
+                            .any(|finding| finding.about == param.key)
+                    })
+                {
+                    continue;
+                }
                 if !group.is_empty() {
                     ui.add_space(4.0);
                     ui.strong(group);
                 }
-                for param in kind.params().iter().filter(|param| param.group == group) {
-                    if let Some(resolved) = values.get(param.key) {
+                for param in in_group() {
+                    if hidden(param) {
+                        for finding in worked
+                            .findings
+                            .iter()
+                            .filter(|finding| finding.about == param.key)
+                        {
+                            finding_line(ui, session.document(), finding);
+                        }
+                    } else if let Some(resolved) = values.get(param.key) {
                         param_row(ui, session, fields, actions, id, param, resolved, worked);
                     }
                 }
@@ -490,6 +522,7 @@ mod tests {
             help: "h",
             group,
             kind: ParamKind::Count,
+            only_where_it_applies: false,
         };
         assert_eq!(
             groups(&[param(""), param("A"), param("B"), param("A"), param("")]),

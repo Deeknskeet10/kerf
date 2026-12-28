@@ -69,6 +69,7 @@ const PARAMS: &[Param] = &[
                edge's thickness.",
         group: "",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
     },
     housing::ROOM_PARAM,
 ];
