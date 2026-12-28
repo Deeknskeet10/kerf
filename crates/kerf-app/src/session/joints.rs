@@ -142,8 +142,8 @@ impl Session {
     /// Joins the selected parts, three or more, with the kind `kind` and
     /// its named entry at `entry`, at every place where two of them meet
     /// with no joint yet and it fits, as one step that undoes as one. The
-    /// selection stays as it was. Says how many joints were made and how
-    /// many meetings are left without one.
+    /// joints made and the places left without one are said. Where any is
+    /// left, the parts at those places become the selection.
     ///
     /// # Errors
     ///
@@ -166,15 +166,21 @@ impl Session {
             .ok_or_else(|| SessionError::UnknownKind(kind.to_owned()))?;
         let name = entry_name(found, entry);
         let among = self.meetings_among(&parts);
-        let fitting: Vec<_> = among
-            .open
-            .iter()
-            .filter_map(|(_, offers)| {
-                let offer = offers.kinds.iter().find(|offer| offer.key == kind)?;
-                let meeting = offers.meeting.as_ref().ok()?;
-                fits_as(offer, entry).is_ok().then_some(*meeting)
-            })
-            .collect();
+        let mut fitting = Vec::new();
+        let mut left = Vec::new();
+        for (pair, offers) in &among.open {
+            let meeting = offers.meeting.as_ref().ok().filter(|_| {
+                offers
+                    .kinds
+                    .iter()
+                    .find(|offer| offer.key == kind)
+                    .is_some_and(|offer| fits_as(offer, entry).is_ok())
+            });
+            match meeting {
+                Some(meeting) => fitting.push(*meeting),
+                None => left.push(*pair),
+            }
+        }
         if fitting.is_empty() {
             return Err(SessionError::FitsNoMeeting {
                 kind: name.to_owned(),
@@ -192,7 +198,7 @@ impl Session {
         }
         let joined = Joined {
             made: commands.len(),
-            left: among.open.len() - commands.len(),
+            left,
         };
         let label = format!(
             "Join {} parts: {} at {}",
@@ -202,6 +208,12 @@ impl Session {
         );
         self.run(label, Command::All(commands))?;
         self.current_joint = None;
+        // What is still to do is left in hand: the parts at the places
+        // left without a joint are selected, so that the next J offers
+        // what fits there. With none left, the selection stays.
+        if !joined.left.is_empty() {
+            self.selection = joined.left.iter().flatten().copied().collect();
+        }
         Ok(joined)
     }
 
@@ -537,13 +549,13 @@ impl Among {
 }
 
 /// What joining several parts at once did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Joined {
     /// How many joints were made.
     pub made: usize,
-    /// How many places where two of the parts meet are still without a
-    /// joint.
-    pub left: usize,
+    /// The places where two of the parts meet that are still without a
+    /// joint, by their two parts, in the order they were found.
+    pub left: Vec<[PartId; 2]>,
 }
 
 /// Whether a kind's offer fits as it is, or as its named entry at `entry`.

@@ -536,6 +536,34 @@ fn the_places_where_several_parts_meet_are_found_once_each() {
     assert_eq!((butt.fits, butt.fails, butt.why_not), (8, 0, None));
 }
 
+/// Where a kind fits only some of the places, the places left are said by
+/// their parts, and those parts become the selection: in the door frame
+/// (see `framed_panel`) the groove fits the panel's ends on the rails, [1,
+/// 4] and [1, 5], and the six others are left, which between them touch
+/// every one of the five parts.
+#[test]
+fn the_parts_at_the_places_left_are_selected() {
+    let (_folder, mut session) = all_selected("joining-left", &framed_panel());
+    let joined = session.join_several("groove", None).expect("two grooves");
+    assert_eq!(joined.made, 2);
+    assert_eq!(
+        joined
+            .left
+            .iter()
+            .map(|pair| pair.map(PartId::get))
+            .collect::<Vec<_>>(),
+        [[1, 2], [1, 3], [2, 4], [2, 5], [3, 4], [3, 5]]
+    );
+    assert_eq!(
+        session
+            .selection()
+            .iter()
+            .map(|part| part.get())
+            .collect::<Vec<_>>(),
+        [1, 2, 3, 4, 5]
+    );
+}
+
 /// Joining several parts makes one joint at each place the kind fits, in
 /// one step that one Undo takes away whole; the selection stays; and two
 /// parts selected, or a kind that fits nowhere, are refused with nothing
@@ -547,7 +575,13 @@ fn several_parts_are_joined_in_one_step() {
     let joined = session
         .join_several(MORTISE, None)
         .expect("the tenons are made");
-    assert_eq!(joined, Joined { made: 8, left: 0 });
+    assert_eq!(
+        joined,
+        Joined {
+            made: 8,
+            left: Vec::new()
+        }
+    );
     assert_eq!(session.document().joints().len(), 8);
     // Each joint has a number of its own.
     let mut numbers = joints(&session);

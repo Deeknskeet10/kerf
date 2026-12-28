@@ -14,7 +14,7 @@
 
 use eframe::egui;
 use kerf_core::{Document, Length, PartId, Saw, StockId};
-use kerf_io::shop::table::{Align, Item, Table};
+use kerf_io::shop::table::{Align, Extra, Item, Table};
 use kerf_io::shop::{Buy, words};
 
 use crate::action::{Action, Actions};
@@ -592,13 +592,56 @@ fn group_total(ui: &mut egui::Ui, total: &str) {
     }
 }
 
-/// What a table says at its foot: its total, then its notes.
+/// What a table says at its foot: its total, then what the joints bring
+/// with them as a small table of its own, then its notes.
 fn table_foot(ui: &mut egui::Ui, table: &Table) {
     ui.add_space(8.0);
     if let Some(total) = &table.total {
         ui.strong(whole(total));
     }
+    if let Some(extra) = &table.extra {
+        extra_table(ui, extra);
+    }
+    if !table.notes.is_empty() && table.extra.is_some() {
+        ui.add_space(8.0);
+    }
     for note in &table.notes {
+        paragraph(ui, note, Ink::Weak);
+    }
+}
+
+/// What the joints bring with them, under a list: its heading ("Also
+/// make" or "Hardware"), its columns' headings, a line for each label and
+/// size, striped as the list's lines are, and its notes under it. Its
+/// lines are not parts, so a click on one selects nothing.
+fn extra_table(ui: &mut egui::Ui, extra: &Extra) {
+    let columns: Vec<(&str, Fit)> = extra
+        .columns
+        .iter()
+        .map(|column| {
+            let fit = if column.wraps { Fit::Wrap } else { Fit::Whole };
+            (column.heading, fit)
+        })
+        .collect();
+    let right: Vec<bool> = extra
+        .columns
+        .iter()
+        .map(|column| column.align == Align::Right)
+        .collect();
+    let widths = widths(ui, &columns, &extra.rows, ui.available_width() - EDGE);
+    ui.add_space(12.0);
+    ui.strong(extra.heading);
+    ui.add_space(2.0);
+    table_heading(ui, &widths, &columns, &right);
+    ui.separator();
+    for (place, cells) in extra.rows.iter().enumerate() {
+        let texts = cells
+            .iter()
+            .map(|cell| egui::RichText::new(whole(cell)))
+            .collect();
+        table_row(ui, &widths, &right, texts, None, place % 2 == 1);
+    }
+    for note in &extra.notes {
         paragraph(ui, note, Ink::Weak);
     }
 }

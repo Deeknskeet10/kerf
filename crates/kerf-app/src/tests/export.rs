@@ -220,7 +220,7 @@ fn an_export_waits_for_the_worker_and_is_of_the_project_as_asked() {
 
     // The window answers: a tab is chosen, a line selected.
     bench.show_page(Page::CutList);
-    bench.row_starting("3/4 plywood, 1, Top, ").click();
+    bench.click_row_starting("3/4 plywood, 1, Top, ");
     bench.harness.run();
     assert_eq!(bench.selected(), [15]);
     // A second export is refused in words, and no dialog opens for it.

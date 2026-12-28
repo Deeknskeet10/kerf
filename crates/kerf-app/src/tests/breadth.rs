@@ -71,6 +71,22 @@ fn select_both(bench: &mut Bench) {
     assert_eq!(bench.session().selection().len(), 2);
 }
 
+/// Waits until the worker has drawn the picture of every kind in the
+/// registry, and of each of their named entries.
+fn wait_for_the_kinds_pictures(bench: &mut Bench) {
+    let keys: Vec<String> = bench
+        .session()
+        .registry()
+        .kinds()
+        .flat_map(crate::joint_pictures::pictures_of)
+        .map(|(key, _)| key)
+        .collect();
+    wait_for(bench, "the pictures of the kinds", |bench| {
+        keys.iter().all(|key| bench.app().has_joint_picture(key))
+    });
+    assert!(!bench.mentions(chooser::DRAWING));
+}
+
 /// Whether the chooser's button with these words can be pressed.
 fn enabled(bench: &Bench, name: &str) -> bool {
     !bench
@@ -162,6 +178,79 @@ fn pegs_are_drawn_with_the_part_they_sit_in() {
     assert!(bench.session().document().joints().is_empty());
     assert!(accessories_shown(&bench).is_empty());
     assert!(!bench.mentions(BRINGS));
+}
+
+/// The words of the one label in the window that starts with `start`.
+fn label_starting(bench: &Bench, start: &str) -> String {
+    let found: Vec<String> = bench
+        .harness
+        .query_all_by_label_contains(start)
+        .filter_map(|node| {
+            let node = node.accesskit_node();
+            let words = if node.role() == egui::Role::Label {
+                node.value()
+            } else {
+                node.label()
+            }?;
+            words.starts_with(start).then_some(words)
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "one label starts with {start:?}: {found:?}");
+    found[0].clone()
+}
+
+/// What the made-up pegged joint brings is drawn under the lists: its two
+/// pegs, made, under the cut list as "Also make", and its screw, bought,
+/// under the shopping list as "Hardware", each with the notes `kerf-io`
+/// gives. The size the joint's panel gives a peg is the very words the
+/// cut list gives it, since both are `kerf-io`'s.
+#[test]
+fn the_lists_say_what_the_joints_bring() {
+    use kerf_io::shop::words;
+
+    use crate::shop::Page;
+
+    let mut bench = bench_on("breadth-lists", &unjoined_case("butt"), pegged_registry());
+    select_both(&mut bench);
+    bench.press(egui::Key::J);
+    bench.click_in_list(&chooser::kind_button(PEGGED));
+    // The panel: "2 pegs, <size>, made from offcuts".
+    let line = label_starting(&bench, "2 pegs, ");
+    let size = line
+        .strip_prefix("2 pegs, ")
+        .and_then(|rest| rest.strip_suffix(", made from offcuts"))
+        .expect("the panel's line of pegs")
+        .to_owned();
+    assert!(size.starts_with("3/8\" x 3/8\" x "), "{size}");
+    assert!(
+        bench.says(words::FLAT_SIZE),
+        "the panel says which size is which"
+    );
+
+    bench.show_page(Page::CutList);
+    assert!(bench.says(words::ALSO_MAKE));
+    for heading in ["Quantity", "What", "Size", "Sits in"] {
+        assert!(bench.reads(heading), "{heading}");
+    }
+    assert!(bench.reads("Peg"));
+    assert!(bench.reads(&size), "the cut list gives the panel's size");
+    assert!(bench.reads(words::FROM_OFFCUTS));
+    assert!(bench.reads(words::FLAT_SIZE));
+    assert!(!bench.says(words::HARDWARE));
+    picture(&mut bench, "11-also-make-under-the-cut-list");
+
+    bench.show_page(Page::ShoppingList);
+    assert!(bench.says(words::HARDWARE));
+    assert!(bench.reads("Screw"));
+    assert!(bench.reads("1 1/4\" long"));
+    assert!(!bench.says(words::ALSO_MAKE));
+    picture(&mut bench, "12-hardware-under-the-shopping-list");
+
+    // Undo takes the joint away, and what it brought goes from the lists.
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert!(!bench.says(words::HARDWARE));
+    bench.show_page(Page::CutList);
+    assert!(!bench.says(words::ALSO_MAKE));
 }
 
 /// A click on a peg's end, where it stands proud of its part's face, is a
@@ -286,6 +375,20 @@ fn the_chooser_lists_a_kinds_named_entries() {
         "the pictures of the kind and its entry",
         |bench| keys.iter().all(|key| bench.app().has_joint_picture(key)),
     );
+    // The made-up anything and the made-up never give no case to draw:
+    // their frames say they have no picture, and do not wait for one that
+    // never comes. The pegged kind's frames hold their pictures, so these
+    // are the only two.
+    wait_for(&mut bench, "every frame to be answered", |bench| {
+        !bench.mentions(chooser::DRAWING)
+    });
+    assert_eq!(
+        bench
+            .harness
+            .query_all_by_label(chooser::NO_PICTURE)
+            .count(),
+        2
+    );
     picture(&mut bench, "3-a-kinds-named-entries");
 
     bench.click_in_list(&chooser::kind_button(FOUR_PEGS));
@@ -341,15 +444,7 @@ fn a_panel_is_grooved_on_all_four_edges_in_one_step() {
     assert!(bench.mentions("These parts meet in 4 places with no joint yet."));
     assert!(enabled(&bench, "Groove"));
     assert!(bench.says(&chooser::fits_count(4, 4)));
-    let keys: Vec<String> = bench
-        .session()
-        .registry()
-        .kinds()
-        .map(|kind| picture_key(kind.key(), None))
-        .collect();
-    wait_for(&mut bench, "the pictures of the kinds", |bench| {
-        keys.iter().all(|key| bench.app().has_joint_picture(key))
-    });
+    wait_for_the_kinds_pictures(&mut bench);
     picture(&mut bench, "5-joining-a-panel-and-four-members");
     bench.click_in_list(&chooser::kind_button("Groove"));
     assert_eq!(bench.dialog(), &Dialog::None);
@@ -408,14 +503,72 @@ fn a_kind_that_fits_some_places_says_why_not_at_the_others() {
         "At 4 of the other 6, as at Left stile and Bottom rail: This housing is open at the \
          end of Left stile: that is a rabbet."
     ));
+    // The picture is taken once the worker has drawn every kind's: taken
+    // before, the frames say they are being drawn.
+    wait_for_the_kinds_pictures(&mut bench);
     picture(&mut bench, "5b-joining-a-door-frame");
     bench.click_in_list(&chooser::kind_button("Groove"));
     assert_eq!(bench.session().document().joints().len(), 2);
     assert_eq!(
         bench.status(),
-        "Made 2 joints with a groove. 6 places where two of them meet are left without a \
-         joint. Undo takes them all away."
+        "Made 2 joints with a groove. Undo takes them all away. 6 places where two of them \
+         meet are left without a joint. The 5 parts at them are selected: press J to join \
+         them another way."
     );
+}
+
+/// The panel in its four members, every part selected, joined with the
+/// mortise and tenon: it fits the rails, whose ends meet the panel's, and
+/// not the stiles, which meet the panel's edges. The two places left are
+/// named, and their three parts, the panel and its stiles, are left
+/// selected; J then offers what fits at just those two places.
+#[test]
+fn the_places_left_without_a_joint_are_named_and_selected() {
+    let mut bench = bench_on(
+        "breadth-left",
+        &panel_in_four_members(),
+        Registry::builtin(),
+    );
+    join_all(&mut bench);
+    bench.click_in_list(&chooser::kind_button("Mortise and tenon"));
+    assert_eq!(bench.session().document().joints().len(), 2);
+    assert_eq!(
+        bench.status(),
+        "Made 2 joints with a mortise and tenon. Undo takes them all away. Left without a \
+         joint: Panel and Left stile; Panel and Right stile. Their 3 parts are selected: press \
+         J to join them another way."
+    );
+    let names: Vec<String> = bench
+        .session()
+        .selection()
+        .iter()
+        .map(|part| bench.session().part_name(*part))
+        .collect();
+    assert_eq!(names, ["Panel", "Left stile", "Right stile"]);
+    picture(&mut bench, "9-the-places-left-are-selected");
+
+    bench.press(egui::Key::J);
+    assert!(matches!(bench.dialog(), Dialog::JoinSeveral { .. }));
+    assert!(bench.says(&chooser::several_heading(3)));
+    assert!(bench.mentions("These parts meet in 2 places with no joint yet."));
+    // A choice for other parts starts at the top of its list, though the
+    // last one was scrolled down to the mortise and tenon: the first
+    // kind's button stands below the words above the list, not scrolled
+    // up behind them.
+    let words = bench
+        .harness
+        .get_by_label_contains("These parts meet in 2 places")
+        .rect();
+    let first = bench
+        .harness
+        .get_by_label(&chooser::kind_button("Butt"))
+        .rect();
+    assert!(
+        first.top() > words.bottom(),
+        "the list starts at its top: {first:?} under {words:?}"
+    );
+    picture(&mut bench, "10-joining-what-is-left");
+    bench.press(egui::Key::Escape);
 }
 
 /// The workbench's four legs and four aprons, every part selected: one

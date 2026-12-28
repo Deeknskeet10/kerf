@@ -72,6 +72,25 @@ impl Bench {
         found.remove(0)
     }
 
+    /// Clicks the one line of a list that starts with `words`, found by
+    /// what it says and not by where it is: it is first scrolled into
+    /// sight, as a hand would scroll to it, since a line taller or lower
+    /// than it was may stand below the list's edge, where a click would
+    /// land on whatever is there instead.
+    pub(super) fn click_row_starting(&mut self, words: &str) {
+        self.row_starting(words).scroll_to_me();
+        self.harness.run();
+        let row = self.row_starting(words);
+        let seen = self.harness.ctx.content_rect();
+        assert!(
+            seen.contains(row.rect().center()),
+            "the line starting with {words:?} is in sight, at {:?}",
+            row.rect()
+        );
+        row.click();
+        self.harness.run();
+    }
+
     /// Whether a label in the window has exactly these words. A length is
     /// drawn with a space that does not break, so that it stays on one
     /// line, and is read here as a plain space, as a screen reader reads
@@ -340,7 +359,7 @@ fn under_the_selection_cover_a_line_is_not_a_button() {
         .select_parts(&[1, 2, 3, 4, 15].map(PartId::new));
     bench.radio(Cover::Selection.name());
     assert_eq!(bench.rows().len(), 2, "{:#?}", bench.rows());
-    bench.row_starting(TOP).click();
+    bench.click_row_starting(TOP);
     bench.harness.run();
     assert_eq!(bench.selected(), [1, 2, 3, 4, 15], "the selection stands");
     assert_eq!(bench.rows().len(), 2);
@@ -358,7 +377,7 @@ fn a_line_clicked_selects_its_parts() {
     let mut bench = reference_bench("lists-select");
     bench.show_page(Page::CutList);
 
-    bench.row_starting(TOP).click();
+    bench.click_row_starting(TOP);
     bench.harness.run();
     assert_eq!(bench.selected(), [15]);
     assert_eq!(
@@ -373,7 +392,7 @@ fn a_line_clicked_selects_its_parts() {
     assert_eq!(bench.shown_in(properties::NAME), "Top");
 
     bench.show_page(Page::CutList);
-    bench.row_starting(LONG_RAILS).click();
+    bench.click_row_starting(LONG_RAILS);
     bench.harness.run();
     assert_eq!(bench.selected(), [5, 6, 9, 10]);
     bench.show_page(Page::Model);
@@ -800,7 +819,7 @@ fn pictures_of_the_lists() {
         println!("kerf-app picture: {}", path.display());
     }
     bench.show_page(Page::CutList);
-    bench.row_starting(LONG_RAILS).click();
+    bench.click_row_starting(LONG_RAILS);
     bench.harness.remove_cursor();
     bench.harness.run();
     if let Some(path) = keep("lists-cut-list-selected", &bench.window()) {

@@ -187,15 +187,27 @@ pub fn show_panel(
     }
     // What the joint brings with it, under its values: nothing for a joint
     // that brings nothing, or that does not fit.
-    let brought = worked
+    let accessories = worked
         .and_then(|worked| worked.result.as_ref())
-        .map(|result| brought_lines(&result.accessories, units))
+        .map(|result| result.accessories.as_slice())
         .unwrap_or_default();
+    let brought = brought_lines(accessories, units);
     if !brought.is_empty() {
         ui.add_space(4.0);
         ui.strong(BRINGS);
         for line in brought {
             ui.add(egui::Label::new(line).wrap());
+        }
+        // A flat size has no columns to say which size is which: say it
+        // as the lists do.
+        if accessories
+            .iter()
+            .any(|accessory| matches!(accessory.size, Size::Flat { .. }))
+        {
+            ui.add(
+                egui::Label::new(egui::RichText::new(kerf_io::shop::words::FLAT_SIZE).weak())
+                    .wrap(),
+            );
         }
     }
     preview.map(|(command, _)| command)
@@ -205,7 +217,7 @@ pub fn show_panel(
 pub const BRINGS: &str = "Brings with it";
 
 /// What a joint brings with it, a line for each sort, counted, in the
-/// order each sort is first listed: "2 dowels, 3/8" round, 2" long,
+/// order each sort is first listed: "2 dowels, 3/8" diameter, 2" long,
 /// bought". Accessories of one sort have the same label, source and size,
 /// as the lists count them (`docs/adr/0020-what-a-joint-brings-with-it.md`).
 #[must_use]
@@ -230,27 +242,9 @@ pub fn brought_lines(accessories: &[Accessory], units: Units) -> Vec<String> {
             } else {
                 format!("{count} {}", plural(accessory.label))
             };
-            let length = |length| show(length, units).to_string();
-            let size = match accessory.size {
-                Size::Named(name) => name.to_owned(),
-                Size::Round {
-                    diameter,
-                    length: long,
-                } => {
-                    format!("{} round, {} long", length(diameter), length(long))
-                }
-                Size::Flat {
-                    width,
-                    thickness,
-                    length: long,
-                } => format!(
-                    "{} x {} x {}",
-                    length(width),
-                    length(thickness),
-                    length(long)
-                ),
-                Size::Long { length: long } => format!("{} long", length(long)),
-            };
+            // The size as the lists say it, so that the panel and the lists
+            // never differ.
+            let size = kerf_io::shop::words::accessory_size(units, accessory.size);
             let source = match accessory.source {
                 Source::Bought => "bought",
                 Source::Made => "made from offcuts",
@@ -681,16 +675,16 @@ mod tests {
         assert_eq!(
             brought_lines(&accessories, Units::FractionalInches),
             [
-                "2 dowels, 3/8\" round, 2\" long, bought",
-                "1 spline, 1 1/2\" x 1/4\" x 2\", made from offcuts",
-                "1 dowel, 1/4\" round, 2\" long, bought",
+                "2 dowels, 3/8\" diameter, 2\" long, bought",
+                "1 spline, 1/4\" x 1 1/2\" x 2\", made from offcuts",
+                "1 dowel, 1/4\" diameter, 2\" long, bought",
                 "1 screw, 1 1/4\" long, bought",
                 "1 biscuit, #20, bought",
             ]
         );
         assert_eq!(
             brought_lines(&accessories[..1], Units::Millimetres),
-            ["1 dowel, 9.525 mm round, 50.8 mm long, bought"]
+            ["1 dowel, 9.525 mm diameter, 50.8 mm long, bought"]
         );
         assert!(brought_lines(&[], Units::Millimetres).is_empty());
         assert_eq!(plural("loose tenon"), "loose tenons");
