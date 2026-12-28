@@ -33,7 +33,7 @@ run:
 shot first second="":
     cargo run --locked --release -p kerf-cli -- shot "{{ first }}" {{ if second == "" { "" } else { '"' + second + '"' } }}
 
-# Fail if a second version of wgpu, egui or winit is in the dependency graph.
+# Fail if a second version of wgpu, egui, winit or zbus is in the dependency graph.
 deny:
     cargo deny --locked check bans
 
