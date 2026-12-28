@@ -378,7 +378,9 @@ fn the_chooser_lists_a_kinds_named_entries() {
     // The made-up anything and the made-up never give no case to draw:
     // their frames say they have no picture, and do not wait for one that
     // never comes. The pegged kind's frames hold their pictures, so these
-    // are the only two.
+    // are the only two. The made-up never fits nothing, so it is in the
+    // fold, which is opened to see it.
+    bench.click_unfit();
     wait_for(&mut bench, "every frame to be answered", |bench| {
         !bench.mentions(chooser::DRAWING)
     });

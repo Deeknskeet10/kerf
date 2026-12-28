@@ -129,6 +129,10 @@ pub enum Dialog {
     Join {
         /// The two parts, the lower number first.
         parts: [kerf_core::PartId; 2],
+        /// Whether the fold of the joints that do not fit is open: `None`
+        /// until the user opens or closes it, and then open from the start
+        /// only if nothing fits. A chooser opened again starts at `None`.
+        unfit_open: Option<bool>,
     },
     /// The chooser of joints for every place where two of these parts
     /// meet, three or more (`docs/adr/0021-the-library-and-joining-several.md`).
@@ -139,6 +143,8 @@ pub enum Dialog {
         /// found when the chooser opened. Nothing can change the project
         /// while it is open.
         among: crate::session::joints::Among,
+        /// As for [`Dialog::Join`].
+        unfit_open: Option<bool>,
     },
     /// The file dialog, asking where to save a list for a spreadsheet.
     SaveList {
@@ -464,7 +470,10 @@ impl KerfApp {
                 // Join asks for them by clicks, if there are two to click.
                 if session.selection().len() == 2 || session.document().parts().len() < 2 {
                     let parts = session.selected_pair()?;
-                    self.dialog = Dialog::Join { parts };
+                    self.dialog = Dialog::Join {
+                        parts,
+                        unfit_open: None,
+                    };
                     return Ok(None);
                 }
                 // Three or more: every place where two of them meet.
@@ -472,7 +481,11 @@ impl KerfApp {
                     let parts: Vec<kerf_core::PartId> =
                         session.selection().iter().copied().collect();
                     let among = session.meetings_among(&parts);
-                    self.dialog = Dialog::JoinSeveral { parts, among };
+                    self.dialog = Dialog::JoinSeveral {
+                        parts,
+                        among,
+                        unfit_open: None,
+                    };
                     return Ok(None);
                 }
                 self.joining = Joining::First;
@@ -494,7 +507,10 @@ impl KerfApp {
                     session.toggle(part);
                     self.joining = Joining::Off;
                     let parts = session.selected_pair()?;
-                    self.dialog = Dialog::Join { parts };
+                    self.dialog = Dialog::Join {
+                        parts,
+                        unfit_open: None,
+                    };
                     return Ok(None);
                 }
             },
@@ -1286,10 +1302,21 @@ impl KerfApp {
                     ),
                 }
             }
-            Dialog::Join { parts } => {
+            Dialog::Join { parts, unfit_open } => {
                 self.keep_pictures(ctx);
-                let chosen = chooser::show(ctx, &self.session, parts, &self.joint_pictures);
+                let mut fold = unfit_open;
+                let chosen =
+                    chooser::show(ctx, &self.session, parts, &self.joint_pictures, &mut fold);
                 match chosen {
+                    // The fold opened or closed: kept for as long as this
+                    // chooser is open.
+                    None if fold != unfit_open => {
+                        self.dialog = Dialog::Join {
+                            parts,
+                            unfit_open: fold,
+                        };
+                        ctx.request_repaint();
+                    }
                     None => {}
                     Some(Chosen::Cancel) => {
                         self.dialog = Dialog::None;
@@ -1304,11 +1331,30 @@ impl KerfApp {
                     ),
                 }
             }
-            Dialog::JoinSeveral { parts, among } => {
+            Dialog::JoinSeveral {
+                parts,
+                among,
+                unfit_open,
+            } => {
                 self.keep_pictures(ctx);
-                let chosen =
-                    chooser::show_several(ctx, &self.session, &parts, &among, &self.joint_pictures);
+                let mut fold = unfit_open;
+                let chosen = chooser::show_several(
+                    ctx,
+                    &self.session,
+                    &parts,
+                    &among,
+                    &self.joint_pictures,
+                    &mut fold,
+                );
                 match chosen {
+                    None if fold != unfit_open => {
+                        self.dialog = Dialog::JoinSeveral {
+                            parts,
+                            among,
+                            unfit_open: fold,
+                        };
+                        ctx.request_repaint();
+                    }
                     None => {}
                     Some(Chosen::Cancel) => {
                         self.dialog = Dialog::None;

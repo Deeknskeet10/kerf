@@ -212,6 +212,15 @@ fn the_chooser_offers_what_fits_and_says_why_the_rest_do_not() {
             .is_disabled()
     };
     assert!(enabled(&bench, "Made-up anything"));
+    // What does not fit is folded away under one line, until it is opened.
+    assert!(!bench.unfit_open());
+    assert!(
+        bench
+            .harness
+            .query_by_label(&chooser::kind_button("Made-up never"))
+            .is_none()
+    );
+    bench.click_unfit();
     assert!(!enabled(&bench, "Made-up never"));
     assert!(bench.says(&format!("{DOES_NOT_FIT} {NEVER}")));
     assert!(bench.says("A made-up joint for the tests, which fits anything and cuts nothing."));
@@ -239,6 +248,7 @@ fn the_chooser_shows_the_kinds_with_their_pictures() {
             .is_disabled()
     };
     assert!(!disabled(&bench, "Butt"));
+    bench.click_unfit();
     assert!(disabled(&bench, "Mortise and tenon"));
     assert!(bench.mentions(DOES_NOT_FIT));
     let keys: Vec<&'static str> = bench
