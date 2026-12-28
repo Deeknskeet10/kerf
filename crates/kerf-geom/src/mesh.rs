@@ -408,16 +408,6 @@ mod tests {
         assert!(report.is_valid());
     }
 
-    /// A box of 88.9 x 38.1 x 2438.4 mm, sizes that no float holds exactly,
-    /// with a corner at (10000.1, 10000.1, 10000.1): about 10 m from the
-    /// origin along every axis, and with no corner on a whole number, so
-    /// that a sum about the origin would not come out exact by luck.
-    ///
-    /// 88.9 x 38.1 = 3,387.09, and 3,387.09 x 2,438.4 = 6,774,180 +
-    /// 1,354,836 + 130,064.256 = 8,259,080.256 mm3.
-    ///
-    /// The volume is summed about a corner of the mesh and is right to
-    /// 1e-6 mm3. Summed about the origin it would be off by about 5e-5.
     /// A box 2 by 3 by 4 mm at the origin, turned a quarter turn about Z
     /// (X to Y, Y to minus X) and then shifted by (10, 20, 30). Its corner
     /// (2, 3, 4) turns to (-3, 2, 4) and lands at (7, 22, 34). So the box
@@ -444,6 +434,16 @@ mod tests {
         assert_eq!(at_home.placed(&RigidMm::IDENTITY), at_home);
     }
 
+    /// A box of 88.9 x 38.1 x 2438.4 mm, sizes that no float holds exactly,
+    /// with a corner at (10000.1, 10000.1, 10000.1): about 10 m from the
+    /// origin along every axis, and with no corner on a whole number, so
+    /// that a sum about the origin would not come out exact by luck.
+    ///
+    /// 88.9 x 38.1 = 3,387.09, and 3,387.09 x 2,438.4 = 6,774,180 +
+    /// 1,354,836 + 130,064.256 = 8,259,080.256 mm3.
+    ///
+    /// The volume is summed about a corner of the mesh and is right to
+    /// 1e-6 mm3. Summed about the origin it would be off by about 5e-5.
     #[test]
     fn a_box_far_from_the_origin_keeps_its_volume() {
         let far = 10_000.1;
