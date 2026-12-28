@@ -86,11 +86,18 @@ pub fn tally(session: &Session) -> String {
     }
 }
 
-/// Draws the status line.
-pub fn show_line(ui: &mut egui::Ui, session: &Session, status: &Status) {
+/// Draws the status line: `status` on the left, the tally of parts on the
+/// right, and before the tally, while the worker writes a file, `busy`, so
+/// that it stays in sight whatever else the
+/// status says meanwhile.
+pub fn show_line(ui: &mut egui::Ui, session: &Session, status: &Status, busy: Option<String>) {
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(tally(session));
+            if let Some(busy) = busy {
+                ui.separator();
+                ui.label(busy);
+            }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let text = if status.refused {
                     problem_text(ui, &status.text)

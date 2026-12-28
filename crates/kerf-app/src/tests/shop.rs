@@ -33,7 +33,7 @@ const INCH: i64 = Length::NM_PER_INCH;
 
 /// The app on a copy of the repository's reference bench, in the test's own
 /// folder, so that a file saved beside it is the test's own.
-fn reference_bench(test: &str) -> Bench {
+pub(super) fn reference_bench(test: &str) -> Bench {
     let folder = TestFolder::new(test);
     let sample =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/reference-bench.kerf");
@@ -50,7 +50,7 @@ fn reference_bench(test: &str) -> Bench {
 impl Bench {
     /// What each line of the list on show says, as a screen reader reads
     /// it, in order.
-    fn rows(&self) -> Vec<String> {
+    pub(super) fn rows(&self) -> Vec<String> {
         self.harness
             .query_all_by_role(egui::Role::Row)
             .map(|row| row.accesskit_node().label().unwrap_or_default())
@@ -58,7 +58,7 @@ impl Bench {
     }
 
     /// The line of the list that starts with these words.
-    fn row_starting(&self, words: &str) -> egui_kittest::Node<'_> {
+    pub(super) fn row_starting(&self, words: &str) -> egui_kittest::Node<'_> {
         let mut found: Vec<_> = self
             .harness
             .query_all_by_role(egui::Role::Row)
@@ -76,7 +76,7 @@ impl Bench {
     /// drawn with a space that does not break, so that it stays on one
     /// line, and is read here as a plain space, as a screen reader reads
     /// it.
-    fn reads(&self, words: &str) -> bool {
+    pub(super) fn reads(&self, words: &str) -> bool {
         self.harness
             .query_all(egui_kittest::kittest::By::new().predicate(move |node| {
                 read_label(node).is_some_and(|label| label.replace('\u{a0}', " ") == words)
@@ -87,7 +87,7 @@ impl Bench {
 
     /// Whether a label in the window has these words in it, read as
     /// [`Bench::reads`] reads them.
-    fn reads_in(&self, words: &str) -> bool {
+    pub(super) fn reads_in(&self, words: &str) -> bool {
         self.harness
             .query_all(egui_kittest::kittest::By::new().predicate(move |node| {
                 read_label(node).is_some_and(|label| label.replace('\u{a0}', " ").contains(words))
@@ -96,7 +96,7 @@ impl Bench {
             .is_some()
     }
 
-    fn show_page(&mut self, page: Page) {
+    pub(super) fn show_page(&mut self, page: Page) {
         self.click(page.name());
         assert_eq!(self.app().shop().page, page);
     }
@@ -105,7 +105,7 @@ impl Bench {
         self.session().document().saw()
     }
 
-    fn checkbox(&mut self, name: &str) {
+    pub(super) fn checkbox(&mut self, name: &str) {
         self.harness
             .get_by_role_and_label(egui::Role::CheckBox, name)
             .click();
@@ -113,7 +113,7 @@ impl Bench {
         self.harness.run();
     }
 
-    fn radio(&mut self, name: &str) {
+    pub(super) fn radio(&mut self, name: &str) {
         self.harness
             .get_by_role_and_label(egui::Role::RadioButton, name)
             .click();
@@ -130,11 +130,13 @@ impl Bench {
     }
 }
 
-/// The cut list's line of the long 2x4s, as the plan's table gives it:
-/// 4 to cut, the names, the layer, 1 1/2 by 3 1/2, 58 to cut and 53 between
-/// shoulders (53 + 2 1/2 + 2 1/2 = 58), and no notes.
+/// The cut list's line of the long 2x4s, as the plan's table gives it: the
+/// stock, 4 to cut, the names, 1 1/2 by 3 1/2, 58 to cut and 53 between
+/// shoulders (53 + 2 1/2 + 2 1/2 = 58), the layer, and no notes.
 const LONG_RAILS: &str =
-    "4, Long apron (2), Long stretcher (2), Base, 1 1/2\", 3 1/2\", 58\", 53\"";
+    "2x4, 4, Long apron (2), Long stretcher (2), 1 1/2\", 3 1/2\", 58\", 53\", Base";
+/// The cut list's line of the top, by what it starts with.
+const TOP: &str = "3/4 plywood, 1, Top, ";
 
 /// 1. The cut list by its tab: ten lines under five species, each species
 ///    with its count of parts.
@@ -147,36 +149,54 @@ fn the_cut_list_of_the_reference_bench_is_the_plans() {
     assert_eq!(rows.len(), 10, "{rows:#?}");
     // Douglas fir 4 + 4 = 8; fir plywood 1 + 1 = 2; hard maple 2 + 2 = 4;
     // SPF 2 + 4 + 1 = 7; walnut 1. In all 22.
-    for heading in [
-        "Douglas fir \u{2014} 8 parts",
-        "Fir plywood \u{2014} 2 parts",
-        "Hard maple \u{2014} 4 parts",
-        "Spruce-pine-fir (SPF) \u{2014} 7 parts",
-        "Walnut \u{2014} 1 part",
+    for species in [
+        "Douglas fir",
+        "Fir plywood",
+        "Hard maple",
+        "Spruce-pine-fir (SPF)",
+        "Walnut",
     ] {
-        assert!(bench.reads(heading), "{heading}");
+        assert!(bench.reads(species), "{species}");
+    }
+    for total in [
+        "Douglas fir: 8 parts",
+        "Fir plywood: 2 parts",
+        "Hard maple: 4 parts",
+        "Spruce-pine-fir (SPF): 7 parts",
+        "Walnut: 1 part",
+        "In all: 22 parts",
+    ] {
+        assert!(bench.reads(total), "{total}");
     }
     assert_eq!(rows[0], LONG_RAILS);
     // The plan's lines in its order, by what each starts with: the
-    // quantity and the names. Sizes the plan gives in inches are checked
+    // stock, the quantity and the names. Sizes the plan gives in inches are checked
     // where every cell is one.
     let starts = [
-        "4, Long apron (2), Long stretcher (2), ",
-        "4, Leg, Base, 3 1/2\", 3 1/2\", 35 1/4\"",
-        "1, Top, Top, ",
-        "1, Shelf, Base, ",
-        "2, Long edging, Top, 13/16\", 1 1/2\", 60\"",
-        "2, Short edging, Top, 13/16\", 1 1/2\", 25 5/8\"",
-        "2, Cross rail, Base, 1 1/2\", 3 1/2\", 23 1/4\", 21\"",
-        "4, Short apron (2), Short stretcher (2), Base, 1 1/2\", 3 1/2\", 22\", 17\"",
-        "1, Vise block, Base, 1 1/2\", 3 1/2\", 9 1/2\"",
-        "1, Vise jaw, Top, 1 3/4\", 5\", 18\"",
+        "2x4, 4, Long apron (2), Long stretcher (2), ",
+        "4x4, 4, Leg, 3 1/2\", 3 1/2\", 35 1/4\", Base",
+        TOP,
+        "3/4 plywood, 1, Shelf, ",
+        "4/4 hardwood, 2, Long edging, 13/16\", 1 1/2\", 60\", Top",
+        "4/4 hardwood, 2, Short edging, 13/16\", 1 1/2\", 25 5/8\", Top",
+        "2x4, 2, Cross rail, 1 1/2\", 3 1/2\", 23 1/4\", 21\", Base",
+        "2x4, 4, Short apron (2), Short stretcher (2), 1 1/2\", 3 1/2\", 22\", 17\", Base",
+        "2x4, 1, Vise block, 1 1/2\", 3 1/2\", 9 1/2\", Base",
+        "8/4 hardwood, 1, Vise jaw, 1 3/4\", 5\", 18\", Top",
     ];
     for (row, start) in rows.iter().zip(starts) {
         assert!(row.starts_with(start), "{row:?} starts with {start:?}");
     }
     // The headings of the columns are in sight.
-    for heading in crate::panels::lists::CUT_COLUMNS {
+    let table = kerf_io::shop::table::cut_list(
+        bench.session().document(),
+        &kerf_io::shop::cut_list(
+            bench.session().document(),
+            bench.session().derived(),
+            &kerf_io::shop::Scope::Project,
+        ),
+    );
+    for heading in table.columns.iter().map(|column| column.heading) {
         assert!(bench.reads(heading), "{heading}");
     }
 }
@@ -232,10 +252,10 @@ fn the_lists_cover_the_layers_ticked_or_the_selection() {
     // edging, and the vise jaw.
     assert_eq!(rows.len(), 4, "{rows:#?}");
     for (row, start) in rows.iter().zip([
-        "1, Top, Top, ",
-        "2, Long edging, Top, ",
-        "2, Short edging, Top, ",
-        "1, Vise jaw, Top, ",
+        TOP,
+        "4/4 hardwood, 2, Long edging, ",
+        "4/4 hardwood, 2, Short edging, ",
+        "8/4 hardwood, 1, Vise jaw, ",
     ]) {
         assert!(row.starts_with(start), "{row:?} starts with {start:?}");
     }
@@ -258,7 +278,7 @@ fn the_lists_cover_the_layers_ticked_or_the_selection() {
     bench.show_page(Page::CutList);
     let rows = bench.rows();
     assert_eq!(rows.len(), 1, "{rows:#?}");
-    assert!(rows[0].starts_with("2, Leg, Base, "), "{rows:?}");
+    assert!(rows[0].starts_with("4x4, 2, Leg, "), "{rows:?}");
 }
 
 /// 4. A click on a line selects its parts, and the model shows them
@@ -268,14 +288,11 @@ fn a_line_clicked_selects_its_parts() {
     let mut bench = reference_bench("lists-select");
     bench.show_page(Page::CutList);
 
-    bench.row_starting("1, Top, Top, ").click();
+    bench.row_starting(TOP).click();
     bench.harness.run();
     assert_eq!(bench.selected(), [15]);
     assert_eq!(
-        bench
-            .row_starting("1, Top, Top, ")
-            .accesskit_node()
-            .toggled(),
+        bench.row_starting(TOP).accesskit_node().toggled(),
         Some(egui::accesskit::Toggled::True)
     );
     assert_eq!(
@@ -338,7 +355,7 @@ fn the_lengths_a_stock_is_sold_in_are_typed_and_cleared() {
     // The catalogue lists none for a 4x4: four legs of 35 1/4 come to 141.
     assert_eq!(bench.shown_in(&field), "");
     assert!(bench.reads(NO_LENGTHS_HINT));
-    let in_all = "141\" in all";
+    let in_all = &legs_in_all(&bench);
     assert!(bench.reads(in_all));
 
     bench.enter(&field, "96");
@@ -528,7 +545,7 @@ fn a_drag_in_hand_ends_when_a_list_is_shown() {
 fn a_click_lands_once_while_the_lines_change() {
     let mut bench = reference_bench("lists-click");
     bench.show_page(Page::ShoppingList);
-    let in_all = "141\" in all";
+    let in_all = &legs_in_all(&bench);
     assert!(bench.reads(in_all));
 
     // The button goes down on the tick box. Before it comes up the
@@ -673,6 +690,22 @@ fn pictures_of_the_lists() {
     if let Some(path) = keep("lists-empty-cut-list", &empty.window()) {
         println!("kerf-app picture: {}", path.display());
     }
+}
+
+/// What `kerf_io`'s words say to buy of the 4x4, which lists no lengths:
+/// four legs of 35 1/4, 141 in all, by hand.
+fn legs_in_all(bench: &Bench) -> String {
+    let (document, derived) = (bench.session().document(), bench.session().derived());
+    let plan = kerf_io::shop::plan(document, derived, &kerf_io::shop::Scope::Project);
+    let shopping = kerf_io::shop::shopping_list(document, &plan);
+    let legs = shopping
+        .lines
+        .iter()
+        .find(|line| line.stock.as_str() == "4x4")
+        .expect("the legs are bought");
+    let said = kerf_io::shop::words::buy(document, legs);
+    assert!(said.contains("141\""), "{said}");
+    said
 }
 
 /// What a node says: a label's words are its value in AccessKit, and any

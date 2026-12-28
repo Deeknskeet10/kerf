@@ -13,8 +13,9 @@
 //! one command through the session, undone like any other.
 
 use eframe::egui;
-use kerf_core::{Document, Length, PartId, Saw, SpeciesId, StockId};
-use kerf_io::shop::{Boards, Buy, CutLine, Hardwood, Plan, Sheets, Unlisted, words};
+use kerf_core::{Document, Length, PartId, Saw, StockId};
+use kerf_io::shop::table::{self as shop_table, Item, Table};
+use kerf_io::shop::{Buy, words};
 
 use crate::action::{Action, Actions};
 use crate::fields::{FieldKey, Fields, Named, problem_text, show_problem};
@@ -27,6 +28,8 @@ pub const ALLOW_BLADE: &str = "Allow for the blade in layouts";
 pub const BLADE: &str = "Blade width";
 /// The button that saves the list on show for a spreadsheet.
 pub const SAVE_CSV: &str = "Save as CSV\u{2026}";
+/// The button that saves the three lists for printing.
+pub const SAVE_PDF: &str = "Save as PDF\u{2026}";
 /// What stands before the choice of which parts the lists cover.
 pub const LISTED: &str = "Parts listed:";
 /// The heading over the lengths each stock is sold in.
@@ -38,24 +41,6 @@ pub const NO_LENGTHS_HINT: &str = "None are listed. Type the lengths your yard s
 const LENGTHS_HELP: &str = "The lengths the boards are laid out on. Type them as any length, \
                             separated by commas, and press Enter. Leave it empty if your yard \
                             lists none.";
-
-/// The headings of the cut list's columns.
-pub const CUT_COLUMNS: [&str; 8] = [
-    "Quantity",
-    "Names",
-    "Layers",
-    "Thickness",
-    "Width",
-    "Length to cut",
-    "Between shoulders",
-    "Notes",
-];
-/// The headings of the shopping list's columns.
-pub const SHOPPING_COLUMNS: [&str; 3] = ["Stock", "What to buy", "Notes"];
-
-/// The mark in front of a line whose size is not sure. Its words are in
-/// the line's notes.
-const UNSURE_MARK: &str = "\u{26a0}";
 
 /// How wide the field of the blade's width is, in points.
 const BLADE_FIELD: f32 = 80.0;
@@ -109,7 +94,8 @@ pub fn whole(text: &str) -> String {
         let keeps = *each == ' ' && before.is_some_and(char::is_ascii_digit) && (fraction || feet);
         drawn.push(if keeps { '\u{a0}' } else { *each });
     }
-    drawn
+    // A size across, such as `48" x 96"`, stays whole too.
+    drawn.replace("\" x ", "\"\u{a0}x\u{a0}")
 }
 
 /// How a paragraph is set.
@@ -145,51 +131,6 @@ pub fn row_name(cells: &[String]) -> String {
         .cloned()
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// The cells of a line of the cut list, in the order of
-/// [`CUT_COLUMNS`], as the words module writes them.
-#[must_use]
-pub fn cut_cells(document: &Document, line: &CutLine) -> Vec<String> {
-    let units = document.units();
-    let [thickness, width, length] = words::size(units, line.to_cut);
-    let quantity = if line.unsure {
-        format!("{UNSURE_MARK} {}", line.quantity())
-    } else {
-        line.quantity().to_string()
-    };
-    vec![
-        quantity,
-        words::names(line),
-        words::layers(document, line),
-        thickness,
-        width,
-        length,
-        words::between_shoulders(units, line).unwrap_or_default(),
-        words::notes(units, line).join("; "),
-    ]
-}
-
-/// The heading over the lines of one species: its name and how many parts
-/// it has.
-#[must_use]
-pub fn species_heading(document: &Document, species: &SpeciesId, parts: usize) -> String {
-    let count = if parts == 1 {
-        "1 part".to_owned()
-    } else {
-        format!("{parts} parts")
-    };
-    format!("{} \u{2014} {count}", words::species(document, species))
-}
-
-/// The heading over the layout of one species and stock.
-#[must_use]
-pub fn stock_heading(document: &Document, species: &SpeciesId, stock: &StockId) -> String {
-    format!(
-        "{} \u{2014} {}",
-        words::species(document, species),
-        words::stock(document, stock)
-    )
 }
 
 /// What a piece on a board is called when the pointer rests on it, and by
@@ -342,11 +283,18 @@ fn controls(
             Page::ShoppingList => Some(Saved::ShoppingList),
             Page::Model | Page::Layout => None,
         };
-        if let Some(saved) = saved {
-            ui.separator();
-            if ui.button(SAVE_CSV).clicked() {
-                actions.push(Action::SaveList(saved));
-            }
+        ui.separator();
+        if let Some(saved) = saved
+            && ui.button(SAVE_CSV).clicked()
+        {
+            actions.push(Action::SaveList(saved));
+        }
+        if ui
+            .button(SAVE_PDF)
+            .on_hover_text("The cut list, the shopping list and the cutting layout, for printing.")
+            .clicked()
+        {
+            actions.push(Action::SaveList(Saved::Lists));
         }
     });
     show_problem(ui, fields, FieldKey::Kerf);
@@ -521,7 +469,7 @@ fn table_row(
 /// A table: the headings of its columns, which stay in sight as its lines
 /// scroll, then the lines `body` draws. A table wider than the room there
 /// is scrolls sideways, headings and lines together.
-fn table(
+fn table_view(
     ui: &mut egui::Ui,
     salt: &str,
     widths: &[f32],
@@ -554,190 +502,138 @@ fn table_heading(ui: &mut egui::Ui, widths: &[f32], columns: &[(&str, Fit)]) {
     table_row(ui, widths, cells, None, false);
 }
 
+// ----- The lists as tables -----------------------------------------------------
+
+/// The columns of a table from `kerf_io::shop::table`: those it lets
+/// wrap, wrap.
+fn columns(table: &Table) -> Vec<(&'static str, Fit)> {
+    table
+        .columns
+        .iter()
+        .map(|column| {
+            let fit = if column.wraps { Fit::Wrap } else { Fit::Whole };
+            (column.heading, fit)
+        })
+        .collect()
+}
+
+/// Every row of a table, in order: one for each line of its list.
+fn all_rows(table: &Table) -> Vec<Vec<String>> {
+    table
+        .groups
+        .iter()
+        .flat_map(|group| group.rows.iter().cloned())
+        .collect()
+}
+
+/// A species' total, under its lines.
+fn group_total(ui: &mut egui::Ui, total: &str) {
+    if !total.is_empty() {
+        ui.add_space(2.0);
+        ui.add(
+            egui::Label::new(egui::RichText::new(whole(total)).weak())
+                .wrap()
+                .selectable(false),
+        );
+    }
+}
+
+/// What a table says at its foot: its total, then its notes.
+fn table_foot(ui: &mut egui::Ui, table: &Table) {
+    ui.add_space(8.0);
+    if let Some(total) = &table.total {
+        ui.strong(whole(total));
+    }
+    for note in &table.notes {
+        paragraph(ui, note, Ink::Weak);
+    }
+}
+
 // ----- The cut list ----------------------------------------------------------
 
 fn cut_list(ui: &mut egui::Ui, session: &Session, lists: &Lists, actions: &mut Actions) {
     let document = session.document();
     let selection = session.selection();
-    let columns: Vec<(&str, Fit)> = CUT_COLUMNS
+    let table = shop_table::cut_list(document, &lists.cut);
+    let columns = columns(&table);
+    let rows = all_rows(&table);
+    // The cells whose colour draws the eye to a size that is not sure. The
+    // words of the notes say so; the colour only points at them.
+    let marked: Vec<usize> = columns
         .iter()
-        .map(|heading| {
-            let fit = match *heading {
-                "Names" | "Layers" | "Notes" => Fit::Wrap,
-                _ => Fit::Whole,
-            };
-            (*heading, fit)
-        })
-        .collect();
-    let rows: Vec<Vec<String>> = lists
-        .cut
-        .lines
-        .iter()
-        .map(|line| cut_cells(document, line))
+        .enumerate()
+        .filter(|(_, (heading, _))| matches!(*heading, "Quantity" | "Notes"))
+        .map(|(place, _)| place)
         .collect();
     let widths = widths(ui, &columns, &rows, ui.available_width());
-    let totals = lists.cut.species_totals();
     let warn = ui.visuals().warn_fg_color;
-    table(ui, "kerf cut list", &widths, &columns, |ui| {
-        let mut species: Option<&SpeciesId> = None;
-        for (place, (line, cells)) in lists.cut.lines.iter().zip(rows).enumerate() {
-            if species != Some(&line.species) {
-                species = Some(&line.species);
-                let parts = totals
+    table_view(ui, "kerf cut list", &widths, &columns, |ui| {
+        // The table has a row for each line of the cut list, in its order.
+        let mut lines = lists.cut.lines.iter();
+        let mut place = 0;
+        for group in &table.groups {
+            ui.add_space(4.0);
+            ui.strong(&group.heading);
+            for cells in &group.rows {
+                let Some(line) = lines.next() else {
+                    break;
+                };
+                let name = row_name(cells);
+                let chosen =
+                    !selection.is_empty() && line.parts.iter().all(|part| selection.contains(part));
+                let texts = cells
                     .iter()
-                    .find(|(each, _)| *each == line.species)
-                    .map_or(0, |(_, count)| *count);
-                ui.add_space(4.0);
-                ui.strong(species_heading(document, &line.species, parts));
+                    .enumerate()
+                    .map(|(column, cell)| {
+                        let text = egui::RichText::new(whole(cell));
+                        if line.unsure && marked.contains(&column) {
+                            text.color(warn)
+                        } else {
+                            text
+                        }
+                    })
+                    .collect();
+                let id = egui::Id::unique(("kerf cut list line", line.parts.first().copied()));
+                let row = table_row(ui, &widths, texts, Some((id, name, chosen)), place % 2 == 1);
+                if row.is_some_and(|row| row.clicked()) {
+                    actions.push(Action::SelectParts(line.parts.clone()));
+                }
+                place += 1;
             }
-            let name = row_name(&cells);
-            let chosen =
-                !selection.is_empty() && line.parts.iter().all(|part| selection.contains(part));
-            let texts = cells
-                .into_iter()
-                .enumerate()
-                .map(|(column, cell)| {
-                    let text = egui::RichText::new(whole(&cell));
-                    // The mark and the words say the size is not sure;
-                    // the colour only draws the eye to them.
-                    if line.unsure && (column == 0 || column == 7) {
-                        text.color(warn)
-                    } else {
-                        text
-                    }
-                })
-                .collect();
-            let id = egui::Id::unique(("kerf cut list line", line.parts.first().copied()));
-            let row = table_row(ui, &widths, texts, Some((id, name, chosen)), place % 2 == 1);
-            if row.is_some_and(|row| row.clicked()) {
-                actions.push(Action::SelectParts(line.parts.clone()));
-            }
+            group_total(ui, &group.total);
         }
+        table_foot(ui, &table);
     });
 }
 
 // ----- The shopping list -----------------------------------------------------
 
-/// The notes of a shopping line that its words of what to buy do not
-/// already say.
-fn shopping_notes(document: &Document, line: &kerf_io::shop::ShoppingLine, buy: &str) -> String {
-    words::shopping_notes(document, line)
-        .into_iter()
-        .filter(|note| !buy.contains(note.as_str()))
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
 fn shopping_list(ui: &mut egui::Ui, session: &Session, lists: &Lists) {
     let document = session.document();
-    let columns = [
-        (SHOPPING_COLUMNS[0], Fit::Whole),
-        (SHOPPING_COLUMNS[1], Fit::Wrap),
-        (SHOPPING_COLUMNS[2], Fit::Wrap),
-    ];
-    let rows: Vec<Vec<String>> = lists
-        .shopping
-        .lines
-        .iter()
-        .map(|line| {
-            let buy = words::buy(document, line);
-            let notes = shopping_notes(document, line, &buy);
-            vec![words::stock(document, &line.stock), buy, notes]
-        })
-        .collect();
+    let table = shop_table::shopping_list(document, &lists.plan, &lists.shopping);
+    let columns = columns(&table);
+    let rows = all_rows(&table);
     let widths = widths(ui, &columns, &rows, ui.available_width());
-    table(ui, "kerf shopping list", &widths, &columns, |ui| {
-        let mut species: Option<&SpeciesId> = None;
-        for (place, (line, cells)) in lists.shopping.lines.iter().zip(rows).enumerate() {
-            if species != Some(&line.species) {
-                species = Some(&line.species);
-                ui.add_space(4.0);
-                ui.strong(words::species(document, &line.species));
+    table_view(ui, "kerf shopping list", &widths, &columns, |ui| {
+        let mut place = 0;
+        for group in &table.groups {
+            ui.add_space(4.0);
+            ui.strong(&group.heading);
+            for cells in &group.rows {
+                let texts = cells
+                    .iter()
+                    .map(|cell| egui::RichText::new(whole(cell)))
+                    .collect();
+                table_row(ui, &widths, texts, None, place % 2 == 1);
+                place += 1;
             }
-            let texts = cells
-                .iter()
-                .map(|cell| egui::RichText::new(whole(cell)))
-                .collect();
-            table_row(ui, &widths, texts, None, place % 2 == 1);
+            group_total(ui, &group.total);
         }
-        ui.add_space(8.0);
-        list_notes(ui, document, &lists.plan, lists);
+        table_foot(ui, &table);
     });
-}
-
-/// What is said once for the whole list: how sheets were counted, and the
-/// parts whose size is not sure.
-fn list_notes(ui: &mut egui::Ui, document: &Document, plan: &Plan, lists: &Lists) {
-    let sheets = lists
-        .shopping
-        .lines
-        .iter()
-        .any(|line| matches!(line.buy, Buy::Sheets { .. }));
-    if sheets {
-        paragraph(ui, words::SHEETS_COUNTED, Ink::Weak);
-    }
-    if let Some(unsure) = words::unsure(document, plan) {
-        paragraph(ui, &format!("{UNSURE_MARK} {unsure}"), Ink::Problem);
-    }
 }
 
 // ----- The cutting layout ----------------------------------------------------
-
-/// One species and stock of a plan.
-#[derive(Debug, Clone, Copy)]
-enum Laid<'a> {
-    Boards(&'a Boards),
-    Unlisted(&'a Unlisted),
-    Sheets(&'a Sheets),
-    Hardwood(&'a Hardwood),
-}
-
-impl Laid<'_> {
-    const fn wood(&self) -> (&SpeciesId, &StockId) {
-        match self {
-            Self::Boards(each) => (&each.species, &each.stock),
-            Self::Unlisted(each) => (&each.species, &each.stock),
-            Self::Sheets(each) => (&each.species, &each.stock),
-            Self::Hardwood(each) => (&each.species, &each.stock),
-        }
-    }
-}
-
-/// Every species and stock of the plan, in the shopping list's order.
-fn laid_out(lists: &Lists) -> Vec<Laid<'_>> {
-    let plan = &lists.plan;
-    let mut laid: Vec<Laid<'_>> = plan
-        .boards
-        .iter()
-        .map(Laid::Boards)
-        .chain(plan.unlisted.iter().map(Laid::Unlisted))
-        .chain(plan.sheets.iter().map(Laid::Sheets))
-        .chain(plan.hardwood.iter().map(Laid::Hardwood))
-        .collect();
-    laid.sort_by_key(|each| {
-        let (species, stock) = each.wood();
-        lists
-            .shopping
-            .lines
-            .iter()
-            .position(|line| line.species == *species && line.stock == *stock)
-            .unwrap_or(usize::MAX)
-    });
-    laid
-}
-
-/// The shopping line of one species and stock.
-fn shopping_line<'a>(
-    lists: &'a Lists,
-    species: &SpeciesId,
-    stock: &StockId,
-) -> Option<&'a kerf_io::shop::ShoppingLine> {
-    lists
-        .shopping
-        .lines
-        .iter()
-        .find(|line| line.species == *species && line.stock == *stock)
-}
 
 fn layout(
     ui: &mut egui::Ui,
@@ -747,41 +643,30 @@ fn layout(
     actions: &mut Actions,
 ) {
     let document = session.document();
-    let laid = laid_out(lists);
+    let laid = shop_table::layout(document, &lists.plan, &lists.shopping);
+    let unsure = words::unsure(document, &lists.plan);
     egui::ScrollArea::vertical()
         .id_salt("kerf cutting layout")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            paragraph(
-                ui,
-                &format!(
-                    "Laid out for a {}.",
-                    words::saw(document.units(), lists.plan.saw)
-                ),
-                Ink::Plain,
-            );
-            if !lists.plan.boards.is_empty() {
-                paragraph(ui, words::BOARD_ENDS, Ink::Weak);
-            }
-            if let Some(unsure) = words::unsure(document, &lists.plan) {
-                paragraph(ui, &format!("{UNSURE_MARK} {unsure}"), Ink::Problem);
-            }
-            lengths_sold(ui, document, &laid, fields, actions);
+            lengths_sold(ui, document, lists, fields, actions);
 
             // Every board is drawn to one scale, so that a short board looks
             // short beside a long one.
-            let longest = lists
-                .plan
-                .boards
-                .iter()
-                .flat_map(|each| each.boards.iter().map(|board| board.length))
+            let boards = || {
+                laid.sections
+                    .iter()
+                    .flat_map(|section| section.items.iter())
+                    .filter_map(|item| match item {
+                        Item::Board { board, .. } => Some(board),
+                        Item::Line(_) => None,
+                    })
+            };
+            let longest = boards()
+                .map(|board| board.length)
                 .max()
                 .unwrap_or(Length::ZERO);
-            let beside = lists
-                .plan
-                .boards
-                .iter()
-                .flat_map(|each| each.boards.iter())
+            let beside = boards()
                 .map(|board| text_width(ui, &words::board_length(document.units(), board.length)))
                 .fold(0.0, f32::max)
                 + 12.0;
@@ -789,41 +674,36 @@ fn layout(
                 longest,
                 room: (ui.available_width() - beside).max(40.0),
             };
-            let mut sheets = false;
-            for each in laid {
-                let (species, stock) = each.wood();
+            // A section for each line of the shopping list, in its order.
+            for (section, line) in laid.sections.iter().zip(&lists.shopping.lines) {
+                let left_out = words::left_out(document, line);
                 ui.add_space(10.0);
-                ui.strong(stock_heading(document, species, stock));
-                let line = shopping_line(lists, species, stock);
-                match each {
-                    Laid::Boards(boards) => {
-                        for (number, board) in boards.boards.iter().enumerate() {
-                            paragraph(ui, &words::board(document, number + 1, board), Ink::Weak);
-                            draw_board(ui, session, board, lists.plan.saw, scale, actions);
+                ui.strong(&section.heading);
+                for item in &section.items {
+                    match item {
+                        Item::Board { words, board } => {
+                            paragraph(ui, words, Ink::Weak);
+                            draw_board(ui, session, board, laid.cut, scale, actions);
+                        }
+                        Item::Line(text) => {
+                            let ink = if Some(text) == left_out.as_ref() {
+                                Ink::Problem
+                            } else {
+                                Ink::Plain
+                            };
+                            paragraph(ui, text, ink);
                         }
                     }
-                    Laid::Unlisted(_) | Laid::Hardwood(_) => {
-                        if let Some(line) = line {
-                            paragraph(ui, &words::buy(document, line), Ink::Plain);
-                            if let Some(counted) = words::counted_on(document, line) {
-                                paragraph(ui, &counted, Ink::Weak);
-                            }
-                        }
-                    }
-                    Laid::Sheets(laid) => {
-                        sheets = true;
-                        for (number, sheet) in laid.sheets.iter().enumerate() {
-                            paragraph(ui, &words::sheet(document, number + 1, sheet), Ink::Plain);
-                        }
-                    }
-                }
-                if let Some(left_out) = line.and_then(|line| words::left_out(document, line)) {
-                    paragraph(ui, &left_out, Ink::Problem);
                 }
             }
-            if sheets {
-                ui.add_space(8.0);
-                paragraph(ui, words::SHEETS_COUNTED, Ink::Weak);
+            ui.add_space(8.0);
+            for note in &laid.notes {
+                let ink = if Some(note) == unsure.as_ref() {
+                    Ink::Problem
+                } else {
+                    Ink::Weak
+                };
+                paragraph(ui, note, ink);
             }
         });
 }
@@ -833,22 +713,20 @@ fn layout(
 fn lengths_sold(
     ui: &mut egui::Ui,
     document: &Document,
-    laid: &[Laid<'_>],
+    lists: &Lists,
     fields: &mut Fields,
     actions: &mut Actions,
 ) {
     let mut stocks: Vec<&StockId> = Vec::new();
-    for each in laid {
-        if let Laid::Boards(Boards { stock, .. }) | Laid::Unlisted(Unlisted { stock, .. }) = each
-            && !stocks.contains(&stock)
-        {
-            stocks.push(stock);
+    for line in &lists.shopping.lines {
+        let by_the_piece = matches!(line.buy, Buy::Boards(_) | Buy::InAll { .. });
+        if by_the_piece && !stocks.contains(&&line.stock) {
+            stocks.push(&line.stock);
         }
     }
     if stocks.is_empty() {
         return;
     }
-    ui.add_space(8.0);
     ui.strong(LENGTHS_SOLD).on_hover_text(LENGTHS_HELP);
     let units = document.units();
     // The fields stand in a column, after the longest of the names.
@@ -907,7 +785,7 @@ fn draw_board(
     ui: &mut egui::Ui,
     session: &Session,
     board: &kerf_io::shop::Board,
-    saw: Saw,
+    cut: Length,
     scale: Scale,
     actions: &mut Actions,
 ) {
@@ -926,7 +804,7 @@ fn draw_board(
     // Under everything, the colour of a cut: what shows between two parts
     // is the wood the blade takes.
     painter.rect_filled(whole, 2.0, egui::Color32::from_rgb(40, 30, 20));
-    let allowance = saw.allowance();
+    let allowance = cut;
     let mut along = Length::ZERO;
     let last = board.pieces.len().saturating_sub(1);
     for (place, piece) in board.pieces.iter().enumerate() {

@@ -42,6 +42,7 @@ mod chooser;
 mod cli;
 mod dialogs;
 mod error;
+mod export;
 mod fields;
 mod files;
 mod joint_pictures;

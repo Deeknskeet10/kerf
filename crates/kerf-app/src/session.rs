@@ -62,12 +62,16 @@ pub enum SessionError {
     /// A stock was asked for that the library does not list.
     #[error("the library has no stock with the key \"{0}\"")]
     NotInLibrary(StockId),
-    /// A list was to be saved under a project file's name.
+    /// An export was to be saved under a project file's name.
     #[error(
-        "{} is a name for a project file, and a list is never saved as one",
+        "{} is a name for a project file, and an export is never saved as one",
         .0.display()
     )]
-    NotAList(PathBuf),
+    NotAnExport(PathBuf),
+    /// An export was asked for while another, to the file named, was still
+    /// being written.
+    #[error("Kerf is still writing {0}; ask again once it is written")]
+    Busy(String),
     /// A stock was named that the project does not hold.
     #[error("the project has no stock with the key \"{0}\"")]
     NoSuchStock(StockId),

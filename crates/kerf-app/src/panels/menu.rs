@@ -150,13 +150,17 @@ fn project_menu(ui: &mut egui::Ui, session: &Session, actions: &mut Actions) {
 /// programs.
 pub const EXPORT: &str = "Export";
 
-/// The Export entry that saves a list for a spreadsheet.
+/// The Export entry that saves `saved`: `Cut list as CSV…`, `Lists as
+/// PDF…`, `Model as 3MF…`.
 #[must_use]
 pub fn export_entry(saved: Saved) -> String {
-    match saved {
-        Saved::CutList => "Cut list as CSV\u{2026}".to_owned(),
-        Saved::ShoppingList => "Shopping list as CSV\u{2026}".to_owned(),
-    }
+    let what = match saved {
+        Saved::CutList => kerf_io::shop::words::CUT_LIST,
+        Saved::ShoppingList => kerf_io::shop::words::SHOPPING_LIST,
+        Saved::Lists => "Lists",
+        Saved::ThreeMf | Saved::Stl => "Model",
+    };
+    format!("{what} as {}\u{2026}", saved.kind())
 }
 
 /// Draws the menu bar. `page` is what the middle of the window shows.
@@ -190,10 +194,13 @@ pub fn show_bar(ui: &mut egui::Ui, session: &Session, page: Page, actions: &mut 
                 actions,
             );
             ui.separator();
-            // Room is left here for the files of the next milestone: the
-            // lists as PDF, and the model for other programs.
             ui.menu_button(EXPORT, |ui| {
-                for saved in [Saved::CutList, Saved::ShoppingList] {
+                for saved in Saved::ALL {
+                    // The lists for a spreadsheet, the lists for printing,
+                    // and the model, each a group of its own.
+                    if matches!(saved, Saved::Lists | Saved::ThreeMf) {
+                        ui.separator();
+                    }
                     entry(
                         ui,
                         &export_entry(saved),
