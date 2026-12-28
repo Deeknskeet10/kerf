@@ -211,7 +211,7 @@ impl Placing {
         );
         let stepped = corner.checked_sub(unmoved.min).ok_or(TOO_FAR)?;
         let at = unmoved.moved_by(stepped).ok_or(TOO_FAR)?;
-        let others = snaps::targets(document, &BTreeSet::new());
+        let others = snaps::targets(session, &BTreeSet::new());
         let snapped = snap_move(at, &others, sight.reach(camera, under_mm), true);
         let origin = stepped.checked_add(snapped.by).ok_or(TOO_FAR)?;
 

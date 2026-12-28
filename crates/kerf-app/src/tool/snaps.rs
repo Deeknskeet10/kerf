@@ -14,16 +14,22 @@ use std::collections::BTreeSet;
 use kerf_core::{Axis, Document, PartId, Visibility};
 use kerf_geom::{AxisSnap, Extent, SnapKind, SnapTarget, extent, point_mm};
 
+use crate::session::Session;
+
 /// The boxes a dragged part may snap to: every part that is shown, stands
 /// square to the world, and is not itself being dragged. A part in a ghost
-/// layer or a hidden one is left out, and so is a part at a free angle,
-/// which has no exact box.
+/// layer or a hidden one is left out, and so is a part Hide or Isolate put
+/// out of sight: a snap to what cannot be seen would leave the part
+/// somewhere the hand did not aim for no reason it can see. A part at a
+/// free angle is left out too, having no exact box.
 #[must_use]
-pub fn targets(document: &Document, moving: &BTreeSet<PartId>) -> Vec<(PartId, Extent)> {
+pub fn targets(session: &Session, moving: &BTreeSet<PartId>) -> Vec<(PartId, Extent)> {
+    let document = session.document();
     document
         .parts()
         .iter()
         .filter(|part| !moving.contains(&part.id))
+        .filter(|part| !session.out_of_sight().contains(&part.id))
         .filter(|part| {
             document
                 .layer(part.layer)

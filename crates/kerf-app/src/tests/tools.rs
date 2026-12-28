@@ -904,6 +904,32 @@ fn a_part_dragged_near_another_snaps_against_it_and_the_status_names_it() {
     );
 }
 
+/// The same drag as the one above, with the first part hidden: a part out
+/// of sight is nothing to snap to, so the drag ends where it was aimed,
+/// 13 steps back along Y and not the inch the snap would make it.
+#[test]
+fn a_part_out_of_sight_is_not_snapped_to() {
+    let mut bench = Bench::with_parts("tools-move-no-snap-hidden", &["2x4", "2x4"]);
+    let (fixed, dragged) = (bench.parts()[0], bench.parts()[1]);
+    let step = step(&bench);
+    let before = box_of(&bench, dragged);
+    let from = bench.place_of(dragged);
+    let grabbed = seen_on_part(&bench, from, dragged);
+    let near = bench.seen_at([grabbed[0] + 150.0, grabbed[1] - 20.4, grabbed[2]]);
+
+    bench.click_at(bench.place_of(fixed), NONE);
+    bench.press(egui::Key::H);
+    assert!(bench.session().out_of_sight().contains(&fixed));
+
+    bench.hold_and_move(from, &[near], NONE);
+    assert!(!bench.status().contains("Snapped"), "{}", bench.status());
+    bench.let_go(near);
+    assert_eq!(
+        box_of(&bench, dragged),
+        moved(before, [nm(94 * step.nm()), nm(-13 * step.nm()), nm(0)])
+    );
+}
+
 /// Escape in the middle of a move leaves the project and the undo list as
 /// they were, and what the hand does afterwards changes nothing.
 #[test]

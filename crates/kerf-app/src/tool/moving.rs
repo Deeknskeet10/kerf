@@ -276,7 +276,7 @@ impl Moving {
                 }
                 let mut snaps = Vec::new();
                 if let Some(at) = pressed_box.and_then(|held| held.moved_by(by)) {
-                    let others = snaps::targets(document, &self.parts);
+                    let others = snaps::targets(session, &self.parts);
                     let snapped = snap_move(at, &others, self.reach, true);
                     for snap in snapped.snaps {
                         if !self.driven[place_of(snap.axis)] {
