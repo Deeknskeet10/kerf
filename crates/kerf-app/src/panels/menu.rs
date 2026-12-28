@@ -68,8 +68,8 @@ pub fn units_entry(units: Units) -> String {
 #[must_use]
 pub const fn units_short(units: Units) -> &'static str {
     match units {
-        Units::FractionalInches => "Inches, 1/16",
-        Units::DecimalInches => "Inches, 0.01",
+        Units::FractionalInches => "Inches, fractions",
+        Units::DecimalInches => "Inches, decimals",
         Units::Millimetres => "Millimetres",
     }
 }
@@ -242,14 +242,14 @@ pub fn edit_list(now: &Now<'_>) -> Vec<Slot> {
 /// The Selection menu: every offer that acts on the selected parts.
 #[must_use]
 pub fn selection_list(now: &Now<'_>) -> Vec<Slot> {
-    let mut slots = vec![
-        Slot::Offer(Offer::Duplicate),
+    let mut slots = copy_slots();
+    slots.extend([
         Slot::Offer(Offer::DeleteParts),
         Slot::Gap,
         Slot::Offer(Offer::Join),
         Slot::Offer(Offer::SelectJoined),
         Slot::Gap,
-    ];
+    ]);
     for about in Axis::ALL {
         slots.push(Slot::Offer(Offer::QuarterTurn(about)));
     }
@@ -264,6 +264,22 @@ pub fn selection_list(now: &Now<'_>) -> Vec<Slot> {
         Slot::Gap,
         Slot::Offer(Offer::Hide),
         Slot::Offer(Offer::Isolate),
+    ]);
+    slots
+}
+
+/// The copies, the mirrors, the array and the groups: the head of the
+/// Selection menu and of a part's right-click menu.
+#[must_use]
+pub fn copy_slots() -> Vec<Slot> {
+    let mut slots = vec![Slot::Offer(Offer::Duplicate)];
+    slots.extend(Axis::ALL.map(|across| Slot::Offer(Offer::Mirror(across))));
+    slots.extend([
+        Slot::Offer(Offer::Array),
+        Slot::Gap,
+        Slot::Offer(Offer::Group),
+        Slot::Offer(Offer::Ungroup),
+        Slot::Gap,
     ]);
     slots
 }
@@ -324,6 +340,8 @@ pub fn view_list() -> Vec<Slot> {
         Slot::Offer(Offer::XRay),
         Slot::Offer(Offer::JointMarks),
         Slot::Offer(Offer::SelectSeveral),
+        Slot::Gap,
+        Slot::Offer(Offer::Measure),
     ]);
     slots
 }

@@ -25,6 +25,7 @@
 //! Set `KERF_TEST_IMAGE_DIR` to a folder to keep the pictures the flows
 //! look at, as PNG files.
 
+mod copies;
 mod export;
 mod gallery;
 mod joints;

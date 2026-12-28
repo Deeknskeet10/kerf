@@ -86,6 +86,19 @@ pub enum Offer {
     Hide,
     /// Take every other part out of the view.
     Isolate,
+    /// Mirrored copies of the selected parts, in a plane square to this
+    /// world axis, against them on its high side (ADR 0017).
+    Mirror(Axis),
+    /// The toolbar's one button for the three mirrors: it opens a small
+    /// menu of them.
+    MirrorMenu,
+    /// A row of copies: opens the dialog that asks how many, how far and
+    /// which way.
+    Array,
+    /// Put the selected parts in one group (ADR 0018).
+    Group,
+    /// Take the selected parts out of their groups.
+    Ungroup,
 
     /// Read the joint's parts the other way round.
     SwapJoint(JointId),
@@ -128,6 +141,8 @@ pub enum Offer {
     JointMarks,
     /// The switch that makes every click add to the selection.
     SelectSeveral,
+    /// The tape measure: a tool, on or off.
+    Measure,
 
     /// Project: the wood a new part gets.
     DefaultWood(SpeciesId),
@@ -160,6 +175,9 @@ pub struct Switches {
     pub xray: bool,
     /// The joints' marks are drawn, and can be clicked.
     pub joint_marks: bool,
+    /// The tape measure is in use: a click takes a point, and selects
+    /// nothing.
+    pub measure: bool,
 }
 
 impl Default for Switches {
@@ -168,6 +186,7 @@ impl Default for Switches {
             several: false,
             xray: false,
             joint_marks: true,
+            measure: false,
         }
     }
 }
@@ -276,7 +295,11 @@ impl Offer {
         const ISOLATE: [KeyboardShortcut; 1] = [key(NONE, Key::I)];
         const SHOW_ALL: [KeyboardShortcut; 1] = [key(SHIFT, Key::H)];
         const XRAY: [KeyboardShortcut; 1] = [key(NONE, Key::R)];
-        const JOINT_MARKS: [KeyboardShortcut; 1] = [key(NONE, Key::M)];
+        // M is the tape measure's; K is the next free letter in "marks".
+        const JOINT_MARKS: [KeyboardShortcut; 1] = [key(NONE, Key::K)];
+        const MEASURE: [KeyboardShortcut; 1] = [key(NONE, Key::M)];
+        const GROUP: [KeyboardShortcut; 1] = [key(CTRL, Key::G)];
+        const UNGROUP: [KeyboardShortcut; 1] = [key(CTRL_SHIFT, Key::G)];
         const FRAME_ALL: [KeyboardShortcut; 1] = [key(NONE, Key::Home)];
         const ZOOM_IN: [KeyboardShortcut; 1] = [key(NONE, Key::Plus)];
         const ZOOM_OUT: [KeyboardShortcut; 1] = [key(NONE, Key::Minus)];
@@ -319,6 +342,9 @@ impl Offer {
             Self::ShowAll => &SHOW_ALL,
             Self::XRay => &XRAY,
             Self::JointMarks => &JOINT_MARKS,
+            Self::Measure => &MEASURE,
+            Self::Group => &GROUP,
+            Self::Ungroup => &UNGROUP,
             Self::FrameAll => &FRAME_ALL,
             Self::ZoomIn => &ZOOM_IN,
             Self::ZoomOut => &ZOOM_OUT,
@@ -370,6 +396,9 @@ impl Offer {
             Self::ShowAll,
             Self::XRay,
             Self::JointMarks,
+            Self::Measure,
+            Self::Group,
+            Self::Ungroup,
             Self::FrameAll,
             Self::ZoomIn,
             Self::ZoomOut,
@@ -563,6 +592,72 @@ impl Offer {
                 entry.why_not = some_parts;
             }
 
+            Self::Mirror(across) => {
+                fill(
+                    &mirror_words(*across),
+                    &format!(
+                        "Makes a mirror image of the selected parts, with the joints between \
+                         them, against them on their {} side, and selects it. One step.",
+                        mirror_side(*across)
+                    ),
+                    ActsOn::Selection,
+                    Action::Mirror(*across),
+                );
+                entry.short = Some(format!("Along {}", axis_name(*across)));
+                entry.picture = Some(Drawing::Mirror);
+                entry.why_not = change();
+            }
+            Self::MirrorMenu => {
+                fill(
+                    MIRROR,
+                    "Makes a mirror image of the selected parts, with the joints between them: \
+                     choose which way.",
+                    ActsOn::Selection,
+                    Action::Mirror(Axis::X),
+                );
+                entry.picture = Some(Drawing::Mirror);
+                entry.why_not = change();
+            }
+            Self::Array => {
+                fill(
+                    ARRAY,
+                    "Makes a row of copies of the selected parts: how many, how far apart and \
+                     which way. One step.",
+                    ActsOn::Selection,
+                    Action::OpenArray,
+                );
+                entry.picture = Some(Drawing::Array);
+                entry.why_not = change();
+            }
+            Self::Group => {
+                fill(
+                    GROUP,
+                    "Puts the selected parts in one group: a click on one of them selects them \
+                     all, and a second click the one.",
+                    ActsOn::Selection,
+                    Action::Group,
+                );
+                entry.picture = Some(Drawing::Group);
+                entry.why_not = change().or_else(|| {
+                    (selected < 2).then(|| "Select two parts or more to group them.".to_owned())
+                });
+            }
+            Self::Ungroup => {
+                fill(
+                    UNGROUP,
+                    "Takes the selected parts out of their groups. The parts stay as they are.",
+                    ActsOn::Selection,
+                    Action::Ungroup,
+                );
+                entry.picture = Some(Drawing::Ungroup);
+                let grouped = session.selection().iter().any(|part| {
+                    document
+                        .part(*part)
+                        .is_some_and(|held| held.group.is_some())
+                });
+                entry.why_not = change()
+                    .or_else(|| (!grouped).then(|| "No selected part is in a group.".to_owned()));
+            }
             Self::Duplicate => {
                 fill(
                     menu::DUPLICATE,
@@ -925,6 +1020,19 @@ impl Offer {
                 entry.kind = Kind::Switch;
                 entry.why_not = view_only();
             }
+            Self::Measure => {
+                fill(
+                    MEASURE,
+                    "Click a corner or a face, then another: the line between them is read \
+                     straight and along each axis. It changes nothing; Escape puts it away.",
+                    ActsOn::View,
+                    Action::SetMeasure(!now.switches.measure),
+                );
+                entry.picture = Some(Drawing::Measure);
+                entry.on = Some(now.switches.measure);
+                entry.kind = Kind::Switch;
+                entry.why_not = view_only();
+            }
             Self::SelectSeveral => {
                 fill(
                     "Select several",
@@ -983,6 +1091,11 @@ impl Offer {
             Self::SquareUp,
             Self::Hide,
             Self::Isolate,
+            Self::MirrorMenu,
+            Self::Array,
+            Self::Group,
+            Self::Ungroup,
+            Self::Measure,
             Self::RemoveJoint(session.current_joint()),
             Self::FrameAll,
             Self::ZoomIn,
@@ -1001,6 +1114,7 @@ impl Offer {
         for about in Axis::ALL {
             every.push(Self::QuarterTurn(about));
             every.push(Self::TurnBack(about));
+            every.push(Self::Mirror(about));
         }
         every.extend(wood_choices(session).into_iter().map(Self::Wood));
         for layer in document.layers() {
@@ -1020,6 +1134,40 @@ impl Offer {
                 .map(|wood| Self::DefaultWood(wood.id.clone())),
         );
         every
+    }
+}
+
+/// The tape measure's words.
+pub const MEASURE: &str = "Tape measure";
+/// The toolbar's button for the mirrors.
+pub const MIRROR: &str = "Mirror";
+/// The entry that opens the array's dialog.
+pub const ARRAY: &str = "Array\u{2026}";
+/// The entry that groups the selected parts.
+pub const GROUP: &str = "Group";
+/// The entry that takes the selected parts out of their groups.
+pub const UNGROUP: &str = "Ungroup";
+
+/// Which way a mirror along `across` puts the copy, as the view first
+/// shows the project: X runs towards the front left, Y towards the front
+/// right and Z up. The axis is named too, which stays true however the
+/// view is turned.
+#[must_use]
+pub fn mirror_words(across: Axis) -> String {
+    let way = match across {
+        Axis::X => "to the left",
+        Axis::Y => "to the right",
+        Axis::Z => "upward",
+    };
+    format!("Mirror {way} ({})", axis_name(across))
+}
+
+/// The side of the selection a mirror along `across` stands against.
+const fn mirror_side(across: Axis) -> &'static str {
+    match across {
+        Axis::X => "+X",
+        Axis::Y => "+Y",
+        Axis::Z => "top",
     }
 }
 

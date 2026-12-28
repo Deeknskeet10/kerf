@@ -42,6 +42,10 @@ pub fn list() -> Vec<Slot> {
         Slot::Offer(Offer::Join),
         Slot::Gap,
         Slot::Offer(Offer::Duplicate),
+        Slot::Offer(Offer::MirrorMenu),
+        Slot::Offer(Offer::Array),
+        Slot::Offer(Offer::Group),
+        Slot::Offer(Offer::Ungroup),
         Slot::Offer(Offer::Delete),
         Slot::Gap,
     ];
@@ -54,6 +58,7 @@ pub fn list() -> Vec<Slot> {
         Slot::Gap,
         Slot::Offer(Offer::XRay),
         Slot::Offer(Offer::JointMarks),
+        Slot::Offer(Offer::Measure),
         Slot::Gap,
         Slot::Offer(Offer::FrameAll),
     ]);
@@ -73,6 +78,7 @@ pub fn show(ui: &mut egui::Ui, now: &Now<'_>, actions: &mut Actions) {
         ui.spacing_mut().item_spacing.x = BETWEEN;
         for slot in list() {
             match slot {
+                Slot::Offer(Offer::MirrorMenu) => mirror_button(ui, now, actions),
                 Slot::Offer(offer) => {
                     tool_button(ui, &offer.entry(now), actions);
                 }
@@ -91,8 +97,33 @@ pub fn show(ui: &mut egui::Ui, now: &Now<'_>, actions: &mut Actions) {
     let _ = row;
 }
 
+/// The button for the three mirrors: a click opens a small menu of them,
+/// each with its words and its axis.
+fn mirror_button(ui: &mut egui::Ui, now: &Now<'_>, actions: &mut Actions) {
+    let response = picture_button(ui, &Offer::MirrorMenu.entry(now));
+    egui::Popup::menu(&response)
+        .id(egui::Id::unique(MIRROR_MENU))
+        .show(|ui| {
+            for across in Axis::ALL {
+                offers::menu_entry(ui, &Offer::Mirror(across).entry(now), actions);
+            }
+        });
+}
+
+/// The id of the small menu of mirrors, for a test to tell it is open.
+pub const MIRROR_MENU: &str = "kerf toolbar mirror menu";
+
 /// One picture button. Returns its response.
 pub fn tool_button(ui: &mut egui::Ui, entry: &Entry, actions: &mut Actions) -> egui::Response {
+    let response = picture_button(ui, entry);
+    if response.clicked() {
+        actions.push(entry.action.clone());
+    }
+    response
+}
+
+/// A picture button that asks for nothing itself. Returns its response.
+fn picture_button(ui: &mut egui::Ui, entry: &Entry) -> egui::Response {
     let can = entry.why_not.is_none();
     let on = entry.on == Some(true);
     let hover = offers::hover_words(ui, entry);
@@ -112,13 +143,9 @@ pub fn tool_button(ui: &mut egui::Ui, entry: &Entry, actions: &mut Actions) -> e
             response
         })
         .inner;
-    let response = response
-        .on_hover_text(&hover)
-        .on_disabled_hover_text(&hover);
-    if response.clicked() {
-        actions.push(entry.action.clone());
-    }
     response
+        .on_hover_text(&hover)
+        .on_disabled_hover_text(&hover)
 }
 
 /// Paints a button: a frame while the pointer is on it or while it is on,

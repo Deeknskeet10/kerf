@@ -27,7 +27,7 @@ const NONE: egui::Modifiers = egui::Modifiers::NONE;
 impl Bench {
     /// A click in the window with the second button, and the app left to
     /// settle with the pointer still there.
-    fn right_click_at(&mut self, at: egui::Pos2) {
+    pub(super) fn right_click_at(&mut self, at: egui::Pos2) {
         self.harness.hover_at(at);
         for pressed in [true, false] {
             self.harness.event(egui::Event::PointerButton {
@@ -41,27 +41,27 @@ impl Bench {
     }
 
     /// Whether a menu is open.
-    fn a_menu_is_open(&self) -> bool {
+    pub(super) fn a_menu_is_open(&self) -> bool {
         egui::Popup::is_any_open(&self.harness.ctx)
     }
 
     /// Whether the toolbar's button with these words is drawn as on.
-    fn tool_is_on(&self, words: &str) -> bool {
+    pub(super) fn tool_is_on(&self, words: &str) -> bool {
         self.tool(words).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
     }
 
     /// Whether the toolbar's button with these words can be pressed.
-    fn tool_can(&self, words: &str) -> bool {
+    pub(super) fn tool_can(&self, words: &str) -> bool {
         !self.tool(words).accesskit_node().is_disabled()
     }
 
     /// The part with this place in the project's list.
-    fn nth(&self, place: usize) -> PartId {
+    pub(super) fn nth(&self, place: usize) -> PartId {
         self.parts()[place]
     }
 
     /// Keeps a picture of the whole window.
-    fn keep_window(&mut self, name: &str) -> Picture {
+    pub(super) fn keep_window(&mut self, name: &str) -> Picture {
         self.harness.run();
         let window = self.window();
         if let Some(path) = keep(&format!("offers-{name}"), &window) {
@@ -72,7 +72,7 @@ impl Bench {
 
     /// Keeps a picture of the top of the window: the menu bar and the
     /// toolbar, and as much more as `height` asks for.
-    fn keep_top(&mut self, name: &str, height: u32) {
+    pub(super) fn keep_top(&mut self, name: &str, height: u32) {
         self.harness.run();
         let window = self.window();
         let scale = self.harness.ctx.pixels_per_point();
@@ -106,7 +106,12 @@ fn now_of<'a>(bench: &'a Bench, page: Page) -> Now<'a> {
 ///
 /// Delete is the one exception, by design: it deletes the current joint
 /// when one is current, and so stands in the Edit menu and the toolbar.
-/// The Selection menu holds "Delete this part" for the parts alone.
+/// The Selection menu holds "Delete this part" for the parts alone. So is
+/// the toolbar's Mirror button, whose three mirrors are in both menus.
+///
+/// Delete is checked here too: it is in the Edit menu and the toolbar, and
+/// with a joint current the Edit menu holds Remove joint in its place,
+/// with Delete's key.
 #[test]
 fn every_selection_offer_is_in_the_selection_menu_and_the_parts_menu() {
     let mut bench = reference_bench("offers-lists");
@@ -122,7 +127,9 @@ fn every_selection_offer_is_in_the_selection_menu_and_the_parts_menu() {
         let in_parts_menu = Slot::offers(&context::part_list(&now, leg));
         let mut checked = 0;
         for offer in Offer::every(&now) {
-            if offer.entry(&now).acts_on != ActsOn::Selection || offer == Offer::Delete {
+            if offer.entry(&now).acts_on != ActsOn::Selection
+                || matches!(offer, Offer::Delete | Offer::MirrorMenu)
+            {
                 continue;
             }
             checked += 1;
@@ -139,6 +146,29 @@ fn every_selection_offer_is_in_the_selection_menu_and_the_parts_menu() {
         // square up, hide, isolate: 13, and a wood each and a layer each.
         assert!(checked > 13, "{checked} offers were checked");
     }
+    // Delete, in the Edit menu and the toolbar.
+    let now = bench.app().now();
+    assert!(Slot::offers(&menu::edit_list(&now)).contains(&Offer::Delete));
+    assert!(Slot::offers(&toolbar::list()).contains(&Offer::Delete));
+    // With a joint current, Remove joint stands in its place in the Edit
+    // menu, and takes its key.
+    let joint = now.session.document().joints()[0].id;
+    bench
+        .harness
+        .state_mut()
+        .session_mut()
+        .select_joint(joint)
+        .expect("the joint is picked");
+    bench.harness.run();
+    let now = bench.app().now();
+    let edit = Slot::offers(&menu::edit_list(&now));
+    assert!(!edit.contains(&Offer::Delete));
+    assert!(edit.contains(&Offer::RemoveJoint(Some(joint))));
+    assert_eq!(
+        Offer::RemoveJoint(Some(joint)).entry(&now).key,
+        Offer::Delete.keys().first().copied()
+    );
+    assert!(Slot::offers(&toolbar::list()).contains(&Offer::Delete));
 }
 
 /// Every offer is in one of the lists the window shows: the menu bar, the
@@ -402,10 +432,11 @@ fn every_toolbar_button_does_what_it_says() {
 }
 
 /// The toolbar's buttons are 28 points square with the picture in their
-/// middle, and the row leaves room for five more within the smallest
-/// window, 960 points wide.
+/// middle, and the whole row, with the five buttons of round V2 (Mirror,
+/// Array, Group, Ungroup and the tape measure), fits the smallest window,
+/// 960 points wide: the last button ends clear of the units.
 #[test]
-fn the_toolbar_has_room_for_five_more_buttons() {
+fn the_toolbar_row_fits_the_smallest_window() {
     let mut bench = Bench::with_parts("offers-toolbar-room", &["2x4"]);
     bench
         .harness
@@ -414,11 +445,26 @@ fn the_toolbar_has_room_for_five_more_buttons() {
     let last = bench.tool("Frame all").rect();
     let units = bench.harness.get_by_label(toolbar::UNITS).rect();
     assert_eq!(last.size(), egui::vec2(toolbar::BUTTON, toolbar::BUTTON));
-    // Five buttons of 28 and the gaps between them, 2 each, and a group's
-    // separator of 9: 5 x 28 + 4 x 2 + 9 = 157 points.
+    for name in [
+        "Tape measure",
+        "Mirror",
+        "Array\u{2026}",
+        "Group",
+        "Ungroup",
+    ] {
+        let button = bench.tool(name).rect();
+        assert_eq!(
+            button.size(),
+            egui::vec2(toolbar::BUTTON, toolbar::BUTTON),
+            "{name}"
+        );
+        assert!(button.right() <= last.right(), "{name} is before Frame all");
+    }
+    // A button's gap at least, 4 points, between the last button and the
+    // units: nothing is cut off or pushed under them.
     let room = units.left() - last.right();
     assert!(
-        room >= 157.0,
+        room >= 4.0,
         "{room} points are left between {last:?} and {units:?}"
     );
     bench.keep_top("4-toolbar-at-960", 60);
@@ -834,11 +880,12 @@ fn x_ray_shows_what_is_behind_and_the_joint_marks_can_be_taken_away() {
     bench.press(egui::Key::R);
     assert!(!bench.app().switches().xray);
 
-    // The joints' marks: shown at the start, then taken away by M.
+    // The joints' marks: shown at the start, then taken away by K (M is
+    // the tape measure's since round V2).
     assert!(!bench.app().view().marks_shown().is_empty());
     let (_, at, _) = bench.app().view().marks_shown()[0];
     let at = egui::pos2(at[0], at[1]);
-    bench.press(egui::Key::M);
+    bench.press(egui::Key::K);
     assert!(!bench.app().switches().joint_marks);
     assert!(
         bench.app().view().marks_shown().is_empty(),
@@ -864,11 +911,18 @@ fn x_ray_shows_what_is_behind_and_the_joint_marks_can_be_taken_away() {
 // ----- The pictures ---------------------------------------------------------
 
 /// Every picture the toolbar has, at 1 and at 2 pixels to the point, each
-/// in a 28-point button, in the text colour on the panel's. Kept to be
-/// looked at: thin lines must fall on whole pixels at both scales.
+/// in a 28-point button, in the text colour on the panel's, with the name
+/// of what it stands for beside it. Kept to be looked at.
+///
+/// Each picture must be heavy enough to read at a glance at 1x: at least
+/// [`INKED_AT_1X`] of its pixels at full strength, which lines one point
+/// wide do not reach (the pictures of round V1 had from 20 to 50); and the
+/// three turns must differ from each other in many pixels, not only in a
+/// small letter in a corner.
 #[test]
 fn the_toolbar_pictures_at_one_and_two_pixels_to_the_point() {
     use crate::drawings::{self, Drawing};
+    const ROW: f32 = toolbar::BUTTON + 4.0;
     for scale in [1.0_f32, 2.0] {
         let gpu = egui_kittest::wgpu::create_render_state(
             eframe::egui_wgpu::WgpuSetup::CreateNew(
@@ -877,29 +931,40 @@ fn the_toolbar_pictures_at_one_and_two_pixels_to_the_point() {
             eframe::egui_wgpu::RendererOptions::PREDICTABLE,
         );
         let mut harness = egui_kittest::Harness::builder()
-            .with_size(egui::vec2(
-                (Drawing::ALL.len() as f32) * toolbar::BUTTON + 16.0,
-                toolbar::BUTTON + 16.0,
-            ))
+            .with_size(egui::vec2(260.0, (Drawing::ALL.len() as f32) * ROW + 16.0))
             .with_pixels_per_point(scale)
             .with_render_cursor(false)
             .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(gpu))
             .build_ui(|ui| {
                 crate::app::set_the_look(ui.ctx());
-                // The panel's colour all over, and the buttons 8 points in
-                // from the top left.
+                // The panel's colour all over, and the rows 8 points in
+                // from the top left: a button's square, and the name.
                 let all = ui.ctx().content_rect();
                 ui.painter().rect_filled(all, 0.0, ui.visuals().panel_fill);
                 let colour = ui.visuals().text_color();
-                for (place, drawing) in Drawing::ALL.into_iter().enumerate() {
+                for (place, (drawing, name)) in Drawing::ALL.into_iter().enumerate() {
+                    let top = 8.0 + place as f32 * ROW;
                     let rect = egui::Rect::from_min_size(
-                        egui::pos2(8.0 + place as f32 * toolbar::BUTTON, 8.0),
+                        egui::pos2(8.0, top),
                         egui::vec2(toolbar::BUTTON, toolbar::BUTTON),
                     );
                     drawings::draw(ui.painter(), drawings::corner_in(rect), drawing, colour);
+                    let words = egui::Rect::from_min_size(
+                        egui::pos2(8.0 + toolbar::BUTTON + 10.0, top),
+                        egui::vec2(200.0, toolbar::BUTTON),
+                    );
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(words)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        |ui| ui.label(name),
+                    );
                 }
             });
         harness.run();
+        for (_, name) in Drawing::ALL {
+            harness.get_by_label(name);
+        }
         let image = harness.render().expect("the sheet is drawn");
         let picture = Picture {
             width: image.width(),
@@ -911,39 +976,79 @@ fn the_toolbar_pictures_at_one_and_two_pixels_to_the_point() {
         } else {
             "toolbar-pictures-2x"
         };
-        // Each picture leaves marks: no drawing is empty.
-        let background = picture.pixel(1, 1);
-        let across = picture.width as f32 / scale;
-        for (place, drawing) in Drawing::ALL.iter().enumerate() {
-            let left = ((8.0 + place as f32 * toolbar::BUTTON) * scale) as u32;
-            let cell = picture.crop(
-                left,
-                (8.0 * scale) as u32,
-                (toolbar::BUTTON * scale) as u32,
-                (toolbar::BUTTON * scale) as u32,
-            );
-            let inked = cell
-                .pixels()
-                .filter(|pixel| {
-                    pixel
-                        .iter()
-                        .zip(background.iter())
-                        .any(|(a, b)| a.abs_diff(*b) > 60)
-                })
-                .count();
-            assert!(
-                inked > 10,
-                "{drawing:?} is drawn ({inked} pixels), {across}"
-            );
-        }
+        // Kept before it is judged, so that a failure can be looked at.
         if let Some(path) = keep(name, &picture) {
             println!("kerf-app picture: {}", path.display());
+        }
+        let background = picture.pixel(1, 1);
+        // Full strength: within a fifth of the text colour's own difference
+        // from the panel's.
+        let off = |pixel: &[u8; 4]| {
+            pixel
+                .iter()
+                .zip(background.iter())
+                .take(3)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap_or(0)
+        };
+        let strongest = picture.pixels().map(off).max().unwrap_or(0);
+        let full_strength = strongest - strongest / 5;
+        let cell_of = |place: usize| {
+            picture.crop(
+                (8.0 * scale) as u32,
+                ((8.0 + place as f32 * ROW) * scale) as u32,
+                (toolbar::BUTTON * scale) as u32,
+                (toolbar::BUTTON * scale) as u32,
+            )
+        };
+        let mut turns = Vec::new();
+        for (place, (drawing, _)) in Drawing::ALL.iter().enumerate() {
+            let cell = cell_of(place);
+            let full = cell
+                .pixels()
+                .filter(|pixel| off(pixel) >= full_strength)
+                .count();
+            if scale == 1.0 {
+                assert!(
+                    full >= INKED_AT_1X,
+                    "{drawing:?} has {full} pixels at full strength at 1x; it needs \
+                     {INKED_AT_1X} to be read at a glance"
+                );
+            }
+            if matches!(drawing, Drawing::Turn(_)) {
+                turns.push((drawing, cell));
+            }
+        }
+        if scale == 1.0 {
+            for (first, second) in [(0, 1), (0, 2), (1, 2)] {
+                let differ = turns[first]
+                    .1
+                    .pixels()
+                    .zip(turns[second].1.pixels())
+                    .filter(|(a, b)| {
+                        a.iter()
+                            .zip(b.iter())
+                            .any(|(a, b)| a.abs_diff(*b) >= strongest / 2)
+                    })
+                    .count();
+                assert!(
+                    differ >= 20,
+                    "{:?} and {:?} differ in {differ} pixels at 1x",
+                    turns[first].0,
+                    turns[second].0
+                );
+            }
         }
     }
 }
 
-/// The switches start as the brief says: Select several and X-ray off,
-/// the joints' marks on.
+/// How many pixels of each toolbar picture, at least, are drawn at full
+/// strength at one pixel to the point.
+const INKED_AT_1X: usize = 60;
+
+/// The switches start as the brief says: Select several, X-ray and the
+/// tape measure off, the joints' marks on.
 #[test]
 fn the_switches_start_off_but_the_marks() {
     assert_eq!(
@@ -952,6 +1057,7 @@ fn the_switches_start_off_but_the_marks() {
             several: false,
             xray: false,
             joint_marks: true,
+            measure: false,
         }
     );
 }

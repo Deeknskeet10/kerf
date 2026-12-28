@@ -53,6 +53,10 @@ fn turned_stud(test: &str, turns: &[(Axis, i32)]) -> (TestFolder, Session, PartI
     (folder, session, part)
 }
 
+/// A way a part can lie: its name, the turns that lay it so, and the axis its
+/// length then runs along.
+type Way = (&'static str, &'static [(Axis, i32)], Axis);
+
 /// An upright part and the same part turned over, each typed from 24 in to
 /// 30 in, and a part lying along +X and its copy turned to lie along -X.
 ///
@@ -62,7 +66,7 @@ fn turned_stud(test: &str, turns: &[(Axis, i32)]) -> (TestFolder, Session, PartI
 /// axes nothing changes. One undo puts length and place back.
 #[test]
 fn a_typed_length_keeps_the_lowest_corner_however_the_part_lies() {
-    let ways: [(&str, &[(Axis, i32)], Axis); 4] = [
+    let ways: [Way; 4] = [
         ("lying along +X", &[], Axis::X),
         ("lying along -X", &[(Axis::Z, 2)], Axis::X),
         ("upright", &[(Axis::Y, -1)], Axis::Z),

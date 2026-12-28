@@ -10,6 +10,7 @@
 //! and knows no rule of woodworking. What a stock allows, what a size note
 //! says and whether a change is refused all come from the model.
 
+pub mod array;
 pub mod context;
 pub mod joint;
 pub mod layers;

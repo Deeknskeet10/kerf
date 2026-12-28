@@ -61,8 +61,17 @@ pub enum Action {
     ClearSelection,
     /// Select this part only.
     SelectOnly(PartId),
-    /// Add this part to the selection, or take it out.
-    Toggle(PartId),
+    /// A click on a part in the view: by the rule of groups (ADR 0018),
+    /// its group, or the part alone; added or taken out if `adding`.
+    ClickPart {
+        /// The part clicked.
+        part: PartId,
+        /// Shift was held, or Select several is on.
+        adding: bool,
+    },
+    /// A right click on a part: select it, with its group, unless it is
+    /// selected already, so that its menu acts on what it says.
+    SelectForMenu(PartId),
 
     /// View: show lengths in these units.
     SetUnits(Units),
@@ -85,6 +94,10 @@ pub enum Action {
     /// Turn on or off the switch that makes every click add to the
     /// selection.
     SetSeveral(bool),
+    /// Take up the tape measure, or put it away.
+    SetMeasure(bool),
+    /// A click with the tape measure on this point.
+    MeasureAt(kerf_core::Point3),
 
     /// Add one part of this stock from the library.
     AddStock(StockId),
@@ -93,6 +106,24 @@ pub enum Action {
     Commit(Box<Change>),
     /// Edit, Duplicate: copy the selected parts.
     Duplicate,
+    /// Mirrored copies of the selected parts, in a plane square to this
+    /// axis.
+    Mirror(Axis),
+    /// Open the dialog that asks for a row of copies.
+    OpenArray,
+    /// A row of copies of the selected parts.
+    Array {
+        /// How many copies.
+        count: u32,
+        /// How far each copy is from the one before.
+        step: Length,
+        /// Along which axis.
+        along: Axis,
+    },
+    /// Put the selected parts in one group.
+    Group,
+    /// Take the selected parts out of their groups.
+    Ungroup,
     /// Turn the selected parts about a world axis by this many quarter
     /// turns: 1 is a quarter turn, -1 a quarter turn back.
     QuarterTurn(Axis, i32),

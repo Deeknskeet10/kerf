@@ -114,11 +114,11 @@ pub fn show_panel(
         if session.swap_of(id).is_some() {
             offers::button(ui, &Offer::SwapJoint(id).entry(now), actions);
         }
-        let refits = worked.is_some_and(|worked| {
-            matches!(worked.state, JointState::DoesNotFit(_)) && worked.values.is_none()
-        });
-        if refits {
-            offers::button(ui, &Offer::FitAgain(id).entry(now), actions);
+        // Fit again acts on the project as it stands, not on a value still
+        // being typed: the button and the menu read the one entry.
+        let fit_again = Offer::FitAgain(id).entry(now);
+        if fit_again.why_not.is_none() {
+            offers::button(ui, &fit_again, actions);
         }
         // One name for the one action, here and in the Edit menu.
         offers::button(ui, &Offer::RemoveJoint(Some(id)).entry(now), actions);
