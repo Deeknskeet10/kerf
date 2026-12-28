@@ -54,9 +54,8 @@ fn keep(bench: &mut Bench, name: &str) {
 /// words with its axis; the reference bench's left end, mirrored to the
 /// right, stands beside the bench, as one step that is undone at once.
 ///
-/// The words come from the home view: there X runs to the front left, Y to
-/// the front right and Z up, so the copy across X lands to the left, the
-/// copy across Y to the right, and the copy across Z on top.
+/// The words name the axis, which is true however the view is turned, and
+/// the status line says the same.
 #[test]
 fn the_mirror_menu_mirrors_the_left_end_of_the_bench() {
     let mut bench = reference_bench("copies-mirror");
@@ -74,11 +73,15 @@ fn the_mirror_menu_mirrors_the_left_end_of_the_bench() {
     }
     keep(&mut bench, "1-the-mirror-menu-open");
     let words = offers::mirror_words(Axis::Y);
-    assert_eq!(words, "Mirror to the right (Y)");
+    assert_eq!(words, "Mirror along Y");
     bench.entry(&words).click();
     bench.harness.remove_cursor();
     bench.harness.run();
     assert_eq!(bench.session().undo_label(), Some("Mirror 4 parts"));
+    assert_eq!(
+        bench.status(),
+        "Mirrored 4 parts along Y. The copies are selected."
+    );
     let copies: Vec<PartId> = bench.session().selection().iter().copied().collect();
     assert_eq!(copies.len(), 4, "the copies are selected");
     // The end reaches 25 3/4 in along Y, at the far face of the leg at
@@ -112,6 +115,15 @@ fn an_array_of_slats_is_asked_for_shown_and_made() {
         .length;
     bench.press_tool(offers::ARRAY);
     assert!(matches!(bench.dialog(), Dialog::Array(_)));
+    // The dialog stands at the view's top left corner, not over the middle
+    // where the copies are shown.
+    let view = bench.view_rect();
+    let heading = bench.harness.get_by_label(array::HEADING).rect();
+    assert!(view.contains(heading.left_top()), "{heading:?} in {view:?}");
+    assert!(
+        heading.left() < view.left() + 30.0 && heading.top() < view.top() + 40.0,
+        "{heading:?} at the corner of {view:?}"
+    );
     assert_eq!(bench.shown_in(array::COUNT), "3");
     assert_eq!(
         bench.shown_in(array::DISTANCE),
@@ -395,6 +407,52 @@ fn the_tape_catches_a_tenon_shoulder_on_the_bench() {
             .caught_shown()
             .is_none_or(|caught| caught.point != shoulder)
     );
+}
+
+/// With one part isolated, the tape catches that part's corners and none
+/// of a part out of sight: the long apron's tenon shoulder is caught while
+/// the apron is the part isolated, and not while a part far from it is.
+#[test]
+fn an_isolated_part_is_measured_and_the_parts_out_of_sight_are_not() {
+    let mut bench = reference_bench("copies-measure-isolated");
+    let sixteenths = |n: i64| Length::from_nm(n * INCH / 16);
+    let shoulder = Point3::new(sixteenths(56), sixteenths(24), sixteenths(31 * 16 + 12));
+    let caught_at = |bench: &mut Bench| {
+        bench.move_to(bench.seen_at(point_mm(shoulder)));
+        bench.app().view().caught_shown().map(|caught| caught.point)
+    };
+
+    select(&mut bench, &[5]);
+    bench.press(egui::Key::I);
+    bench.press(egui::Key::M);
+    assert_eq!(
+        caught_at(&mut bench),
+        Some(shoulder),
+        "the apron is in sight"
+    );
+    bench.press(egui::Key::Escape);
+
+    // A part whose box is a foot or more from the shoulder along X.
+    let far = bench
+        .parts()
+        .into_iter()
+        .find(|part| {
+            let held = box_of(&bench, *part);
+            held.min.along(Axis::X).nm() > shoulder.along(Axis::X).nm() + 12 * INCH
+        })
+        .expect("a part far from the shoulder");
+    select(&mut bench, &[5]);
+    bench.click("Show all");
+    select(&mut bench, &[far.get()]);
+    bench.press(egui::Key::I);
+    assert_eq!(bench.parts_on_show(), [far.get()]);
+    bench.press(egui::Key::M);
+    assert_ne!(
+        caught_at(&mut bench),
+        Some(shoulder),
+        "the apron is out of sight and its shoulder is not caught"
+    );
+    keep(&mut bench, "11-one-part-isolated-and-measured");
 }
 
 // ----- The mends to round V1 --------------------------------------------------

@@ -25,6 +25,38 @@ use crate::shop::Page;
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
 impl Bench {
+    /// The room the open menus take, every entry's box joined.
+    pub(super) fn menu_rect(&self) -> egui::Rect {
+        self.harness
+            .query_all(egui_kittest::kittest::By::new().predicate(|node| {
+                node.role() == egui::accesskit::Role::Menu && node.bounding_box().is_some()
+            }))
+            .fold(egui::Rect::NOTHING, |room, node| room.union(node.rect()))
+    }
+
+    /// Checks that every offer in `slots` is in the open menu, opening each
+    /// sub-menu by the pointer resting on it. The woods and the layers are
+    /// the project's own and are left out.
+    pub(super) fn every_offer_is_in_the_open_menu(&mut self, slots: &[Slot]) {
+        for slot in slots {
+            match slot {
+                Slot::Offer(offer) => {
+                    let words = offer.entry(&self.app().now()).words;
+                    assert!(
+                        self.entry_is_offered(&words).is_some(),
+                        "the menu has {words}"
+                    );
+                }
+                Slot::Sub(name, inner) if *name != menu::WOOD && *name != menu::MOVE_TO_LAYER => {
+                    self.entry(name).hover();
+                    self.harness.run();
+                    self.every_offer_is_in_the_open_menu(inner);
+                }
+                Slot::Sub(..) | Slot::Gap | Slot::Note(_) => {}
+            }
+        }
+    }
+
     /// A click in the window with the second button, and the app left to
     /// settle with the pointer still there.
     pub(super) fn right_click_at(&mut self, at: egui::Pos2) {
@@ -488,24 +520,41 @@ fn a_right_click_selects_the_part_and_its_menu_acts_on_it() {
     assert_eq!(bench.selected(), [board.get()], "selected alone first");
     assert!(bench.a_menu_is_open());
     let now = bench.app().now();
-    for offer in Slot::offers(&context::part_list(&now, board)) {
-        if matches!(offer, Offer::Wood(_) | Offer::ToLayer(_)) {
-            continue;
-        }
-        let entry = offer.entry(&now);
+    let slots = context::part_list(&now, board);
+    // The menu is short enough to leave the page tabs in sight.
+    bench.keep_window("5-the-menu-of-a-part");
+    let room = bench.menu_rect();
+    for page in [Page::Model, Page::CutList, Page::ShoppingList, Page::Layout] {
+        let tab = bench.harness.get_by_label(page.name()).rect();
         assert!(
-            bench.entry_is_offered(&entry.words).is_some(),
-            "the menu has {}",
-            entry.words
+            !room.intersects(tab),
+            "the menu {room:?} leaves {} {tab:?} in sight",
+            page.name()
         );
     }
-    bench.keep_window("5-the-menu-of-a-part");
+    bench.every_offer_is_in_the_open_menu(&slots);
+    bench.close_menu();
+    bench.right_click_at(bench.place_of(board));
+    bench.entry(menu::TURN).hover();
+    bench.harness.run();
+    bench.keep_window("5b-the-turn-sub-menu-of-a-part");
+    bench.close_menu();
+    bench.close_menu();
+    bench.right_click_at(bench.place_of(board));
+    bench.entry(menu::MIRROR_SUB).hover();
+    bench.harness.run();
+    bench.keep_window("5c-the-mirror-sub-menu-of-a-part");
+    bench.close_menu();
     bench.close_menu();
 
     // Each entry, by the pointer.
     let choose = |bench: &mut Bench, entry: &str| {
         bench.right_click_at(bench.place_of(board));
         assert!(bench.a_menu_is_open(), "the menu opens for {entry}");
+        if bench.entry_is_offered(entry).is_none() {
+            bench.entry(menu::TURN).hover();
+            bench.harness.run();
+        }
         bench.entry(entry).click();
         bench.harness.remove_cursor();
         bench.harness.run();
@@ -706,6 +755,8 @@ fn the_selection_menu_holds_the_turns_the_wood_and_the_layer() {
     let mut bench = Bench::with_parts("offers-selection-menu", &["2x4"]);
     bench.press(egui::Key::PageDown);
     bench.click(menu::SELECTION);
+    bench.entry(menu::TURN).hover();
+    bench.harness.run();
     for words in [
         properties::quarter_turn_button(Axis::X, false),
         properties::quarter_turn_button(Axis::Z, true),
@@ -1016,12 +1067,30 @@ fn the_toolbar_pictures_at_one_and_two_pixels_to_the_point() {
                      {INKED_AT_1X} to be read at a glance"
                 );
             }
-            if matches!(drawing, Drawing::Turn(_)) {
+            if matches!(
+                drawing,
+                Drawing::Turn(_) | Drawing::Group | Drawing::Isolate
+            ) {
                 turns.push((drawing, cell));
             }
         }
         if scale == 1.0 {
-            for (first, second) in [(0, 1), (0, 2), (1, 2)] {
+            // The three turns, each against the others, and Group against
+            // Isolate, which once were both a dashed square with something
+            // in it.
+            let at = |wanted: Drawing| {
+                turns
+                    .iter()
+                    .position(|(drawing, _)| **drawing == wanted)
+                    .expect("the picture is on the sheet")
+            };
+            let pairs = [
+                (at(Drawing::Turn(Axis::X)), at(Drawing::Turn(Axis::Y)), 20),
+                (at(Drawing::Turn(Axis::X)), at(Drawing::Turn(Axis::Z)), 20),
+                (at(Drawing::Turn(Axis::Y)), at(Drawing::Turn(Axis::Z)), 20),
+                (at(Drawing::Group), at(Drawing::Isolate), ALIKE_NO_MORE),
+            ];
+            for (first, second, least) in pairs {
                 let differ = turns[first]
                     .1
                     .pixels()
@@ -1033,8 +1102,8 @@ fn the_toolbar_pictures_at_one_and_two_pixels_to_the_point() {
                     })
                     .count();
                 assert!(
-                    differ >= 20,
-                    "{:?} and {:?} differ in {differ} pixels at 1x",
+                    differ >= least,
+                    "{:?} and {:?} differ in {differ} pixels at 1x; they need {least}",
                     turns[first].0,
                     turns[second].0
                 );
@@ -1042,6 +1111,10 @@ fn the_toolbar_pictures_at_one_and_two_pixels_to_the_point() {
         }
     }
 }
+
+/// How many pixels Group and Isolate must differ in at 1x, at half the
+/// strongest contrast: a third of a 28 pt button's 20 pt picture, about.
+const ALIKE_NO_MORE: usize = 130;
 
 /// How many pixels of each toolbar picture, at least, are drawn at full
 /// strength at one pixel to the point.

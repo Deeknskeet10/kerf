@@ -597,8 +597,9 @@ impl Offer {
                     &mirror_words(*across),
                     &format!(
                         "Makes a mirror image of the selected parts, with the joints between \
-                         them, against them on their {} side, and selects it. One step.",
-                        mirror_side(*across)
+                         them. The copy lands beside them on the side {} grows towards, and \
+                         is left selected to be dragged into place. One step.",
+                        axis_name(*across)
                     ),
                     ActsOn::Selection,
                     Action::Mirror(*across),
@@ -1148,27 +1149,11 @@ pub const GROUP: &str = "Group";
 /// The entry that takes the selected parts out of their groups.
 pub const UNGROUP: &str = "Ungroup";
 
-/// Which way a mirror along `across` puts the copy, as the view first
-/// shows the project: X runs towards the front left, Y towards the front
-/// right and Z up. The axis is named too, which stays true however the
-/// view is turned.
+/// The words for a mirror along `across`: the axis, which stays true
+/// however the view is turned, where "left" or "right" would not.
 #[must_use]
 pub fn mirror_words(across: Axis) -> String {
-    let way = match across {
-        Axis::X => "to the left",
-        Axis::Y => "to the right",
-        Axis::Z => "upward",
-    };
-    format!("Mirror {way} ({})", axis_name(across))
-}
-
-/// The side of the selection a mirror along `across` stands against.
-const fn mirror_side(across: Axis) -> &'static str {
-    match across {
-        Axis::X => "+X",
-        Axis::Y => "+Y",
-        Axis::Z => "top",
-    }
+    format!("Mirror along {}", axis_name(across))
 }
 
 /// How many modifier keys a shortcut names.

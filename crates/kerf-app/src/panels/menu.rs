@@ -263,15 +263,7 @@ pub fn selection_list(now: &Now<'_>) -> Vec<Slot> {
         Slot::Offer(Offer::Join),
         Slot::Offer(Offer::SelectJoined),
         Slot::Gap,
-    ]);
-    for about in Axis::ALL {
-        slots.push(Slot::Offer(Offer::QuarterTurn(about)));
-    }
-    for about in Axis::ALL {
-        slots.push(Slot::Offer(Offer::TurnBack(about)));
-    }
-    slots.extend([
-        Slot::Offer(Offer::SquareUp),
+        Slot::Sub(TURN, turn_slots()),
         Slot::Gap,
         Slot::Sub(WOOD, wood_slots(now)),
         Slot::Sub(MOVE_TO_LAYER, layer_slots(now)),
@@ -282,12 +274,38 @@ pub fn selection_list(now: &Now<'_>) -> Vec<Slot> {
     slots
 }
 
+/// The sub-menu that holds the turns: the quarter turns about each axis,
+/// the turns back, and Square up. Folded so that a part's right-click
+/// menu stays short enough to leave the page tabs in sight.
+pub const TURN: &str = "Turn";
+
+/// The sub-menu that holds the three mirrors.
+pub const MIRROR_SUB: &str = "Mirror";
+
+/// The entries of the Turn sub-menu.
+#[must_use]
+pub fn turn_slots() -> Vec<Slot> {
+    let mut slots: Vec<Slot> = Axis::ALL
+        .map(|about| Slot::Offer(Offer::QuarterTurn(about)))
+        .into();
+    slots.extend(Axis::ALL.map(|about| Slot::Offer(Offer::TurnBack(about))));
+    slots.extend([Slot::Gap, Slot::Offer(Offer::SquareUp)]);
+    slots
+}
+
 /// The copies, the mirrors, the array and the groups: the head of the
 /// Selection menu and of a part's right-click menu.
 #[must_use]
 pub fn copy_slots() -> Vec<Slot> {
-    let mut slots = vec![Slot::Offer(Offer::Duplicate)];
-    slots.extend(Axis::ALL.map(|across| Slot::Offer(Offer::Mirror(across))));
+    let mut slots = vec![
+        Slot::Offer(Offer::Duplicate),
+        Slot::Sub(
+            MIRROR_SUB,
+            Axis::ALL
+                .map(|across| Slot::Offer(Offer::Mirror(across)))
+                .into(),
+        ),
+    ];
     slots.extend([
         Slot::Offer(Offer::Array),
         Slot::Gap,

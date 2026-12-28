@@ -1153,7 +1153,7 @@ impl KerfApp {
                 ctx.request_repaint();
             }
             Dialog::Array(mut asked) => {
-                let answer = array::show(ctx, &self.session, &mut asked);
+                let answer = array::show(ctx, &self.session, &mut asked, self.view.room());
                 match answer {
                     None => {
                         if self.dialog != Dialog::Array(asked.clone()) {

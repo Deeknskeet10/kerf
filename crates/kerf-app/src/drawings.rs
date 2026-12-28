@@ -145,16 +145,10 @@ pub fn draw(painter: &egui::Painter, corner: Pos2, drawing: Drawing, colour: Col
             pen.rect((8.0, 7.0), (12.0, 13.0));
             pen.rect((15.0, 7.0), (19.0, 13.0));
         }
-        Drawing::Group => {
-            pen.dashed_rect((1.0, 1.0), (19.0, 19.0));
-            pen.filled_rect((4.0, 4.0), (10.0, 10.0));
-            pen.filled_rect((11.0, 11.0), (16.0, 16.0));
-        }
+        Drawing::Group => pen.tied(),
         Drawing::Ungroup => {
-            pen.dashed_rect((1.0, 1.0), (19.0, 19.0));
-            pen.rect((4.0, 4.0), (9.0, 9.0));
-            pen.rect((12.0, 12.0), (16.0, 16.0));
-            pen.thick_line((2.5, 17.5), (17.5, 2.5));
+            pen.tied();
+            pen.thick_line((1.5, 18.5), (18.5, 1.5));
         }
         Drawing::Hide => {
             pen.eye(false);
@@ -349,6 +343,18 @@ impl Pen<'_> {
 
     /// An eye: two arcs that meet at its corners, and its pupil, open or
     /// half shut.
+    /// Two parts standing side by side, tied together by a band round
+    /// both with a knot: a group. No dashed frame, which is Isolate's.
+    fn tied(&self) {
+        self.rect((1.0, 3.0), (8.0, 17.0));
+        self.rect((12.0, 3.0), (19.0, 17.0));
+        // The band, round the two, and its knot in the gap between them.
+        self.thick_line((0.0, 10.0), (20.0, 10.0));
+        self.dot((10.0, 10.0), 2.5);
+        self.thin_line((10.0, 10.0), (8.0, 14.5));
+        self.thin_line((10.0, 10.0), (12.0, 14.5));
+    }
+
     fn eye(&self, open: bool) {
         let lid = |above: bool| -> Vec<Pos2> {
             (0..=12)

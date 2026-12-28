@@ -415,6 +415,8 @@ pub struct Viewport {
     measuring: Measuring,
     /// The point the tape measure has caught under the pointer.
     caught: Option<Caught>,
+    /// Where the view stood in the window when it was last shown.
+    room: Option<egui::Rect>,
     shown: Option<Shown>,
     /// How many frames in a row the view has been shown at the size it has
     /// now, not counting the first at that size.
@@ -495,6 +497,7 @@ impl Viewport {
             menu_at: None,
             measuring: Measuring::Off,
             caught: None,
+            room: None,
             shown: None,
             steady_frames: 0,
             #[cfg(test)]
@@ -742,6 +745,7 @@ impl Viewport {
         // on whole pixels. The panels round it may leave it between two on
         // a screen with a pixel and a half to the point.
         let rect = rect.round_to_pixels(ui.pixels_per_point());
+        self.room = Some(rect);
         let view_points = [f64::from(rect.width()), f64::from(rect.height())];
         self.handed_over = false;
 
@@ -1982,6 +1986,15 @@ impl Viewport {
 }
 
 /// What a test may look at.
+impl Viewport {
+    /// Where the view stood in the window when it was last shown, for a
+    /// dialog that must leave the view in sight.
+    #[must_use]
+    pub const fn room(&self) -> Option<egui::Rect> {
+        self.room
+    }
+}
+
 #[cfg(test)]
 impl Viewport {
     /// The view as it is now.
