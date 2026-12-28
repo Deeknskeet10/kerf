@@ -940,7 +940,8 @@ impl Offer {
                 } else {
                     fill(
                         layers::SELECT_PARTS,
-                        "Selects the parts in this layer and no others.",
+                        "Selects the parts in this layer and no others. What you then change in \
+                         Properties, such as the wood, is changed for all of them in one step.",
                         ActsOn::Layer,
                         Action::SelectLayer(*layer),
                     );
@@ -1295,13 +1296,80 @@ pub fn menu_entry(ui: &mut egui::Ui, entry: &Entry, actions: &mut Actions) {
     }
 }
 
-/// One offer as a plain button, as the Properties panel has them: its
-/// short words if it has them, its full words for a screen reader.
-pub fn button(ui: &mut egui::Ui, entry: &Entry, actions: &mut Actions) -> egui::Response {
+/// How a panel draws an offer in a form of its own, as the layers' rows
+/// do: the name a screen reader and a test know it by, which may hold the
+/// layer's name, and whether a button is the small kind.
+#[derive(Debug, Clone, Copy)]
+pub struct Form<'a> {
+    /// The widget's name, for a screen reader and for a test.
+    pub name: &'a str,
+    /// Whether a button is drawn small.
+    pub small: bool,
+}
+
+/// One offer as a button in a panel's own form. What it says, whether it
+/// can be pressed, its hover and what it asks for are the table's.
+pub fn button_in(
+    ui: &mut egui::Ui,
+    entry: &Entry,
+    form: Form<'_>,
+    actions: &mut Actions,
+) -> egui::Response {
     let shown = entry.short.as_deref().unwrap_or(&entry.words);
+    let mut widget = egui::Button::new(shown);
+    if form.small {
+        widget = widget.small();
+    }
     let response = ui
-        .add_enabled(entry.why_not.is_none(), egui::Button::new(shown))
-        .accessible_name(&entry.words);
+        .add_enabled(entry.why_not.is_none(), widget)
+        .accessible_name(form.name);
+    answer(ui, entry, response, actions)
+}
+
+/// One of a choice as a round mark that holds a dot while it is the one
+/// chosen, the word beside it, as a layer's ways of being seen are drawn.
+pub fn radio(
+    ui: &mut egui::Ui,
+    entry: &Entry,
+    form: Form<'_>,
+    actions: &mut Actions,
+) -> egui::Response {
+    let on = entry.on == Some(true);
+    let response = ui
+        .add_enabled(
+            entry.why_not.is_none(),
+            egui::RadioButton::new(on, &entry.words),
+        )
+        .accessible_name(form.name);
+    answer(ui, entry, response, actions)
+}
+
+/// A switch as a box that holds a tick while it is on, the word beside
+/// it, as a layer's lock is drawn.
+pub fn tick(
+    ui: &mut egui::Ui,
+    entry: &Entry,
+    form: Form<'_>,
+    actions: &mut Actions,
+) -> egui::Response {
+    let mut on = entry.on == Some(true);
+    let response = ui
+        .add_enabled(
+            entry.why_not.is_none(),
+            egui::Checkbox::new(&mut on, &entry.words),
+        )
+        .accessible_name(form.name);
+    answer(ui, entry, response, actions)
+}
+
+/// The hover of a panel's widget for an offer, and its action once it is
+/// clicked.
+fn answer(
+    ui: &egui::Ui,
+    entry: &Entry,
+    response: egui::Response,
+    actions: &mut Actions,
+) -> egui::Response {
     let hover = hover_words(ui, entry);
     let response = response
         .on_hover_text(&hover)
@@ -1310,6 +1378,16 @@ pub fn button(ui: &mut egui::Ui, entry: &Entry, actions: &mut Actions) -> egui::
         actions.push(entry.action.clone());
     }
     response
+}
+
+/// One offer as a plain button, as the Properties panel has them: its
+/// short words if it has them, its full words for a screen reader.
+pub fn button(ui: &mut egui::Ui, entry: &Entry, actions: &mut Actions) -> egui::Response {
+    let form = Form {
+        name: &entry.words,
+        small: false,
+    };
+    button_in(ui, entry, form, actions)
 }
 
 /// One of a choice in a list that drops down, as the choice of wood is: a

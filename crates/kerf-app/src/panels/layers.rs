@@ -15,7 +15,7 @@ use kerf_core::{Layer, LayerId, Visibility};
 
 use crate::action::{Action, Actions};
 use crate::fields::{FieldKey, Fields, Named, show_problem};
-use crate::offers::{self, Now};
+use crate::offers::{self, Form, Now, Offer};
 use crate::panels::context;
 use crate::session::{Session, Shift};
 
@@ -81,15 +81,6 @@ const CURRENT_MARK: &str = "New parts go here";
 const REMOVE: &str = "Remove";
 /// The word on the button that selects a layer's parts.
 pub const SELECT_PARTS: &str = "Select parts";
-/// What that button says when the pointer rests on it.
-const SELECT_PARTS_HINT: &str = "Selects the parts in this layer and no others. What you then \
-                                 change in Properties, such as the wood, is changed for all of \
-                                 them in one step.";
-/// Why the button takes no click on a layer with no parts.
-const NO_PARTS_TO_SELECT: &str = "This layer holds no parts.";
-/// Why it takes no click on a layer that is not shown.
-const NOT_SHOWN_TO_SELECT: &str = "The parts of a layer that is hidden or a ghost cannot be \
-                                   picked. Choose Shown first.";
 
 /// What the status line says once a layer's parts are selected.
 #[must_use]
@@ -119,28 +110,15 @@ pub fn show_panel(ui: &mut egui::Ui, now: &Now<'_>, fields: &mut Fields, actions
     });
     ui.add_space(2.0);
     let document = session.document();
-    let last = document.layers().len().saturating_sub(1);
     egui::ScrollArea::vertical()
         .id_salt("kerf layers list")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            for (place, layer) in document.layers().iter().enumerate() {
+            for layer in document.layers() {
                 let holds = document.parts_in(layer.id).count();
-                let is_current = session.current_layer() == layer.id;
                 let block = egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    one_layer(
-                        ui,
-                        layer,
-                        Facts {
-                            holds,
-                            is_current,
-                            is_first: place == 0,
-                            is_last: place == last,
-                        },
-                        fields,
-                        actions,
-                    );
+                    one_layer(ui, layer, holds, now, fields, actions);
                 });
                 // A right click anywhere on the block offers what its
                 // widgets do, and adding its parts to the selection.
@@ -151,32 +129,30 @@ pub fn show_panel(ui: &mut egui::Ui, now: &Now<'_>, fields: &mut Fields, actions
         });
 }
 
-/// What the panel shows of a layer beyond what the layer itself holds.
-#[derive(Debug, Clone, Copy)]
-struct Facts {
-    /// How many parts are in it.
-    holds: usize,
-    /// Whether new parts go to it.
-    is_current: bool,
-    is_first: bool,
-    is_last: bool,
-}
-
-/// One layer's block.
+/// One layer's block. Each button, mark and box is one of the layer's
+/// offers, drawn in the panel's own form: what it says, whether it can be
+/// used and what it asks for are the table's, as in the layer's menu.
 fn one_layer(
     ui: &mut egui::Ui,
     layer: &Layer,
-    facts: Facts,
+    holds: usize,
+    now: &Now<'_>,
     fields: &mut Fields,
     actions: &mut Actions,
 ) {
-    let mut press = |ui: &mut egui::Ui, word: &str, enabled: bool, action: Action| {
-        let pressed = ui
-            .add_enabled(enabled, egui::Button::new(word).small())
-            .accessible_name(button(layer, word));
-        if pressed.clicked() {
-            actions.push(action);
-        }
+    let small = |word: &str| button(layer, word);
+    let press = |ui: &mut egui::Ui, offer: Offer, actions: &mut Actions| {
+        let entry = offer.entry(now);
+        let name = small(&entry.words);
+        offers::button_in(
+            ui,
+            &entry,
+            Form {
+                name: &name,
+                small: true,
+            },
+            actions,
+        );
     };
 
     // The name and the count, with the two buttons that move the layer in
@@ -189,41 +165,40 @@ fn one_layer(
         let room = (ui.available_width() - COUNT_ROOM - MOVE_ROOM).max(60.0);
         let name = name_field(layer);
         renamed = fields.text(ui, key, &layer.name, Named::As(&name), room);
-        ui.label(count(facts.holds));
+        ui.label(count(holds));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            press(
-                ui,
-                "Down",
-                !facts.is_last,
-                Action::MoveLayer(layer.id, Shift::Down),
-            );
-            press(
-                ui,
-                "Up",
-                !facts.is_first,
-                Action::MoveLayer(layer.id, Shift::Up),
-            );
+            press(ui, Offer::MoveLayer(layer.id, Shift::Down), actions);
+            press(ui, Offer::MoveLayer(layer.id, Shift::Up), actions);
         });
     });
 
     // How it is seen, and whether it is locked.
-    let mut seen = None;
-    let mut locked = layer.locked;
-    let mut lock_changed = false;
     ui.horizontal(|ui| {
         for (way, word) in WAYS {
-            let choice = ui
-                .radio(layer.visibility == way, word)
-                .accessible_name(way_choice(layer, word));
-            if choice.clicked() {
-                seen = Some(way);
-            }
+            let entry = Offer::LayerWay(layer.id, way).entry(now);
+            let name = way_choice(layer, word);
+            offers::radio(
+                ui,
+                &entry,
+                Form {
+                    name: &name,
+                    small: false,
+                },
+                actions,
+            );
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            lock_changed = ui
-                .checkbox(&mut locked, "Locked")
-                .accessible_name(lock(layer))
-                .changed();
+            let entry = Offer::LockLayer(layer.id).entry(now);
+            let name = lock(layer);
+            offers::tick(
+                ui,
+                &entry,
+                Form {
+                    name: &name,
+                    small: false,
+                },
+                actions,
+            );
         });
     });
 
@@ -249,53 +224,40 @@ fn one_layer(
             + 2.0 * spacing.item_spacing.x;
         ui.available_width() >= needed
     };
-    let current = |ui: &mut egui::Ui| {
-        ui.radio(facts.is_current, CURRENT_MARK)
-            .accessible_name(current_mark(layer))
-            .clicked()
+    let current = |ui: &mut egui::Ui, actions: &mut Actions| {
+        let entry = Offer::CurrentLayer(layer.id).entry(now);
+        let name = current_mark(layer);
+        offers::radio(
+            ui,
+            &entry,
+            Form {
+                name: &name,
+                small: false,
+            },
+            actions,
+        );
     };
-    let mut buttons = |ui: &mut egui::Ui| {
+    let buttons = |ui: &mut egui::Ui, actions: &mut Actions| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // Whether a layer may be removed is the model's to say: one
             // that holds parts, or the last one, is refused in the model's
             // words.
-            press(ui, REMOVE, true, Action::RemoveLayer(layer.id));
-            let can_pick = facts.holds > 0 && layer.visibility == Visibility::Shown;
-            ui.add_enabled(can_pick, egui::Button::new(SELECT_PARTS).small())
-                .accessible_name(button(layer, SELECT_PARTS))
-                .on_hover_text(SELECT_PARTS_HINT)
-                .on_disabled_hover_text(if facts.holds == 0 {
-                    NO_PARTS_TO_SELECT
-                } else {
-                    NOT_SHOWN_TO_SELECT
-                })
-                .clicked()
-        })
-        .inner
+            press(ui, Offer::RemoveLayer(layer.id), actions);
+            press(ui, Offer::SelectLayer(layer.id), actions);
+        });
     };
-    let (made_current, select) = if one_line {
-        ui.horizontal(|ui| (current(ui), buttons(ui))).inner
+    if one_line {
+        ui.horizontal(|ui| {
+            current(ui, actions);
+            buttons(ui, actions);
+        });
     } else {
-        (
-            ui.horizontal(current).inner,
-            ui.horizontal(&mut buttons).inner,
-        )
-    };
+        ui.horizontal(|ui| current(ui, actions));
+        ui.horizontal(|ui| buttons(ui, actions));
+    }
 
     if let Some(name) = renamed {
         actions.push_from(key, Action::RenameLayer(layer.id, name));
-    }
-    if let Some(way) = seen {
-        actions.push(Action::SetVisibility(layer.id, way));
-    }
-    if lock_changed {
-        actions.push(Action::SetLocked(layer.id, locked));
-    }
-    if made_current {
-        actions.push(Action::MakeCurrent(layer.id));
-    }
-    if select {
-        actions.push(Action::SelectLayer(layer.id));
     }
     show_problem(ui, fields, key);
 }
