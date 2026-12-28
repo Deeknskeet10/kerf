@@ -35,7 +35,7 @@ use crate::action::{Action, Actions};
 use crate::chooser::meeting_words;
 use crate::fields::{FieldKey, Fields, Named, problem_text, show_problem};
 use crate::offers::{self, Now, Offer};
-use crate::panels::row_with_help;
+use crate::panels::{name_column, row_in_column};
 use crate::session::Session;
 
 /// What is written beside a value that is worked out.
@@ -56,6 +56,13 @@ pub const SHOWN_FIRST: &str =
 
 /// How wide a field is, in points.
 const FIELD: f32 = 96.0;
+/// How wide a choice is at most, in points: a longer one wraps onto more
+/// lines. Not taken from the room the panel has, since the panel is as
+/// wide as what it holds: a choice as wide as the room would widen it.
+const CHOICE: f32 = 2.0 * FIELD;
+/// How wide the column of setting names is at most, in points; a longer
+/// name pushes its own field on.
+const NAMES_AT_MOST: f32 = 130.0;
 
 /// The name of the button that puts a value back to worked out.
 #[must_use]
@@ -131,6 +138,11 @@ pub fn show_panel(
             // A parameter declared to be shown only where it applies is not
             // drawn where it does not; anything the kind says of it still
             // is, below its heading.
+            // One column of names for all of the kind's settings, shown or
+            // not, so that the fields stand under one another and do not
+            // move as a setting comes and goes.
+            let column =
+                name_column(ui, kind.params().iter().map(|param| param.label)).min(NAMES_AT_MOST);
             let hidden = |param: &Param| {
                 param.only_where_it_applies
                     && values
@@ -167,7 +179,9 @@ pub fn show_panel(
                             finding_line(ui, session.document(), finding);
                         }
                     } else if let Some(resolved) = values.get(param.key) {
-                        param_row(ui, session, fields, actions, id, param, resolved, worked);
+                        param_row(
+                            ui, session, fields, actions, id, param, resolved, worked, column,
+                        );
                     }
                 }
             }
@@ -337,6 +351,7 @@ fn param_row(
     param: &'static Param,
     resolved: &Resolved,
     worked: &Worked,
+    column: f32,
 ) {
     let units = session.document().units();
     let key = FieldKey::JointValue(joint, param.key);
@@ -352,7 +367,7 @@ fn param_row(
     });
     let set = stored.map_or(resolved.set, |stored| stored.set);
     ui.add_enabled_ui(resolved.applies, |ui| {
-        row_with_help(ui, param.label, Some(param.help), |ui, label| {
+        row_in_column(ui, param.label, Some(param.help), column, |ui, label| {
             control(ui, fields, actions, joint, param, resolved, units, label);
             if !resolved.applies {
                 ui.weak(DOES_NOT_APPLY);
@@ -372,7 +387,9 @@ fn param_row(
             }
         });
         show_problem(ui, fields, key);
-        if let Some(hint) = limits_hint(resolved.limits, units) {
+        // The range a value may take is said only of one that applies: a
+        // greyed range would read as a limit on the joint as it is.
+        if let Some(hint) = limits_hint(resolved.limits, units).filter(|_| resolved.applies) {
             ui.weak(hint);
         }
     });
@@ -418,25 +435,47 @@ fn control(
                 .iter()
                 .find(|choice| choice.key == now)
                 .map_or(now.as_str(), |choice| choice.label);
-            egui::ComboBox::from_id_salt(("kerf joint choice", joint, param.key))
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    for choice in choices {
-                        if ui
-                            .selectable_label(choice.key == now, choice.label)
-                            .clicked()
-                            && choice.key != now
-                        {
-                            actions.push(Action::SetJointValue(
-                                joint,
-                                param.key,
-                                Some(Value::Choice(choice.key.to_owned())),
-                            ));
-                        }
-                    }
+            // As wide as its longest choice up to `CHOICE`, and no narrower
+            // than a field: a long choice wraps onto a second line rather
+            // than widen the panel and shrink the view.
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let longest = choices
+                .iter()
+                .map(|choice| {
+                    ui.painter()
+                        .layout_no_wrap(choice.label.to_owned(), font.clone(), egui::Color32::WHITE)
+                        .size()
+                        .x
                 })
-                .response
-                .labelled_by(label);
+                .fold(0.0, f32::max);
+            let room_for_text = ui.spacing().button_padding.x * 2.0 + ui.spacing().icon_width;
+            let width =
+                (longest + room_for_text + ui.spacing().item_spacing.x).clamp(FIELD, CHOICE);
+            // The box's width is its least; its words wrap at the room it
+            // is given, so it is given no more than `width`.
+            ui.allocate_ui(egui::vec2(width, ui.spacing().interact_size.y), |ui| {
+                egui::ComboBox::from_id_salt(("kerf joint choice", joint, param.key))
+                    .width(width)
+                    .wrap()
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        for choice in choices {
+                            if ui
+                                .selectable_label(choice.key == now, choice.label)
+                                .clicked()
+                                && choice.key != now
+                            {
+                                actions.push(Action::SetJointValue(
+                                    joint,
+                                    param.key,
+                                    Some(Value::Choice(choice.key.to_owned())),
+                                ));
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(label);
+            });
         }
         (kind, value) => {
             let shown = shown_value(value, units);

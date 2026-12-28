@@ -325,6 +325,43 @@ fn also_make_fits_a_narrow_window() {
     }
 }
 
+/// The joint's panel for the kinds with the most settings, each joint made
+/// through the chooser from the real registry: a through dovetail, pocket
+/// screws, and a loose tenon bought. Each panel is pictured to be looked at,
+/// and each shows every setting its kind declares with its label whole.
+#[test]
+fn the_panels_of_kinds_with_many_settings() {
+    let registry = Registry::builtin();
+    let wanted: [(&str, Option<usize>); 3] = [
+        ("dovetail", None),
+        ("pocket-screw", None),
+        ("loose-tenon", Some(0)),
+    ];
+    for (key, entry) in wanted {
+        let kind = registry.kind(key).expect("a built-in kind");
+        let name = entry.map_or(kind.name(), |place| kind.variants()[place].name);
+        let mut bench = bench_on(
+            &format!("breadth-panel-{key}"),
+            &unjoined_case(key),
+            Registry::builtin(),
+        );
+        select_both(&mut bench);
+        bench.press(egui::Key::J);
+        bench.click_in_list(&chooser::kind_button(name));
+        assert_eq!(bench.dialog(), &Dialog::None, "{name}");
+        let joint = bench.session().current_joint().expect("a joint");
+        let held = bench.session().document().joint(joint).expect("it").clone();
+        assert_eq!(held.kind, key);
+        picture(&mut bench, &format!("14-the-panel-of-{key}"));
+        for param in kind.params() {
+            if param.only_where_it_applies {
+                continue;
+            }
+            assert!(bench.says(param.label), "{name}: {}", param.label);
+        }
+    }
+}
+
 /// A click on a peg's end, where it stands proud of its part's face, is a
 /// click on the part: the ray meets the peg first, and the part is
 /// selected.

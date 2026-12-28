@@ -78,6 +78,37 @@ pub fn row_with_help<R>(
     help: Option<&str>,
     contents: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
 ) -> R {
+    row_in_column(ui, name, help, NAME_COLUMN, contents)
+}
+
+/// How wide a column must be to hold each of `names` on one line, and
+/// never narrower than the panel's own column of names: a panel whose names
+/// are longer than most keeps its fields in a line under one another.
+#[must_use]
+pub fn name_column<'a>(ui: &egui::Ui, names: impl IntoIterator<Item = &'a str>) -> f32 {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let spacing = ui.spacing().item_spacing.x;
+    names
+        .into_iter()
+        .map(|name| {
+            ui.painter()
+                .layout_no_wrap(name.to_owned(), font.clone(), egui::Color32::WHITE)
+                .size()
+                .x
+                + spacing
+        })
+        .fold(NAME_COLUMN, f32::max)
+        .ceil()
+}
+
+/// [`row_with_help`], with the column of names `column` wide.
+pub fn row_in_column<R>(
+    ui: &mut egui::Ui,
+    name: &str,
+    help: Option<&str>,
+    column: f32,
+    contents: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
+) -> R {
     ui.horizontal(|ui| {
         let starts_at = ui.cursor().left();
         let mut label = ui.label(name);
@@ -86,8 +117,8 @@ pub fn row_with_help<R>(
         }
         // Whatever the name's length, what follows starts one column on.
         let used = ui.cursor().left() - starts_at;
-        if used < NAME_COLUMN {
-            ui.add_space(NAME_COLUMN - used);
+        if used < column {
+            ui.add_space(column - used);
         }
         contents(ui, label.id)
     })
