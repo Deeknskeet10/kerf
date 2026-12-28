@@ -33,6 +33,7 @@ impl Registry {
             Box::new(crate::BoxJoint),
             Box::new(crate::Dovetail),
             Box::new(crate::Dowel),
+            Box::new(crate::Biscuit),
         ])
     }
 
