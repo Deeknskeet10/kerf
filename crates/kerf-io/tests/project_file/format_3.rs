@@ -280,21 +280,69 @@ fn a_stock_without_a_rough_thickness_has_no_line_for_it() {
 }
 
 /// `kerf-core`'s rule: a stock is not thinner before it is surfaced than
-/// after. 3/4 in = 19,050,000 nm is less than 13/16 in = 20,637,500 nm.
+/// after. 3/4 in = 19,050,000 nm and 1/2 in = 12,700,000 nm are both less
+/// than 13/16 in = 20,637,500 nm. The refusal names the line of
+/// `rough_thickness`, 19 (see [`with_board`]), and the rule names the
+/// stock.
 #[test]
 fn a_rough_thickness_thinner_than_the_stock_is_refused() {
     let (_, text) = with_board(&board());
-    let thinner = text.replacen(
+    for thinner in ["3/4 in", "1/2 in"] {
+        let changed = text.replacen(
+            "rough_thickness = \"1 in\"",
+            &format!("rough_thickness = \"{thinner}\""),
+            1,
+        );
+        let refused = fault(&changed);
+        assert_eq!(
+            refused,
+            Fault::Rule {
+                place: in_a("stock", 19, "rough_thickness"),
+                rule: ModelError::BadStock {
+                    stock: StockId::new("board"),
+                    fault: "its rough thickness is less than the thickness it comes at",
+                },
+            },
+            "{thinner}"
+        );
+        assert_eq!(
+            refused.to_string(),
+            "line 19: `rough_thickness` of a [[stock]]: the stock \"board\" is not in order: \
+             its rough thickness is less than the thickness it comes at"
+        );
+    }
+}
+
+/// A rough thickness of nothing breaks the rule that every size is more
+/// than nothing. The rule does not say whose size it is, so the refusal
+/// names the stock with the line, 19.
+#[test]
+fn a_rough_thickness_of_nothing_is_refused_with_its_line_and_stock() {
+    let (_, text) = with_board(&board());
+    let changed = text.replacen(
         "rough_thickness = \"1 in\"",
-        "rough_thickness = \"3/4 in\"",
+        "rough_thickness = \"0 in\"",
         1,
     );
+    let refused = fault(&changed);
     assert_eq!(
-        fault(&thinner),
-        Fault::Model(ModelError::BadStock {
+        refused,
+        Fault::StockRule {
+            place: in_a("stock", 19, "rough_thickness"),
             stock: StockId::new("board"),
-            fault: "its rough thickness is less than the thickness it comes at",
-        })
+            rule: ModelError::BadSize {
+                what: "a stock's rough thickness",
+                size: Length::ZERO,
+            },
+        }
+    );
+    let said = refused.to_string();
+    assert!(
+        said.starts_with(
+            "line 19: `rough_thickness` of a [[stock]], the stock \"board\": a stock's rough \
+             thickness must be more than nothing"
+        ),
+        "{said}"
     );
 }
 

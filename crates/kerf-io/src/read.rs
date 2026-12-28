@@ -84,7 +84,9 @@ fn document(text: &str) -> Result<Document, Fault> {
             place: places.saw_kerf,
             rule,
         },
-        rule => joint_at_fault(&contents, &places.joints).unwrap_or(Fault::Model(rule)),
+        rule => rough_at_fault(&contents, &places.rough, &rule)
+            .or_else(|| joint_at_fault(&contents, &places.joints))
+            .unwrap_or(Fault::Model(rule)),
     })
 }
 
@@ -95,6 +97,44 @@ struct Places {
     joints: Vec<JointAt>,
     /// The saw's kerf.
     saw_kerf: Place,
+    /// Each stock that has a rough thickness, with the place of it.
+    rough: Vec<(StockId, Place)>,
+}
+
+/// The stock whose rough thickness breaks `rule`, with its place, or `None`
+/// if none does.
+///
+/// The rules of a rough thickness are that it is a size and that it is no
+/// less than the stock's thickness. The first names no stock, so the
+/// stock is found by asking the document, as a joint is: the contents with
+/// one stock's rough thickness taken away are refused otherwise, or not at
+/// all, only where that rough thickness is the one at fault.
+fn rough_at_fault(
+    contents: &Contents,
+    places: &[(StockId, Place)],
+    rule: &ModelError,
+) -> Option<Fault> {
+    let (stock, place) = places.iter().find(|(stock, _)| {
+        let mut without = contents.clone();
+        without
+            .stock
+            .iter_mut()
+            .filter(|each| each.id == *stock)
+            .for_each(|each| each.rough_thickness = None);
+        Document::new(without).err().as_ref() != Some(rule)
+    })?;
+    Some(match rule {
+        // This rule names its stock.
+        ModelError::BadStock { .. } => Fault::Rule {
+            place: place.clone(),
+            rule: rule.clone(),
+        },
+        rule => Fault::StockRule {
+            place: place.clone(),
+            stock: stock.clone(),
+            rule: rule.clone(),
+        },
+    })
 }
 
 /// Where a joint is in the text: the line of its `[[joint]]`, and the
@@ -768,19 +808,25 @@ fn contents(raw: RawFile, source: &Source<'_>) -> Result<(Contents, Places), Fau
         kerf: length(&kerf, Sign::Allowed, saw_kerf.clone())?,
         allow_kerf: top.flag(ALLOW_SAW_KERF, raw.allow_saw_kerf)?,
     };
+    let species = raw
+        .species
+        .into_iter()
+        .map(|raw| species(raw, source))
+        .collect::<Result<_, _>>()?;
+    let mut stocks = Vec::with_capacity(raw.stock.len());
+    let mut rough = Vec::new();
+    for raw in raw.stock {
+        let (stock, place) = stock(raw, source)?;
+        if let Some(place) = place {
+            rough.push((stock.id.clone(), place));
+        }
+        stocks.push(stock);
+    }
     let mut contents = Contents {
         units,
         default_species,
-        species: raw
-            .species
-            .into_iter()
-            .map(|raw| species(raw, source))
-            .collect::<Result<_, _>>()?,
-        stock: raw
-            .stock
-            .into_iter()
-            .map(|raw| stock(raw, source))
-            .collect::<Result<_, _>>()?,
+        species,
+        stock: stocks,
         layers: raw
             .layer
             .into_iter()
@@ -802,7 +848,14 @@ fn contents(raw: RawFile, source: &Source<'_>) -> Result<(Contents, Places), Fau
         contents.joints.push(joint);
         joints.push(place);
     }
-    Ok((contents, Places { joints, saw_kerf }))
+    Ok((
+        contents,
+        Places {
+            joints,
+            saw_kerf,
+            rough,
+        },
+    ))
 }
 
 fn species(raw: Spanned<RawSpecies>, source: &Source<'_>) -> Result<Species, Fault> {
@@ -816,10 +869,15 @@ fn species(raw: Spanned<RawSpecies>, source: &Source<'_>) -> Result<Species, Fau
     })
 }
 
-fn stock(raw: Spanned<RawStock>, source: &Source<'_>) -> Result<Stock, Fault> {
+/// A stock, and the place of its rough thickness where it has one.
+fn stock(raw: Spanned<RawStock>, source: &Source<'_>) -> Result<(Stock, Option<Place>), Fault> {
     let entry = Entry::of(source, "stock", &raw);
     let raw = raw.into_inner();
-    Ok(Stock {
+    let rough_place = raw
+        .rough_thickness
+        .as_ref()
+        .map(|leaf| entry.place(ROUGH_THICKNESS, leaf.span().start));
+    let stock = Stock {
         id: StockId::new(entry.text("key", raw.key, TEXT)?.0),
         name: entry.text("name", raw.name, TEXT)?.0,
         category: entry.word("category", raw.category, category::read, category::WORDS)?,
@@ -843,7 +901,8 @@ fn stock(raw: Spanned<RawStock>, source: &Source<'_>) -> Result<Stock, Fault> {
             .map(SpeciesId::new)
             .collect(),
         source: entry.text("source", raw.source, TEXT)?.0,
-    })
+    };
+    Ok((stock, rough_place))
 }
 
 fn layer(raw: Spanned<RawLayer>, source: &Source<'_>) -> Result<Layer, Fault> {

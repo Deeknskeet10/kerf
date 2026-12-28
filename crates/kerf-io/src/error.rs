@@ -14,7 +14,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use kerf_core::{Arrangement, JointId, ModelError, ParseLengthError};
+use kerf_core::{Arrangement, JointId, ModelError, ParseLengthError, StockId};
 
 use crate::FORMAT;
 use crate::spelling::ENDS;
@@ -335,6 +335,19 @@ pub enum Fault {
     Rule {
         /// The value.
         place: Place,
+        /// The rule, in the document's words.
+        rule: ModelError,
+    },
+
+    /// A value of a stock breaks one of the document's rules that does
+    /// not say whose value it is, such as a rough thickness of nothing.
+    /// The stock is named after the value's place, then the rule.
+    #[error("{place}, the stock \"{stock}\": {rule}")]
+    StockRule {
+        /// The value.
+        place: Place,
+        /// The stock it is a value of.
+        stock: StockId,
         /// The rule, in the document's words.
         rule: ModelError,
     },
