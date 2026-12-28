@@ -6,6 +6,8 @@
 
 use std::collections::HashMap;
 
+use crate::RigidMm;
+
 /// A triangle mesh in millimetres.
 ///
 /// A mesh is always derived from a [`crate::Solid`] and is never saved or
@@ -58,6 +60,30 @@ impl Mesh {
             }
         }
         bounds
+    }
+
+    /// The mesh where `stands` puts it: every corner turned and then
+    /// shifted, the triangles as they were.
+    ///
+    /// A part's mesh is worked out in the part's own frame. This is the
+    /// same mesh where the part stands in the project, for a file that
+    /// holds the whole model. A crate that writes such a file is handed
+    /// corners already in millimetres in the project's frame, and does no
+    /// sums of its own on them (`AGENTS.md`: lengths become floats in this
+    /// crate).
+    ///
+    /// `stands` must be a rotation and a shift, as [`RigidMm`] says, so the
+    /// triangles keep facing outwards and the solid keeps its volume.
+    #[must_use]
+    pub fn placed(&self, stands: &RigidMm) -> Self {
+        Self {
+            positions: self
+                .positions
+                .iter()
+                .map(|corner| stands.apply(*corner))
+                .collect(),
+            triangles: self.triangles.clone(),
+        }
     }
 
     /// The centre of mass of the solid the mesh encloses, in millimetres,
@@ -392,6 +418,32 @@ mod tests {
     ///
     /// The volume is summed about a corner of the mesh and is right to
     /// 1e-6 mm3. Summed about the origin it would be off by about 5e-5.
+    /// A box 2 by 3 by 4 mm at the origin, turned a quarter turn about Z
+    /// (X to Y, Y to minus X) and then shifted by (10, 20, 30). Its corner
+    /// (2, 3, 4) turns to (-3, 2, 4) and lands at (7, 22, 34). So the box
+    /// runs from 7 to 10 along X, 20 to 22 along Y and 30 to 34 along Z,
+    /// and still holds 2 x 3 x 4 = 24 mm3 as one sound body.
+    #[test]
+    fn a_placed_mesh_is_the_same_solid_where_it_stands() {
+        let at_home = box_mesh([0.0; 3], [2.0, 3.0, 4.0]);
+        let stands = RigidMm {
+            rotation: [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+            translation: [10.0, 20.0, 30.0],
+        };
+        let placed = at_home.placed(&stands);
+        assert_eq!(placed.triangles, at_home.triangles);
+        assert_eq!(placed.positions[7], [7.0, 22.0, 34.0]);
+        assert_eq!(
+            placed.bounds(),
+            Some(([7.0, 20.0, 30.0], [10.0, 22.0, 34.0]))
+        );
+        let report = check_mesh(&placed);
+        assert!(report.is_valid());
+        assert_eq!((report.volume_mm3, report.bodies), (24.0, 1));
+        // Standing where it is, it is the mesh it was.
+        assert_eq!(at_home.placed(&RigidMm::IDENTITY), at_home);
+    }
+
     #[test]
     fn a_box_far_from_the_origin_keeps_its_volume() {
         let far = 10_000.1;
