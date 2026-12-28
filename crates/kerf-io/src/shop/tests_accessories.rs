@@ -49,6 +49,25 @@ fn in_units(units: Units) -> Document {
     document
 }
 
+/// The cut list's sentence on joint 3, which does not fit.
+const MADE: &str = "A joint that does not fit brings nothing to this list: whatever it would \
+                    need made, such as a loose tenon or a spline, is left out until it fits.";
+
+/// The shopping list's.
+const BOUGHT: &str = "A joint that does not fit brings nothing to this list: whatever it would \
+                      need bought, such as dowels, biscuits or screws, is left out until it \
+                      fits.";
+
+/// The CSV's last row: `before` empty cells, the sentence in the Notes
+/// cell (quoted, for its commas), `after` empty cells.
+fn last_row(before: usize, after: usize, sentence: &str) -> String {
+    format!(
+        "{}\"{sentence}\"{}\r\n",
+        ",".repeat(before),
+        ",".repeat(after)
+    )
+}
+
 fn counted(
     label: &'static str,
     source: Source,
@@ -176,8 +195,8 @@ fn the_cut_list_says_what_to_make_in_words() {
             "  Make these from offcuts. They are not on the cutting layout, and the wood to buy \
              does not count them.\n",
             "  A flat piece's size is its thickness x width x length, the grain along its length.",
-            "\n\nA joint that does not fit brings nothing to these lists: any dowels, screws, \
-             pegs or other pieces it needs are left out until it fits."
+            "\n\nA joint that does not fit brings nothing to this list: whatever it would need \
+             made, such as a loose tenon or a spline, is left out until it fits."
         )
     );
     // Before it, the parts and their total: six parts, two of them flagged
@@ -186,8 +205,9 @@ fn the_cut_list_says_what_to_make_in_words() {
     assert!(text.contains("In all: 6 parts\n\nAlso make\n"), "{text}");
     assert!(
         text.ends_with(
-            "the grain along its length.\n\nA joint that does not fit brings nothing to these \
-             lists: any dowels, screws, pegs or other pieces it needs are left out until it fits."
+            "the grain along its length.\n\nA joint that does not fit brings nothing to this \
+             list: whatever it would need made, such as a loose tenon or a spline, is left out \
+             until it fits."
         ),
         "{text}"
     );
@@ -214,48 +234,93 @@ fn the_shopping_list_says_what_hardware_to_buy_in_words() {
     // And at the foot, that the joint that does not fit brings nothing.
     assert!(
         text.contains(
-            "\nA joint that does not fit brings nothing to these lists: any dowels, screws, pegs \
-             or other pieces it needs are left out until it fits."
+            "\nA joint that does not fit brings nothing to this list: whatever it would need \
+             bought, such as dowels, biscuits or screws, is left out until it fits."
         ),
         "{text}"
     );
 }
 
-/// A list with no part flagged does not say it; the CSV, which has no
-/// foot, says it on each flagged row.
+/// The lists say that a joint that does not fit brings nothing only where
+/// one of their parts has such a joint: joint 3, of parts 5 and 6. Part 1
+/// alone has only joint 1, which fits, so neither list says it.
 #[test]
 fn the_sentence_on_a_joint_that_does_not_fit_is_where_one_is() {
     let document = project();
     let (list, made, shopping) = lists(&document, &Scope::Parts(vec![PartId::new(1)]));
+    assert!(list.misfits.is_empty() && made.misfits.is_empty());
+    let cut = table::cut_list(&document, &list);
+    assert!(!cut.notes.contains(&words::BRINGS_NOTHING_MADE.to_owned()));
+    let bought = table::shopping_list(&document, &made, &shopping);
     assert!(
-        !table::cut_list(&document, &list)
+        !bought
             .notes
-            .contains(&words::BRINGS_NOTHING.to_owned())
+            .contains(&words::BRINGS_NOTHING_BOUGHT.to_owned())
     );
+    let (list, made, _) = lists(&document, &Scope::Parts(vec![PartId::new(5)]));
+    assert_eq!(list.misfits, vec![kerf_core::JointId::new(3)]);
+    assert_eq!(made.misfits, vec![kerf_core::JointId::new(3)]);
+    // Part 6 alone is the other part of joint 3.
+    let (list, _, _) = lists(&document, &Scope::Parts(vec![PartId::new(6)]));
+    assert_eq!(list.misfits, vec![kerf_core::JointId::new(3)]);
+}
+
+/// A part can be flagged for another reason than a joint that does not
+/// fit: here nothing is worked out, so every part with a joint is listed
+/// at its stored size and flagged. No joint is known not to fit, so the
+/// lists do not say that one brings nothing.
+#[test]
+fn a_part_unsure_for_another_reason_does_not_bring_the_sentence() {
+    let document = project();
+    let nothing = kerf_joints::Derived::default();
+    let list = cut_list(&document, &nothing, &Scope::Project);
+    let made = plan(&document, &nothing, &Scope::Project);
+    let shopping = shopping_list(&document, &made);
+    assert!(list.lines.iter().all(|line| line.unsure));
+    assert!(list.misfits.is_empty() && made.misfits.is_empty());
+    let cut = table::cut_list(&document, &list);
     assert!(
-        !table::shopping_list(&document, &made, &shopping)
-            .notes
-            .contains(&words::BRINGS_NOTHING.to_owned())
+        !table::plain_text(&cut).contains("brings nothing"),
+        "{}",
+        table::plain_text(&cut)
     );
-    let (list, _, shopping) = lists(&document, &Scope::Parts(vec![PartId::new(5)]));
+    let bought = table::shopping_list(&document, &made, &shopping);
+    assert!(!table::plain_text(&bought).contains("brings nothing"));
+    assert!(!csv::cut_list_csv(&document, &list).contains("brings nothing"));
+    assert!(!csv::shopping_list_csv(&document, &shopping).contains("brings nothing"));
+}
+
+/// The CSV says the sentence once, on a last row of its own with nothing
+/// but the Notes cell, as the printed list says it once at its foot, and
+/// not on each flagged row. In fractional inches the cut list has 14
+/// columns, Notes the tenth: nine empty cells, the sentence (quoted, for
+/// its commas), four empty. The shopping list has 7, Notes the sixth.
+#[test]
+fn the_csv_says_the_sentence_once_on_a_row_of_its_own() {
+    let document = project();
+    let (list, _, shopping) = lists(&document, &Scope::Project);
     let cut = csv::cut_list_csv(&document, &list);
+    assert_eq!(cut.matches("brings nothing").count(), 1, "{cut}");
     assert!(
-        cut.contains(
-            "Do not cut this part until the joint fits. A joint that does not fit brings \
-             nothing to these lists: any dowels, screws, pegs or other pieces it needs are left \
-             out until it fits.\""
+        cut.ends_with(
+            "\r\n,,,,,,,,,\"A joint that does not fit brings nothing to this list: whatever it \
+             would need made, such as a loose tenon or a spline, is left out until it \
+             fits.\",,,,\r\n"
         ),
         "{cut}"
     );
+    // Parts 5 and 6 still say on their own row not to cut them yet.
+    assert!(cut.contains("Do not cut this part until the joint fits."));
     let bought = csv::shopping_list_csv(&document, &shopping);
+    assert_eq!(bought.matches("brings nothing").count(), 1, "{bought}");
     assert!(
-        bought.contains(
-            "Each is counted without anything that joint would add. A joint that does not fit \
-             brings nothing to these lists: any dowels, screws, pegs or other pieces it needs are \
-             left out until it fits.\""
+        bought.ends_with(
+            "\r\n,,,,,\"A joint that does not fit brings nothing to this list: whatever it would \
+             need bought, such as dowels, biscuits or screws, is left out until it fits.\",\r\n"
         ),
         "{bought}"
     );
+    assert!(bought.contains("Each is counted without anything that joint would add.\""));
 }
 
 /// The phrase for so many of one size, as the window's joint panel uses
@@ -277,6 +342,44 @@ fn a_count_of_one_size_reads_as_one_phrase() {
     );
     assert_eq!(words::plural("box"), "boxes");
     assert_eq!(words::plural("wedge"), "wedges");
+}
+
+/// A label of several words: the pocket screw's, which says which box to
+/// buy (ADR 0020). Its name comes first and what follows the first comma
+/// describes it, so only the name takes the plural, and only the label's
+/// first letter is made a capital. The labels are the kind's own
+/// (`kerf-joints`, `kinds/pocket_screw.rs`).
+#[test]
+fn a_label_of_several_words_takes_the_plural_on_its_name() {
+    let coarse = "pocket screw, #8 coarse thread, Maxi-Loc head";
+    let pan = "pocket screw, #7 fine thread, pan head";
+    assert_eq!(
+        words::plural(coarse),
+        "pocket screws, #8 coarse thread, Maxi-Loc head"
+    );
+    assert_eq!(
+        words::plural(pan),
+        "pocket screws, #7 fine thread, pan head"
+    );
+    let long = Size::Long {
+        length: inch(1, 16),
+    };
+    assert_eq!(
+        words::counted(Units::FractionalInches, coarse, 2, long),
+        "2 pocket screws, #8 coarse thread, Maxi-Loc head, 1 1/4\" long"
+    );
+    assert_eq!(
+        words::counted(Units::FractionalInches, pan, 1, long),
+        "1 pocket screw, #7 fine thread, pan head, 1 1/4\" long"
+    );
+    assert_eq!(
+        words::counted(Units::Millimetres, coarse, 3, long),
+        "3 pocket screws, #8 coarse thread, Maxi-Loc head, 31.75 mm long"
+    );
+    assert_eq!(
+        words::accessory(coarse),
+        "Pocket screw, #8 coarse thread, Maxi-Loc head"
+    );
 }
 
 /// In millimetres: 1/4 in is 6.35 mm, 1 1/2 is 38.1, 2 is 50.8, 3/8 is
@@ -318,13 +421,17 @@ fn the_cut_list_csv_ends_with_what_to_make() {
     let (list, _, _) = lists(&document, &Scope::Project);
     let text = csv::cut_list_csv(&document, &list);
     assert!(
-        text.ends_with(concat!(
+        text.ends_with(&format!(
+            "{}{}",
+            concat!(
             ",Also make,2,Loose tenon,\"Parts, Back\",\"1/4\"\"\",\"1 1/2\"\"\",\"2\"\"\",,",
             "\"1/4\"\" x 1 1/2\"\" x 2\"\"; made from offcuts; sits in Rail (part 1), Rail (part 3)\",",
             "0.25,1.5,2,\r\n",
             ",Also make,2,Peg,Parts,\"1/4\"\"\",\"1/4\"\"\",\"1 3/4\"\"\",,",
             "\"1/4\"\" diameter, 1 3/4\"\" long; made from offcuts; sits in Post (part 2), Post (part 4)\",",
             "0.25,0.25,1.75,\r\n",
+            ),
+            last_row(9, 4, MADE),
         )),
         "{text}"
     );
@@ -332,11 +439,15 @@ fn the_cut_list_csv_ends_with_what_to_make() {
     let (list, _, _) = lists(&document, &Scope::Project);
     let text = csv::cut_list_csv(&document, &list);
     assert!(
-        text.ends_with(concat!(
+        text.ends_with(&format!(
+            "{}{}",
+            concat!(
             ",Also make,2,Loose tenon,\"Parts, Back\",6.35,38.1,50.8,,",
             "\"6.35 mm x 38.1 mm x 50.8 mm; made from offcuts; sits in Rail (part 1), Rail (part 3)\"\r\n",
             ",Also make,2,Peg,Parts,6.35,6.35,44.45,,",
             "\"6.35 mm diameter, 44.45 mm long; made from offcuts; sits in Post (part 2), Post (part 4)\"\r\n",
+            ),
+            last_row(9, 0, MADE),
         )),
         "{text}"
     );
@@ -352,10 +463,14 @@ fn the_shopping_list_csv_ends_with_the_hardware() {
     let (_, _, shopping) = lists(&document, &Scope::Project);
     let text = csv::shopping_list_csv(&document, &shopping);
     assert!(
-        text.ends_with(concat!(
+        text.ends_with(&format!(
+            "{}{}",
+            concat!(
             ",Hardware,2,biscuits,#20,\"sits in Post (part 2), Post (part 4)\",\r\n",
             ",Hardware,4,dowels,\"3/8\"\" diameter, 2\"\" long\",\"sits in Rail (part 1), Rail (part 3)\",0.375 x 2\r\n",
             ",Hardware,2,screws,\"1 1/4\"\" long\",\"sits in Post (part 2), Post (part 4)\",1.25\r\n",
+            ),
+            last_row(5, 1, BOUGHT),
         )),
         "{text}"
     );
@@ -363,10 +478,14 @@ fn the_shopping_list_csv_ends_with_the_hardware() {
     let (_, _, shopping) = lists(&document, &Scope::Project);
     let text = csv::shopping_list_csv(&document, &shopping);
     assert!(
-        text.ends_with(concat!(
+        text.ends_with(&format!(
+            "{}{}",
+            concat!(
             ",Hardware,2,biscuits,,\"#20; sits in Post (part 2), Post (part 4)\"\r\n",
             ",Hardware,4,dowels,9.525 x 50.8,\"9.525 mm diameter, 50.8 mm long; sits in Rail (part 1), Rail (part 3)\"\r\n",
             ",Hardware,2,screws,31.75,\"31.75 mm long; sits in Post (part 2), Post (part 4)\"\r\n",
+            ),
+            last_row(5, 0, BOUGHT),
         )),
         "{text}"
     );
@@ -374,9 +493,13 @@ fn the_shopping_list_csv_ends_with_the_hardware() {
     let (_, _, shopping) = lists(&document, &Scope::Project);
     let text = csv::shopping_list_csv(&document, &shopping);
     assert!(
-        text.ends_with(concat!(
+        text.ends_with(&format!(
+            "{}{}",
+            concat!(
             ",Hardware,4,dowels,0.375 x 2,\"0.375\"\" diameter, 2\"\" long; sits in Rail (part 1), Rail (part 3)\"\r\n",
             ",Hardware,2,screws,1.25,\"1.25\"\" long; sits in Post (part 2), Post (part 4)\"\r\n",
+            ),
+            last_row(5, 0, BOUGHT),
         )),
         "{text}"
     );

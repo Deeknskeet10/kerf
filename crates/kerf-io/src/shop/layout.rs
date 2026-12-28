@@ -18,7 +18,7 @@ use super::list::{Cut, cuts};
 use super::order::by_wood;
 use super::{
     Board, Boards, Hardwood, Piece, Plan, Scope, Sheet, Sheets, Source, Strip, Unlisted, Volume,
-    accessories,
+    accessories, misfits,
 };
 
 /// What pieces laid end to end take, with one `allowance` between each
@@ -266,6 +266,7 @@ pub fn plan(document: &Document, derived: &Derived, scope: &Scope) -> Plan {
         hardwood: Vec::new(),
         unsure,
         hardware: accessories(document, derived, scope, Source::Bought),
+        misfits: misfits(document, derived, scope),
     };
     for (species, stock_id) in woods {
         let group: Vec<&Cut<'_>> = all

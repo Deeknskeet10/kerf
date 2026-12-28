@@ -335,12 +335,7 @@ fn cut_list_alone(document: &Document, list: &CutList) -> Table {
             .then(|| words::FINISHED_SIZES.to_owned())
             .into_iter()
             .chain(sheets_vary(document, list).map(str::to_owned))
-            .chain(
-                list.lines
-                    .iter()
-                    .any(|line| line.unsure)
-                    .then(|| words::BRINGS_NOTHING.to_owned()),
-            )
+            .chain((!list.misfits.is_empty()).then(|| words::BRINGS_NOTHING_MADE.to_owned()))
             .collect(),
         extra: extra(document, words::ALSO_MAKE, &list.also_make),
     }
@@ -480,8 +475,8 @@ fn shopping_list_alone(document: &Document, plan: &Plan, list: &ShoppingList) ->
     {
         notes.push(words::SHEETS_COUNTED.to_owned());
     }
-    if list.lines.iter().any(|line| !line.unsure.is_empty()) {
-        notes.push(words::BRINGS_NOTHING.to_owned());
+    if !list.misfits.is_empty() {
+        notes.push(words::BRINGS_NOTHING_BOUGHT.to_owned());
     }
     Table {
         title: words::SHOPPING_LIST,

@@ -618,15 +618,13 @@ fn a_joint_that_does_not_fit_flags_its_parts_on_lines_of_their_own() {
          Made-up wood,Made-up post,30,inches in all,,\"the longest part is 30\"\"; no lengths \
          are listed for this stock, so it is not laid out\",\r\n\
          Made-up wood,Made-up post,,,,\"Size not sure, because a joint does not fit: Post (part \
-         2). Each is counted without anything that joint would add. A joint that does not fit brings \
-         nothing to these lists: any dowels, screws, pegs or other pieces it needs are left out \
-         until it fits.\",\r\n\
+         2). Each is counted without anything that joint would add.\",\r\n\
          Made-up wood,Made-up rail,106,inches in all,,\"106 1/8\"\" with the cut between them; the longest part is 53\"\"; no lengths \
          are listed for this stock, so it is not laid out\",\r\n\
          Made-up wood,Made-up rail,,,,\"Size not sure, because a joint does not fit: Rail (part \
-         1). Each is counted without anything that joint would add. A joint that does not fit brings \
-         nothing to these lists: any dowels, screws, pegs or other pieces it needs are left out \
-         until it fits.\",\r\n"
+         1). Each is counted without anything that joint would add.\",\r\n\
+         ,,,,,\"A joint that does not fit brings nothing to this list: whatever it would need \
+         bought, such as dowels, biscuits or screws, is left out until it fits.\",\r\n"
     );
     // In the shopping table the sentence takes a row of its own, so that it
     // never follows a semicolon.

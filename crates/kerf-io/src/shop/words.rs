@@ -788,11 +788,16 @@ pub const fn rounded(units: Units) -> &'static str {
     }
 }
 
-/// What a list says where a joint of its parts does not fit: such a joint
-/// brings nothing with it (ADR 0020), so what it would need is missing
-/// from "Also make" and "Hardware" as its wood is from the sizes.
-pub const BRINGS_NOTHING: &str = "A joint that does not fit brings nothing to these lists: any \
-     dowels, screws, pegs or other pieces it needs are left out until it fits.";
+/// What the cut list says, once, where a joint of its parts does not fit:
+/// such a joint brings nothing with it (ADR 0020), so what it would need
+/// made is missing from "Also make", as its wood is from the sizes.
+pub const BRINGS_NOTHING_MADE: &str = "A joint that does not fit brings nothing to this list: \
+     whatever it would need made, such as a loose tenon or a spline, is left out until it fits.";
+
+/// What the shopping list says, once, where a joint of its parts does not
+/// fit: what it would need bought is missing from "Hardware".
+pub const BRINGS_NOTHING_BOUGHT: &str = "A joint that does not fit brings nothing to this list: \
+     whatever it would need bought, such as dowels, biscuits or screws, is left out until it fits.";
 
 /// The heading of what the cut list says to make besides the parts.
 pub const ALSO_MAKE: &str = "Also make";
@@ -872,9 +877,20 @@ pub fn accessory_layers(document: &Document, accessories: &Accessories) -> Strin
 }
 
 /// More than one of what an accessory's `label` names: `dowels`, `loose
-/// tenons`. The shopping list's CSV gives it as the unit.
+/// tenons`. A label of several parts puts the thing's name first and what
+/// describes it after a comma (ADR 0020: the word says which box to buy),
+/// so only the name is made plural: `pocket screws, #8 coarse thread,
+/// Maxi-Loc head`. The shopping list's CSV gives it as the unit.
 #[must_use]
 pub fn plural(label: &str) -> String {
+    match label.split_once(", ") {
+        Some((name, rest)) => format!("{}, {rest}", plural_word(name)),
+        None => plural_word(label),
+    }
+}
+
+/// More than one of `name`, a name without a comma.
+fn plural_word(label: &str) -> String {
     if label.ends_with(['s', 'x']) || label.ends_with("sh") || label.ends_with("ch") {
         format!("{label}es")
     } else {

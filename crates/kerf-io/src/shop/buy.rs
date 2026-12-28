@@ -116,6 +116,7 @@ pub fn shopping_list(document: &Document, plan: &Plan) -> ShoppingList {
     ShoppingList {
         lines,
         hardware: plan.hardware.clone(),
+        misfits: plan.misfits.clone(),
     }
 }
 

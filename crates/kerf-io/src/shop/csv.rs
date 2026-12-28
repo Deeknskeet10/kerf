@@ -139,10 +139,6 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
             }
         }
         let mut notes = words::notes(units, line);
-        // A spreadsheet has no foot for the sentence the table ends with.
-        if line.unsure {
-            notes.push(words::BRINGS_NOTHING.to_owned());
-        }
         // In fractional inches the `~` says a size was rounded; a bare
         // number has no room for it, so the notes say it.
         if !exact && units != Units::FractionalInches {
@@ -163,6 +159,9 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
         rows.push(row);
     }
     rows.extend(also_make_rows(document, &list.also_make));
+    if !list.misfits.is_empty() {
+        rows.push(said_once(rows[0].len(), 9, words::BRINGS_NOTHING_MADE));
+    }
     file(&rows)
 }
 
@@ -324,7 +323,7 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
         if let Some(said) = unsure {
             let mut row = vec![species.clone(), stock.clone(), String::new(), String::new()];
             row.push(String::new());
-            row.push(words::join_notes(&[said, words::BRINGS_NOTHING.to_owned()]));
+            row.push(said);
             if units == Units::FractionalInches {
                 row.push(String::new());
             }
@@ -332,7 +331,21 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
         }
     }
     rows.extend(hardware_rows(document, &list.hardware));
+    if !list.misfits.is_empty() {
+        rows.push(said_once(rows[0].len(), 5, words::BRINGS_NOTHING_BOUGHT));
+    }
     file(&rows)
+}
+
+/// A row of `width` cells with nothing in it but `sentence` in the Notes
+/// column, `at`: what the file says once, at its end, as the printed list
+/// says it once at its foot, and not on every row it is true of.
+fn said_once(width: usize, at: usize, sentence: &str) -> Vec<String> {
+    let mut row = vec![String::new(); width];
+    if let Some(notes) = row.get_mut(at) {
+        sentence.clone_into(notes);
+    }
+    row
 }
 
 /// An accessory's lengths as the cut list's columns take them: thickness,

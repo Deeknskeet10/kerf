@@ -23,7 +23,9 @@
 //! pencil. `docs/milestone-3-plan.md` works the reference project through
 //! by hand, and `tests/reference_bench.rs` holds this module to it.
 
-use kerf_core::{LayerId, Length, Part, PartId, PartSize, Saw, SizeNote, SpeciesId, StockId};
+use kerf_core::{
+    JointId, LayerId, Length, Part, PartId, PartSize, Saw, SizeNote, SpeciesId, StockId,
+};
 pub use kerf_joints::{Size, Source};
 
 /// Which parts a list covers.
@@ -92,6 +94,10 @@ pub struct CutList {
     /// parts: no species, no stock, not laid out, not in the wood to buy
     /// (`docs/adr/0020-what-a-joint-brings-with-it.md`).
     pub also_make: Vec<Accessories>,
+    /// The joints of the listed parts that do not fit, in the order of their
+    /// numbers. Such a joint brings nothing with it, so what it would need
+    /// is missing from `also_make`.
+    pub misfits: Vec<JointId>,
 }
 
 /// Things the joints bring with them of one label, source and size,
@@ -393,6 +399,9 @@ pub struct Plan {
     /// bought: dowels, biscuits, screws. Nothing is laid out for them; the
     /// shopping list counts them under its hardware.
     pub hardware: Vec<Accessories>,
+    /// The joints of the parts in the plan that do not fit, in the order of
+    /// their numbers: what they would need is missing from `hardware`.
+    pub misfits: Vec<JointId>,
 }
 
 /// How one species of one stock is bought.
@@ -484,6 +493,8 @@ pub struct ShoppingList {
     /// The hardware: what the joints bring with them that is bought, by
     /// label and then by size.
     pub hardware: Vec<Accessories>,
+    /// The joints that do not fit, as [`Plan::misfits`].
+    pub misfits: Vec<JointId>,
 }
 
 mod accessories;
@@ -503,7 +514,7 @@ mod tests;
 #[cfg(test)]
 mod tests_accessories;
 
-pub use accessories::accessories;
+pub use accessories::{accessories, misfits};
 pub use buy::shopping_list;
 pub use layout::{count_sheets, lay_out, plan};
 pub use list::cut_list;

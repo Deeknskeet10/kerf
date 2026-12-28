@@ -7,8 +7,8 @@
 //! cut list's "Also make", the bought ones for the shopping list's
 //! "Hardware".
 
-use kerf_core::Document;
-use kerf_joints::Derived;
+use kerf_core::{Document, JointId};
+use kerf_joints::{Derived, JointState};
 
 use super::{Accessories, Scope, Source};
 
@@ -72,4 +72,28 @@ pub fn accessories(
     }
     counted.sort_by(|one, other| (one.label, one.size).cmp(&(other.label, other.size)));
     counted
+}
+
+/// The joints of `document` that do not fit and have a part in `scope`,
+/// in the order of their numbers. Such a joint brings nothing with it, so
+/// the lists say that what it would need is missing. A part flagged for
+/// another reason, such as one not yet worked out, has no joint here.
+#[must_use]
+pub fn misfits(document: &Document, derived: &Derived, scope: &Scope) -> Vec<JointId> {
+    derived
+        .joints
+        .iter()
+        .filter(|(_, worked)| matches!(worked.state, JointState::DoesNotFit(_)))
+        .filter(|(id, _)| {
+            document.joint(**id).is_some_and(|joint| {
+                joint
+                    .meeting
+                    .parts()
+                    .iter()
+                    .filter_map(|part| document.part(*part))
+                    .any(|part| scope.covers(part))
+            })
+        })
+        .map(|(id, _)| *id)
+        .collect()
 }
