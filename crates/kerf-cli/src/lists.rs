@@ -17,8 +17,8 @@ use std::path::Path;
 
 use clap::ValueEnum;
 use kerf_core::{Command, Document, LayerId, Length, Saw, Units};
-use kerf_geom::{Mesh, check_mesh, rigid_mm, solid_mesh};
-use kerf_io::export::{self, Body, words::ModelFile};
+use kerf_geom::check_mesh;
+use kerf_io::export::{self, Body, ModelPart, words::ModelFile};
 use kerf_io::shop::{self, CutList, Plan, Scope, ShoppingList, table};
 use kerf_joints::{Derived, Registry, derive};
 
@@ -259,46 +259,6 @@ const VOLUME_TOLERANCE: &str = "1e-4";
 /// See [`VOLUME_TOLERANCE`].
 const LENGTH_TOLERANCE_MM: &str = "0.001";
 
-/// One part of the model: its name, and its finished mesh where it
-/// stands.
-struct Placed {
-    name: String,
-    mesh: Mesh,
-    unsure: bool,
-}
-
-/// Every part in `scope`, in the document's order, as its finished solid
-/// meshed by the default kernel and placed where it stands.
-fn placed(document: &Document, derived: &Derived, scope: &Scope) -> Result<Vec<Placed>, CliError> {
-    let mut found = Vec::new();
-    for part in document.parts().iter().filter(|part| scope.covers(part)) {
-        let named = || shop::words::part(document, part.id);
-        let shaped = derived
-            .parts
-            .get(&part.id)
-            .ok_or_else(|| CliError::NoModel {
-                part: named(),
-                why: export::words::NOT_WORKED_OUT.to_owned(),
-            })?;
-        let mesh = solid_mesh(&shaped.solid).map_err(|error| CliError::NoModel {
-            part: named(),
-            why: error.to_string(),
-        })?;
-        if mesh.is_empty() {
-            return Err(CliError::NoModel {
-                part: named(),
-                why: export::words::NOTHING_LEFT.to_owned(),
-            });
-        }
-        found.push(Placed {
-            name: part.name.clone(),
-            mesh: mesh.placed(&rigid_mm(&part.placement)),
-            unsure: shaped.unsure,
-        });
-    }
-    Ok(found)
-}
-
 /// `export`: the three lists as a PDF, or the model as STL or 3MF, written
 /// to `out`; and for a model, where asked, what the file should hold to
 /// `expect`.
@@ -341,14 +301,8 @@ pub fn export(
         ));
     }
 
-    let parts = placed(&document, &derived, &scope)?;
-    let bodies: Vec<Body<'_>> = parts
-        .iter()
-        .map(|part| Body {
-            name: &part.name,
-            mesh: &part.mesh,
-        })
-        .collect();
+    let parts = export::model_parts(&document, &derived, &scope, |_| None)?;
+    let bodies: Vec<Body<'_>> = parts.iter().map(ModelPart::body).collect();
     let bytes = match kind {
         Kind::Stl => export::stl(&bodies)?,
         _ => export::three_mf(&bodies)?,
@@ -391,7 +345,7 @@ pub fn export(
 /// What a model file of `parts` should hold, for `nix/check-model-files.sh`:
 /// each part's name, volume and box as `kerf-geom` measures its mesh, and
 /// the whole model's volume, with the tolerances FreeCAD is held to.
-fn expectations(parts: &[Placed]) -> String {
+fn expectations(parts: &[ModelPart]) -> String {
     let mut json = format!(
         "{{\n  \"rel_tol\": {VOLUME_TOLERANCE},\n  \"abs_tol_mm\": {LENGTH_TOLERANCE_MM},\n  \
          \"bodies\": ["
@@ -430,10 +384,10 @@ mod tests {
     /// the line says nothing was written.
     #[test]
     fn a_part_with_no_shape_is_named() {
-        let error = CliError::NoModel {
+        let error = CliError::from(export::ExportError::NoShape {
             part: "Leg (part 1)".to_owned(),
             why: "nothing is left of it".to_owned(),
-        };
+        });
         assert_eq!(
             error.to_string(),
             "nothing was written: the shape of Leg (part 1) cannot be worked out: nothing is \

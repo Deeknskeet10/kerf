@@ -23,11 +23,13 @@
 
 use kerf_geom::Mesh;
 
+mod model;
 mod pdf;
 mod stl;
 mod three_mf;
 pub mod words;
 
+pub use model::{ModelPart, model_parts};
 pub use pdf::lists_pdf;
 pub use stl::stl;
 pub use three_mf::three_mf;
@@ -90,6 +92,17 @@ pub enum ExportError {
     /// The PDF library refused to write the lists.
     #[error("the PDF cannot be made: {0}")]
     Pdf(String),
+    /// A part whose finished solid cannot be worked out, so no model file
+    /// is written: the joints gave it none, the kernel could not mesh it,
+    /// or nothing is left of it.
+    #[error("{}", words::no_shape(.part, .why))]
+    NoShape {
+        /// The part, by name and number.
+        part: String,
+        /// Why: [`words::NOT_WORKED_OUT`], [`words::NOTHING_LEFT`] or the
+        /// kernel's own words.
+        why: String,
+    },
 }
 
 /// `body`'s mesh, after checking that it has triangles, that every corner

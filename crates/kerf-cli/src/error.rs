@@ -209,15 +209,6 @@ pub enum CliError {
         /// The endings known.
         known: &'static str,
     },
-    /// A part whose finished solid cannot be worked out, so the model
-    /// cannot be written.
-    #[error("{}", kerf_io::export::words::no_shape(.part, .why))]
-    NoModel {
-        /// The part, by name and number.
-        part: String,
-        /// Why.
-        why: String,
-    },
     /// `export --expect` for a PDF.
     #[error("--expect is for a model file, one whose name ends in .stl or .3mf")]
     ExpectForAModel,
