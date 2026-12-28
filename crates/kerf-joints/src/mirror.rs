@@ -83,7 +83,9 @@ mod tests {
     /// corner's top end becomes its bottom. Every kind built in keeps its
     /// settings, in their order, and so does a kind the registry does not
     /// know; the mortise and tenon adds its other-edge setting, switched
-    /// on, the image of the top it takes when nothing is set.
+    /// on, the image of the top it takes when nothing is set; and the
+    /// kinds that lay a row along a part's grain add theirs, switched on,
+    /// the image of the high end they take when nothing is set.
     /// The joint's number, kind and rules are left as they were.
     #[test]
     fn a_mirrored_joint_carries_its_meeting_over_and_keeps_its_settings() {
@@ -109,6 +111,9 @@ mod tests {
             let mut kept = original.settings.clone();
             if kind == "mortise-and-tenon" {
                 kept.push(Setting::new("from-other-edge", Value::Toggle(true)));
+            }
+            if ["dowel", "biscuit", "pocket-screw"].contains(&kind) {
+                kept.push(Setting::new("row-from-other-end", Value::Toggle(true)));
             }
             assert_eq!(image.settings, kept, "{kind}");
             assert_eq!(

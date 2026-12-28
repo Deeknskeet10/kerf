@@ -968,7 +968,12 @@ fn check_mirrored(
     }
     // The accessories, one for one: the same label, source, size, part,
     // travel and lock, drawn out along the image of the way, and each
-    // solid the mirror image of the original's.
+    // solid the mirror image of the original's. The locking ones come out
+    // in the order they are listed, so they are held in that order. The
+    // others are matched in any order: a row of dowels along a part's own
+    // Z, which the mirror turns over, is listed from the copy's other end
+    // (ADR 0017), and which dowel is listed first is nothing the lists or
+    // the view show.
     let parts = joint.meeting.parts();
     let listed = |worked: &kerf_joints::Worked| {
         worked
@@ -984,13 +989,14 @@ fn check_mirrored(
             copies.len()
         ));
     }
-    for (was, is) in originals.iter().zip(&copies) {
+    // Why `is` is not the mirror image of `was`, if it is not.
+    let differs = |was: &kerf_joints::Accessory, is: &kerf_joints::Accessory| -> Option<String> {
         let label = was.label;
         if (
             was.label, was.source, was.size, was.within, was.travel, was.locks,
         ) != (is.label, is.source, is.size, is.within, is.travel, is.locks)
         {
-            fail(format!("the {label} becomes {is:?}"));
+            return Some(format!("the {label} becomes {is:?}"));
         }
         let part = parts[was.within];
         let mut way = stance(document, part).direction(was.out);
@@ -998,29 +1004,64 @@ fn check_mirrored(
             way = way.reversed();
         }
         if stance(&copy, part).direction(is.out) != way {
-            fail(format!("the {label} comes out another way"));
+            return Some(format!("the {label} comes out another way"));
         }
         match (&was.solid, &is.solid) {
-            (None, None) => {}
+            (None, None) => None,
             (Some(was_solid), Some(is_solid)) => {
                 let image = in_world(document, part, was_solid)
                     .mirrored(across, at)
                     .unwrap();
                 let shape = in_world(&copy, part, is_solid);
-                for (from, less, what) in [
+                // A cheap look first: an image elsewhere is not this one.
+                if image.bounds() != shape.bounds() {
+                    return Some(format!("the {label} is not where its image is"));
+                }
+                [
                     (&image, &shape, "of the mirror image is not in the copy"),
                     (&shape, &image, "of the copy is not in the mirror image"),
-                ] {
+                ]
+                .into_iter()
+                .find_map(|(from, less, what)| {
                     let left = volume(&Solid::Difference(
                         Box::new(from.clone()),
                         vec![less.clone()],
                     ));
-                    if !left.is_nothing() {
-                        fail(format!("{left} {what} of the {label}"));
-                    }
+                    (!left.is_nothing()).then(|| format!("{left} {what} of the {label}"))
+                })
+            }
+            _ => Some(format!("the {label} has a shape on one side only")),
+        }
+    };
+    let mut taken = vec![false; copies.len()];
+    for (number, was) in originals.iter().enumerate() {
+        // The same place first, then, for one that does not lock, any
+        // other not yet matched.
+        let mut tried = vec![number];
+        if !was.locks {
+            tried.extend((0..copies.len()).filter(|other| *other != number));
+        }
+        let mut first_reason = None;
+        let found = tried.into_iter().find(|candidate| {
+            if *candidate >= copies.len() || taken[*candidate] {
+                return false;
+            }
+            match differs(was, &copies[*candidate]) {
+                None => true,
+                Some(reason) => {
+                    first_reason.get_or_insert(reason);
+                    false
                 }
             }
-            _ => fail(format!("the {label} has a shape on one side only")),
+        });
+        match found {
+            Some(candidate) => taken[candidate] = true,
+            None => fail(first_reason.unwrap_or_else(|| {
+                format!(
+                    "the {} has no image among the copy's accessories",
+                    was.label
+                )
+            })),
         }
     }
     for part in joint.meeting.parts() {

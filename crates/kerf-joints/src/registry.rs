@@ -32,6 +32,7 @@ impl Registry {
             Box::new(crate::MortiseAndTenon),
             Box::new(crate::BoxJoint),
             Box::new(crate::Dovetail),
+            Box::new(crate::Dowel),
         ])
     }
 
