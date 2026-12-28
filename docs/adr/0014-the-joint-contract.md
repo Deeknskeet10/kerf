@@ -31,6 +31,14 @@ The suite lives in `kerf-joints` and runs over every kind in the registry. Each 
 
 A joint that does not fit is tested too: each kind has cases it must refuse, and for each the reason is compared with the words expected.
 
+### Accessories, named entries and rounds
+
+(Added on 2026-12-28 by ADRs 0020, 0021 and 0022, which have the reasons.)
+
+- **Accessories.** Checks 1 and 4 take every accessory's solid as they take a finished part. Check 2 counts the accessories as wood: the envelope takes their solids in, and the envelope less the finished parts and the accessories is the intended voids. Check 5 draws the accessories that lock first, in order, each the way and as far as it says and sharing nothing with either part or with another accessory on the way; then runs the steps with every other accessory riding with the part it sits in; then draws each of those out of its part. With a locking accessory left in, the first step must run into it. Checks 6, 7 and 8 hold the accessories as they hold the parts. The sizes an accessory gives the lists are the extents of its solid.
+- **Named entries.** Every entry of a kind names one of the kind's cases as its picture, that case's joint has the entry's settings, and no two entries or kinds in the registry share a name.
+- **Rounds.** For a round, check 3's figure worked by hand is the outline's area, from `kerf-geom`, times the length. `kerf-geom` tests that area against 16 r² sin(π/16), to within the outline's length times one nanometre.
+
 ### The suite must be able to fail
 
 Each check is shown failing once on a fault planted on purpose before a kind is accepted: a tenon one nanometre too long for check 1, a mortise deeper than it declares for check 2, and so on. The planted faults are not kept in the tree; the report of the work says which were tried.

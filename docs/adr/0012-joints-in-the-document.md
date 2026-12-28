@@ -19,7 +19,7 @@ The SPEC says a joint is "a joint type, the parts and faces it connects, and its
   - **Splice**: end to end.
   - **Edge to edge**: side by side along the grain.
 
-  Panel in frame, the SPEC's sixth, joins up to five parts and is added with its joint in milestone 4.
+  Panel in frame, the SPEC's sixth, joins up to five parts and is added with its joint in milestone 4. (Changed on 2026-12-28 by ADR 0021: a joint keeps two parts, a panel is grooved into each member of its frame, and several parts can be joined at once.)
 - **Each setting is worked out or set.** A joint stores only the values the user set (`Setting`). Every other parameter is worked out from the parts each time, so a tenon follows its rail when the rail is made thinner. A value is one of five kinds, fixed now from the milestone 4 list so that a new joint needs no new interface: a length, a count, yes or no, one of a list of choices, and a slope.
 - **A kind's rules have a number, stored in each joint.** A kind that later changes how it works a value out raises its number and keeps the old rule for joints that carry the old one. So a new Kerf cannot change an old project behind the user's back.
 - **Defaults are rounded on a stated grid and never depend on the display units.** The grid is 1/16 in unless a kind says otherwise.

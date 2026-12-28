@@ -145,7 +145,7 @@ Added by the user on 2026-12-27: "lets ensure we have a milestone for UI/UX rewo
 **Done when** every action that works on the selection can be reached from a button or the right-click menu as well as from the menu bar; an automated UI test builds the section 1 workbench by pointer alone; and each item on the user's own list is fixed or given a milestone.
 
 ### 4. Joint breadth
-The milestone 4 joints, in small groups, each reviewed by `joinery-reviewer`.
+The milestone 4 joints, in small groups, each reviewed by `joinery-reviewer`. The closed list of joints is in `docs/milestone-4-plan.md`, written on 2026-12-28 for the user to change: it says which of "the remaining entries in Kumiki's `joints/INDEX.md`" are built and why the others are not. A joint brings its dowels, screws and pegs with it, and the lists name them (ADR 0020). A joint a woodworker knows by its own name may be a named entry of a kind, and a panel is joined to its frame member by member (ADR 0021).
 
 **Done when** every joint passes the contract suite, has a library picture, and appears in a sample project.
 

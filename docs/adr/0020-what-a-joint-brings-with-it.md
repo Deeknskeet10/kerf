@@ -1,0 +1,34 @@
+# 0020. What a joint brings with it: dowels, screws, pegs and the rest
+
+Status: accepted on 2026-12-28, at the start of milestone 4. It settles item C8 of `docs/spec-risks.md` and the line "accessories" of `docs/milestone-2-plan.md`. It adds to ADR 0014.
+
+## Context
+
+The milestone 4 joints need things that are neither of their two parts: a dowel, a biscuit, a screw, a peg, a wedge, a spline, a loose tenon, a tusk. The SPEC lists them inside the result for one part, but a peg passes through both. No list names them, so a project could ask for forty dowels and the shopping list would be silent. And the contract's second check counts every space between the parts as a gap unless the joint meant it: a dowel hole without its dowel is a gap.
+
+`kerf-joints` may not depend on `kerf-catalog`, so a kind cannot look a size up in the stock data.
+
+## Decision
+
+- **An accessory belongs to its joint.** A joint's result lists them (`JointResult::accessories`). Each says what it is in a fixed word ("dowel"), whether it is bought or made, its size, which of the two parts it sits in, the space it fills in that part's frame, the way it is drawn out of that part and how far, and whether it locks the joint.
+- **It is not a part.** It has no number, no name, no layer, no species and no place of its own, and nothing about it is saved: it is worked out with the joint each time. It is shown with the part it sits in and hidden with it. A joint that does not fit has none.
+- **Bought or made.** A dowel, a biscuit and a screw are bought, and the shopping list counts them under "Hardware". A loose tenon, a spline, a peg, a wedge, a tusk and a key are made in the shop, and the cut list names them under "Also make", with their sizes and how many. They are not laid out on boards and add nothing to the board feet: they come from offcuts.
+- **Its size is typed, not text.** Round and so long; so wide, so thick and so long; so long; or a trade name alone ("#20"). The lists show the lengths in the project's units like any other.
+- **Standard sizes are rules of the joint.** A biscuit's size, the dowels that are sold, the screw for a thickness of stock: each is written in its kind's module with its source, as a tenon's third is, and the woodworking review checks each against that source. The stock catalogue holds what parts are cut from.
+- **How it comes apart.** An accessory that locks (a peg through a tenon, a tusk, a screw) comes out first, in the order the result lists them. Then the parts move by the joint's steps, and every accessory still in rides with the part it sits in. So a dowel stays in one board when the other is pulled off.
+- **A thing with no shape of its own.** A screw is listed and counted, and Kerf does not model its thread: it has no solid, and the room cut for it is one of the joint's voids.
+
+### The contract (added to ADR 0014)
+
+- Checks 1 and 4 take every accessory's solid as they take a finished part: none shares space with a part or with another, and each is a sound solid.
+- Check 2 counts the accessories as wood: the envelope, less the finished parts and the accessories, is the intended voids.
+- Check 5 draws the locking accessories first, each the way and as far as it says, sharing nothing with either part on the way; then runs the steps with the others riding; then draws each of those out of its part. And a lock must be a lock: with a locking accessory left in, the first step runs into it.
+- Checks 6, 7 and 8 hold the accessories as they hold the parts: the same solid in the part's frame however the pair is turned, after a save and a load, and the mirror image in a mirrored copy.
+- An accessory's size is its solid's: the sizes the lists print are the extents of the solid along its own axes.
+
+## Consequences
+
+- The cut list's lengths to cut do not change: an accessory never grows a part.
+- `kerf-render` is handed an accessory's mesh as it is a part's, with a look of its own. `kerf-app` and `kerf-cli` ask `Derived::accessories` for them.
+- Files for other programs (STL, 3MF, STEP) carry the parts and not the accessories, for now.
+- An accessory cannot be given a species or be picked from the stock library. A woodworker who wants walnut pegs in an oak frame makes them so; Kerf does not say.
