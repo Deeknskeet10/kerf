@@ -371,16 +371,23 @@ pub fn laid_out_for(units: Units, chosen: Saw) -> String {
 /// part's is.
 #[must_use]
 pub fn unsure(document: &Document, plan: &Plan) -> Option<String> {
-    unsure_parts(document, &plan.unsure)
+    unsure_as(document, &plan.unsure, "laid out")
 }
 
-/// These parts, said to be not sure of their size, as [`unsure`] says it
-/// of a plan and the shopping list of one line. `None` for no parts.
+/// These parts of one shopping line, said to be not sure of their size:
+/// `Size not sure, because a joint does not fit: Rail (part 2). Each is
+/// counted without what that joint would add.` `None` for no parts.
 #[must_use]
 pub fn unsure_parts(document: &Document, unsure: &[PartId]) -> Option<String> {
+    unsure_as(document, unsure, "counted")
+}
+
+/// These parts, not sure of their size, and what was done without the
+/// joint: `laid out` in the layout, `counted` on a shopping line.
+fn unsure_as(document: &Document, unsure: &[PartId], done: &str) -> Option<String> {
     (!unsure.is_empty()).then(|| {
         format!(
-            "Size not sure, because a joint does not fit: {}. Each is laid out without \
+            "Size not sure, because a joint does not fit: {}. Each is {done} without \
              what that joint would add.",
             parts(document, unsure)
         )

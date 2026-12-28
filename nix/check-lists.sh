@@ -251,6 +251,20 @@ for units in fractional-inches millimetres; do
     echo "check-lists: pass lists-$units.pdf: the same bytes twice, $pages pages drawn, every line of both lists in its text"
   fi
 done
+
+# A PDF of one layer says so at the head of every page. pdftotext ends
+# each page with a form feed, so each page after the first starts with one.
+pdf="$evidence/lists-layer-top.pdf"
+"$cli" export "$project" "$pdf" --layer Top > /dev/null
+nix shell nixpkgs#poppler-utils -c pdftotext -layout "$pdf" "$evidence/lists-layer-top.txt"
+pages="$(grep -c $'\f' "$evidence/lists-layer-top.txt" || true)"
+titled="$(grep -cE $'^\f?reference-bench, layer Top only ' "$evidence/lists-layer-top.txt" || true)"
+if [ "$pages" -lt 1 ] || [ "$titled" -ne "$pages" ]; then
+  echo "check-lists: FAIL lists-layer-top.pdf: $titled of $pages pages are headed with the layer" >&2
+  failed=1
+else
+  echo "check-lists: pass lists-layer-top.pdf: all $pages pages headed \"reference-bench, layer Top only\""
+fi
 echo "check-lists: the pictures are in $evidence"
 
 if [ "$failed" -ne 0 ]; then

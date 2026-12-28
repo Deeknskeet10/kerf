@@ -19,7 +19,9 @@
 //!
 //! The layout draws each board as a bar, every bar in the file to one
 //! scale along its length: each part marked off and named with its length
-//! inside it or, where it is too short for the words, under the bar; what
+//! inside it; where it is too short for that, its length alone inside it
+//! (the line above the bar names the parts in order); where it is too
+//! short even for that, its name and length under the bar; what
 //! is left over shaded and labelled; the board's length beside it.
 //!
 //! The pages are first set out as a list of things to draw, and only then
@@ -598,7 +600,11 @@ fn labels(
 ) -> (Vec<Label>, usize) {
     let units = document.units();
     let fonts = pager.fonts;
-    let mut marks: Vec<(String, Pt, Pt)> = Vec::new();
+    // Each mark: its words, shorter words to try inside it where those do
+    // not fit (a part's length alone, as the window's view shows it; the
+    // board's line above the bar names its parts in order), where it
+    // starts, and how wide it is.
+    let mut marks: Vec<(String, Option<String>, Pt, Pt)> = Vec::new();
     let mut start: i128 = 0;
     for (index, piece) in board.pieces.iter().enumerate() {
         if index > 0 {
@@ -607,6 +613,7 @@ fn labels(
         let at = Length::from_nm(i64::try_from(start).unwrap_or(i64::MAX));
         marks.push((
             words::piece(document, piece),
+            Some(words::length(units, piece.length)),
             MARGIN + along(at, longest, span),
             along(piece.length, longest, span),
         ));
@@ -616,22 +623,27 @@ fn labels(
         let from = Length::from_nm(board.length.nm() - board.left_over.nm());
         marks.push((
             words::left_over(units, board),
+            None,
             MARGIN + along(from, longest, span),
             along(board.left_over, longest, span),
         ));
     }
     let mut ends: Vec<Pt> = Vec::new();
     let mut found = Vec::new();
-    for (text, x, width) in marks {
-        let needs = fonts.width(&text, LABEL);
-        if needs + 4.0 <= width {
+    for (text, short, x, width) in marks {
+        let inside = std::iter::once(&text)
+            .chain(short.as_ref())
+            .map(|each| (each, fonts.width(each, LABEL)))
+            .find(|(_, needs)| needs + 4.0 <= width);
+        if let Some((fits, needs)) = inside {
             found.push(Label {
-                text,
+                text: fits.clone(),
                 x: x + (width - needs) / 2.0,
                 under: None,
             });
             continue;
         }
+        let needs = fonts.width(&text, LABEL);
         // Under the bar, centred under the part, on the first line with
         // room there, and never past either side of the page.
         let x = (x + (width - needs) / 2.0)

@@ -17,12 +17,16 @@
 //! in millimetres in the project's frame. This crate does no geometry on
 //! them and names no kernel: it checks that the numbers can be written, and
 //! writes them.
+//!
+//! What an export says of itself, after writing or in refusing, is
+//! [`words`].
 
 use kerf_geom::Mesh;
 
 mod pdf;
 mod stl;
 mod three_mf;
+pub mod words;
 
 pub use pdf::lists_pdf;
 pub use stl::stl;

@@ -18,7 +18,7 @@ use std::path::Path;
 use clap::ValueEnum;
 use kerf_core::{Command, Document, LayerId, Length, Saw, Units};
 use kerf_geom::{Mesh, check_mesh, rigid_mm, solid_mesh};
-use kerf_io::export::{self, Body};
+use kerf_io::export::{self, Body, words::ModelFile};
 use kerf_io::shop::{self, CutList, Plan, Scope, ShoppingList, table};
 use kerf_joints::{Derived, Registry, derive};
 
@@ -278,7 +278,7 @@ fn placed(document: &Document, derived: &Derived, scope: &Scope) -> Result<Vec<P
             .get(&part.id)
             .ok_or_else(|| CliError::NoModel {
                 part: named(),
-                why: "it could not be worked out".to_owned(),
+                why: export::words::NOT_WORKED_OUT.to_owned(),
             })?;
         let mesh = solid_mesh(&shaped.solid).map_err(|error| CliError::NoModel {
             part: named(),
@@ -287,7 +287,7 @@ fn placed(document: &Document, derived: &Derived, scope: &Scope) -> Result<Vec<P
         if mesh.is_empty() {
             return Err(CliError::NoModel {
                 part: named(),
-                why: "nothing is left of it".to_owned(),
+                why: export::words::NOTHING_LEFT.to_owned(),
             });
         }
         found.push(Placed {
@@ -328,15 +328,16 @@ pub fn export(
     let (document, scope) = open(project, run)?;
     let (derived, list, plan, shopping) = lists(&document, &scope);
     if kind == Kind::Pdf {
-        let title = project
+        let name = project
             .file_stem()
             .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+        let title = export::words::lists_title(&document, &name, &scope);
         let bytes = export::lists_pdf(&document, &title, &list, &plan, &shopping)?;
         kerf_io::write_in_one_step(out, &bytes)?;
         return Ok(format!(
-            "wrote {}: the cut list, the shopping list and the cutting layout of {}",
+            "wrote {}: {}",
             out.display(),
-            shop::words::parts_count(list.quantity())
+            export::words::lists_written(list.quantity())
         ));
     }
 
@@ -365,25 +366,24 @@ pub fn export(
         figures.move_into_place()?;
     }
 
-    let mut line = format!(
-        "wrote {}: {} as finished solids where they stand",
-        out.display(),
-        shop::words::parts_count(parts.len())
-    );
-    if kind == Kind::Stl {
-        line.push_str(", as one body of separate shells, in millimetres");
-    }
-    line.push_str(", at zero fit clearance");
+    let file = if kind == Kind::Stl {
+        ModelFile::Stl
+    } else {
+        ModelFile::ThreeMf
+    };
     let unsure = parts.iter().filter(|part| part.unsure).count();
-    if unsure > 0 {
-        let _ = write!(
-            line,
-            "; {} with a joint that does not fit, so not cut for it",
-            shop::words::parts_count(unsure)
-        );
-    }
+    let mut line = format!(
+        "wrote {}: {}",
+        out.display(),
+        export::words::model_written(file, parts.len(), unsure)
+    );
     if let Some(expect) = expect {
         let _ = write!(line, "; what it should hold is in {}", expect.display());
+    }
+    // The command says one line: the note follows as a sentence of its own.
+    if let Some(note) = export::words::model_note(file) {
+        line.push_str(". ");
+        line.push_str(note);
     }
     Ok(line)
 }

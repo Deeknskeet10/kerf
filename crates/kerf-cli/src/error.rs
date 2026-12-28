@@ -211,7 +211,7 @@ pub enum CliError {
     },
     /// A part whose finished solid cannot be worked out, so the model
     /// cannot be written.
-    #[error("nothing was written: the shape of {part} cannot be worked out: {why}")]
+    #[error("{}", kerf_io::export::words::no_shape(.part, .why))]
     NoModel {
         /// The part, by name and number.
         part: String,

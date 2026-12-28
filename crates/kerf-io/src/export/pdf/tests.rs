@@ -234,6 +234,65 @@ fn a_length_along_a_bar_is_to_scale() {
     );
 }
 
+/// A part's label on its bar: its name and length inside it where they
+/// fit; else its length alone inside it; else its name and length under
+/// the bar. On a 144" board across a Letter page's 504 points, 60" is 210
+/// points, 8" is 28 and 1/2" is 1.75.
+#[test]
+fn a_label_too_long_for_its_part_shortens_before_it_goes_under() {
+    let document = bench(Units::FractionalInches);
+    let fonts = Fonts::new().unwrap();
+    let pager = Pager {
+        fonts: &fonts,
+        paper: LETTER,
+        pages: Vec::new(),
+        y: Pager::top(),
+    };
+    assert_eq!(pager.wide(), 504.0);
+    let inch = |count: i64| Length::from_nm(count * Length::NM_PER_INCH);
+    let stretcher = PartId::new(11);
+    let piece = |length| shop::Piece {
+        part: stretcher,
+        length,
+    };
+    let board = shop::Board {
+        length: inch(144),
+        pieces: vec![
+            piece(inch(60)),
+            piece(inch(8)),
+            piece(Length::from_nm(Length::NM_PER_INCH / 2)),
+        ],
+        left_over: Length::ZERO,
+    };
+    let layout = table::Layout {
+        sections: Vec::new(),
+        cut: Length::ZERO,
+        notes: Vec::new(),
+    };
+    // What the three cases rest on, measured: the name and length fit in
+    // 210 points and not in 28, the length alone fits in 28, and nothing
+    // fits in 1.75.
+    let named = fonts.width("Short stretcher 8\"", LABEL);
+    assert!(named + 4.0 <= 210.0 && named + 4.0 > 28.0, "{named}");
+    assert!(fonts.width("8\"", LABEL) + 4.0 <= 28.0);
+    assert!(fonts.width("1/2\"", LABEL) + 4.0 > 1.75);
+
+    let (labels, under) = labels(&pager, &document, &layout, &board, inch(144), 504.0);
+    let said: Vec<(&str, Option<usize>)> = labels
+        .iter()
+        .map(|label| (label.text.as_str(), label.under))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("Short stretcher 60\"", None),
+            ("8\"", None),
+            ("Short stretcher 1/2\"", Some(0)),
+        ]
+    );
+    assert_eq!(under, 1);
+}
+
 /// 150 more vise blocks of one size, each named for its number with a
 /// long name: one line of the cut list whose names run past a page. The
 /// row is split across pages, and every name is on one of them.

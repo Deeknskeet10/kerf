@@ -426,7 +426,8 @@ fn each_ending_of_export() {
         said,
         format!(
             "wrote {}: 22 parts as finished solids where they stand, as one body of separate \
-             shells, in millimetres, at zero fit clearance\n",
+             shells, in millimetres, at zero fit clearance. Parts that touch share faces in the file, so a program that joins corners may \
+             read them as one body; 3MF keeps each part apart.\n",
             path("bench.stl")
         )
     );
