@@ -298,9 +298,9 @@ fn a_spline_bridges_a_box_corner() {
     assert_eq!(values.length("slot-depth").unwrap().nm(), 11_112_500);
     assert_eq!(
         joint.findings[0].says.show(&document),
-        "Saw the slots with the blade tilted to 45 degrees, square to the mitered faces, 1/8\" \
-         wide and 7/16\" deep, 1/8\" from the inside corner, and make the spline with its \
-         grain across the joint."
+        "Saw the slots with a full-kerf blade tilted to 45 degrees, square to the mitered \
+         faces, 1/8\" wide and 7/16\" deep, 1/8\" from the inside corner, and make the spline \
+         with its grain across the joint."
     );
 
     let (a, b, t, long) = (

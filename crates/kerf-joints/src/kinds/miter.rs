@@ -125,16 +125,23 @@
 //! spline as drawn is within 1.5 nm of its listed size each way, and a
 //! mirror turns every corner over exactly. Where the boards differ in
 //! thickness, a splined miter is refused rather than drawn off the grid.
-//! A frame laid flat is refused as well: no source read cuts a through
-//! slot square to the miter of a flat frame, where it would show on both
-//! faces; frames are splined with keys across the corner or a spline
-//! parallel to the face (Holton, as above), which this entry does not
-//! draw.
+//! A frame laid flat is refused as well. Kerf's spline runs across the
+//! boards' thickness, out through both edges, and in a flat frame those
+//! edges are its face and its back, where the spline would show. A frame's
+//! miter is splined otherwise: with keys across the corner, "thin
+//! triangles of wood fit in slots cut in to the corners from the back of
+//! the frame" (Holton, as above, who says "the “back” means the outside"
+//! of the frame), or with a spline square to the mitered face but
+//! parallel to the frame's face, hidden inside it. Kerf draws neither
+//! yet.
 //!
-//! The spline locks the joint. It slides out along the slot, its whole
-//! length; then the boards come apart as a plain miter does. The step
-//! that parts them is as long as a board is thick, which, while the
-//! spline is in, runs the board into it.
+//! What the spline holds: it bridges the miter line, so the miter cannot
+//! open, and it keeps the two boards' faces level. It does not stop them
+//! sliding along the slot; only the glue does that. In the model it is
+//! drawn out first, along the slot, its whole length, as a lock is
+//! (`docs/adr/0020-what-a-joint-brings-with-it.md`); then the boards come
+//! apart as a plain miter does. The step that parts them is as long as a
+//! board is thick, which, while the spline is in, runs the board into it.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Point3, Setting, Value};
 use kerf_geom::{Cuboid, Extent, Prism, Solid};
@@ -163,7 +170,8 @@ const PARAMS: &[Param] = &[
         key: SPLINED,
         label: "Spline",
         help: "A slot sawn into both mitered faces and a strip of wood glued into them, its \
-               grain across the joint: much stronger than glue alone. For a box corner.",
+               grain across the joint. It keeps the miter from opening; the glue keeps the \
+               boards from sliding along the slot. For a box corner.",
         group: "",
         kind: ParamKind::Toggle,
         only_where_it_applies: false,
@@ -538,9 +546,10 @@ fn spline_wrong(site: &Site, layout: &Layout, spline: Spline) -> Option<(Says, &
                 one,
                 " and ",
                 other,
-                " make a frame laid flat, where a slot square to the miter would show on both \
-                 faces. Kerf draws the splined miter for a box corner; plan keys across the \
-                 corner for a frame."
+                " make a frame laid flat. Kerf's spline runs across the boards' thickness and \
+                 would show on the face and the back of a flat frame. For a frame, cut keys \
+                 across the corner or a spline parallel to the frame's face, which Kerf does not \
+                 draw yet."
             ],
             SPLINED,
         ));
@@ -684,8 +693,13 @@ impl JointKind for Miter {
             return vec![Finding {
                 level: Level::Note,
                 says: says![
-                    "Saw the slots with the blade tilted to 45 degrees, square to the mitered \
-                     faces, ",
+                    if spline.thickness == EIGHTH {
+                        "Saw the slots with a full-kerf blade tilted to 45 degrees, square to \
+                         the mitered faces, "
+                    } else {
+                        "Saw the slots with the blade tilted to 45 degrees, square to the \
+                         mitered faces, "
+                    },
                     spline.thickness,
                     " wide and ",
                     spline.depth,
@@ -1123,9 +1137,10 @@ fn refusals(kind: &Miter) -> Vec<Refusal> {
         refusal(
             "a splined frame laid flat",
             flat_with(kind, [&frame, &frame], [1152, 1536], [1344, 0], splined()),
-            "Rail and Stile make a frame laid flat, where a slot square to the miter would show \
-             on both faces. Kerf draws the splined miter for a box corner; plan keys across the \
-             corner for a frame.",
+            "Rail and Stile make a frame laid flat. Kerf's spline runs across the boards' \
+             thickness and would show on the face and the back of a flat frame. For a frame, cut \
+             keys across the corner or a spline parallel to the frame's face, which Kerf does not \
+             draw yet.",
         ),
         refusal(
             "a splined box corner of boards of two thicknesses",
