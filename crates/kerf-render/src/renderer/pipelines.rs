@@ -121,6 +121,10 @@ pub(crate) enum Way {
     /// is drawn after them and lies behind, so a ghost's far edges do not
     /// show through its near faces.
     GhostFaces,
+    /// Faces that are mixed with what is behind them and hide nothing: what
+    /// is drawn after them shows through them whether it lies in front or
+    /// behind. The X-ray look ([`crate::Look::XRay`]) draws its faces so.
+    ClearFaces,
     /// Slanting stripes over faces that are already drawn, from the faces'
     /// own corners. They are hidden by what is in front of them and hide
     /// nothing. See `stripes.wgsl`.
@@ -153,6 +157,7 @@ const MIXED: wgpu::BlendState = wgpu::BlendState {
 pub(super) struct Pipelines {
     faces: wgpu::RenderPipeline,
     ghost_faces: wgpu::RenderPipeline,
+    clear_faces: wgpu::RenderPipeline,
     stripes: wgpu::RenderPipeline,
     edges: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
@@ -236,6 +241,7 @@ impl Pipelines {
         Self {
             faces: build(Way::Faces),
             ghost_faces: build(Way::GhostFaces),
+            clear_faces: build(Way::ClearFaces),
             stripes: build(Way::Stripes),
             edges: build(Way::Edges),
             lines: build(Way::Lines),
@@ -249,6 +255,7 @@ impl Pipelines {
         match way {
             Way::Faces => &self.faces,
             Way::GhostFaces => &self.ghost_faces,
+            Way::ClearFaces => &self.clear_faces,
             Way::Stripes => &self.stripes,
             Way::Edges => &self.edges,
             Way::Lines => &self.lines,
@@ -265,7 +272,10 @@ fn pipeline(
     setup: PassSetup,
     way: Way,
 ) -> wgpu::RenderPipeline {
-    let of_faces = matches!(way, Way::Faces | Way::GhostFaces | Way::Stripes);
+    let of_faces = matches!(
+        way,
+        Way::Faces | Way::GhostFaces | Way::ClearFaces | Way::Stripes
+    );
     // Corner::position, then Corner::normal.
     let face_corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
     // LineCorner::at, LineCorner::toward and LineCorner::side, then the two
@@ -304,12 +314,15 @@ fn pipeline(
     // lie on the faces they are drawn from.
     let (depth_write, depth_compare) = match way {
         Way::Faces | Way::GhostFaces => (true, wgpu::CompareFunction::Less),
+        Way::ClearFaces => (false, wgpu::CompareFunction::Less),
         Way::Edges => (true, wgpu::CompareFunction::LessEqual),
         Way::Stripes | Way::Lines => (false, wgpu::CompareFunction::LessEqual),
         Way::LinesOver => (false, wgpu::CompareFunction::Always),
     };
     let (vertex, lit, shown) = match way {
-        Way::Faces | Way::GhostFaces => ("solid_vertex", "solid_fragment", "solid_fragment_shown"),
+        Way::Faces | Way::GhostFaces | Way::ClearFaces => {
+            ("solid_vertex", "solid_fragment", "solid_fragment_shown")
+        }
         Way::Stripes => ("stripe_vertex", "stripe_fragment", "stripe_fragment_shown"),
         Way::Edges | Way::Lines | Way::LinesOver => {
             ("line_vertex", "line_fragment", "line_fragment_shown")
@@ -320,6 +333,7 @@ fn pipeline(
         label: Some(match way {
             Way::Faces => "kerf faces pipeline",
             Way::GhostFaces => "kerf ghost faces pipeline",
+            Way::ClearFaces => "kerf clear faces pipeline",
             Way::Stripes => "kerf stripes pipeline",
             Way::Edges => "kerf edges pipeline",
             Way::Lines => "kerf lines pipeline",

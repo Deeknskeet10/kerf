@@ -86,6 +86,12 @@ pub enum Look {
     /// Faintly, so that what is behind shows through, with fainter edges.
     /// Ghosts are drawn after the solid items.
     Ghost,
+    /// See-through, with every edge drawn: the near ones, and the ones
+    /// behind and inside that a solid hides, so that a tenon shows inside
+    /// its mortise. Its faces hide nothing, so a mark on any item, and its
+    /// outline, is drawn whole through it. Drawn with the ghosts, from the
+    /// farthest to the nearest.
+    XRay,
 }
 
 /// How an item is marked out from the others.

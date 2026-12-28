@@ -314,11 +314,7 @@ fn a_part_in_a_locked_layer_shows_its_properties_and_takes_no_turn() {
         properties::TURN_BY_ANGLE.to_owned(),
     ] {
         assert!(
-            bench
-                .harness
-                .get_by_label(&button)
-                .accesskit_node()
-                .is_disabled(),
+            bench.widget(&button).accesskit_node().is_disabled(),
             "{button} takes nothing"
         );
     }

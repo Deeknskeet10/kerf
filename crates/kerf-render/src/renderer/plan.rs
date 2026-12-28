@@ -260,6 +260,23 @@ impl Plan {
                 }
                 add(Phase::Ghosts, Way::Lines, edges, lines(&style::GHOST_EDGE))?;
             }
+            Look::XRay => {
+                // Faces that hide nothing, and every edge over everything:
+                // the ones behind and inside as well as the near ones.
+                let clear = Record::faces(rows, colour, style::XRAY_COVER);
+                add(Phase::Ghosts, Way::ClearFaces, faces, clear)?;
+                if item.troubled {
+                    let (band, stripe) = (&style::GHOST_TROUBLE_BAND, &style::GHOST_TROUBLE_STRIPE);
+                    add(Phase::Ghosts, Way::Stripes, faces, stripes(band))?;
+                    add(Phase::Ghosts, Way::Stripes, faces, stripes(stripe))?;
+                }
+                add(
+                    Phase::Ghosts,
+                    Way::LinesOver,
+                    edges,
+                    lines(&style::XRAY_EDGE),
+                )?;
+            }
         }
         match item.mark {
             // A troubled item with no mark gets an outline of its own: the
@@ -588,6 +605,61 @@ mod tests {
         }
         // The stripes' step is after the faces and before every line.
         assert!(Phase::Faces < Phase::Stripes && Phase::Stripes < Phase::Ground);
+    }
+
+    /// An item in the X-ray look is drawn with the ghosts: faces that hide
+    /// nothing, then every edge over everything. Selected, it has the
+    /// selection's three draws after those, as a solid item has.
+    #[test]
+    fn an_x_ray_item_is_clear_faces_and_every_edge() {
+        let mesh = cube();
+        let key = key_of(&mesh);
+        let (faces, edges) = (Source::Faces(key), Source::Edges(key));
+        let steps_of = |mark| {
+            let scene = Scene {
+                items: vec![Item {
+                    look: Look::XRay,
+                    mark,
+                    ..item(1, &mesh, RigidMm::IDENTITY)
+                }],
+                ground: None,
+            };
+            let plan = Plan::new(&scene, &nothing_held, None).unwrap();
+            let steps: Vec<(Phase, Way, Source)> = plan
+                .draws
+                .iter()
+                .map(|draw| (draw.phase, draw.way, draw.source))
+                .collect();
+            (plan, steps)
+        };
+        let (plan, steps) = steps_of(Mark::None);
+        assert_eq!(
+            steps,
+            [
+                (Phase::Ghosts, Way::ClearFaces, faces),
+                (Phase::Ghosts, Way::LinesOver, edges),
+            ]
+        );
+        let record_of = |draw: usize| plan.records[plan.draws[draw].record as usize];
+        assert_eq!(record_of(1), Record::lines(STAYS, &style::XRAY_EDGE));
+        // The faces' cover is the X-ray's own.
+        let colour = style::face_colour(crate::test_shapes::PALE, Mark::None);
+        assert_eq!(
+            record_of(0),
+            Record::faces(STAYS, colour, style::XRAY_COVER)
+        );
+
+        let (_, steps) = steps_of(Mark::Selected);
+        assert_eq!(
+            steps,
+            [
+                (Phase::Ghosts, Way::ClearFaces, faces),
+                (Phase::Ghosts, Way::LinesOver, edges),
+                (Phase::Behind, Way::LinesOver, edges),
+                (Phase::Rims, Way::Lines, edges),
+                (Phase::Marks, Way::Lines, edges),
+            ]
+        );
     }
 
     /// A mesh the renderer holds is not made ready again, and the lines of

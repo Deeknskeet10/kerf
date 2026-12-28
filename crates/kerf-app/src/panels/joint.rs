@@ -33,6 +33,7 @@ use kerf_joints::{
 use crate::action::{Action, Actions};
 use crate::chooser::meeting_words;
 use crate::fields::{FieldKey, Fields, Named, problem_text, show_problem};
+use crate::offers::{self, Now, Offer};
 use crate::panels::row_with_help;
 use crate::session::Session;
 
@@ -75,10 +76,11 @@ pub fn heading(kind: &str) -> String {
 /// made.
 pub fn show_panel(
     ui: &mut egui::Ui,
-    session: &Session,
+    now: &Now<'_>,
     fields: &mut Fields,
     actions: &mut Actions,
 ) -> Option<Command> {
+    let session = now.session;
     let id = session.current_joint()?;
     let document = session.document();
     let joint = document.joint(id)?;
@@ -110,34 +112,16 @@ pub fn show_panel(
 
     ui.horizontal_wrapped(|ui| {
         if session.swap_of(id).is_some() {
-            let swap = ui.button(SWAP).on_hover_text(
-                "Reads how the parts meet the other way round: which part takes the cut \
-                 that adds wood, or which side of a cross is cut.",
-            );
-            if swap.clicked() {
-                actions.push(Action::SwapJoint(id));
-            }
+            offers::button(ui, &Offer::SwapJoint(id).entry(now), actions);
         }
         let refits = worked.is_some_and(|worked| {
             matches!(worked.state, JointState::DoesNotFit(_)) && worked.values.is_none()
         });
         if refits {
-            let again = ui.button(FIT_AGAIN).on_hover_text(
-                "Finds how the parts meet now, and fits the joint to that, keeping its kind and \
-                 its settings.",
-            );
-            if again.clicked() {
-                actions.push(Action::FitAgain(id));
-            }
+            offers::button(ui, &Offer::FitAgain(id).entry(now), actions);
         }
         // One name for the one action, here and in the Edit menu.
-        if ui
-            .button(crate::panels::menu::REMOVE_JOINT)
-            .on_hover_text("Takes the joint away. The parts stay where they are, at their sizes.")
-            .clicked()
-        {
-            actions.push(Action::RemoveJoint(id));
-        }
+        offers::button(ui, &Offer::RemoveJoint(Some(id)).entry(now), actions);
     });
 
     let kind = kind?;

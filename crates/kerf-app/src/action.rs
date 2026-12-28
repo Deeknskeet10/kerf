@@ -55,6 +55,8 @@ pub enum Action {
     },
     /// Select the parts of this layer, and nothing else.
     SelectLayer(LayerId),
+    /// Add the parts of this layer to the selection.
+    AddLayerToSelection(LayerId),
     /// Select nothing.
     ClearSelection,
     /// Select this part only.
@@ -70,6 +72,19 @@ pub enum Action {
     ZoomIn,
     /// View, Zoom out.
     ZoomOut,
+    /// Take the selected parts out of the view.
+    Hide,
+    /// Take every part that is not selected out of the view.
+    Isolate,
+    /// Bring every part back into the view.
+    ShowAll,
+    /// Turn the X-ray look on or off.
+    SetXRay(bool),
+    /// Show the joints' marks, or take them away.
+    SetJointMarks(bool),
+    /// Turn on or off the switch that makes every click add to the
+    /// selection.
+    SetSeveral(bool),
 
     /// Add one part of this stock from the library.
     AddStock(StockId),
@@ -118,8 +133,14 @@ pub enum Action {
     /// Make a layer the one new parts go to.
     MakeCurrent(LayerId),
 
-    /// Edit, Join: open the chooser for the two selected parts.
+    /// Join: open the chooser for the two selected parts, or with any other
+    /// selection ask for the two parts by clicks. While it is asking, it
+    /// stops asking.
     OpenJoin,
+    /// Join is asking for its parts, and this part was clicked.
+    PickToJoin(PartId),
+    /// Stop asking for the parts to join.
+    StopJoining,
     /// Join the two selected parts with the kind that has this key.
     Join(String),
     /// Make this joint the current one, and select both its parts.

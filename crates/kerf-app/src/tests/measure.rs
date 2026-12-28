@@ -30,11 +30,11 @@ impl Picture {
         ]
     }
 
-    fn pixels(&self) -> impl Iterator<Item = &[u8; 4]> {
+    pub fn pixels(&self) -> impl Iterator<Item = &[u8; 4]> {
         self.rgba.as_chunks::<4>().0.iter()
     }
 
-    fn pixel_count(&self) -> f64 {
+    pub fn pixel_count(&self) -> f64 {
         f64::from(self.width) * f64::from(self.height)
     }
 
@@ -140,7 +140,13 @@ const CLEARLY_NOT_BACKGROUND: u8 = 40;
 /// on one of its lines. The strong lines are white laid on at 11%: over a
 /// background of 32, 36 and 40 that is at most 0.11 x (255 - 32) = 24.5
 /// lighter. Milestone 0 had no grid and allowed 2 here.
-const A_GRID_LINE_AT_MOST: u8 = 26;
+///
+/// Where a strong line of one way crosses one of the other, a pixel may be
+/// covered by both, each 11%: 1 - 0.89 x 0.89 = 0.208, and 0.208 x 223 =
+/// 46.4 lighter at most. Once the toolbar took a row the view at 1280 by
+/// 800 was 692 pixels tall, and its corner fell on such a crossing, 27
+/// lighter than the background. So a corner may be up to 47 lighter.
+const A_GRID_LINE_AT_MOST: u8 = 47;
 
 /// The smallest and the largest share of the picture the part may take.
 ///

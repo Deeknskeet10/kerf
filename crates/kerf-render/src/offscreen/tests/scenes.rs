@@ -2129,3 +2129,85 @@ fn the_trouble_mark_can_be_looked_at() {
     let image = draw(&mut renderer, &table, &camera, SIZE);
     save_for_a_look(&image, "trouble-mark-table");
 }
+
+// ---------------------------------------------------------------------------
+// The X-ray look
+// ---------------------------------------------------------------------------
+
+/// In the X-ray look a block hidden behind another shows its edges through
+/// it; drawn solid, it does not.
+///
+/// The camera looks level along -Y from (0, 1500, 0). A pale slab stands in
+/// front, from x = -200 to 200 and z = -150 to 150, its face at y = 0. A red
+/// block stands behind it, from x = -50 to 50, y = -120 to -60 and z = -50
+/// to 50: wholly behind the slab, so solid wood hides it. Its upright edge
+/// at x = 50 on its front face, at y = -60, is seen at a column of its own,
+/// nearer the middle than the slab's ends.
+///
+/// - Drawn solid, every pixel a few columns either side of that edge is the
+///   slab's face, (221.90, 197.73, 154.23) by the table in
+///   `a_ghost_is_mixed_with_what_is_behind_it`, to 2.
+/// - In X-ray, a line nearly white and drawn over everything
+///   (`XRAY_EDGE`) lies along the edge. The slab's clear face covers it by
+///   0.3 (`XRAY_COVER`), so by hand that pixel holds at least 0.7 x 0.7 =
+///   0.49 white light on top of what the faces give, where twelve columns
+///   inward, over the block's face and away from any edge, there is no
+///   line: the edge's column is brighter by far more than the 30 asked.
+///
+/// The two pictures are drawn in one run on one device (the image rule).
+#[test]
+fn in_x_ray_a_block_behind_another_shows_its_edges() {
+    let slab = a_box([400.0, 20.0, 300.0]);
+    let block = a_box([100.0, 60.0, 100.0]);
+    let slab = coloured(item(1, &slab, shifted([-200.0, -20.0, -150.0])), PALE);
+    let block = coloured(item(2, &block, shifted([-50.0, -120.0, -50.0])), RED);
+    let camera = level_at([0.0; 3]);
+    let with_look = |look| Scene {
+        items: vec![
+            Item {
+                look,
+                ..slab.clone()
+            },
+            Item {
+                look,
+                ..block.clone()
+            },
+        ],
+        ground: None,
+    };
+    let (_gpu, mut renderer) = a_renderer();
+    let solid = draw(&mut renderer, &with_look(Look::Solid), &camera, SMALL);
+    let xray = draw(&mut renderer, &with_look(Look::XRay), &camera, SMALL);
+    save_for_a_look(&solid, "scene-x-ray-off");
+    save_for_a_look(&xray, "scene-x-ray-on");
+
+    let size = [f64::from(SMALL.width), f64::from(SMALL.height)];
+    let [x, y] = camera.project([50.0, -60.0, 0.0], size).unwrap();
+    let (column, row) = (x.floor() as i64, y.floor() as i64);
+    let pixel = |image: &Image, column: i64| {
+        image
+            .pixel(u32::try_from(column).unwrap(), u32::try_from(row).unwrap())
+            .unwrap()
+    };
+    let near: Vec<i64> = (column - 3..=column + 3).collect();
+    let slab_solid = [221.90, 197.73, 154.23];
+    for at in &near {
+        let found = pixel(&solid, *at);
+        assert!(is(found, slab_solid, 2.0), "column {at}: {found:?}");
+    }
+    let brightest = near
+        .iter()
+        .map(|at| brightness(pixel(&xray, *at)))
+        .fold(0.0, f64::max);
+    // Inward is towards the middle of the picture, where the block is.
+    let inward = if column > i64::from(MIDDLE.0) {
+        column - 12
+    } else {
+        column + 12
+    };
+    let plain = brightness(pixel(&xray, inward));
+    assert!(brightest > plain + 30.0, "{brightest} against {plain}");
+    // The edge is not there for want of the block: the block's face shows
+    // through the slab in X-ray, and differs from the slab drawn solid.
+    assert!(!is(pixel(&xray, inward), slab_solid, 6.0));
+}

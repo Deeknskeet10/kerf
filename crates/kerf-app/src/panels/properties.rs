@@ -36,9 +36,9 @@ use kerf_joints::JointState;
 
 use crate::action::{Action, Actions};
 use crate::fields::{FieldKey, Fields, NOT_CHANGED, Named, problem_text, select_all, show_problem};
+use crate::offers::{self, Now, Offer};
 use crate::panels::{joint, library, row};
 use crate::session::{Anchor, Session, SideSource, axis_name, side_source};
-use crate::shortcuts;
 
 /// The name of the field that holds a part's name.
 pub const NAME: &str = "Name";
@@ -164,12 +164,13 @@ pub fn delete_button(count: usize) -> String {
 /// would make, which the view shows before it is made.
 pub fn show_panel(
     ui: &mut egui::Ui,
-    session: &Session,
+    now: &Now<'_>,
     fields: &mut Fields,
     turn: &mut TurnEntry,
     actions: &mut Actions,
 ) -> Option<Command> {
     ui.add_space(4.0);
+    let session = now.session;
     ui.heading("Properties");
     ui.add_space(2.0);
     let selection = session.selection();
@@ -195,52 +196,35 @@ pub fn show_panel(
     }
     ui.add_enabled_ui(!locked, |ui| {
         if session.current_joint().is_some() {
-            joint_change = joint::show_panel(ui, session, fields, actions);
+            joint_change = joint::show_panel(ui, now, fields, actions);
             ui.separator();
         }
         match (first, selection.len()) {
             (None, _) => {}
-            (Some(part), 1) => one_part(ui, session, part, fields, actions),
-            (Some(_), count) => several_parts(ui, session, count, actions),
+            (Some(part), 1) => one_part(ui, now, part, fields, actions),
+            (Some(_), count) => several_parts(ui, now, count, actions),
         }
         ui.separator();
-        turn_section(ui, session, turn, actions);
+        turn_section(ui, now, turn, actions);
         ui.separator();
-        if ui.button(delete_button(selection.len())).clicked() {
-            actions.push(Action::DeleteParts);
-        }
+        offers::button(ui, &Offer::DeleteParts.entry(now), actions);
     });
     joint_change
 }
 
 /// The Turn section: quarter turns about each world axis and back, a turn
 /// by a typed angle, and Square up.
-fn turn_section(ui: &mut egui::Ui, session: &Session, turn: &mut TurnEntry, actions: &mut Actions) {
+fn turn_section(ui: &mut egui::Ui, now: &Now<'_>, turn: &mut TurnEntry, actions: &mut Actions) {
     ui.strong("Turn");
     for (back, name) in [(false, "Quarter turn"), (true, "Turn back")] {
         row(ui, name, |ui, _| {
             for about in Axis::ALL {
-                let (key, key_back) = shortcuts::turn_keys(about);
-                let key = ui
-                    .ctx()
-                    .format_shortcut(if back { &key_back } else { &key });
-                let way = match (about, back) {
-                    (Axis::Z, false) => "as on a turntable, counter-clockwise seen from above",
-                    (Axis::Z, true) => "as on a turntable, clockwise seen from above",
-                    (_, false) => "counter-clockwise seen from the end of the axis's arrow",
-                    (_, true) => "clockwise seen from the end of the axis's arrow",
+                let offer = if back {
+                    Offer::TurnBack(about)
+                } else {
+                    Offer::QuarterTurn(about)
                 };
-                let pressed = ui
-                    .button(format!("about {}", axis_name(about)))
-                    .accessible_name(quarter_turn_button(about, back))
-                    .on_hover_text(format!(
-                        "{}: {way}. Key: {key}.",
-                        quarter_turn_button(about, back)
-                    ))
-                    .clicked();
-                if pressed {
-                    actions.push(Action::QuarterTurn(about, if back { -1 } else { 1 }));
-                }
+                offers::button(ui, &offer.entry(now), actions);
             }
         });
     }
@@ -291,18 +275,9 @@ fn turn_section(ui: &mut egui::Ui, session: &Session, turn: &mut TurnEntry, acti
         ui.add(egui::Label::new(text).wrap());
     }
 
-    let off_square = session.selection_is_off_square();
+    let off_square = now.session.selection_is_off_square();
     ui.horizontal(|ui| {
-        let square_up = ui
-            .add_enabled(off_square, egui::Button::new(SQUARE_UP))
-            .on_hover_text(
-                "Takes the turns by an angle off again, so that the part stands square the \
-                 way it faced before them.",
-            )
-            .on_disabled_hover_text("Every selected part stands square already.");
-        if square_up.clicked() {
-            actions.push(Action::SquareUp);
-        }
+        offers::button(ui, &Offer::SquareUp.entry(now), actions);
         if off_square {
             ui.weak("turned off square");
         }
@@ -312,11 +287,12 @@ fn turn_section(ui: &mut egui::Ui, session: &Session, turn: &mut TurnEntry, acti
 /// The properties of one part.
 fn one_part(
     ui: &mut egui::Ui,
-    session: &Session,
+    now: &Now<'_>,
     id: PartId,
     fields: &mut Fields,
     actions: &mut Actions,
 ) {
+    let session = now.session;
     let document = session.document();
     let (Some(part), Some(size)) = (document.part(id), document.size_of(id)) else {
         return;
@@ -345,10 +321,10 @@ fn one_part(
         .on_hover_text(library::hover_text(stock, units));
     });
     row(ui, WOOD, |ui, label| {
-        wood_choice(ui, session, Some(&part.species), label, actions);
+        wood_choice(ui, now, Some(&part.species), label, actions);
     });
     row(ui, LAYER, |ui, label| {
-        layer_choice(ui, document, Some(part.layer), label, actions);
+        layer_choice(ui, now, Some(part.layer), label, actions);
     });
 
     ui.separator();
@@ -574,7 +550,8 @@ fn capitalise(words: &str) -> String {
 
 /// What several selected parts have in common, and what can be done to
 /// all of them.
-fn several_parts(ui: &mut egui::Ui, session: &Session, count: usize, actions: &mut Actions) {
+fn several_parts(ui: &mut egui::Ui, now: &Now<'_>, count: usize, actions: &mut Actions) {
+    let session = now.session;
     let document = session.document();
     let parts = || {
         session
@@ -587,11 +564,11 @@ fn several_parts(ui: &mut egui::Ui, session: &Session, count: usize, actions: &m
 
     let wood = shared(parts().map(|part| &part.species));
     row(ui, WOOD, |ui, label| {
-        wood_choice(ui, session, wood, label, actions);
+        wood_choice(ui, now, wood, label, actions);
     });
     let layer = shared(parts().map(|part| part.layer));
     row(ui, LAYER, |ui, label| {
-        layer_choice(ui, document, layer, label, actions);
+        layer_choice(ui, now, layer, label, actions);
     });
     ui.add(
         egui::Label::new(
@@ -631,12 +608,13 @@ const WOODS_HEIGHT: f32 = 300.0;
 /// sold in is a help, and the choice is the user's.
 fn wood_choice(
     ui: &mut egui::Ui,
-    session: &Session,
-    now: Option<&SpeciesId>,
+    now: &Now<'_>,
+    shared_wood: Option<&SpeciesId>,
     label: egui::Id,
     actions: &mut Actions,
 ) {
-    let shown = now
+    let session = now.session;
+    let shown = shared_wood
         .and_then(|id| session.wood(id))
         .map_or(MIXED, |species| species.name.as_str());
     egui::ComboBox::from_id_salt("kerf wood choice")
@@ -645,10 +623,7 @@ fn wood_choice(
         .height(WOODS_HEIGHT)
         .show_ui(ui, |ui| {
             let mut offer = |ui: &mut egui::Ui, species: &Species| {
-                let chosen = now == Some(&species.id);
-                if ui.selectable_label(chosen, &species.name).clicked() {
-                    actions.push(Action::SetSpecies(species.id.clone()));
-                }
+                offers::choice(ui, &Offer::Wood(species.id.clone()).entry(now), actions);
             };
             let usual = session.woods_for_selection();
             if usual.is_empty() {
@@ -670,16 +645,17 @@ fn wood_choice(
         .labelled_by(label);
 }
 
-/// The choice of layer for the selected parts. `now` is the layer they
-/// are all in, if they are in one.
+/// The choice of layer for the selected parts. `shared_layer` is the layer
+/// they are all in, if they are in one.
 fn layer_choice(
     ui: &mut egui::Ui,
-    document: &Document,
-    now: Option<LayerId>,
+    now: &Now<'_>,
+    shared_layer: Option<LayerId>,
     label: egui::Id,
     actions: &mut Actions,
 ) {
-    let shown = now
+    let document = now.session.document();
+    let shown = shared_layer
         .and_then(|id| document.layer(id))
         .map_or(MIXED, |layer| layer.name.as_str());
     egui::ComboBox::from_id_salt("kerf layer choice")
@@ -687,12 +663,7 @@ fn layer_choice(
         .width(CHOICE)
         .show_ui(ui, |ui| {
             for layer in document.layers() {
-                if ui
-                    .selectable_label(now == Some(layer.id), &layer.name)
-                    .clicked()
-                {
-                    actions.push(Action::MoveToLayer(layer.id));
-                }
+                offers::choice(ui, &Offer::ToLayer(layer.id).entry(now), actions);
             }
         })
         .response

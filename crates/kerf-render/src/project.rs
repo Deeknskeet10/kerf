@@ -11,6 +11,10 @@
 //! - A part in a hidden layer is left out. What is not in the scene is not
 //!   drawn and cannot be picked, so hiding a layer hides exactly its parts.
 //! - A part in a ghosted layer is drawn as a ghost and cannot be picked.
+//! - A part the window has put out of sight ([`Showing::out_of_sight`]) is
+//!   left out as a part in a hidden layer is.
+//! - With [`Showing::xray`] every other part is drawn see-through with all
+//!   its edges, and is picked as a solid part is.
 //! - A part is drawn in the colour of its species.
 //! - A part is drawn with the shape it is handed in [`Shapes`]: its finished
 //!   mesh, with its joints cut. This crate does not know joints
@@ -48,6 +52,13 @@ pub struct Showing {
     pub hovered: Option<PartId>,
     /// Parts drawn as ghosts, and not picked, whatever their layer says.
     pub ghosted: BTreeSet<PartId>,
+    /// Parts left out of the picture, as a part in a hidden layer is,
+    /// whatever their layer says: the window's Hide and Isolate.
+    pub out_of_sight: BTreeSet<PartId>,
+    /// Whether every part that is not a ghost is drawn in the X-ray look
+    /// ([`Look::XRay`]) and not as solid wood. Such a part is picked as a
+    /// solid one is.
+    pub xray: bool,
 }
 
 impl Ground {
@@ -193,7 +204,7 @@ impl SceneBuilder {
                 // A document always holds what its parts name.
                 continue;
             };
-            if layer.visibility == Visibility::Hidden {
+            if layer.visibility == Visibility::Hidden || showing.out_of_sight.contains(&part.id) {
                 continue;
             }
             let mesh = if let Some(handed) = shapes.meshes.get(&part.id) {
@@ -228,7 +239,13 @@ impl SceneBuilder {
                     species.colour.green,
                     species.colour.blue,
                 ],
-                look: if ghost { Look::Ghost } else { Look::Solid },
+                look: if ghost {
+                    Look::Ghost
+                } else if showing.xray {
+                    Look::XRay
+                } else {
+                    Look::Solid
+                },
                 mark,
                 troubled: shapes.troubled.contains(&part.id),
                 pickable: !ghost,
@@ -403,9 +420,47 @@ mod tests {
             selected: BTreeSet::from([id(4)]),
             hovered: Some(id(4)),
             ghosted: BTreeSet::from([id(4)]),
+            ..Showing::default()
         };
         let scene = builder.build(&document, &showing, None).unwrap();
         assert_eq!(ids(&scene), [1, 2, 3]);
+    }
+
+    /// A part the window puts out of sight is left out as a hidden layer's
+    /// part is, whatever else is said of it. In X-ray every part but a
+    /// ghost has the X-ray look and is picked as a solid part is.
+    #[test]
+    fn out_of_sight_is_left_out_and_x_ray_is_a_look() {
+        let mut builder = SceneBuilder::new();
+        let mut document = document();
+        let showing = Showing {
+            selected: BTreeSet::from([id(2)]),
+            out_of_sight: BTreeSet::from([id(2), id(3)]),
+            ..Showing::default()
+        };
+        let scene = builder.build(&document, &showing, None).unwrap();
+        assert_eq!(ids(&scene), [1, 4]);
+
+        set_visibility(&mut document, TOP, Visibility::Ghosted);
+        let showing = Showing {
+            xray: true,
+            ..Showing::default()
+        };
+        let scene = builder.build(&document, &showing, None).unwrap();
+        let looks: Vec<(Look, bool)> = scene
+            .items
+            .iter()
+            .map(|item| (item.look, item.pickable))
+            .collect();
+        assert_eq!(
+            looks,
+            [
+                (Look::XRay, true),
+                (Look::XRay, true),
+                (Look::XRay, true),
+                (Look::Ghost, false),
+            ]
+        );
     }
 
     #[test]
@@ -438,6 +493,7 @@ mod tests {
             // Part 2 is selected and stays marked so under the pointer.
             hovered: Some(id(2)),
             ghosted: BTreeSet::from([id(3)]),
+            ..Showing::default()
         };
         let scene = SceneBuilder::new()
             .build(&document(), &showing, None)
@@ -584,6 +640,7 @@ mod tests {
             selected: BTreeSet::from([id(2)]),
             hovered: Some(id(3)),
             ghosted: BTreeSet::new(),
+            ..Showing::default()
         };
         let scene = builder
             .build_with_shapes(&document, &showing, &shapes, None)

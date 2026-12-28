@@ -10,6 +10,7 @@
 //! and knows no rule of woodworking. What a stock allows, what a size note
 //! says and whether a change is refused all come from the model.
 
+pub mod context;
 pub mod joint;
 pub mod layers;
 pub mod library;
@@ -18,6 +19,7 @@ pub mod menu;
 pub mod notices;
 pub mod properties;
 pub mod status;
+pub mod toolbar;
 
 use eframe::egui;
 

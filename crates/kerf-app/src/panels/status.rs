@@ -9,7 +9,9 @@
 
 use eframe::egui;
 
+use crate::action::Actions;
 use crate::fields::problem_text;
+use crate::offers::{self, Now, Offer};
 use crate::session::Session;
 
 /// What a refusal starts with in the status line.
@@ -86,14 +88,38 @@ pub fn tally(session: &Session) -> String {
     }
 }
 
+/// How many parts Hide and Isolate have taken out of the view, in words.
+#[must_use]
+pub fn out_of_sight(count: usize) -> String {
+    match count {
+        1 => "1 part out of sight".to_owned(),
+        many => format!("{many} parts out of sight"),
+    }
+}
+
 /// Draws the status line: `status` on the left, the tally of parts on the
 /// right, and before the tally, while the worker writes a file, `busy`, so
-/// that it stays in sight whatever else the
-/// status says meanwhile.
-pub fn show_line(ui: &mut egui::Ui, session: &Session, status: &Status, busy: Option<String>) {
+/// that it stays in sight whatever else the status says meanwhile.
+///
+/// While any part is out of sight it says how many, beside a Show all
+/// button: no part is lost from view without a way back in sight.
+pub fn show_line(
+    ui: &mut egui::Ui,
+    now: &Now<'_>,
+    status: &Status,
+    busy: Option<String>,
+    actions: &mut Actions,
+) {
+    let session = now.session;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(tally(session));
+            let hidden = session.out_of_sight().len();
+            if hidden > 0 {
+                ui.separator();
+                offers::button(ui, &Offer::ShowAll.entry(now), actions);
+                ui.label(out_of_sight(hidden));
+            }
             if let Some(busy) = busy {
                 ui.separator();
                 ui.label(busy);

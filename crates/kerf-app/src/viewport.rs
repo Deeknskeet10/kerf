@@ -72,7 +72,9 @@ use kerf_render::{Camera, Ground, RenderError, Scene, SceneBuilder, SceneRendere
 
 use crate::action::{Action, Actions};
 use crate::error::AppError;
+use crate::offers::Now;
 use crate::orbit::Drag;
+use crate::panels::context::{self, Target};
 use crate::panels::plate;
 use crate::session::{Revision, Session, axis_name};
 use crate::shaper::Shaper;
@@ -279,6 +281,34 @@ pub struct Extras<'a> {
     /// The change the joint's panel shows before it is made: a value that
     /// is typed and not yet entered.
     pub joint_change: Option<&'a Command>,
+    /// The table of offers as things stand, for the menu of a right
+    /// click, and the switches that change what a click does.
+    pub now: &'a Now<'a>,
+}
+
+/// What the window's switches and Join ask of a click in the view, and how
+/// the view draws the parts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Picking {
+    /// Every click adds a part to the selection or takes it away.
+    several: bool,
+    /// Join is asking for its parts by clicks.
+    joining: bool,
+    /// The joints' marks are shown, and can be clicked.
+    joint_marks: bool,
+    /// Parts are drawn see-through, with all their edges.
+    xray: bool,
+}
+
+impl Default for Picking {
+    fn default() -> Self {
+        Self {
+            several: false,
+            joining: false,
+            joint_marks: true,
+            xray: false,
+        }
+    }
 }
 
 /// The texture that is on show.
@@ -347,6 +377,11 @@ pub struct Viewport {
     marks: Vec<JointMark>,
     /// The joint whose mark the pointer is on.
     hot_mark: Option<JointId>,
+    /// What the window's switches and Join ask of a click, as the app
+    /// last said.
+    picking: Picking,
+    /// What the last right click landed on, while its menu is open.
+    menu_target: Option<Target>,
     shown: Option<Shown>,
     /// How many frames in a row the view has been shown at the size it has
     /// now, not counting the first at that size.
@@ -415,6 +450,8 @@ impl Viewport {
             hot_handle: None,
             marks: Vec::new(),
             hot_mark: None,
+            picking: Picking::default(),
+            menu_target: None,
             shown: None,
             steady_frames: 0,
             #[cfg(test)]
@@ -636,7 +673,14 @@ impl Viewport {
         let Extras {
             shaper,
             joint_change,
+            now,
         } = extras;
+        self.picking = Picking {
+            several: now.switches.several,
+            joining: now.joining,
+            joint_marks: now.switches.joint_marks,
+            xray: now.switches.xray,
+        };
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, VIEW_LABEL));
@@ -666,6 +710,7 @@ impl Viewport {
         }
         self.take_carried(ui, &response, rect, session);
         self.take_pointer(ui, &response, rect, session, actions);
+        self.take_right_click(&response, rect, now, actions);
         self.take_typing(ui, session, view_points);
         if keys {
             self.take_keys(ui, &response, view_points);
@@ -902,8 +947,17 @@ impl Viewport {
                 .filter(|_| !on_a_handle)
                 .and_then(|at| self.mark_at(at, rect));
             let part = at.and_then(|at| self.part_at(at, rect));
+            // With Select several on, every click adds or takes away, as
+            // with Ctrl held.
+            let adding = adding || self.picking.several;
             match (part, adding) {
                 _ if on_a_handle => {}
+                // Join is asking for its parts: a click on a part gives it
+                // one, and a click on nothing stops it asking.
+                _ if self.picking.joining => match part {
+                    Some(part) => actions.push(Action::PickToJoin(part)),
+                    None => actions.push(Action::StopJoining),
+                },
                 _ if mark.is_some() => {
                     if let Some(joint) = mark {
                         actions.push(Action::SelectJoint(joint));
@@ -916,6 +970,65 @@ impl Viewport {
                 (None, true) => {}
                 (None, false) => actions.push(Action::ClearSelection),
             }
+        }
+    }
+
+    /// A right click opens a menu of what can be done to what it landed
+    /// on: a part, a joint's mark, or nothing. A right drag slides the view
+    /// and opens none, since egui counts no click once the pointer has
+    /// moved. On a part that is not selected the click selects it alone
+    /// first, and on a mark it picks the joint, so that the menu acts on
+    /// what is seen to be selected.
+    ///
+    /// While Join is asking for its parts a right click stops it asking,
+    /// and opens no menu.
+    fn take_right_click(
+        &mut self,
+        response: &egui::Response,
+        rect: egui::Rect,
+        now: &Now<'_>,
+        actions: &mut Actions,
+    ) {
+        let right = response.secondary_clicked();
+        let mut open = None;
+        if right && self.picking.joining {
+            actions.push(Action::StopJoining);
+            open = Some(egui::SetOpenCommand::Bool(false));
+        } else if right && self.tool.is_idle() {
+            let at = response.interact_pointer_pos();
+            let mark = at.and_then(|at| self.mark_at(at, rect));
+            let part = at.and_then(|at| self.part_at(at, rect));
+            let target = match (mark, part) {
+                (Some(joint), _) => {
+                    actions.push(Action::SelectJoint(joint));
+                    Target::Joint(joint)
+                }
+                (None, Some(part)) => {
+                    if !now.session.selection().contains(&part) {
+                        actions.push(Action::SelectOnly(part));
+                    }
+                    Target::Part(part)
+                }
+                (None, None) => Target::Empty,
+            };
+            self.menu_target = Some(target);
+            open = Some(egui::SetOpenCommand::Bool(true));
+        } else if right || response.clicked() {
+            open = Some(egui::SetOpenCommand::Bool(false));
+        }
+        let Some(target) = self.menu_target else {
+            return;
+        };
+        let shown = egui::Popup::context_menu(response)
+            .open_memory(open)
+            .show(|ui| {
+                // In the frame of the click the menu is drawn for the
+                // selection as it was. The app selects the part once the
+                // frame is drawn, and the next frame's menu is for it.
+                context::show(ui, target, now, actions);
+            });
+        if shown.is_none() {
+            self.menu_target = None;
         }
     }
 
@@ -979,6 +1092,10 @@ impl Viewport {
     /// such as at a leg with two rails, the leader turns to another corner
     /// that is clear, so that two marks never sit one on the other.
     fn mark_places(&self, rect: egui::Rect) -> Vec<(&JointMark, egui::Pos2, egui::Pos2)> {
+        // With the marks switched off there is none to see or to click.
+        if !self.picking.joint_marks {
+            return Vec::new();
+        }
         let ways = [
             MARK_LEADER,
             egui::vec2(-MARK_LEADER.x, MARK_LEADER.y),
@@ -1473,11 +1590,15 @@ impl Viewport {
                     selected: preview.selected.clone(),
                     hovered: None,
                     ghosted: preview.ghosted.clone(),
+                    out_of_sight: session.out_of_sight().clone(),
+                    xray: self.picking.xray,
                 },
                 None => Showing {
                     selected: session.selection().clone(),
                     hovered: self.hovered,
                     ghosted: BTreeSet::new(),
+                    out_of_sight: session.out_of_sight().clone(),
+                    xray: self.picking.xray,
                 },
             },
             ground: Ground::for_units(document.units()),
@@ -1790,10 +1911,10 @@ fn joint_marks(
             continue;
         };
         let parts = joint.meeting.parts();
-        if parts
-            .iter()
-            .any(|part| shown_as(part).is_none_or(|way| way == Visibility::Hidden))
-        {
+        if parts.iter().any(|part| {
+            session.out_of_sight().contains(part)
+                || shown_as(part).is_none_or(|way| way == Visibility::Hidden)
+        }) {
             continue;
         }
         let pickable = parts

@@ -241,6 +241,10 @@ pub struct Session {
     derived: Derived,
     /// The joint the joint's panel shows and Delete removes. It exists.
     current_joint: Option<JointId>,
+    /// The parts Hide and Isolate have taken out of the view. This is the
+    /// window's, not the project's: it is not saved, is no step to undo,
+    /// and changes no list (ADR 0018).
+    out_of_sight: BTreeSet<PartId>,
 }
 
 impl Session {
@@ -283,6 +287,7 @@ impl Session {
             registry: Arc::new(registry),
             derived,
             current_joint: None,
+            out_of_sight: BTreeSet::new(),
         })
     }
 
@@ -403,12 +408,21 @@ impl Session {
         self.editor.redo_label()
     }
 
-    /// Whether a part can be picked: it exists, and its layer is shown.
+    /// Whether a part can be picked: it exists, its layer is shown, and the
+    /// window has not put it out of sight.
     #[must_use]
     pub fn can_select(&self, part: PartId) -> bool {
-        self.document()
-            .layer_of(part)
-            .is_some_and(|layer| layer.visibility == Visibility::Shown)
+        !self.out_of_sight.contains(&part)
+            && self
+                .document()
+                .layer_of(part)
+                .is_some_and(|layer| layer.visibility == Visibility::Shown)
+    }
+
+    /// The parts Hide and Isolate have taken out of the view.
+    #[must_use]
+    pub const fn out_of_sight(&self) -> &BTreeSet<PartId> {
+        &self.out_of_sight
     }
 
     /// The stock a new part of `offered` would be cut from: the project's
@@ -605,6 +619,62 @@ impl Session {
             self.selection.clear();
         }
         self.selection.insert(pickable[next]);
+    }
+
+    /// Adds the parts of one layer that can be picked to the selection.
+    /// Returns how many parts are selected then.
+    pub fn add_layer_to_selection(&mut self, layer: LayerId) -> usize {
+        self.current_joint = None;
+        let adding: Vec<PartId> = self
+            .document()
+            .parts_in(layer)
+            .map(|part| part.id)
+            .filter(|id| self.can_select(*id))
+            .collect();
+        self.selection.extend(adding);
+        self.selection.len()
+    }
+
+    // ----- What the view leaves out --------------------------------------
+
+    /// Takes the selected parts out of the view, and out of the selection.
+    /// Returns how many parts that took out.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`].
+    pub fn hide_selected(&mut self) -> Result<usize, SessionError> {
+        let parts = self.selected()?;
+        self.out_of_sight.extend(parts.iter().copied());
+        self.clear_selection();
+        Ok(parts.len())
+    }
+
+    /// Takes every part that is not selected out of the view. The
+    /// selection stays as it is. Returns how many parts are out of sight
+    /// then.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NothingSelected`].
+    pub fn isolate_selected(&mut self) -> Result<usize, SessionError> {
+        self.selected()?;
+        let selection = &self.selection;
+        let others: Vec<PartId> = self
+            .document()
+            .parts()
+            .iter()
+            .map(|part| part.id)
+            .filter(|id| !selection.contains(id))
+            .collect();
+        self.out_of_sight.extend(others);
+        Ok(self.out_of_sight.len())
+    }
+
+    /// Brings every part Hide and Isolate took out back into the view.
+    /// Returns how many parts that brought back.
+    pub fn show_all(&mut self) -> usize {
+        std::mem::take(&mut self.out_of_sight).len()
     }
 
     // ----- Parts --------------------------------------------------------
@@ -1527,10 +1597,14 @@ impl Session {
     fn settle(&mut self) {
         self.rework();
         let document = self.editor.document();
+        self.out_of_sight
+            .retain(|part| document.part(*part).is_some());
+        let out_of_sight = &self.out_of_sight;
         self.selection.retain(|part| {
-            document
-                .layer_of(*part)
-                .is_some_and(|layer| layer.visibility == Visibility::Shown)
+            !out_of_sight.contains(part)
+                && document
+                    .layer_of(*part)
+                    .is_some_and(|layer| layer.visibility == Visibility::Shown)
         });
         if document.layer(self.current_layer).is_none() {
             self.current_layer = first_layer(document);
@@ -1573,6 +1647,8 @@ impl Session {
         self.project += 1;
         self.path = path;
         self.selection.clear();
+        // Opening or starting a project shows everything again.
+        self.out_of_sight.clear();
         self.current_joint = None;
         self.current_layer = first_layer(self.editor.document());
         self.rework();
