@@ -223,8 +223,9 @@ fn the_window_with_the_offer_of_a_copy() {
 ///
 /// By hand: the library opens 300 points wide and the properties and
 /// layers 340, so the view is left 960 - 300 - 340 = 320 points across.
-/// The menu bar and the status line are a line each, of no more than 30
-/// points, so the view is at least 600 - 60 = 540 points tall. The layers
+/// The menu bar, the status line and the row of tabs over the middle are a
+/// line each, of no more than 30 points, so the view is at least
+/// 600 - 90 = 510 points tall. The layers
 /// open 220 points tall at the foot of their panel, which leaves the
 /// properties at least 600 - 60 - 220 = 320 points: room for a part's name,
 /// stock, wood, layer and three sizes at a line each.
@@ -246,7 +247,7 @@ fn the_window_at_its_smallest() {
     let view = bench.view_rect();
     assert!(window.contains_rect(view), "{view:?}");
     assert!((view.width() - 320.0).abs() <= 1.0, "{view:?}");
-    assert!(view.height() >= 540.0, "{view:?}");
+    assert!(view.height() >= 510.0, "{view:?}");
 
     let layer = bench.session().document().layers()[0].clone();
     let stud = bench

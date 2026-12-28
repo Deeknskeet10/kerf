@@ -51,6 +51,7 @@ mod panels;
 mod pictures;
 mod session;
 mod shaper;
+mod shop;
 mod shortcuts;
 #[cfg(test)]
 mod test_folder;

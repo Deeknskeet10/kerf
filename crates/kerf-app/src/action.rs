@@ -12,12 +12,13 @@
 //! that do the same thing are the same action and cannot drift apart.
 
 use kerf_core::{
-    Angle, Axis, JointId, LayerId, Length, PartId, Side, SpeciesId, StockId, Units, Value,
+    Angle, Axis, JointId, LayerId, Length, PartId, Saw, Side, SpeciesId, StockId, Units, Value,
     Visibility,
 };
 
 use crate::fields::FieldKey;
 use crate::session::{Change, Shift};
+use crate::shop::{Cover, Page, Saved};
 
 /// One thing the user asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,6 +134,21 @@ pub enum Action {
     FitAgain(JointId),
     /// Set a parameter of a joint, or leave it to be worked out.
     SetJointValue(JointId, &'static str, Option<Value>),
+
+    /// View: show this page in the middle of the window.
+    ShowPage(Page),
+    /// Have the lists cover these parts.
+    CoverParts(Cover),
+    /// Tick a layer for the lists, or take the tick off.
+    TickLayer(LayerId, bool),
+    /// Select these parts and nothing else: a line of a list.
+    SelectParts(Vec<PartId>),
+    /// Set the project's saw.
+    SetSaw(Saw),
+    /// Set the lengths the project's copy of a stock is sold in.
+    SetStockLengths(StockId, Vec<Length>),
+    /// File, Export: save a list for a spreadsheet.
+    SaveList(Saved),
 }
 
 /// An action, and the field it was typed into if it came from one. When

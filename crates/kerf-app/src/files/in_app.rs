@@ -78,10 +78,10 @@ impl FileDialog for InAppDialog {
 
 /// Draws the dialog. Returns the answer in the frame the user gives one.
 fn contents(ui: &mut egui::Ui, browser: &mut Browser, name_wants_focus: bool) -> Option<Reply> {
-    ui.heading(if browser.is_saving() {
-        SAVE_HEADING
-    } else {
-        OPEN_HEADING
+    ui.heading(match (browser.exporting(), browser.is_saving()) {
+        (Some(heading), _) => heading,
+        (None, true) => SAVE_HEADING,
+        (None, false) => OPEN_HEADING,
     });
     ui.add_space(6.0);
 
@@ -159,9 +159,14 @@ fn contents(ui: &mut egui::Ui, browser: &mut Browser, name_wants_focus: bool) ->
     ui.add_space(8.0);
     let mut reply = None;
     if let Some(taken) = browser.replacing().map(shown_name) {
+        let what = if browser.exporting().is_some() {
+            "this list"
+        } else {
+            "this project"
+        };
         ui.add(
             egui::Label::new(format!(
-                "\u{201c}{taken}\u{201d} is already in this folder. Replace it with this project?"
+                "\u{201c}{taken}\u{201d} is already in this folder. Replace it with {what}?"
             ))
             .wrap(),
         );
@@ -194,10 +199,23 @@ fn contents(ui: &mut egui::Ui, browser: &mut Browser, name_wants_focus: bool) ->
 /// with whether it was a double click.
 fn list(ui: &mut egui::Ui, browser: &Browser, picked: &mut Option<(Entry, bool)>) {
     let entries = browser.entries();
+    let exporting = browser.exporting().is_some();
     if entries.is_empty() {
-        ui.weak("This folder holds no folders and no Kerf projects.");
+        if exporting {
+            ui.weak(format!(
+                "This folder holds no folders and no .{} files.",
+                browser.extension()
+            ));
+        } else {
+            ui.weak("This folder holds no folders and no Kerf projects.");
+        }
         return;
     }
+    let files = if exporting {
+        format!(".{} files", browser.extension())
+    } else {
+        "Projects".to_owned()
+    };
     let mut section = |ui: &mut egui::Ui, heading: &str, kind: Kind| {
         let mut of_kind = entries.iter().filter(|entry| entry.kind == kind).peekable();
         if of_kind.peek().is_none() {
@@ -216,5 +234,5 @@ fn list(ui: &mut egui::Ui, browser: &Browser, picked: &mut Option<(Entry, bool)>
         ui.add_space(4.0);
     };
     section(ui, "Folders", Kind::Folder);
-    section(ui, "Projects", Kind::Project);
+    section(ui, &files, Kind::Project);
 }

@@ -1,0 +1,310 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What the middle of the window shows, and the lists the shop is given.
+//!
+//! The middle of the window shows one [`Page`]: the model, the cut list,
+//! the shopping list or the cutting layout. Which parts the lists cover is
+//! a [`Cover`]. Both are settings of the window: they are not saved with
+//! the project and not undone.
+//!
+//! The lists are `kerf_io::shop`'s, worked out from the session's document
+//! and from what the session has already worked out of it. They are worked
+//! out again only when the project or the parts they cover change, not on
+//! every frame, and they are kept beside the state they were worked out
+//! for. They are exact and quick, with no kernel, so they are worked out
+//! on the UI thread.
+//!
+//! Nothing here knows a rule of woodworking: what a list holds is the
+//! `kerf_io::shop` module's, and every word of it comes from its `words`.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use kerf_core::{LayerId, PartId};
+use kerf_io::shop::{self, CutList, Plan, Scope, ShoppingList};
+
+use crate::session::{Revision, Session, UNTITLED};
+
+/// What the middle of the window shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    /// The 3D view.
+    #[default]
+    Model,
+    /// Every piece to cut.
+    CutList,
+    /// What to buy.
+    ShoppingList,
+    /// Which part comes out of which board.
+    Layout,
+}
+
+impl Page {
+    /// Every page, in the order the tabs show them.
+    pub const ALL: [Self; 4] = [Self::Model, Self::CutList, Self::ShoppingList, Self::Layout];
+
+    /// The page's name on its tab and in the View menu.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Model => "Model",
+            Self::CutList => "Cut list",
+            Self::ShoppingList => "Shopping list",
+            Self::Layout => "Cutting layout",
+        }
+    }
+}
+
+/// Which parts the lists cover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Cover {
+    /// Every part, whatever its layer shows.
+    #[default]
+    Project,
+    /// The parts in the layers that are ticked.
+    Layers,
+    /// The parts selected now.
+    Selection,
+}
+
+impl Cover {
+    /// Every choice, in the order the control shows them.
+    pub const ALL: [Self; 3] = [Self::Project, Self::Layers, Self::Selection];
+
+    /// The choice's name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Project => "Whole project",
+            Self::Layers => "Layers",
+            Self::Selection => "Selection",
+        }
+    }
+}
+
+/// A list that can be saved as a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Saved {
+    /// The cut list.
+    CutList,
+    /// The shopping list.
+    ShoppingList,
+}
+
+impl Saved {
+    /// The list's name in a sentence: `the cut list`.
+    #[must_use]
+    pub const fn said(self) -> &'static str {
+        match self {
+            Self::CutList => "the cut list",
+            Self::ShoppingList => "the shopping list",
+        }
+    }
+
+    /// What the file's name ends with, after the project's: `cut-list`.
+    const fn tail(self) -> &'static str {
+        match self {
+            Self::CutList => "cut-list",
+            Self::ShoppingList => "shopping-list",
+        }
+    }
+
+    /// The heading of the file dialog that asks where to save it.
+    #[must_use]
+    pub const fn heading(self) -> &'static str {
+        match self {
+            Self::CutList => "Save the cut list as CSV",
+            Self::ShoppingList => "Save the shopping list as CSV",
+        }
+    }
+
+    /// The name the file dialog starts with: the project's name, without
+    /// its `.kerf`, then the list's, as `bench-cut-list.csv`.
+    #[must_use]
+    pub fn file_name(self, project: &str) -> String {
+        let stem = Path::new(project).file_stem().map_or_else(
+            || UNTITLED.to_owned(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        format!("{stem}-{}.{CSV}", self.tail())
+    }
+}
+
+/// What a list saved for a spreadsheet ends with.
+pub const CSV: &str = "csv";
+
+/// The lists for one state of the project and one set of parts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lists {
+    /// The state of the project they were worked out for.
+    revision: Revision,
+    /// The parts they cover.
+    scope: Scope,
+    /// The cut list.
+    pub cut: CutList,
+    /// What the parts are cut from.
+    pub plan: Plan,
+    /// What to buy.
+    pub shopping: ShoppingList,
+}
+
+impl Lists {
+    /// Whether they cover no part at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.cut.lines.is_empty()
+    }
+}
+
+/// The window's pages and the lists on them.
+#[derive(Debug, Default)]
+pub struct Shop {
+    /// What the middle of the window shows.
+    pub page: Page,
+    /// Which parts the lists cover.
+    pub cover: Cover,
+    /// The layers ticked for [`Cover::Layers`]. `None` until that is first
+    /// chosen for this project, when every layer starts ticked.
+    ticked: Option<BTreeSet<LayerId>>,
+    lists: Option<Lists>,
+    /// How many times the lists have been worked out, for a test to see
+    /// that it is not on every frame.
+    workings: u64,
+}
+
+impl Shop {
+    /// Chooses which parts the lists cover. Layers start all ticked the
+    /// first time they are chosen for a project.
+    pub fn choose_cover(&mut self, cover: Cover, session: &Session) {
+        if cover == Cover::Layers && self.ticked.is_none() {
+            self.ticked = Some(
+                session
+                    .document()
+                    .layers()
+                    .iter()
+                    .map(|layer| layer.id)
+                    .collect(),
+            );
+        }
+        self.cover = cover;
+    }
+
+    /// Ticks a layer for the lists, or takes the tick off.
+    pub fn tick(&mut self, layer: LayerId, ticked: bool) {
+        let layers = self.ticked.get_or_insert_with(BTreeSet::new);
+        if ticked {
+            layers.insert(layer);
+        } else {
+            layers.remove(&layer);
+        }
+    }
+
+    /// Whether a layer is ticked for the lists.
+    #[must_use]
+    pub fn is_ticked(&self, layer: LayerId) -> bool {
+        self.ticked
+            .as_ref()
+            .is_some_and(|layers| layers.contains(&layer))
+    }
+
+    /// Another project is open: its layers are not this one's.
+    pub fn another_project(&mut self) {
+        self.ticked = None;
+        self.lists = None;
+        if self.cover == Cover::Layers {
+            self.cover = Cover::Project;
+        }
+    }
+
+    /// The parts the lists cover now, in the document's order.
+    #[must_use]
+    pub fn scope(&self, session: &Session) -> Scope {
+        match self.cover {
+            Cover::Project => Scope::Project,
+            Cover::Layers => Scope::Layers(
+                session
+                    .document()
+                    .layers()
+                    .iter()
+                    .map(|layer| layer.id)
+                    .filter(|layer| self.is_ticked(*layer))
+                    .collect(),
+            ),
+            Cover::Selection => {
+                Scope::Parts(session.selection().iter().copied().collect::<Vec<PartId>>())
+            }
+        }
+    }
+
+    /// The lists for the project as it is and the parts covered now,
+    /// worked out again only if either has changed since they last were.
+    pub fn lists(&mut self, session: &Session) -> &Lists {
+        let revision = session.revision();
+        let scope = self.scope(session);
+        let fresh = self
+            .lists
+            .as_ref()
+            .is_some_and(|lists| lists.revision == revision && lists.scope == scope);
+        if !fresh {
+            self.workings += 1;
+            self.lists = None;
+        }
+        self.lists
+            .get_or_insert_with(|| work_out(session, revision, scope))
+    }
+
+    /// How many times the lists have been worked out.
+    #[cfg(test)]
+    #[must_use]
+    pub const fn workings(&self) -> u64 {
+        self.workings
+    }
+}
+
+/// The lists of the parts in `scope`, from what the session has already
+/// worked out of the project.
+fn work_out(session: &Session, revision: Revision, scope: Scope) -> Lists {
+    let document = session.document();
+    let derived = session.derived();
+    let cut = shop::cut_list(document, derived, &scope);
+    let plan = shop::plan(document, derived, &scope);
+    let shopping = shop::shopping_list(document, &plan);
+    Lists {
+        revision,
+        scope,
+        cut,
+        plan,
+        shopping,
+    }
+}
+
+/// The bytes of a list saved for a spreadsheet, as `kerf_io` writes them.
+#[must_use]
+pub fn csv(session: &Session, lists: &Lists, list: Saved) -> String {
+    let document = session.document();
+    match list {
+        Saved::CutList => shop::csv::cut_list_csv(document, &lists.cut),
+        Saved::ShoppingList => shop::csv::shopping_list_csv(document, &lists.shopping),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_is_named_after_its_project() {
+        assert_eq!(
+            Saved::CutList.file_name("reference-bench.kerf"),
+            "reference-bench-cut-list.csv"
+        );
+        assert_eq!(
+            Saved::ShoppingList.file_name("bench v1.2.kerf"),
+            "bench v1.2-shopping-list.csv"
+        );
+        assert_eq!(Saved::CutList.file_name(UNTITLED), "Untitled-cut-list.csv");
+        assert_eq!(Saved::CutList.file_name(""), "Untitled-cut-list.csv");
+    }
+}

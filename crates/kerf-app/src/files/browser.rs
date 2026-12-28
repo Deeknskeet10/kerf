@@ -51,6 +51,11 @@ pub enum Step {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Browser {
     saving: bool,
+    /// What the files it lists and saves end with: `kerf` for a project.
+    extension: &'static str,
+    /// The heading of a dialog that saves something other than the
+    /// project. `None` for a project.
+    exporting: Option<&'static str>,
     folder: PathBuf,
     /// The text in the folder field. It is the folder's path until the
     /// user types in it.
@@ -71,12 +76,19 @@ impl Browser {
     /// A dialog for `request` that starts in `folder`.
     #[must_use]
     pub fn new(request: &Request, folder: &Path) -> Self {
-        let (saving, name) = match request {
-            Request::Open => (false, String::new()),
-            Request::Save { name } => (true, name.clone()),
+        let (saving, name, extension, exporting) = match request {
+            Request::Open => (false, String::new(), EXTENSION, None),
+            Request::Save { name } => (true, name.clone(), EXTENSION, None),
+            Request::Export {
+                name,
+                extension,
+                heading,
+            } => (true, name.clone(), *extension, Some(*heading)),
         };
         let mut browser = Self {
             saving,
+            extension,
+            exporting,
             folder: folder.to_owned(),
             folder_text: folder.display().to_string(),
             entries: Vec::new(),
@@ -92,6 +104,19 @@ impl Browser {
     #[must_use]
     pub const fn is_saving(&self) -> bool {
         self.saving
+    }
+
+    /// The heading of a dialog that saves something other than the
+    /// project, such as a list. `None` for a project.
+    #[must_use]
+    pub const fn exporting(&self) -> Option<&'static str> {
+        self.exporting
+    }
+
+    /// What the files the dialog lists end with, without the dot.
+    #[must_use]
+    pub const fn extension(&self) -> &'static str {
+        self.extension
     }
 
     /// The folder on show.
@@ -124,7 +149,7 @@ impl Browser {
     /// where it is and says why.
     pub fn go_to(&mut self, folder: &Path) {
         self.replacing = None;
-        match list(folder) {
+        match list(folder, self.extension) {
             Ok(entries) => {
                 self.entries = entries;
                 self.folder = folder.to_owned();
@@ -181,15 +206,17 @@ impl Browser {
     ///
     /// Opening needs the name of a file that is there. Saving needs a name:
     /// `.kerf` is added if it is missing, and if a file of that name is
-    /// there already the dialog asks before it goes on.
+    /// there already the dialog asks before it goes on. Saving something
+    /// other than the project adds its own extension, and refuses a name
+    /// that ends in `.kerf`: a project file is never written over that way.
     pub fn confirm(&mut self) -> Step {
         self.replacing = None;
         let name = self.name.trim();
         if name.is_empty() {
-            self.problem = Some(if self.saving {
-                "Type a name for the project.".to_owned()
-            } else {
-                "Choose a project from the list, or type its name.".to_owned()
+            self.problem = Some(match (self.saving, self.exporting) {
+                (_, Some(_)) => "Type a name for the file.".to_owned(),
+                (true, None) => "Type a name for the project.".to_owned(),
+                (false, None) => "Choose a project from the list, or type its name.".to_owned(),
             });
             return Step::Stay;
         }
@@ -200,7 +227,15 @@ impl Browser {
             );
             return Step::Stay;
         }
-        let file = self.folder.join(with_extension(name));
+        if self.exporting.is_some() && has_extension(Path::new(name), EXTENSION) {
+            self.problem = Some(format!(
+                "A name ending in .{EXTENSION} is for a project, and this is not one. Type a \
+                 name that ends in .{}.",
+                self.extension
+            ));
+            return Step::Stay;
+        }
+        let file = self.folder.join(with_extension(name, self.extension));
         let there = file.try_exists().unwrap_or(false);
         if !self.saving {
             if there && file.is_file() {
@@ -243,16 +278,19 @@ impl Browser {
     }
 }
 
-/// `name` with `.kerf` on the end, unless it is there already.
-fn with_extension(name: &str) -> PathBuf {
+/// Whether a file's name ends in `.extension`, whatever its capitals.
+pub fn has_extension(file: &Path, extension: &str) -> bool {
+    file.extension()
+        .is_some_and(|has| has.eq_ignore_ascii_case(extension))
+}
+
+/// `name` with `.extension` on the end, unless it is there already.
+fn with_extension(name: &str, extension: &str) -> PathBuf {
     let path = PathBuf::from(name);
-    let has_it = path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION));
-    if has_it {
+    if has_extension(&path, extension) {
         path
     } else {
-        PathBuf::from(format!("{name}.{EXTENSION}"))
+        PathBuf::from(format!("{name}.{extension}"))
     }
 }
 
@@ -264,9 +302,9 @@ pub fn shown_name(file: &Path) -> String {
     )
 }
 
-/// The folders and the projects in `folder`: folders first, each group in
-/// order of name without regard to capitals.
-fn list(folder: &Path) -> std::io::Result<Vec<Entry>> {
+/// The folders and the files that end in `.extension` in `folder`: folders
+/// first, each group in order of name without regard to capitals.
+fn list(folder: &Path, extension: &str) -> std::io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(folder)? {
         // One entry that cannot be read does not hide the others.
@@ -282,11 +320,7 @@ fn list(folder: &Path) -> std::io::Result<Vec<Entry>> {
         // `is_dir` and `is_file` follow a link to what it points at.
         let kind = if path.is_dir() {
             Kind::Folder
-        } else if path.is_file()
-            && path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION))
-        {
+        } else if path.is_file() && has_extension(&path, extension) {
             Kind::Project
         } else {
             continue;
@@ -492,6 +526,54 @@ mod tests {
         assert_eq!(browser.confirm(), Step::Stay);
         assert_eq!(browser.replace(), Step::Chosen(taken));
         assert_eq!(browser.replacing(), None);
+    }
+
+    /// A list is saved under its own extension, among files of its own
+    /// kind, and never as a project file.
+    #[test]
+    fn a_list_is_saved_as_its_own_kind_and_never_as_a_project() {
+        let folder = furnished("exports");
+        fs::write(folder.path().join("old-cut-list.csv"), "").unwrap();
+        let request = Request::Export {
+            name: "bench-cut-list.csv".to_owned(),
+            extension: "csv",
+            heading: "Save the cut list as CSV",
+        };
+        let mut browser = Browser::new(&request, folder.path());
+        assert!(browser.is_saving());
+        assert_eq!(browser.exporting(), Some("Save the cut list as CSV"));
+        assert_eq!(
+            names(&browser),
+            [
+                ("attic", Kind::Folder),
+                ("Shop", Kind::Folder),
+                ("old-cut-list.csv", Kind::Project),
+            ]
+        );
+        assert_eq!(
+            browser.confirm(),
+            Step::Chosen(folder.path().join("bench-cut-list.csv"))
+        );
+        browser.name = "legs".to_owned();
+        assert_eq!(
+            browser.confirm(),
+            Step::Chosen(folder.path().join("legs.csv"))
+        );
+        for name in ["bench.kerf", "new.KERF"] {
+            browser.name = name.to_owned();
+            assert_eq!(browser.confirm(), Step::Stay, "{name}");
+            assert_eq!(
+                browser.problem(),
+                Some(
+                    "A name ending in .kerf is for a project, and this is not one. Type a name \
+                     that ends in .csv."
+                ),
+                "{name}"
+            );
+        }
+        browser.name = String::new();
+        assert_eq!(browser.confirm(), Step::Stay);
+        assert_eq!(browser.problem(), Some("Type a name for the file."));
     }
 
     /// Names the dialog will not take, each with its reason.
