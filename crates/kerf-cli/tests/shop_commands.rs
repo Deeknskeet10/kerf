@@ -715,7 +715,11 @@ fn each_command_has_help() {
         ("layout", "Usage: kerf-cli layout [OPTIONS] <PROJECT>"),
         ("export", "Usage: kerf-cli export [OPTIONS] <PROJECT> <OUT>"),
     ] {
-        let help = done(&kerf_cli(&words(&[command, "--help"])));
+        // On Windows the program's own name ends in `.exe`, and its usage
+        // line says so. The first run of this test there, in CI for
+        // milestone 3A, failed on that alone.
+        let help =
+            done(&kerf_cli(&words(&[command, "--help"]))).replace("kerf-cli.exe ", "kerf-cli ");
         assert!(help.contains(synopsis), "{help}");
         for option in ["--layer <NAME>", "--units <UNITS>"] {
             assert!(help.contains(option), "{command}: {option}\n{help}");

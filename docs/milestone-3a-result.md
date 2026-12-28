@@ -1,6 +1,6 @@
 # Milestone 3A: result
 
-Written 2026-12-28. Branch `milestone-3a`, on top of `milestone-3` at `144fe22`. Not pushed, so CI has not run on it. The plan is `docs/milestone-3a-plan.md`; the decisions are ADR 0017 (a mirrored copy), ADR 0018 (groups, and what the view leaves out) and ADR 0019 (what the window offers, and the desktop's file chooser).
+Written 2026-12-28. Branch `milestone-3a`, on top of `milestone-3` at `144fe22`. Pushed on 2026-12-28 at the user's word; what CI then found is in the acceptance table. The plan is `docs/milestone-3a-plan.md`; the decisions are ADR 0017 (a mirrored copy), ADR 0018 (groups, and what the view leaves out) and ADR 0019 (what the window offers, and the desktop's file chooser).
 
 ## What there is now
 
@@ -22,7 +22,7 @@ Written 2026-12-28. Branch `milestone-3a`, on top of `milestone-3` at `144fe22`.
 | --- | --- |
 | Every action that works on the selection can be reached from a button or the right-click menu as well as from the menu bar | Met. `crates/kerf-app/src/tests/offers.rs` walks the table: every offer that acts on the selection is in the menu bar's Selection menu and in a part's right-click menu (a sub-menu counts and is opened by the test), every offer is shown somewhere, every toolbar button does what it says, every shortcut asks for its own entry's action, and a greyed entry's key does nothing. |
 | An automated UI test builds the section 1 workbench by pointer alone | Met. `crates/kerf-app/src/tests/workbench.rs`, `the_workbench_is_built_by_pointer_alone`: four 4x4 legs, two long aprons, two long stretchers, two short aprons and a plywood top, 20 joints, two layers. The window counts every key and text event it hears and the test ends with that count at zero. No size is typed: each length comes from an end pulled to a step or to a face. It ends with every part's box against sizes worked by hand, every joint fitting, no warning of the kind `validate --strict` reports, the cut list's lines written by hand, and the project saved and opened again as the same document. |
-| Each item on the user's own list is fixed or given a milestone | **Open: the user has not yet given a list.** Kerf's own lists from the earlier result documents are dealt with under "The rough spots" below. |
+| Each item on the user's own list is fixed or given a milestone | **Held open by the user.** On 2026-12-28 the user chose to give their list once they have used Kerf for a while; each item on it is then fixed or given a milestone. Kerf's own lists from the earlier result documents are dealt with under "The rough spots" below. |
 
 ## Acceptance
 
@@ -40,7 +40,7 @@ Run on `eb79798`, the last commit that changes code.
 | `just check-lists` | "every check passes": both lists as CSV in three unit settings, read back cell by cell, and the PDF's pages drawn. |
 | `just check-model-files` | "both files pass": FreeCAD opens the STL and the 3MF with 22 parts. |
 | `just spike-step` | "both files pass". |
-| CI on the three systems | **Not run:** the branch is not pushed. |
+| CI on the three systems | First run, on `650a7a9` after the push of 2026-12-28: **Linux passed** (the flake check). **Windows failed in one test**, `each_command_has_help` in `crates/kerf-cli/tests/shop_commands.rs`, which looked for `Usage: kerf-cli` where the program there is `kerf-cli.exe`; every test run before it passed, the test programs after it were not run, and the test is put right in the commit that adds this note. **macOS did not run**: GitHub gave the job no runner ("The job was not acquired by Runner of type hosted even after multiple attempts"). The run after the correction is in the milestone 4 result. |
 
 Pictures looked at by the main session, redrawn from `eb79798`, in `kerf-research/m3a-evidence/app/`: the toolbar at 1280 and at 960 points wide; the sheet of its 21 pictures with their names at 1x and 2x; the right-click menus of a part (with its Turn sub-menu), a joint's mark, a layer and the empty view; the reference bench in X-ray with a measurement of 53 in between two shoulders; one end of the bench mirrored with its joints; an array of slats shown before it is made; the tight board in the cutting layout; the workbench the pointer-only test builds, solid and in X-ray; the card that waits for the desktop's chooser, Kerf's own dialog after a failure, and the File menu's switch. The isolated leg was looked at in the first window round and nothing in it has changed since.
 
@@ -100,7 +100,7 @@ Noted and left: `#[rustfmt::skip]` on one function in `crates/kerf-io/src/read.r
 ### Not reviewed
 
 - **The fixes that followed each review** were checked by their own tests, most of them by planting the fault again and seeing the test fail, and by the acceptance run. They were not read by a reviewer a second time: the joints' and lists' fixes after the woodworking review, the eleven fixes in the window after the first code review, and the file chooser's fixes after the second.
-- **Windows and macOS have not compiled this milestone's code.** The branch is not pushed, so CI has not run. The file chooser round was checked by swapping every `target_os = "linux"` for `"windows"` in a copy of the tree and running clippy on Linux, which proves the `cfg`s are whole and nothing more.
+- **macOS has not compiled this milestone's code, and Windows had one test fail.** See the acceptance table: Windows built everything and failed one test on the program's name, which stopped the run there, and macOS was given no runner. Before the push, the file chooser round was checked by swapping every `target_os = "linux"` for `"windows"` in a copy of the tree and running clippy on Linux, which proves the `cfg`s are whole and nothing more.
 - **The path through a real desktop portal.** See "For the user to try by hand".
 
 ## Decided while building
@@ -113,7 +113,7 @@ Noted and left: `#[rustfmt::skip]` on one function in `crates/kerf-io/src/read.r
 - **Group number 0 is a group like any other** in the file (ADR 0010, "Format 4").
 - **The file chooser's crate, its three answers and its switch** (ADR 0019, "As built").
 - **Lift became a switch**, found by the pointer-only test.
-- **Moved to milestone 5** (my proposal; the user can move any of it back): stock added by the user, lengths for stock that lists none, near-miss hints, and a waste allowance for hardwood. They need data or rules of their own and are not interface work.
+- **Moved to milestone 5** (my proposal; the user agreed on 2026-12-28): stock added by the user, lengths for stock that lists none, near-miss hints, and a waste allowance for hardwood. They need data or rules of their own and are not interface work.
 
 Two rules older than this milestone changed for parts that were never mirrored; both are in ADR 0017 under "Ties". A joint that stores a corner at the bottom end between parts level at both ends is now worked out at the bottom. And one rare tenon moved by one nanometre.
 
