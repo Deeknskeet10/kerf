@@ -78,6 +78,7 @@ pub use camera::Camera;
 pub use error::RenderError;
 pub use offscreen::{Image, ImageSize, Rendered, render_offscreen, render_scene_offscreen};
 pub use pick::{Corner, Hit, Ray};
-pub use project::{NoShape, SceneBuilder, Shapes, Showing};
+pub use project::{AccessoryShape, NoShape, SceneBuilder, Shapes, Showing};
 pub use renderer::{SceneRenderer, TARGET_FORMAT};
 pub use scene::{Ground, Item, Look, Mark, Scene};
+pub use style::accessory_colour;

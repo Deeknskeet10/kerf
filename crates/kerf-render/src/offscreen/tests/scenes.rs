@@ -2211,3 +2211,111 @@ fn in_x_ray_a_block_behind_another_shows_its_edges() {
     // through the slab in X-ray, and differs from the slab drawn solid.
     assert!(!is(pixel(&xray, inward), slab_solid, 6.0));
 }
+
+// ---------------------------------------------------------------------------
+// What a joint brings with it
+// ---------------------------------------------------------------------------
+
+/// A board 300 x 40 x 100 mm from the origin with a square hole 40 mm
+/// across and 30 mm deep in its Front face, x from 130 to 170 and z from
+/// 30 to 70, and a peg that fills the hole with its end flush in the face:
+/// the way a dowel's or a peg's end is seen in a board. The board is item
+/// 1 in `wood`; the peg is item 1 too, as the scene builder gives it, in
+/// [`crate::accessory_colour`] of that wood.
+fn a_pegged_board(wood: [u8; 3]) -> Scene {
+    let board = Arc::new(pocketed_box(
+        [0.0, 0.0, 0.0],
+        [300.0, 40.0, 100.0],
+        [130.0, 170.0],
+        [30.0, 70.0],
+        30.0,
+    ));
+    let peg = Arc::new(crate::test_shapes::box_mesh(
+        [130.0, 10.0, 30.0],
+        [170.0, 40.0, 70.0],
+    ));
+    Scene {
+        items: vec![
+            coloured(item(1, &board, RigidMm::IDENTITY), wood),
+            coloured(
+                item(1, &peg, RigidMm::IDENTITY),
+                crate::accessory_colour(wood),
+            ),
+        ],
+        ground: None,
+    }
+}
+
+/// A peg's end flush in a board's face is seen as another piece of wood:
+/// darker in a pale board, paler in a dark one, with a dark line round it.
+///
+/// - The middle of the board's face left of the hole, (60, 40, 50), is the
+///   wood's Front shade from the table at the top of this file, to 2.
+/// - The middle of the peg's end, (150, 40, 50), is more than 30 darker
+///   (pale) or lighter (dark) than that, by [`brightness`]: the colours of
+///   `accessory_colour` differ by at least 30 in lightness, and the face's
+///   light is the same share of either. Not worked to the byte: what is
+///   asked is that it is told apart.
+/// - On the line round its end, at the hole's left edge, (130, 40, 50), the
+///   darkest pixel within two of it is darker than both, by the edge's
+///   dark line.
+///
+/// Saved as `scene-accessory`, pale above dark, and
+/// `scene-accessory-close`, the peg's ends four times larger.
+#[test]
+fn an_accessory_is_seen_as_another_piece_in_its_part() {
+    let (_gpu, mut renderer) = a_renderer();
+    let mut whole = Vec::new();
+    let mut close = Vec::new();
+    let mut rims = Vec::new();
+    for (wood, front) in [(PALE, PALE_FRONT), (DARK, DARK_FRONT)] {
+        let scene = a_pegged_board(wood);
+        let camera = Camera {
+            distance_mm: 600.0,
+            ..home_of(&scene)
+        };
+        let image = draw(&mut renderer, &scene, &camera, SMALL);
+        let board = seen_at(&image, &camera, [60.0, 40.0, 50.0]);
+        let peg = seen_at(&image, &camera, [150.0, 40.0, 50.0]);
+        assert!(is(board, front, 2.0), "{wood:?}: the board shows {board:?}");
+        let (board_light, peg_light) = (brightness(board), brightness(peg));
+        if wood == PALE {
+            assert!(peg_light < board_light - 30.0, "{peg:?} against {board:?}");
+        } else {
+            assert!(peg_light > board_light + 30.0, "{peg:?} against {board:?}");
+        }
+        // The line is a pixel wide and the place may fall beside it, so
+        // the darkest pixel within two of it is taken.
+        let size = [f64::from(SMALL.width), f64::from(SMALL.height)];
+        let [x, y] = camera.project([130.0, 40.0, 50.0], size).unwrap();
+        let rim = (-2..=2)
+            .flat_map(|across: i32| (-2..=2).map(move |down: i32| (across, down)))
+            .filter_map(|(across, down)| {
+                image.pixel(
+                    (x as i32 + across).try_into().ok()?,
+                    (y as i32 + down).try_into().ok()?,
+                )
+            })
+            .map(brightness)
+            .fold(f64::MAX, f64::min);
+        rims.push((wood, rim, board_light.min(peg_light)));
+
+        let size = [f64::from(SMALL.width), f64::from(SMALL.height)];
+        let [x, y] = camera.project([150.0, 40.0, 50.0], size).unwrap();
+        close.push(magnified(
+            &image,
+            [x as u32 - 50, y as u32 - 40],
+            [100, 80],
+            4,
+        ));
+        whole.push(image);
+    }
+    save_for_a_look(&one_above_another(&whole), "scene-accessory");
+    save_for_a_look(&side_by_side(&close), "scene-accessory-close");
+    for (wood, rim, darkest) in rims {
+        assert!(
+            rim < darkest,
+            "{wood:?}: {rim} on the rim, against {darkest}"
+        );
+    }
+}
