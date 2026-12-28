@@ -673,3 +673,38 @@ fn a_new_joint_has_the_next_number_and_the_kinds_rules() {
     let butt = new_joint(&document, &Butt, meeting);
     assert_eq!(butt.kind, Butt.key());
 }
+
+/// A site says what sort of wood each part is, from its species and not
+/// from how its stock is sold: the made-up wood is a hardwood, and the
+/// same parts made of a softwood are seen as softwood.
+#[test]
+fn a_site_tells_the_sort_of_wood() {
+    use kerf_core::{Colour, Species, SpeciesId, SpeciesKind};
+    let (rail, post) = (rail(), post());
+    let parts = rail_and_post(
+        &rail,
+        &post,
+        inches_64(1280),
+        inches_64(1920),
+        inches_64(1600),
+        false,
+    );
+    let document = made_up::joined(&Butt, vec![rail, post], parts, Vec::new()).unwrap();
+    let joint = &document.joints()[0];
+    let site = Site::of(&document, &joint.meeting).unwrap();
+    assert_eq!(site.parts[0].wood, SpeciesKind::Hardwood);
+
+    let mut contents = document.contents().clone();
+    let pine = SpeciesId::new("pine");
+    contents.species.push(Species {
+        id: pine.clone(),
+        name: "Pine".to_owned(),
+        kind: SpeciesKind::Softwood,
+        colour: Colour::new(220, 190, 140),
+    });
+    contents.parts[0].species = pine;
+    let softwood = Document::new(contents).unwrap();
+    let site = Site::of(&softwood, &joint.meeting).unwrap();
+    assert_eq!(site.parts[0].wood, SpeciesKind::Softwood);
+    assert_eq!(site.parts[1].wood, SpeciesKind::Hardwood);
+}

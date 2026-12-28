@@ -18,7 +18,7 @@
 
 use kerf_core::{
     Axis, Category, Dimension, Direction, Document, Face, Grain, Length, Meeting, Member, Part,
-    PartId, PartSize, Point3, Square,
+    PartId, PartSize, Point3, SpeciesKind, Square,
 };
 use kerf_geom::{Extent, Stance, contact, overlaps, part_blank};
 
@@ -45,6 +45,14 @@ pub struct Seen {
     pub grain: Grain,
     /// What its stock gives across the thickness.
     pub thickness: Dimension,
+    /// What sort of wood it is, from the species the part is made of: a
+    /// softwood, a hardwood, or a panel such as plywood or MDF. The
+    /// stock's category says how the wood is sold, not what it is: cherry
+    /// on stock listed as other is still a hardwood. A document holds the
+    /// species of every part (`kerf_core::Document::new` refuses one that
+    /// names a species it does not hold), so the fallback, a hardwood, is
+    /// never taken.
+    pub wood: SpeciesKind,
 }
 
 /// Two parts that meet, as a joint sees them.
@@ -102,6 +110,9 @@ fn seen(document: &Document, member: Member) -> Result<(Seen, &Part), Says> {
             category: stock.category,
             grain: stock.grain,
             thickness: stock.thickness,
+            wood: document
+                .species(&part.species)
+                .map_or(SpeciesKind::Hardwood, |species| species.kind),
         },
         part,
     ))
