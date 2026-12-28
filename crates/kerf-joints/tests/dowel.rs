@@ -90,10 +90,7 @@ fn two_quarter_inch_dowels_join_an_apron_to_a_leg() {
         "{:?}",
         worked.findings
     );
-    assert_eq!(
-        worked.findings[0].says.show(&document),
-        "Drill the holes 13/16\" deep in Rail and 13/16\" deep in Post."
-    );
+    assert_eq!(worked.findings.len(), 1);
 
     let area = round_area(kerf_core::Length::from_nm(EIGHTH));
     assert_volume(removed(&derived, ONE), 2 * area * 20_637_500, "the apron");
@@ -278,4 +275,105 @@ fn a_thin_side_takes_a_short_reach_and_says_so() {
                 .to_owned()
         ]
     );
+}
+
+/// What the joint says, level and words, in the project's units.
+fn said(document: &Document) -> Vec<(Level, String)> {
+    let derived = derive(document, &Registry::builtin());
+    let worked = derived.joints.values().next().unwrap();
+    assert_eq!(worked.state, JointState::Fits);
+    worked
+        .findings
+        .iter()
+        .map(|finding| (finding.level, finding.says.show(document)))
+        .collect()
+}
+
+/// The note says what is marked out: the diameter, both depths, and the
+/// centres from one end. The apron's two dowels stand 3/4 in in from each
+/// end of its 3 in: 3/4 in and 3 - 3/4 = 2 1/4 in from one end.
+#[test]
+fn the_note_gives_the_diameter_and_the_centres_from_one_end() {
+    let document = case("an apron into a leg, defaults");
+    assert_eq!(
+        said(&document),
+        vec![(
+            Level::Note,
+            "Drill holes 1/4\" across, 13/16\" deep in Rail and 13/16\" deep in Post, centred \
+             on the 3/4\" thickness, their centres 3/4\" and 2 1/4\" from one end of the joint."
+                .to_owned()
+        )]
+    );
+}
+
+/// Boards 2 in wide and 1/2 in thick, edge to edge over 10 in. A third of
+/// 1/2 in is under every diameter sold, so the smallest, 1/4 in, which
+/// leaves (1/2 - 1/4) / 2 = 1/8 in each side and is no more than half the
+/// thickness. The ends stand in by the thickness, 1/2 in (more than 1/8 +
+/// 1/4 in); 10 - 2 x 1/2 = 9 in between holds one whole 6 in: two dowels,
+/// 9 in apart. Kreg spaces dowels in 1/2 in stock 5 in to 8 in apart, so
+/// 9 in is warned about, though it is under the 10 in of thicker stock.
+#[test]
+fn dowels_in_half_inch_stock_are_held_to_eight_inches_apart() {
+    let warnings: Vec<String> = said(&case("thin boards edge to edge, 10 in"))
+        .into_iter()
+        .filter(|(level, _)| *level == Level::Warning)
+        .map(|(_, words)| words)
+        .collect();
+    assert_eq!(
+        warnings,
+        vec![
+            "The dowels are 9\" apart, more than the 8\" Kreg's guide gives as the widest \
+             spacing in 1/2\" stock: add more."
+                .to_owned()
+        ]
+    );
+}
+
+/// 3/8 in dowels in 1/2 in boards leave (1/2 - 3/8) / 2 = 1/16 in of wood
+/// each side, exactly the least Kerf takes: the joint fits, and 3/8 in is
+/// more than half of 1/2 in, which is warned about. (7/16 in leaves 1/32
+/// in and is refused; that is among the kind's refusals.)
+#[test]
+fn a_wall_of_exactly_a_sixteenth_is_taken_and_warned_about() {
+    let found = said(&case("3/8 in dowels in 1/2 in boards, 1/16 in walls"));
+    assert!(found.iter().all(|(level, _)| *level != Level::Wrong));
+    assert!(
+        found.contains(&(
+            Level::Warning,
+            "Dowels 3/8\" across are more than half the 1/2\" thickness of the joint, the most \
+             Kreg's guide gives. Rockler: \"Thicker dowels will leave the walls of your stock \
+             too thin, weakening the joint.\""
+                .to_owned()
+        )),
+        "{found:?}"
+    );
+}
+
+/// A batten 3 in wide on edge across a solid top 10 in wide holds the top
+/// across its grain for 10 in, past the 4 in WOODWEB gives: warned. Across
+/// a top 4 in wide, exactly 4 in, it is not; nor across a plywood top,
+/// which does not move.
+#[test]
+fn a_batten_across_a_solid_top_is_warned_about() {
+    let across = |words: &[(Level, String)]| {
+        words
+            .iter()
+            .filter(|(_, said)| said.contains("across its grain"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        across(&said(&case("a batten across a top"))),
+        vec![(
+            Level::Warning,
+            "Top is solid wood, which swells and shrinks across its grain, and this joint holds \
+             Batten across that grain for 10\": past 4\", the most WOODWEB's furniture makers \
+             glue across the grain, the wood cracks or the joint breaks as it moves. Fasten it \
+             with buttons, figure-8 fasteners or screws in slotted holes instead."
+                .to_owned()
+        )]
+    );
+    assert!(across(&said(&case("a batten across a top 4 in wide"))).is_empty());
+    assert!(across(&said(&case("a batten across a plywood top"))).is_empty());
 }

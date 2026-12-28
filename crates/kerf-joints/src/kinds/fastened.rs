@@ -40,11 +40,41 @@
 //! says which end is which, so it is a setting ([`TIE`]) that
 //! [`mirrored`] turns over: the copy puts it at the image of the end the
 //! original did. The setting is shown only where it changes anything.
+//!
+//! # Wood that moves, held by glue and fasteners
+//!
+//! Solid wood swells and shrinks across its grain and hardly at all along
+//! it. A rail fastened across the grain of a wide solid board's face, a
+//! batten under a top or an apron screwed to a solid top, holds the board
+//! at a size it will not keep: "fastening a batten board going cross grain
+//! will only help to destroy the integrity of your joinery after a period
+//! of time. In other words, they will not prevent the wood from
+//! separating, they will cause it." (Tim Inman, in "How Should I Reinforce
+//! a Long Table Top Panel?", Rockler, read for Kerf on 28 December 2026 at
+//! <https://www.rockler.com/learn/reinforce-long-table-top-panel>). That
+//! page gives no width. WOODWEB's furniture makers, asked how wide a glued
+//! tenon may be across the grain of the part it is glued into, answer "3"
+//! should be safe, 4" is the most we ever do, and that would only be
+//! joining two very thick pieces." and "Three to four inches seems to be
+//! the accepted limit." ("Width Limit of a Glued Tenon", WOODWEB, 12 March
+//! 2006, read for Kerf on 28 December 2026 at
+//! <https://woodweb.com/knowledge_base/Width_Limit_of_a_Glued_Tenon.html>).
+//!
+//! So [`across_grain`]: where the part met on its face is solid wood whose
+//! grain runs across the joint, so that it moves along the joint, and the
+//! part that meets does not (its grain runs along the joint, or it is a
+//! panel), a joint longer than 4 in, WOODWEB's most, is warned about, and
+//! the warning names what is used instead: buttons, figure-8 fasteners, or
+//! screws in slotted holes. Taking a glued tenon's width over to dowels,
+//! biscuits, pocket screws and loose tenons is Kerf's own reading. Where
+//! both parts move along the joint (a solid shelf's end into a solid
+//! side) they move together, and nothing is said.
 
-use kerf_core::{Axis, Direction, Joint, Length, Meeting, Setting, Value};
+use kerf_core::{Axis, Direction, Grain, Joint, Length, Meeting, Setting, SpeciesKind, Value};
 
 use crate::boxes::{beyond, face, size};
-use crate::{Param, ParamKind, Says, Site, says};
+use crate::made_up::inches_64;
+use crate::{Finding, Level, Param, ParamKind, Says, Site, says};
 
 use super::case_corner::even_shares;
 
@@ -267,10 +297,10 @@ pub(crate) const TIE: &str = "row-from-other-end";
 pub(crate) const TIE_PARAM: Param = Param {
     key: TIE,
     label: "Spread from the other end",
-    help: "The row is spread evenly along the joint, and this length does not share out to \
-           the nanometre: the nanometre left over goes at one end or the other. On a mirrored \
-           copy it is set the opposite way to its original so that the two match, and \"Work \
-           out\" here would undo that.",
+    help: "Which end of the joint the row is measured from. It moves the row by far less than \
+           anyone can cut, and is here for a mirrored copy: Kerf sets it the opposite way to \
+           the original's so that the copy's row is the exact mirror image of the original's. \
+           \"Work out\" here would undo that.",
     group: "",
     kind: ParamKind::Toggle,
     // It moves a row by a nanometre, in a rare stand: a greyed row in
@@ -299,6 +329,43 @@ pub(crate) fn mirrored(joint: &Joint) -> Vec<Setting> {
         None => settings.push(Setting::new(TIE, Value::Toggle(true))),
     }
     settings
+}
+
+/// 4 in, the longest joint Kerf lets hold a part across the grain of a
+/// solid board without a warning (WOODWEB, in this module's notes).
+pub(crate) const ACROSS_GRAIN_MOST: Length = inches_64(256);
+
+/// Whether the part at `place` swells and shrinks along the first part's
+/// axis `t`: it is solid wood, and its grain runs across `t`.
+fn moves_along(site: &Site, place: usize, t: Axis) -> bool {
+    let seen = site.parts[place];
+    seen.wood != SpeciesKind::Panel
+        && seen.grain == Grain::AlongLength
+        && site.grain_in(place, 0) != t
+}
+
+/// The warning for a joint that holds the first part across the grain of
+/// a solid board met on its face, further than [`ACROSS_GRAIN_MOST`], or
+/// nothing (this module's notes).
+pub(crate) fn across_grain(site: &Site, faces: &Faces) -> Option<Finding> {
+    let long = faces.length();
+    let fights = !site.parts[1].face.is_end()
+        && moves_along(site, 1, faces.t)
+        && !moves_along(site, 0, faces.t);
+    (fights && long > ACROSS_GRAIN_MOST).then(|| Finding {
+        level: Level::Warning,
+        says: says![
+            site.parts[1].part,
+            " is solid wood, which swells and shrinks across its grain, and this joint holds ",
+            site.parts[0].part,
+            " across that grain for ",
+            long,
+            ": past 4\", the most WOODWEB's furniture makers glue across the grain, the wood \
+             cracks or the joint breaks as it moves. Fasten it with buttons, figure-8 \
+             fasteners or screws in slotted holes instead."
+        ],
+        about: super::WHOLE,
+    })
 }
 
 #[cfg(test)]
@@ -341,7 +408,9 @@ mod tests {
 
 /// Scenes for the cases of the kinds that use this layout.
 pub(crate) mod scenes {
-    use kerf_core::{Axis, Document, Length, Point3, Setting, Stock};
+    use kerf_core::{
+        Axis, Colour, Document, Length, Point3, Setting, Species, SpeciesId, SpeciesKind, Stock,
+    };
 
     use crate::JointKind;
     use crate::made_up::{self, inches_64, lying, part, plus, rail_and_post};
@@ -450,6 +519,67 @@ pub(crate) mod scenes {
             ),
         ];
         made_up::joined(kind, both(upright, flat), parts, settings)
+    }
+
+    /// A batten of `batten` standing on its edge across the broad face of
+    /// a top of `top` that lies flat: the top `length` sixty-fourths long
+    /// with its grain along the world's Y, the batten as long as the top is
+    /// wide with its grain along the world's X, across the middle of the
+    /// top's length. The batten is part 1.
+    pub(crate) fn batten_across(
+        kind: &dyn JointKind,
+        [batten, top]: [&Stock; 2],
+        length: i64,
+        settings: Vec<Setting>,
+    ) -> Result<Document, String> {
+        let lying_flat = lying(plus(Axis::X), plus(Axis::Y)).ok_or("no facing")?;
+        let on_edge = lying(plus(Axis::Z), plus(Axis::X)).ok_or("no facing")?;
+        let top_width = top.width.starting();
+        let half = inches_64(length).nm() / 2 - batten.thickness.starting().nm() / 2;
+        let parts = vec![
+            made_up::part_at(
+                1,
+                "Batten",
+                batten,
+                top_width,
+                on_edge,
+                Point3::new(
+                    Length::ZERO,
+                    Length::from_nm(half),
+                    top.thickness.starting(),
+                ),
+            ),
+            made_up::part_at(
+                2,
+                "Top",
+                top,
+                inches_64(length),
+                lying_flat,
+                Point3::default(),
+            ),
+        ];
+        made_up::joined(kind, both(batten, top), parts, settings)
+    }
+
+    /// The same project with the parts `ids` made of a panel, plywood.
+    pub(crate) fn panel(
+        document: Result<Document, String>,
+        ids: &[u64],
+    ) -> Result<Document, String> {
+        let mut contents = document?.contents().clone();
+        let plywood = SpeciesId::new("made-up-plywood");
+        contents.species.push(Species {
+            id: plywood.clone(),
+            name: "Made-up plywood".to_owned(),
+            kind: SpeciesKind::Panel,
+            colour: Colour::new(214, 190, 140),
+        });
+        for part in &mut contents.parts {
+            if ids.contains(&part.id.get()) {
+                part.species = plywood.clone();
+            }
+        }
+        Document::new(contents).map_err(|error| error.to_string())
     }
 
     /// Two parts end to end along the world's X, for a refusal.

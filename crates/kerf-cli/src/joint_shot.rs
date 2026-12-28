@@ -20,7 +20,8 @@ use kerf_core::{Axis, Document, Length, PartId, Point3};
 use kerf_geom::{Extent, Stance, point_mm, rigid_mm, solid_mesh};
 use kerf_joints::{JointKind, JointState, Registry, derive};
 use kerf_render::{
-    Camera, Ground, Image, Item, Look, Mark, Scene, accessory_colour, render_scene_offscreen,
+    Camera, Ground, Image, ImageSize, Item, Look, Mark, Scene, accessory_colour,
+    render_scene_offscreen,
 };
 
 use crate::error::CliError;
@@ -30,6 +31,29 @@ use crate::shot::SIZE;
 /// The two shades the parts are drawn in, in the order the joint's
 /// meeting names them: a pale wood and a darker one.
 const SHADES: [[u8; 3]; 2] = [[222, 186, 132], [150, 104, 66]];
+
+/// How a picture is drawn: its parts together, pulled apart by a length
+/// past each step, or as the window's chooser draws its library picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Apart {
+    Together,
+    By(Length),
+    AsTheChooser,
+}
+
+/// The size of the chooser's pictures, 240 by 180.
+///
+/// This and [`Apart::AsTheChooser`] must agree with the chooser's own rule,
+/// `crates/kerf-app/src/joint_pictures.rs` (`SIZE` and `draw`): the case
+/// (a kind's first, an entry's own), the parts pulled apart past each step
+/// by half the largest width or thickness of either part, a locking piece
+/// drawn out by its travel and half that again, the view framed on the
+/// joint, and the size. The library the user sees is the chooser's, so a
+/// change to either must be made to both.
+const CHOOSER_SIZE: ImageSize = ImageSize {
+    width: 240,
+    height: 180,
+};
 
 /// Draws case `case` (counted from 1) of the kind `key`, together, or with
 /// its parts pulled apart by `apart` past each step's travel, and writes
@@ -55,13 +79,20 @@ pub fn joint_shot(
             .collect::<Vec<_>>()
             .join(", "),
     })?;
-    draw(&registry, kind, case, apart, out)
+    draw(
+        &registry,
+        kind,
+        case,
+        apart.map_or(Apart::Together, Apart::By),
+        out,
+    )
 }
 
 /// `joint-library`: a picture of every kind in the registry, its first
 /// case, and of every named entry of every kind, the case the entry names
 /// as its picture (`docs/adr/0021-the-library-and-joining-several.md`),
-/// each drawn together as `joint-shot` draws it, into `folder`. Returns a
+/// each drawn as the window's chooser draws it ([`CHOOSER_SIZE`]), into
+/// `folder`. Returns a
 /// line for each picture and a last line with how many.
 ///
 /// # Errors
@@ -135,7 +166,13 @@ fn library(registry: &Registry, folder: &Path) -> Result<Vec<String>, CliError> 
     let mut said = Vec::new();
     for picture in &all {
         let out = folder.join(&picture.file);
-        said.push(draw(registry, picture.kind, picture.case, None, &out)?);
+        said.push(draw(
+            registry,
+            picture.kind,
+            picture.case,
+            Apart::AsTheChooser,
+            &out,
+        )?);
     }
     said.push(format!(
         "wrote {} pictures of {} joints to {}",
@@ -152,7 +189,7 @@ fn draw(
     registry: &Registry,
     kind: &dyn JointKind,
     case: usize,
-    apart: Option<Length>,
+    how: Apart,
     out: &Path,
 ) -> Result<String, CliError> {
     let key = kind.key();
@@ -165,7 +202,7 @@ fn draw(
             count: cases.len(),
             asked: case,
         })?;
-    if apart.is_some_and(|apart| apart < Length::ZERO) {
+    if matches!(how, Apart::By(apart) if apart < Length::ZERO) {
         return Err(CliError::BackwardsApart);
     }
     let document = &chosen.document;
@@ -205,6 +242,19 @@ fn draw(
         }
     };
     let parts = joint.meeting.parts();
+    // The chooser pulls the parts apart by half the largest width or
+    // thickness of either part: enough to see between them.
+    let mut across = 0_i64;
+    for part in parts {
+        if let Some(size) = document.size_of(part) {
+            across = across.max(size.width.nm()).max(size.thickness.nm());
+        }
+    }
+    let (apart, size) = match how {
+        Apart::Together => (None, SIZE),
+        Apart::By(apart) => (Some(apart), SIZE),
+        Apart::AsTheChooser => (Some(Length::from_nm(across / 2)), CHOOSER_SIZE),
+    };
 
     // How far each part is moved, in the world, in whole nanometres.
     let mut moved = [Point3::default(); 2];
@@ -238,12 +288,6 @@ fn draw(
     // round both finished parts where they stand, cut down to `reach`
     // each way of the joint's mark. `reach` is twice the largest size
     // across either part, with the distance they were pulled apart.
-    let mut reach = 0_i64;
-    for part in parts {
-        if let Some(size) = document.size_of(part) {
-            reach = reach.max(size.width.nm()).max(size.thickness.nm());
-        }
-    }
     let mut pulled = 0_i64;
     for by in &moved {
         let mut far = 0_i64;
@@ -256,7 +300,7 @@ fn draw(
         }
         pulled = pulled.max(far);
     }
-    let reach = reach.saturating_mul(2).saturating_add(pulled);
+    let reach = across.saturating_mul(2).saturating_add(pulled);
     let mut framed: Option<Extent> = None;
 
     let mut items = Vec::new();
@@ -364,14 +408,16 @@ fn draw(
         highest = highest.with(axis, Length::from_nm(high.max(low)));
     }
     let (lowest, highest) = (point_mm(lowest), point_mm(highest));
-    let rendered = render_scene_offscreen(&scene, &Camera::home(lowest, highest), SIZE)?;
+    let rendered = render_scene_offscreen(&scene, &Camera::home(lowest, highest), size)?;
     kerf_io::write_in_one_step(out, &png(&rendered.image)?)?;
-    let how = match apart {
-        None => "together".to_owned(),
-        Some(apart) => format!(
-            "pulled apart {} past each step",
-            kerf_core::units::show(apart, document.units())
+    let shown = |apart| kerf_core::units::show(apart, document.units());
+    let how = match (how, apart) {
+        (Apart::AsTheChooser, Some(apart)) => format!(
+            "pulled apart {} past each step, as the chooser draws it",
+            shown(apart)
         ),
+        (_, Some(apart)) => format!("pulled apart {} past each step", shown(apart)),
+        (_, None) => "together".to_owned(),
     };
     Ok(format!(
         "wrote {}: {}, case {case} of {} ({}), {how}, {} x {}, drawn by {}",
@@ -379,8 +425,8 @@ fn draw(
         kind.key(),
         cases.len(),
         chosen.name,
-        SIZE.width,
-        SIZE.height,
+        size.width,
+        size.height,
         rendered.adapter
     ))
 }
@@ -527,6 +573,18 @@ mod tests {
             ]
         );
         assert_eq!(said.len(), 5);
+        // Pulled apart as the chooser pulls them: half the largest width or
+        // thickness of either part. The butt's first case is a rail 223/64
+        // by 97/64 against a post 225/64 square: 225 x 396,875 = 89,296,875
+        // nm, halved to the whole nanometre below, 44,648,437, a hair under
+        // 112 1/2 sixty-fourths, so shown as ~1 3/4 (112/64).
+        assert!(
+            said[0].contains(
+                "pulled apart ~1 3/4\" past each step, as the chooser draws it, 240 x 180"
+            ),
+            "{}",
+            said[0]
+        );
         assert!(said[2].contains("case 2 of "), "{}", said[2]);
         assert!(said[3].contains("case 3 of "), "{}", said[3]);
         assert_eq!(
@@ -541,7 +599,8 @@ mod tests {
             let decoder = png::Decoder::new(std::io::Cursor::new(picture));
             let reader = decoder.read_info().unwrap();
             let info = reader.info();
-            assert_eq!((info.width, info.height), (1280, 720), "{file}");
+            // The chooser's size (`kerf-app`'s `joint_pictures::SIZE`).
+            assert_eq!((info.width, info.height), (240, 180), "{file}");
         }
         // The made-up kind's own picture is the butt's first case, so it
         // matches the butt's; its entries are other cases.
@@ -570,7 +629,14 @@ mod tests {
             let kind = registry.kinds().next().unwrap();
             for apart in [None, Some(Length::from_nm(50_800_000))] {
                 let out = folder.join(format!("bare-{bare}-apart-{}.png", apart.is_some()));
-                draw(&registry, kind, 1, apart, &out).unwrap();
+                draw(
+                    &registry,
+                    kind,
+                    1,
+                    apart.map_or(Apart::Together, Apart::By),
+                    &out,
+                )
+                .unwrap();
                 drawn.push(std::fs::read(&out).unwrap());
             }
         }

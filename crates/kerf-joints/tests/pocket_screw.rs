@@ -101,8 +101,17 @@ fn one_fine_thread_screw_holds_a_face_frame_rail() {
     let derived = derive(&document, &Registry::builtin());
     let worked = derived.joints.values().next().unwrap();
     assert_eq!(worked.state, JointState::Fits);
-    assert!(worked.findings.is_empty(), "{:?}", worked.findings);
+    assert_eq!(
+        said(&document),
+        vec![(
+            Level::Note,
+            "Kreg's manual lists basswood and poplar with the woods for coarse-thread screws: \
+             if Post is one of those, set the thread to coarse."
+                .to_owned()
+        )]
+    );
     let values = worked.values.as_ref().unwrap();
+    assert_eq!(values.choice("thread"), Some("fine"));
     assert_eq!(values.choice("pocket-face"), Some("back"));
     assert_eq!(values.length("screw-length").unwrap().nm(), 31_750_000);
     assert_eq!(values.count("count"), Some(1));
@@ -178,61 +187,137 @@ fn four_coarse_thread_screws_join_two_pine_boards() {
     );
 }
 
-/// Boards 1 3/4 in thick: past the bit's 1 1/2 in, which is said, and the
-/// chart's last line, a 2 1/2 in screw. Kreg's indoor chart has no
-/// fine-thread screw that long, so Kerf counts coarse ones and says so.
-#[test]
-fn thick_boards_are_warned_about_and_take_coarse_screws() {
-    let document = case("thick boards edge to edge, past the bit's range");
-    let derived = derive(&document, &Registry::builtin());
+/// What the joint says, level and words, in the project's units.
+fn said(document: &Document) -> Vec<(Level, String)> {
+    let derived = derive(document, &Registry::builtin());
     let worked = derived.joints.values().next().unwrap();
     assert_eq!(worked.state, JointState::Fits);
-    let said: Vec<(Level, String)> = worked
+    worked
         .findings
         .iter()
-        .map(|finding| (finding.level, finding.says.show(&document)))
-        .collect();
-    assert_eq!(
-        said,
-        vec![
-            (
-                Level::Warning,
-                "Left board is 1 3/4\" thick, and Kreg's pocket-hole bit works with material \
-                 from 1/2\" to 1 1/2\" thick."
-                    .to_owned()
-            ),
-            (
-                Level::Note,
-                "Kreg's chart has no fine-thread pocket screw 2 1/2\" long, so Kerf counts \
-                 coarse-thread ones."
-                    .to_owned()
-            ),
-        ]
+        .map(|finding| (finding.level, finding.says.show(document)))
+        .collect()
+}
+
+/// The first accessory's label and size.
+fn screw_of(document: &Document) -> (&'static str, Size) {
+    let derived = derive(document, &Registry::builtin());
+    let worked = derived.joints.values().next().unwrap();
+    let screw = &worked.result.as_ref().unwrap().accessories[0];
+    (screw.label, screw.size)
+}
+
+/// A rail 1 1/2 in thick into a post: the chart's last line, a 2 1/2 in
+/// screw. Kreg's indoor chart has no fine-thread screw that long, so Kerf
+/// counts coarse ones and says so.
+#[test]
+fn a_heavy_rail_takes_coarse_screws_and_says_why() {
+    let document = case("a heavy rail into a post");
+    let found = said(&document);
+    assert!(
+        found.contains(&(
+            Level::Note,
+            "Kreg's chart has no fine-thread pocket screw 2 1/2\" long, so Kerf counts \
+             coarse-thread ones."
+                .to_owned()
+        )),
+        "{found:?}"
     );
-    let result = worked.result.as_ref().unwrap();
     assert_eq!(
-        result.accessories[0].label,
+        screw_of(&document).0,
         "pocket screw, #8 coarse thread, Maxi-Loc head"
     );
 }
 
-/// A box corner of 1/2 in boards: the chart's first line, a 1 in screw;
-/// the fine thread comes 1 in long only with a pan head.
+/// A box corner of 1/2 in boards: the side, met on its face, is 1/2 in
+/// thick, under 5/8 in, so the K5 manual's 3/4 in screw, which the chart
+/// has in fine thread with a pan head. Its point stands half its length,
+/// 3/8 in, on from the exit, 3/8 x cos 15 = 0.3622 in into the side: 0.5 -
+/// 0.3622 = 0.1378 in is left, over the 1/8 in Kerf leaves. Across, it
+/// stands 3/8 x sin 15 = 0.0971 in from the middle of the front's 1/2 in
+/// towards its outside face, which the side is flush with: 0.25 - 0.0971 =
+/// 0.1529 in. Nothing is said but the note on the thread.
+///
+/// The guide's 1 in screw, set by hand: 1/2 x cos 15 = 0.4830 in into the
+/// side, 0.0170 in left, about 1/64 in: warned about.
 #[test]
-fn half_inch_boards_take_a_one_inch_pan_head_screw() {
+fn half_inch_boards_take_a_three_quarter_inch_pan_head_screw() {
     let document = case("a box corner of 1/2 in boards");
-    let derived = derive(&document, &Registry::builtin());
-    let worked = derived.joints.values().next().unwrap();
-    assert_eq!(worked.state, JointState::Fits);
-    let result = worked.result.as_ref().unwrap();
     assert_eq!(
-        result.accessories[0].label,
-        "pocket screw, #7 fine thread, pan head"
+        screw_of(&document),
+        (
+            "pocket screw, fine thread, pan head",
+            Size::Long {
+                length: kerf_core::Length::from_nm(19_050_000)
+            }
+        )
     );
+    assert!(
+        said(&document)
+            .iter()
+            .all(|(level, _)| *level == Level::Note)
+    );
+    let long = said(&case("a box corner of 1/2 in boards, 1 in screws"));
+    assert!(
+        long.contains(&(
+            Level::Warning,
+            "Screws 1\" long leave only ~1/64\" of Side past their points, less than the 1/8\" \
+             Kerf leaves: choose shorter ones."
+                .to_owned()
+        )),
+        "{long:?}"
+    );
+}
+
+/// The same corner in plywood: a panel takes coarse thread, which the
+/// chart has not 3/4 in long, so fine; and the pockets are on the inside
+/// of the corner, which Kreg advises against in low-cost plywood.
+#[test]
+fn pockets_inside_a_plywood_corner_have_a_note() {
+    let document = case("a box corner of 1/2 in plywood");
     assert_eq!(
-        result.accessories[0].size,
-        Size::Long {
-            length: kerf_core::Length::from_nm(25_400_000)
-        }
+        said(&document),
+        vec![
+            (
+                Level::Note,
+                "Kreg's chart has no coarse-thread pocket screw 3/4\" long, so Kerf counts \
+                 fine-thread ones."
+                    .to_owned()
+            ),
+            (
+                Level::Note,
+                "The pockets are on the inside of the corner. Kreg: \"If you’re building with \
+                 low-cost plywood, though, you’ll probably want to have the pocket holes on the \
+                 outside facing in.\" From the inside the screw's tip may break away soft plies \
+                 and push them out the edge of Side."
+                    .to_owned()
+            ),
+        ]
+    );
+}
+
+/// The thread is a setting: set to coarse in a hardwood face frame, the
+/// label follows it, and the note on basswood and poplar goes.
+#[test]
+fn the_thread_set_by_hand_names_the_screw() {
+    let document = case("a face-frame rail into a stile, coarse thread");
+    assert_eq!(
+        screw_of(&document).0,
+        "pocket screw, #8 coarse thread, Maxi-Loc head"
+    );
+    assert_eq!(said(&document), Vec::new());
+}
+
+/// A batten on edge across a solid top 10 in wide: warned.
+#[test]
+fn a_batten_across_a_solid_top_is_warned_about() {
+    let found = said(&case("a batten across a top"));
+    assert!(
+        found.iter().any(|(level, words)| *level == Level::Warning
+            && words.starts_with(
+                "Top is solid wood, which swells and shrinks across its grain, and this joint \
+                 holds Batten across that grain for 10\""
+            )),
+        "{found:?}"
     );
 }

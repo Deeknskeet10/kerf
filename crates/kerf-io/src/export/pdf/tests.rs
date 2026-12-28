@@ -288,6 +288,81 @@ fn a_word_wider_than_its_column_is_cut_between_characters() {
     assert_eq!(wrap(&fonts, "", 30.0, TEXT), [""]);
 }
 
+/// A length is one word to the wrapping: a number with `mm` after it, and
+/// a whole number of inches with its fraction, either marked `~`. Other
+/// words break at their spaces as before.
+#[test]
+fn a_length_and_its_unit_are_one_word() {
+    assert_eq!(
+        words("3.175 mm x 101.6 mm x 22.225 mm"),
+        ["3.175 mm", "x", "101.6 mm", "x", "22.225 mm"]
+    );
+    assert_eq!(
+        words("6.35 mm x 38.1 mm x ~61.913 mm"),
+        ["6.35 mm", "x", "38.1 mm", "x", "~61.913 mm"]
+    );
+    assert_eq!(
+        words("1/4\" x 1 1/2\" x ~2 7/16\""),
+        ["1/4\"", "x", "1 1/2\"", "x", "~2 7/16\""]
+    );
+    assert_eq!(
+        words("3 pieces, 24\" in all (24 1/4\" with the 2 cuts between them)"),
+        [
+            "3",
+            "pieces,",
+            "24\"",
+            "in",
+            "all",
+            "(24 1/4\"",
+            "with",
+            "the",
+            "2",
+            "cuts",
+            "between",
+            "them)"
+        ]
+    );
+    assert_eq!(words("Dowelled apron (1)"), ["Dowelled", "apron", "(1)"]);
+    assert_eq!(words(""), [""]);
+}
+
+/// The spline's size from the millimetre PDF, where "22.225 / mm" was
+/// broken across two lines: at every width from the widest length down,
+/// no line ends with a number whose unit or fraction starts the next.
+#[test]
+fn no_width_breaks_a_length_from_its_unit() {
+    let fonts = Fonts::new().unwrap();
+    for text in [
+        "3.175 mm x 101.6 mm x 22.225 mm",
+        "1/4\" x 1 1/2\" x 2 7/16\"",
+        "3 pieces, 609.6 mm in all (615.95 mm with the 2 cuts between them)",
+    ] {
+        let narrowest = words(text)
+            .into_iter()
+            .map(|word| fonts.width(word, TEXT))
+            .fold(0.0, Pt::max);
+        let whole = fonts.width(text, TEXT);
+        let mut width = narrowest;
+        while width <= whole {
+            let lines = wrap(&fonts, text, width, TEXT);
+            assert_eq!(lines.join(" "), text, "at {width}");
+            for pair in lines.windows(2) {
+                let ends = pair[0].rsplit(' ').next().unwrap();
+                let ends_in_number = ends
+                    .trim_start_matches(['(', '~'])
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || c == '.');
+                let starts = pair[1].split(' ').next().unwrap();
+                assert!(
+                    !(ends_in_number && (starts == "mm" || starts.contains('/'))),
+                    "{width}: {lines:?}"
+                );
+            }
+            width += 0.5;
+        }
+    }
+}
+
 /// A length along a bar: the longest board spans it all, half of it half,
 /// and nothing nothing, in whole thousandths of a point.
 #[test]

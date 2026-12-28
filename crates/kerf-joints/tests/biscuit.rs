@@ -5,11 +5,11 @@
 //! The biscuit joint, worked by hand.
 //!
 //! The blade is a round of 50 mm (50,000,000 nm), the slot and the
-//! biscuit 4 mm (4,000,000 nm) thick. A #20 slot is 12 mm deep, so the
-//! blade's centre stands 38 mm past the face it is plunged into, and the
-//! slot is the slice of its round beyond that face
-//! (`kerf_geom::slice_area`), 2 x sqrt(50^2 - 38^2) = 64.99 mm long on the
-//! face. A #20 biscuit is 56 by 23 mm, two slices back to back of a round
+//! biscuit 4 mm (4,000,000 nm) thick. A #20 slot is 12.3 mm deep (Lamello), so
+//! the blade's centre stands 37.7 mm past the face it is plunged into, and
+//! the slot is the slice of its round beyond that face
+//! (`kerf_geom::slice_area`), 2 x sqrt(50^2 - 37.7^2) = 65.69 mm long on
+//! the face. A #20 biscuit is 56 by 23 mm, two slices back to back of a round
 //! through its tips and the middle of its sides: (56^2 / 4 + 11.5^2) / 23
 //! = 39.836956... mm, 39,836,956 nm to the nanometre below, each reaching
 //! 11.5 mm from the joint's plane (`kerf_geom::lens_area`).
@@ -17,7 +17,7 @@
 //! # Two boards edge to edge
 //!
 //! Two boards 4 in wide, 3/4 in thick and 13 in long. The joint is 3/4
-//! in thick, so #20 (sold for 3/4 in and thicker); its slot, 64.99 mm, is
+//! in thick, so #20 (sold for 3/4 in and thicker); its slot, 65.69 mm, is
 //! shorter than the 13 in of the joint. The end biscuits stand in 2 in;
 //! the 9 in between them needs two gaps of no more than 8 in: three
 //! biscuits, at 2, 6 1/2 and 11 in. Centred across the 3/4 in.
@@ -79,7 +79,7 @@ fn three_number_twenty_biscuits_join_two_boards() {
         Slice {
             across: 0,
             positive: true,
-            beyond: Length::from_nm(38 * MM),
+            beyond: Length::from_nm(37_700_000),
         },
     ) * i128::from(4 * MM);
     let bound = 3.0 * 2e-5;
@@ -123,10 +123,10 @@ fn three_number_twenty_biscuits_join_two_boards() {
     assert_eq!(result.steps[0].travel.nm(), 23 * MM);
 }
 
-/// A rail 2 1/2 in wide into the edge of a stile: a #20 slot, 64.99 mm,
+/// A rail 2 1/2 in wide into the edge of a stile: a #20 slot, 65.69 mm,
 /// is longer than the 2 1/2 in (63.5 mm) of the joint, so the size steps
-/// down to #10, whose slot, 10.5 mm deep, is 2 x sqrt(50^2 - 39.5^2) =
-/// 61.31 mm long. 2 1/2 in less two margins of 2 in is less than nothing:
+/// down to #10, whose slot, 10 mm deep, is 2 x sqrt(50^2 - 40^2) = 60 mm
+/// long. 2 1/2 in less two margins of 2 in is less than nothing:
 /// one biscuit, in the middle.
 #[test]
 fn a_narrow_rail_takes_one_smaller_biscuit() {
@@ -140,4 +140,77 @@ fn a_narrow_rail_takes_one_smaller_biscuit() {
     let result = worked.result.as_ref().unwrap();
     assert_eq!(result.accessories.len(), 1);
     assert_eq!(result.accessories[0].size, Size::Named("#10"));
+}
+
+/// What the joint says, level and words, in the project's units.
+fn said(document: &Document) -> Vec<(kerf_joints::Level, String)> {
+    let derived = derive(document, &Registry::builtin());
+    let worked = derived.joints.values().next().unwrap();
+    assert_eq!(worked.state, JointState::Fits);
+    worked
+        .findings
+        .iter()
+        .map(|finding| (finding.level, finding.says.show(document)))
+        .collect()
+}
+
+/// Lamello's least thickness for a slot in a face is by size: 13 mm for
+/// #20, 11 mm for #10. A divider 5/8 in thick (15.875 mm, so #10 by
+/// Trend's sizes) on edge on a bottom 1/2 in (12.7 mm) thick: 12.7 is not
+/// less than 11, and the 10 mm slot leaves 2.7 mm below it: nothing is
+/// said. A shelf 3/4 in thick with #20 set on the same bottom: 12.7 is
+/// less than 13, which is warned about; the 12.3 mm slot still leaves 0.4
+/// mm, so it fits.
+#[test]
+fn the_least_thickness_for_a_slot_in_a_face_is_by_size() {
+    use kerf_joints::Level;
+    let ten = case("#10 biscuits into the face of 1/2 in stock");
+    let derived = derive(&ten, &Registry::builtin());
+    let worked = derived.joints.values().next().unwrap();
+    assert_eq!(worked.values.as_ref().unwrap().choice("size"), Some("10"));
+    assert_eq!(said(&ten), Vec::new());
+    assert_eq!(
+        said(&case("#20 biscuits into the face of 1/2 in stock")),
+        vec![(
+            Level::Warning,
+            "Bottom is 1/2\" thick where the slots are cut in its face, less than the 13 mm \
+             Lamello gives as the least for a #20 slot in a face."
+                .to_owned()
+        )]
+    );
+}
+
+/// A rail 1 1/2 in thick into a post: over the 1 in DeWalt joins with one
+/// biscuit across the thickness, and Kerf draws one row: a note says so.
+#[test]
+fn a_joint_over_an_inch_thick_has_a_note_on_a_second_row() {
+    use kerf_joints::Level;
+    let found = said(&case("a heavy rail into a post"));
+    assert!(
+        found.contains(&(
+            Level::Note,
+            "The joint is 1 1/2\" thick. DeWalt's manual advises one biscuit in the middle of \
+             material up to 1\" thick, and says thicker stock may take 2 biscuits across the \
+             thickness for greater strength. Kerf draws one row."
+                .to_owned()
+        )),
+        "{found:?}"
+    );
+}
+
+/// A batten on edge across a solid top 10 in wide holds the top across its
+/// grain for 10 in, past 4 in: warned.
+#[test]
+fn a_batten_across_a_solid_top_is_warned_about() {
+    let found = said(&case("a batten across a top"));
+    assert!(
+        found
+            .iter()
+            .any(|(level, words)| *level == kerf_joints::Level::Warning
+                && words.starts_with(
+                    "Top is solid wood, which swells and shrinks across its grain, and this joint \
+                 holds Batten across that grain for 10\""
+                )),
+        "{found:?}"
+    );
 }

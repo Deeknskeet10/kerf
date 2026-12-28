@@ -30,24 +30,31 @@
 //! them "by diameter x length": "1/4"x1-1/2"", "5/16"x1-1/2"" and
 //! "5/16"x2"", "3/8"x1-1/2"", "3/8"x2"" and "3/8"x2-1/2"",
 //! "7/16"x1-1/2"" and "7/16"x2"", "1/2"x2"" and "1/2"x2-1/2"". Those are
-//! [`SOLD`].
+//! [`SOLD`]. They are spiral pins; WOODWEB's guidelines (below) ask for
+//! "multi-groove straight dowels, not spiral dowels". Kerf lists the sizes
+//! Rockler sells and draws a plain round either way.
 //!
 //! # Its sizes
 //!
-//! - **Diameter.** "Choose a dowel diameter that is approximately
-//!   one-third to one-half the thickness of the wood being joined for
-//!   ideal strength and alignment." (Kreg, "How to Use a Dowel Jig", 8 May
-//!   2025, read on 28 December 2026 at <https://learn.kregtool.com/?p=31259>);
-//!   "On 3/4-in.-thick stock, use 1/4- or 5/16-in.-diameter dowels."
-//!   (Rockler, "Building a Dowel Joint", 27 November 2020, read on 28
-//!   December 2026 at <https://rockler.com/learn/building-a-dowel-joint>).
-//!   The default is the largest sold diameter no more than a third of the
-//!   joint's thickness across the dowels, or the smallest sold where none
-//!   is that small. Taking the third, the lower end of Kreg's range, is
-//!   Kerf's own reading; it gives Rockler's 1/4 in in 3/4 in stock. Over
-//!   half the thickness, Kreg's upper end, is warned about with Rockler's
-//!   reason: "Thicker dowels will leave the walls of your stock too thin,
-//!   weakening the joint."
+//! - **Diameter.** "If possible, the diameter of a wooden dowel should be
+//!   one third of the material thickness used" (DICTUM, "4 x 3 tips for
+//!   dowelling with wooden dowels", 25 July 2022, read on 28 December 2026
+//!   at <https://dictum.com/en/blog/tips-tricks/4-x-3-tips-for-dowelling-with-wooden-dowels>),
+//!   and "Choose a dowel diameter that is approximately one-third to
+//!   one-half the thickness of the wood being joined for ideal strength
+//!   and alignment." (Kreg, "How to Use a Dowel Jig", 8 May 2025, read on
+//!   28 December 2026 at <https://learn.kregtool.com/?p=31259>). The
+//!   default is the largest sold diameter no more than DICTUM's third of
+//!   the joint's thickness across the dowels, or the smallest sold where
+//!   none is that small; it gives Rockler's figure for 3/4 in stock: "On
+//!   3/4-in.-thick stock, use 1/4- or 5/16-in.-diameter dowels." (Rockler,
+//!   "Building a Dowel Joint", 27 November 2020, read on 28 December 2026
+//!   at <https://rockler.com/learn/building-a-dowel-joint>). Over half the
+//!   thickness, Kreg's upper end, is warned about with Rockler's reason,
+//!   which follows that sentence: "Thicker dowels will leave the walls of
+//!   your stock too thin, weakening the joint." A hole that leaves less
+//!   than 1/16 in of wood on either side of it is refused: that figure is
+//!   Kerf's own reading.
 //! - **Holes and room.** "Drill each of the dowel holes slightly deeper
 //!   than one half the dowel length to create a little gap for excess
 //!   glue." (Rockler, as above), and "The total length of the hole should
@@ -81,9 +88,13 @@
 //!   left beside a hole: "Locate the dowel holes at least 1/4 in. away
 //!   from the workpiece edges" (Rockler, as above), which is also what a
 //!   margin set by hand is warned against. Standing in by the thickness is
-//!   Kerf's own rule. Dowels further apart than 10 in are warned about:
-//!   Kreg's guide (as above) spaces them "8” to 10” inches apart" in the
-//!   thickest stock it lists.
+//!   Kerf's own rule. Kreg's guide (as above) spaces them "5” to 8” apart"
+//!   in 1/2 in stock, "5” to 10” inches apart" in 3/4 in stock and "8” to
+//!   10” inches apart" in stock 1 in and thicker: dowels further apart than
+//!   8 in in a joint up to 1/2 in thick, or than 10 in in a thicker one,
+//!   are warned about.
+//! - **Across the grain** of a solid board met on its face, the rule of
+//!   `super::fastened` ([`fastened::across_grain`]).
 //!
 //! Every default is rounded to a whole 1/16 in and none depends on the
 //! project's units (`docs/adr/0012-joints-in-the-document.md`).
@@ -154,9 +165,11 @@ const PARAMS: &[Param] = &[
     },
     Param {
         key: DEPTH,
-        label: "Hole depth in the part it meets",
-        help: "How deep the holes are drilled into the part that is met. The holes in the \
-               other part take the rest of the dowel and the same room.",
+        label: "Hole depth in the part met",
+        help: "How deep the holes are drilled into the part the other stands against: the leg \
+               an apron meets, the bottom a divider stands on, the second of two boards edge to \
+               edge. The holes in the part that meets take the rest of the dowel and the same \
+               room.",
         group: "Holes",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -191,8 +204,11 @@ const QUARTER: Length = inches_64(16);
 /// 6 in, the panel each dowel after the first serves (WOODWEB).
 const SIX_INCHES: Length = inches_64(384);
 
-/// 10 in, the widest spacing Kreg's guide gives.
+/// 10 in, the widest spacing Kreg's guide gives; 8 in, the widest it gives
+/// for 1/2 in stock.
 const TEN_INCHES: Length = inches_64(640);
+const EIGHT_INCHES: Length = inches_64(512);
+const HALF_INCH: Length = inches_64(32);
 
 /// The deepest hole a part `depth` deep takes: two thirds of it, rounded
 /// down to 1/16 in.
@@ -438,6 +454,24 @@ impl JointKind for Dowel {
                 DIAMETER,
             );
         }
+        // The wood left each side of a hole centred across the joint; the
+        // odd half nanometre goes to the high side, so the low side is the
+        // thinner.
+        let wall = Length::from_nm((thick.nm() - set.diameter.nm()).div_euclid(2));
+        if wall < SIXTEENTH {
+            return wrong(
+                says![
+                    "Dowels ",
+                    set.diameter,
+                    " across leave ",
+                    wall,
+                    " of wood each side of their holes in the ",
+                    thick,
+                    " thickness of the joint: leave at least 1/16\"."
+                ],
+                DIAMETER,
+            );
+        }
         let (into_other, into_own) = set.reaches();
         if !into_other.is_positive() {
             return wrong(
@@ -535,8 +569,8 @@ impl JointKind for Dowel {
                     set.diameter,
                     " across are more than half the ",
                     thick,
-                    " thickness of the joint: thicker dowels leave the walls of the stock too \
-                     thin, weakening the joint."
+                    " thickness of the joint, the most Kreg's guide gives. Rockler: \"Thicker \
+                     dowels will leave the walls of your stock too thin, weakening the joint.\""
                 ],
                 about: DIAMETER,
             });
@@ -579,33 +613,85 @@ impl JointKind for Dowel {
                 });
             }
         }
+        let widest = if thick <= HALF_INCH {
+            EIGHT_INCHES
+        } else {
+            TEN_INCHES
+        };
+        let widest_words = if thick <= HALF_INCH {
+            " apart, more than the 8\" Kreg's guide gives as the widest spacing in 1/2\" stock: \
+             add more."
+        } else {
+            " apart, more than the 10\" Kreg's guide gives as the widest spacing: add more."
+        };
         if let Some(closest) = closest
-            && closest > TEN_INCHES
+            && closest > widest
         {
             findings.push(Finding {
                 level: Level::Warning,
-                says: says![
-                    "The dowels are ",
-                    closest,
-                    " apart, more than the 10\" Kreg's guide gives as the widest spacing: \
-                     add more."
-                ],
+                says: says!["The dowels are ", closest, widest_words],
                 about: COUNT,
             });
         }
+        findings.extend(fastened::across_grain(site, &faces));
+        let single = centres.len() == 1;
+        let mut note = says![
+            if single {
+                "Drill a hole "
+            } else {
+                "Drill holes "
+            },
+            set.diameter,
+            " across, ",
+            set.own_depth(),
+            " deep in ",
+            one,
+            " and ",
+            set.depth,
+            " deep in ",
+            other,
+            ", centred on the ",
+            thick,
+            if single {
+                " thickness, its centre "
+            } else {
+                " thickness, their centres "
+            }
+        ]
+        .bits()
+        .to_vec();
+        // Measured from the end the row is spread from, the end that is
+        // not left the odd nanometre: a mirrored copy, its setting turned
+        // over, reads the same.
+        let from_ends: Vec<i64> = if set.low {
+            centres
+                .iter()
+                .rev()
+                .map(|centre| faces.along[1].nm() - centre)
+                .collect()
+        } else {
+            centres
+                .iter()
+                .map(|centre| centre - faces.along[0].nm())
+                .collect()
+        };
+        for (index, from_end) in from_ends.iter().enumerate() {
+            let words = match (index, from_ends.len() - index) {
+                (0, _) => "",
+                (_, 1) => " and ",
+                _ => ", ",
+            };
+            note.extend(
+                says![words, Length::from_nm(*from_end)]
+                    .bits()
+                    .iter()
+                    .cloned(),
+            );
+        }
+        note.extend(says![" from one end of the joint."].bits().iter().cloned());
         findings.push(Finding {
             level: Level::Note,
-            says: says![
-                "Drill the holes ",
-                set.own_depth(),
-                " deep in ",
-                one,
-                " and ",
-                set.depth,
-                " deep in ",
-                other,
-                "."
-            ],
+            says: Says::of(note),
             about: WHOLE,
         });
         findings
@@ -761,6 +847,34 @@ fn cases(kind: &Dowel) -> Vec<Case> {
                 set(ROOM_KEY, Value::Length(Length::ZERO)),
             ),
         ),
+        case(
+            "thin boards edge to edge, 10 in",
+            scenes::edge_to_edge(kind, &thin, 640, Vec::new()),
+        ),
+        case(
+            "3/8 in dowels in 1/2 in boards, 1/16 in walls",
+            boxed(
+                kind,
+                [&half, &half],
+                [512, 384],
+                set(DIAMETER, Value::Length(inches_64(24))),
+            ),
+        ),
+        case(
+            "a batten across a top",
+            scenes::batten_across(kind, [&apron, &wide], 1536, Vec::new()),
+        ),
+        case(
+            "a batten across a top 4 in wide",
+            scenes::batten_across(kind, [&apron, &board], 1536, Vec::new()),
+        ),
+        case(
+            "a batten across a plywood top",
+            scenes::panel(
+                scenes::batten_across(kind, [&apron, &wide], 1536, Vec::new()),
+                &[2],
+            ),
+        ),
     ]
 }
 
@@ -800,6 +914,17 @@ fn refusals(kind: &Dowel) -> Vec<Refusal> {
                 set(DIAMETER, Value::Length(inches_64(40))),
             ),
             "Dowels 5/8\" across do not fit in the 1/2\" thickness of the joint.",
+        ),
+        refusal(
+            "dowels that leave walls thinner than 1/16 in",
+            boxed(
+                kind,
+                [&half, &half],
+                [512, 384],
+                set(DIAMETER, Value::Length(inches_64(28))),
+            ),
+            "Dowels 7/16\" across leave 1/32\" of wood each side of their holes in the 1/2\" \
+             thickness of the joint: leave at least 1/16\".",
         ),
         refusal(
             "no dowels",
