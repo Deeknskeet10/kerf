@@ -13,8 +13,8 @@
 //! over the post's width, x from -1 3/4 to 1 3/4 in: it loses 3 1/2 x 3/8
 //! x 3/4 = 0.984375 in3. The wedge is over the nuki, driven along +X: its
 //! thin end at x = 1 3/4 in is 3/8 + 1/16 = 7/16 in thick, and over the
-//! post's 3 1/2 in it thickens by 3 1/2 / 6 in, 88,900,000 / 6 nm to the
-//! nearest nanometre, r = 14,816,667 nm. So the mortise's top runs from
+//! post's 3 1/2 in it thickens at the TFEC's 1 in 12 by 3 1/2 / 12 in,
+//! 88,900,000 / 12 nm to the nearest nanometre, r = 7,408,333 nm. So the mortise's top runs from
 //! 15 7/16 + r in up at x = -1 3/4 in down to 15 7/16 in up at x = 1 3/4
 //! in, and its floor is the notch's top, 12 3/8 in up.
 //!
@@ -79,9 +79,9 @@ fn the_wedge_holds_the_notched_nuki_down_in_its_mortise() {
     let values = joint.values.as_ref().unwrap();
     assert_eq!(values.length("notch"), Some(inches_64(24)));
     assert_eq!(values.length("wedge-room"), Some(inches_64(28)));
-    assert_eq!(values.slope("wedge-taper"), Some((1, 6)));
+    assert_eq!(values.slope("wedge-taper"), Some((1, 12)));
 
-    let r: Inches = 14_816_667.0 / 25_400_000.0;
+    let r: Inches = 7_408_333.0 / 25_400_000.0;
     assert!(removed(&derived, NUKI).equals(in3(0.984_375)));
     assert!(removed(&derived, POST).equals(in3(8.039_062_5 + 1.3125 * r)));
 
@@ -101,9 +101,11 @@ fn the_wedge_holds_the_notched_nuki_down_in_its_mortise() {
     assert_eq!(wedge.travel, inches_64(224));
     assert_eq!(
         wedge.size,
+        // At its head the wedge is 7/16 in + r, 0.7292 in, under the
+        // nuki's 3/4 in: the 3/4 in is its width.
         Size::Flat {
-            width: kerf_core::Length::from_nm(inches_64(28).nm() + 14_816_667),
-            thickness: inches_64(48),
+            width: inches_64(48),
+            thickness: kerf_core::Length::from_nm(inches_64(28).nm() + 7_408_333),
             length: inches_64(288),
         }
     );
@@ -125,7 +127,7 @@ fn the_wedge_holds_the_notched_nuki_down_in_its_mortise() {
     assert_eq!(bounds.min.z, inches_64(960));
     assert_eq!(
         bounds.max.z,
-        kerf_core::Length::from_nm(inches_64(988).nm() + 14_816_667)
+        kerf_core::Length::from_nm(inches_64(988).nm() + 7_408_333)
     );
 }
 

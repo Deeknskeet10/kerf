@@ -22,22 +22,42 @@
 //! cuts Kumiki's single wedge, "driven from the side of the post facing
 //! that end of the nuki", where "the mortise's far wall slopes to match
 //! it". A wedge on a flat nuki holds it by friction only, which the check
-//! cannot see; Kumiki's notch makes the hold one of shape: "the notch in
-//! the nuki's bottom ... seats over a ridge left in the floor of the
-//! mortise", here the post's whole width, so the notch's shoulders catch
-//! the post's faces. Taken apart: the wedge out, the nuki up off the ridge
-//! by the notch (a leg of the move), then out along itself.
+//! cannot see; Kumiki's notch, when it is set, makes the hold one of
+//! shape: "the notch in the nuki's bottom ... seats over a ridge left in
+//! the floor of the mortise", here the post's whole width, so the notch's
+//! shoulders catch the post's faces. Kumiki's own default notch is
+//! nothing (`notch_depth: Numeric = scalar(0)`); Kerf always cuts one.
+//! Taken apart: the wedge out, the nuki up off the ridge by the notch (a
+//! leg of the move), then out along itself.
 //!
-//! No source Kerf could fetch gives a nuki's proportions; the Wikipedia
-//! article "Nuki (joinery)" (read on 29 December 2026) gives none. The
-//! defaults are Kerf's own reading of Kumiki's: its wedge's 10 degree
-//! taper as 1 in 6; a notch an eighth of the nuki's height, to the
-//! nearest 1/16 in; and the room over the nuki at the wedge's thin end
-//! 1/16 in more than the notch, which Kumiki requires to be at least the
-//! notch "for the nuki to pass over the ridge". Kerf draws the wedge
-//! flush with the post's faces; a real one is cut long, driven and
-//! trimmed, so the lists give the blank to cut, 1 in longer than the post
-//! is wide (a trimmed accessory, ADR 0020).
+//! The form, a nuki seated on the post by a cog and locked by a wedge over
+//! it, is the one Jon of Bigsand Woodworking builds into his shelves'
+//! posts ("Heavy Duty Shelves – Completion", 8 January 2023, read on 29
+//! December 2026 at
+//! <https://bigsandwoodworking.com/heavy-duty-shelves-completion>): "the
+//! cogged watari-ago joinery, which is locked in place with an oak wedge
+//! above", "just a horizontal nuki mated to the post with a simple cogged
+//! joint, and a wedge locking it all together", with "watari ago nuki
+//! mortises with slope for wedge". Of his kata-sage-ari wedges on the same
+//! page: "I made the wedges long, tapped them from the inside to the
+//! outside of the joint, and then cut the excess off flush". Neither that
+//! page nor his sage-kama desk's ("Sage-Kama Desk – Build 1", 4 March
+//! 2023) gives a proportion, nor does the Wikipedia article "Nuki
+//! (joinery)" (read on 29 December 2026), so every number here is Kerf's
+//! own:
+//!
+//! - **Taper**: 1 in 12, as the tusk's, the Timber Frame Engineering
+//!   Council's rule for a wedge ("Key Taper should be 1:12 or shallower",
+//!   Bulletin 2018-08A, quoted in the mortise and tenon). Kumiki draws its
+//!   wedge at 10 degrees, about 1 in 5.67, steeper than that.
+//! - **Notch**: an eighth of the nuki's height, to the nearest 1/16 in.
+//! - **Room**: over the nuki at the wedge's thin end, 1/16 in more than
+//!   the notch, which Kumiki requires to be at least the notch "for the
+//!   nuki to pass over the ridge".
+//! - **Wedge**: Kerf draws it flush with the post's faces; a real one is
+//!   cut long, driven and trimmed, so the lists give the blank to cut, 1
+//!   in longer than the post is wide (a trimmed accessory, ADR 0020), with
+//!   a note that says so.
 //!
 //! The wedge goes over the nuki, towards the post's top, and is driven
 //! along the nuki's own length towards its top end; settings put it below
@@ -71,9 +91,9 @@ const OTHER_WAY: &str = "wedge-other-way";
 /// Woodworking, who "made the wedges long" and cut "the excess off flush".
 const WEDGE_ALLOWANCE: Length = Length::from_nm(Length::NM_PER_INCH);
 
-/// 1 in 6, the wedge's taper worked out: Kumiki's 10 degrees (the tangent
-/// of 10 degrees is one in 5.67).
-const TAPER_USUAL: (u32, u32) = (1, 6);
+/// 1 in 12, the wedge's taper: the TFEC's "Key Taper should be 1:12 or
+/// shallower", as for the tusk.
+const TAPER_USUAL: (u32, u32) = (1, 12);
 
 static PARAMS: &[Param] = &[
     Param {
@@ -81,7 +101,7 @@ static PARAMS: &[Param] = &[
         label: "Notch",
         help: "How deep the notch is in the nuki's underside where it passes through the post, \
                which the post's wood fills, so that the nuki cannot slide. Kerf makes it an \
-               eighth of the nuki's height.",
+               eighth of the nuki's height, a figure of its own.",
         group: "Nuki",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -99,7 +119,7 @@ static PARAMS: &[Param] = &[
         key: TAPER,
         label: "Wedge taper",
         help: "How fast the wedge thickens along the nuki, a rise over a run. Kerf makes it 1 \
-               in 6, about 10 degrees.",
+               in 12, the steepest taper a timber framer's key may have.",
         group: "Wedge",
         kind: ParamKind::Slope,
         only_where_it_applies: false,
@@ -315,7 +335,7 @@ impl JointKind for Nuki {
     fn about(&self) -> &'static str {
         "A rail passed right through a mortise in a post and held there by a tapered wedge \
          driven in over it, a notch in the rail seated on the post: the Japanese nuki and \
-         kusabi. No glue; it knocks apart."
+         kusabi, cogged to the post as in watari-ago. No glue; it knocks apart."
     }
 
     fn params(&self) -> &'static [Param] {
