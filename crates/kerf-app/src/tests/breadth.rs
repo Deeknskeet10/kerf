@@ -990,7 +990,12 @@ fn the_chooser_for_several_parts_says_it_is_working_until_the_answer_comes() {
 /// of the window's own time, so that the 150 ms the chooser waits before
 /// it says it is working are counted out frame by frame. The harness holds
 /// that time still between frames: it passes only as a frame is run.
-fn bench_in_fiftieths(test: &str) -> Bench {
+///
+/// A frame is also run whenever the window is woken, so an answer of the
+/// shapes worker, a picture for the chooser, would let that time pass while
+/// the test waits on something else. The shapes worker has answered all it
+/// was asked, and is held until the end returned with the bench goes.
+fn bench_in_fiftieths(test: &str) -> (Bench, std::sync::mpsc::Sender<()>) {
     let folder = TestFolder::new(test);
     let (session, _) = session_on(&folder, &panel_in_four_members(), Registry::builtin());
     let setup = Setup {
@@ -998,8 +1003,9 @@ fn bench_in_fiftieths(test: &str) -> Bench {
         ..Setup::default()
     };
     let mut bench = Bench::start(folder, session, setup);
-    bench.harness.run();
-    bench
+    bench.wait_for_the_shaper();
+    let shapes = bench.app().shaper().hold();
+    (bench, shapes)
 }
 
 /// The window's own time, in seconds.
@@ -1013,7 +1019,7 @@ fn window_time(bench: &Bench) -> f64 {
 /// one before.
 #[test]
 fn the_chooser_says_it_is_working_only_after_a_moment() {
-    let mut bench = bench_in_fiftieths("breadth-working-late");
+    let (mut bench, _shapes) = bench_in_fiftieths("breadth-working-late");
     let release = bench.app().places().hold();
     bench.press(egui::Key::Escape);
     bench.press_with(egui::Modifiers::COMMAND, egui::Key::A);
@@ -1030,6 +1036,8 @@ fn the_chooser_says_it_is_working_only_after_a_moment() {
     assert!(bench.mentions(chooser::CANCEL));
     assert!(!bench.says(chooser::WORKING), "not at once");
     picture(&mut bench, "19-the-chooser-before-it-says-it-works");
+    // The frames that settled the window for the picture are frames too.
+    assert!(!bench.says(chooser::WORKING), "not by the picture's frames");
     let wait = crate::app::SAY_WORKING_AFTER.as_secs_f64();
     let mut last_without = window_time(&bench);
     while !bench.says(chooser::WORKING) {
@@ -1060,7 +1068,7 @@ fn the_chooser_says_it_is_working_only_after_a_moment() {
 /// say it is working.
 #[test]
 fn a_quick_answer_comes_with_no_sentence() {
-    let mut bench = bench_in_fiftieths("breadth-working-quick");
+    let (mut bench, _shapes) = bench_in_fiftieths("breadth-working-quick");
     let release = join_all_held(&mut bench);
     assert!(!bench.says(chooser::WORKING));
     drop(release);

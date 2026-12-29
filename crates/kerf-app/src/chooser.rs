@@ -558,9 +558,18 @@ impl<F: FnOnce(&mut egui::Ui)> Framed<'_, F> {
             ui.add_space(4.0);
             (self.above)(ui);
             ui.add_space(8.0);
+            // A list longer than this is this tall from the first frame,
+            // and a shorter one is as tall as what it holds. Given only a
+            // most, a long list took the room the box had and grew by 30
+            // points in each frame the window drew, until it came to the
+            // most: with no frame asked for meanwhile, every button moved
+            // 15 points whenever anything woke the window, a picture
+            // coming or the pointer moving.
+            let tall = (ctx.content_rect().height() - 220.0).max(160.0);
             egui::ScrollArea::vertical()
                 .id_salt(("kerf join chooser list", self.parts))
-                .max_height((ctx.content_rect().height() - 220.0).max(160.0))
+                .max_height(tall)
+                .min_scrolled_height(tall)
                 .show(ui, |ui| {
                     chosen = draw_groups(ui, &fitting, pictures);
                     if unfit.is_empty() {
@@ -657,7 +666,16 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, pictures: &Pictures) -> bool {
                 in_the_frame(ui, DRAWING);
             }
         }
-        ui.vertical(|ui| {
+        // The button and the words under it are known to egui by the row's
+        // own id, and not by how many widgets came before them in the row:
+        // what stands in the picture's frame is a widget until the picture
+        // comes, and then it is not. A button whose id changed between a
+        // press and its let-go, or while it had the focus, would lose the
+        // click or the focus, under a hand or under the keyboard.
+        let column = egui::UiBuilder::new()
+            .layout(egui::Layout::top_down(egui::Align::Min))
+            .scope_id(ui.scope_id().with(("kerf join chooser row", &row.picture)));
+        ui.scope_builder(column, |ui| {
             let button = ui
                 .add_enabled(
                     row.fits,

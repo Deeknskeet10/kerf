@@ -43,6 +43,7 @@ mod sheet;
 mod shell;
 mod shop;
 mod start;
+mod steady;
 mod tools;
 mod turning;
 mod view;
@@ -504,32 +505,42 @@ impl Bench {
         self.harness.run();
     }
 
+    /// Runs frames until the shapes worker has answered everything it was
+    /// asked, every shape and the check for clashes of the project as it
+    /// is, giving it time between them, for at most a minute; then lets the
+    /// window settle. A frame that only waits for egui to settle can end
+    /// before a slow worker answers, and its answer then wakes the window.
+    fn wait_for_the_shaper(&mut self) {
+        let started = std::time::Instant::now();
+        while !self.app().shaper().at_rest(self.session().revision()) {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(60),
+                "waited a minute for the shapes worker"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.harness.step();
+        }
+        self.harness.run();
+    }
+
+    /// Where the widget `name` is once the window has come to rest: egui
+    /// asks for no more frames, so no list is still turning after the wheel
+    /// and no dialog is still opening. Nothing that comes later moves it, a
+    /// picture or another answer from a worker included: the chooser, the
+    /// one list a worker fills while it is open, keeps every button where
+    /// it is and what it is as they come (`tests::steady`).
+    fn at_rest(&mut self, name: &str) -> egui::Rect {
+        self.harness.run();
+        self.harness.get_by_label(name).rect()
+    }
+
     /// Clicks a widget in a list that may go on past the end of its panel.
     /// The list is scrolled to the widget first, as a hand would with the
-    /// wheel: a click lands where the pointer is, whatever is drawn there.
-    ///
-    /// The list glides to the widget over several frames, and something
-    /// else may be asking for frames meanwhile, so the click waits until
-    /// the widget has stopped moving: a click aimed at where it was a
-    /// frame ago misses it.
+    /// wheel: a click lands where the pointer is, whatever is drawn there,
+    /// so it is aimed once the list is at rest.
     fn click_in_list(&mut self, name: &str) {
         self.harness.get_by_label(name).scroll_to_me();
-        self.harness.run();
-        let mut was = self.harness.get_by_label(name).rect();
-        let mut still = 0;
-        for _ in 0..200 {
-            if still == 3 {
-                break;
-            }
-            self.harness.step();
-            let now = self.harness.get_by_label(name).rect();
-            if now == was {
-                still += 1;
-            } else {
-                still = 0;
-                was = now;
-            }
-        }
+        self.at_rest(name);
         self.click(name);
     }
 

@@ -423,6 +423,16 @@ pub struct Shaper {
     /// A planted fault, for the tests that prove they would see it.
     #[cfg(test)]
     pub fault: ShaperFault,
+    /// How many answers have been taken in, and how many times the worker
+    /// has finished waking the window. The worker sends an answer and then
+    /// wakes the window, and a frame between the two takes the answer in:
+    /// the wake that follows asks for a frame with nothing new. A test
+    /// that holds the window at rest waits until every answer it took has
+    /// had its wake.
+    #[cfg(test)]
+    taken: u64,
+    #[cfg(test)]
+    woken: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// A fault a test plants in the worker's answers, to prove that the test
@@ -445,6 +455,16 @@ impl Shaper {
     #[must_use]
     pub fn new(wake: Wake) -> Self {
         let wanted = Wanted::default();
+        #[cfg(test)]
+        let woken = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        #[cfg(test)]
+        let wake: Wake = {
+            let woken = Arc::clone(&woken);
+            Arc::new(move || {
+                wake();
+                woken.fetch_add(1, Ordering::SeqCst);
+            })
+        };
         Self {
             worker: Worker::start(wake, Arc::clone(&wanted)),
             wanted,
@@ -464,6 +484,10 @@ impl Shaper {
             errands: Vec::new(),
             #[cfg(test)]
             fault: ShaperFault::None,
+            #[cfg(test)]
+            taken: 0,
+            #[cfg(test)]
+            woken,
         }
     }
 
@@ -473,7 +497,13 @@ impl Shaper {
         let mut changed = false;
         loop {
             match self.worker.answers.try_recv() {
-                Ok(answer) => changed |= self.take(answer),
+                Ok(answer) => {
+                    #[cfg(test)]
+                    {
+                        self.taken += 1;
+                    }
+                    changed |= self.take(answer);
+                }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     changed |= !self.gone;
@@ -753,6 +783,19 @@ impl Shaper {
     #[must_use]
     pub fn clash_fault(&self) -> Option<&str> {
         self.clash_fault.as_deref()
+    }
+
+    /// Whether the worker has nothing left to send the window: no shape it
+    /// was asked for is unanswered, the check for clashes asked for the
+    /// state `now` has answered, and every answer taken in has had its
+    /// wake, so no wake is still to come.
+    #[cfg(test)]
+    #[must_use]
+    pub fn at_rest(&self, now: Revision) -> bool {
+        self.asked.is_empty()
+            && self.asked_for == Some(now)
+            && self.clashes_are_current()
+            && self.woken.load(Ordering::SeqCst) >= self.taken
     }
 
     /// The round of the last check asked for.
