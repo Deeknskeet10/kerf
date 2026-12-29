@@ -34,6 +34,7 @@ mod keeping;
 mod library;
 mod measure;
 mod naming;
+mod narrow;
 mod offers;
 #[cfg(target_os = "linux")]
 mod portal;
