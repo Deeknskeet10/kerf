@@ -1187,9 +1187,9 @@ fn a_part_at_a_free_angle_is_said_to_be_left_out() {
         .session_mut()
         .turn_selected(kerf_core::Axis::Z, kerf_core::Angle::from_degrees(30))
         .expect("turned");
-    wait_for(&mut bench, "the check", |bench| {
-        bench.app().shaper().clashes_are_current()
-    });
+    // The turn is the session's, not the window's: the check for it is asked
+    // for in the next frame, and until it answers the last one is on show.
+    bench.wait_for_the_shaper();
     assert_eq!(bench.app().shaper().clashes().expect("checked").left_out, 1);
     assert!(bench.says("One part turned to a free angle was not checked for clashes."));
 }

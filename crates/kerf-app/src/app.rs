@@ -1949,6 +1949,16 @@ impl KerfApp {
         self.joint_change.as_ref()
     }
 
+    /// Whether the chooser has every picture it shows, drawn or not: the
+    /// worker has nothing more to send it.
+    pub fn every_joint_picture_is_in(&self) -> bool {
+        self.session
+            .registry()
+            .kinds()
+            .flat_map(crate::joint_pictures::pictures_of)
+            .all(|(key, _)| self.joint_pictures.contains_key(&key))
+    }
+
     /// Whether the chooser has the picture of the kind `key`, drawn.
     pub fn has_joint_picture(&self, key: &str) -> bool {
         matches!(

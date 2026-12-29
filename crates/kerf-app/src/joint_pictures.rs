@@ -14,17 +14,20 @@
 //! A kind with no case, or whose case does not fit, has no picture, and the
 //! chooser shows its name and its words alone.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use kerf_core::{Document, PartId, Placement};
 use kerf_geom::{point_mm, rigid_mm, solid_mesh};
-use kerf_joints::{Derived, JointKind, NotLaid, Pull, pulled_apart};
+use kerf_joints::{Derived, JointKind, NotLaid, Pull, Registry, pulled_apart};
 use kerf_render::{
     Camera, Ground, ImageSize, Item, Look, Mark, Scene, accessory_colour, render_scene_offscreen,
 };
 
 use crate::session::Session;
-use crate::shaper::{PictureJob, Shaper};
+use crate::shaper::{PictureJob, Shaper, panic_words};
 
 /// How big a picture is drawn, in pixels: four to three, as the chooser
 /// shows it, at twice its size there so that it is sharp.
@@ -74,7 +77,30 @@ pub fn pictures_of(kind: &dyn JointKind) -> Vec<(String, usize)> {
 /// opened in some 20 ms in a debug build. Each picture is asked for once
 /// for as long as the app runs (`Shaper::ask_picture`), and a picture does
 /// not depend on the project, so a chooser opened again asks for nothing.
+///
+/// A picture is drawn once in the process and kept ([`Drawn`]): the app
+/// has one session, but the tests run many apps at once in one process,
+/// and each drew every picture again on the software driver.
 pub fn ask_all(shaper: &mut Shaper, session: &Session) {
+    ask(shaper, session, Keep::Shared);
+}
+
+/// As [`ask_all`], with every picture drawn afresh and none kept for
+/// another: for the test whose subject is the drawing.
+#[cfg(test)]
+pub fn ask_all_afresh(shaper: &mut Shaper, session: &Session) {
+    ask(shaper, session, Keep::Own);
+}
+
+/// Whether a picture is taken from those drawn in the process.
+#[derive(Clone, Copy)]
+enum Keep {
+    Shared,
+    #[cfg(test)]
+    Own,
+}
+
+fn ask(shaper: &mut Shaper, session: &Session, keep: Keep) {
     for kind in session.registry().kinds() {
         for (key, case) in pictures_of(kind) {
             if shaper.picture_asked(&key) {
@@ -84,22 +110,127 @@ pub fn ask_all(shaper: &mut Shaper, session: &Session) {
             let kind_key = kind.key();
             shaper.ask_picture(PictureJob {
                 key,
-                draw: Box::new(move || {
-                    let kind = registry
-                        .kind(kind_key)
-                        .ok_or_else(|| format!("no kind {kind_key}"))?;
-                    let cases = kind.cases();
-                    // An entry that names a case the kind does not have
-                    // has no picture: its frame says so and does not wait
-                    // for a picture that never comes.
-                    let case = cases
-                        .get(case)
-                        .ok_or_else(|| format!("it names case {} of {}", case + 1, cases.len()))?;
-                    let derived = kerf_joints::derive(&case.document, &registry);
-                    draw(&case.document, &derived)
+                draw: Box::new(move || match keep {
+                    Keep::Shared => DRAWN.picture(&registry, kind_key, case),
+                    #[cfg(test)]
+                    Keep::Own => {
+                        let document = case_of(&registry, kind_key, case)?;
+                        draw(&document, &kerf_joints::derive(&document, &registry))
+                    }
                 }),
             });
         }
+    }
+}
+
+/// The project of case `case` of the kind `kind` in `registry`.
+///
+/// # Errors
+///
+/// Why there is none, in words: an entry that names a case the kind does
+/// not have has no picture, and its frame says so and does not wait for a
+/// picture that never comes.
+fn case_of(registry: &Registry, kind: &str, case: usize) -> Result<Document, String> {
+    let kind = registry
+        .kind(kind)
+        .ok_or_else(|| format!("no kind {kind}"))?;
+    let mut cases = kind.cases();
+    let count = cases.len();
+    if case < count {
+        Ok(cases.swap_remove(case).document)
+    } else {
+        Err(format!("it names case {} of {count}", case + 1))
+    }
+}
+
+/// What came of drawing one picture.
+type Drawing = Result<kerf_render::Image, String>;
+
+/// One picture of those drawn in the process: the case's project it is
+/// drawn from, whether a worker has taken it to draw, and what came of it.
+struct Slot {
+    document: Document,
+    taken: AtomicBool,
+    drawing: OnceLock<Drawing>,
+}
+
+impl Slot {
+    /// Draws the picture if no worker has taken it yet, and says whether
+    /// this one did. A panic in the drawing is its answer, in words, so
+    /// that a worker waiting for it is not left waiting.
+    fn draw_if_free(&self, registry: &Registry) -> bool {
+        if self.taken.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        let drawn = panic::catch_unwind(AssertUnwindSafe(|| {
+            draw(
+                &self.document,
+                &kerf_joints::derive(&self.document, registry),
+            )
+        }))
+        .unwrap_or_else(|payload| Err(panic_words(payload.as_ref())));
+        // Taken by this worker alone, so it is set here alone.
+        let _ = self.drawing.set(drawn);
+        true
+    }
+}
+
+/// The pictures drawn in this process, by the kind's key and the place of
+/// its case, each with the case's project. A picture depends on nothing
+/// else: the kind's case is the whole of what is drawn, at [`SIZE`]. The
+/// project is held and compared, so that two registries with a kind of one
+/// key, as the tests' made-up ones may have, never share a picture unless
+/// their cases are the same.
+struct Drawn(Mutex<HashMap<CaseKey, Vec<Arc<Slot>>>>);
+
+/// A kind's key and the place of one of its cases.
+type CaseKey = (&'static str, usize);
+
+static DRAWN: LazyLock<Drawn> = LazyLock::new(|| Drawn(Mutex::new(HashMap::new())));
+
+impl Drawn {
+    /// The one slot for case `case` of `kind`, which is `document`.
+    fn slot(&self, kind: &'static str, case: usize, document: Document) -> Arc<Slot> {
+        // A worker that panicked while it held the lock left nothing half
+        // done in it: a list is only pushed to.
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let slots = kept.entry((kind, case)).or_default();
+        if let Some(slot) = slots.iter().find(|slot| slot.document == document) {
+            return Arc::clone(slot);
+        }
+        let slot = Arc::new(Slot {
+            document,
+            taken: AtomicBool::new(false),
+            drawing: OnceLock::new(),
+        });
+        slots.push(Arc::clone(&slot));
+        slot
+    }
+
+    /// The picture of case `case` of the kind `kind` in `registry`: the one
+    /// drawn already, or drawn now and kept. While another worker draws it,
+    /// this one draws the others of the registry that nobody has taken, and
+    /// then waits: workers that start together, as the tests' do, share the
+    /// drawing out instead of each waiting in turn on the same one.
+    fn picture(&self, registry: &Arc<Registry>, kind: &'static str, case: usize) -> Drawing {
+        let wanted = self.slot(kind, case, case_of(registry, kind, case)?);
+        if let Some(drawn) = wanted.drawing.get() {
+            return drawn.clone();
+        }
+        if !wanted.draw_if_free(registry) {
+            'help: for other in registry.kinds() {
+                for (_, other_case) in pictures_of(other) {
+                    if wanted.drawing.get().is_some() {
+                        break 'help;
+                    }
+                    if let Ok(document) = case_of(registry, other.key(), other_case) {
+                        self.slot(other.key(), other_case, document)
+                            .draw_if_free(registry);
+                    }
+                }
+            }
+        }
+        wanted.drawing.wait().clone()
     }
 }
 
