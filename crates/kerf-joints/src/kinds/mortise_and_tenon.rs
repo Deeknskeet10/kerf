@@ -152,9 +152,70 @@
 //! groove's own depth. A joint that does not turn the setting on is cut as
 //! it always was, so the rules number stays 1. The haunched tenon is the
 //! kind's named entry.
+//!
+//! # Pegged
+//!
+//! With the pegs set to one or more, round pegs (`kerf_geom::round`) are
+//! driven through the post across the tenon's thickness, from face to face,
+//! and through the tenon, in a row across its width, each in the middle of
+//! its share of the width. Each is a made accessory that sits in the post
+//! and locks the joint (`locks`). None is the default, so a joint saved
+//! before has none and is cut as it always was; the rules number stays 1.
+//! The pegged tenon, two pegs, is the kind's second entry. Pegs need the
+//! tenon on edge, its cheeks along the post's grain: through a tenon laid
+//! flat they would run along the grain, and are refused.
+//!
+//! - **Diameter**: half the tenon's thickness, rounded down to 1/16 in and
+//!   held between 3/16 and 1 in, which is Kerf's own reading. Marc
+//!   Spagnuolo, answering a reader under "Drawbored Mortise & Tenon" (The
+//!   Wood Whisperer, 27 March 2012, read on 28 December 2026 at
+//!   <https://thewoodwhisperer.com/videos/drawbored-mortise-tenon/>):
+//!   "Consider the 1/4″ or even 3/16″ instead", and of a heavier joint "I
+//!   might go with 1/4″ or 3/8″". The Timber Frame Engineering Council's
+//!   "Capacity of Pegged Connections" (Technical Bulletin No. 01, J. F.
+//!   Miller, 2010, read on 28 December 2026 at
+//!   <https://www.tfguild.org/publications/timber-framing/view/111/download>)
+//!   works its examples with "1-inch diameter red oak pegs", and its
+//!   equations "were developed for pegs between 0.75 inches to 1.25 inches
+//!   in diameter". So a 1/2 in furniture tenon takes a 1/4 in peg and a
+//!   2 in timber tenon a 1 in peg.
+//! - **From the shoulder**: the larger of 3/8 in and one and a half
+//!   diameters, rounded up to 1/16 in. Christopher Schwarz, "Nothing is
+//!   Arbitrary" (Popular Woodworking, shop blog, 10 September 2005, read on
+//!   28 December 2026 at
+//!   <https://popularwoodworking.com/techniques/nothing-is-arbitrary>):
+//!   "You have to locate the drawbore hole a certain distance in from the
+//!   edge of the mortise. I like 3/8″. Any closer and you risk cracking
+//!   your stile when you drive in your wooden peg." The one and a half
+//!   diameters, which keeps a timber frame's 1 in peg 1 1/2 in in, is
+//!   Kerf's own; set nearer than 3/8 in, it is warned about.
+//! - **Past the pegs**: Sally Nichols, "Determining End & Edge Distance
+//!   Criteria for Tenon Joints in Timber Structures" (master's thesis,
+//!   University of Tennessee, 2004, abstract read on 28 December 2026 at
+//!   <https://trace.tennessee.edu/utk_gradthes/4687>), tested oak pegs
+//!   "in order to develop the full shear strength of the peg": "For 1 inch
+//!   diameter pegs loaded in the end direction, the recommended end
+//!   distance is approximately 2.8 diameters from the end", and for 3/4 in
+//!   pegs "approximately 2.5 diameters". Less than two and a half
+//!   diameters of tenon past the pegs' centres is warned about. A peg hole
+//!   that would break out of the tenon's end, or out through the post's
+//!   face at the shoulder, is refused, as are pegs that do not fit side by
+//!   side across the tenon.
+//! - **Drawbore**: "you drill the hole in the tenon so it's slightly
+//!   offset toward the shoulder", and "on average, 1/16″ offset is probably
+//!   a safe bet" (Spagnuolo, as above). The model is the joint driven home,
+//!   at zero clearance (ADR 0013), where the peg is straight and the holes
+//!   in line, so the offset is not drawn: it is a setting, 1/16 in by
+//!   default, whose only effect is a step in the joint's notes. Kumiki's
+//!   peg parameters keep the same value as `tenon_hole_offset` ("You
+//!   should usually set this to 1-2mm",
+//!   `kumiki/joints/workshop/shavings/build_a_butt.py`).
+//!
+//! The pegs are drawn flush with the post's faces; a peg is made long and
+//! trimmed, which the lists leave to the maker.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Setting, Value};
-use kerf_geom::Extent;
+use kerf_geom::{Extent, Solid};
 
 use crate::boxes::{face, reach_out, solid, step, with_face};
 use crate::made_up::{self, inches_64, rail_and_post, stock};
@@ -163,7 +224,9 @@ use crate::{
     Refusal, Resolved, Says, Site, Step, Values, Variant, Void, says,
 };
 
-use super::{SIXTEENTH, case, down_to_sixteenth, refusal, set_length, set_toggle};
+use super::{SIXTEENTH, case, down_to_sixteenth, refusal, set_length, set_toggle, up_to_sixteenth};
+
+mod locks;
 
 /// The mortise and tenon.
 #[derive(Debug, Clone, Copy, Default)]
@@ -181,9 +244,35 @@ const DEEPER: &str = "mortise-deeper";
 const OTHER_EDGE: &str = "from-other-edge";
 const HAUNCHED: &str = "haunched";
 const HAUNCH: &str = "haunch-length";
+const PEGS: &str = "pegs";
+const PEG_DIAMETER: &str = "peg-diameter";
+const PEG_FROM_SHOULDER: &str = "peg-from-shoulder";
+const DRAWBORE: &str = "drawbore";
 
 /// The index of the haunched tenon's case, its entry's picture.
 const HAUNCHED_CASE: usize = 23;
+/// The index of the pegged tenon's case, its entry's picture.
+const PEGGED_CASE: usize = 26;
+
+/// The most pegs Kerf puts in a row across one tenon.
+const MOST_PEGS: u32 = 4;
+
+/// 3/16 in, the thinnest peg worked out: Spagnuolo's smallest ("Consider
+/// the 1/4″ or even 3/16″ instead").
+const PEG_LEAST: Length = Length::from_nm(12 * Length::SIXTY_FOURTH_INCH.nm());
+
+/// 1 in, the thickest peg worked out: the peg of the Timber Framers
+/// Guild's worked examples, inside the 3/4 to 1 1/4 in its equations were
+/// developed for.
+const PEG_MOST: Length = Length::from_nm(64 * Length::SIXTY_FOURTH_INCH.nm());
+
+/// 3/8 in, how far in from the edge of the mortise Schwarz bores a
+/// drawbore hole ("I like 3/8″").
+const PEG_IN_LEAST: Length = Length::from_nm(24 * Length::SIXTY_FOURTH_INCH.nm());
+
+/// 1/16 in, the usual drawbore offset: "on average, 1/16″ offset is
+/// probably a safe bet" (Spagnuolo).
+const DRAWBORE_USUAL: Length = SIXTEENTH;
 
 /// The least wood left between a mortise and the end of the part it is
 /// cut in, whatever the tenon: 3/8 in (Fine Woodworking, as quoted in the
@@ -288,6 +377,43 @@ const PARAMS: &[Param] = &[
                shorter than the groove is deep. Kerf makes it 1/64 in short of the groove it \
                would cut in {second} there, a groove held to 3/8 in: 23/64 in in a 3/4 in stile.",
         group: "Haunch",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: PEGS,
+        label: "Pegs",
+        help: "Round pegs driven through {second} and the tenon, in a row across the tenon, to \
+               lock it without glue. None by default.",
+        group: "Pegs",
+        kind: ParamKind::Count,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: PEG_DIAMETER,
+        label: "Peg diameter",
+        help: "Across each peg. Kerf makes it half the tenon's thickness, from 3/16 in to 1 in.",
+        group: "Pegs",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: PEG_FROM_SHOULDER,
+        label: "Pegs from the shoulder",
+        help: "From the shoulder to the pegs' centres. At least 3/8 in, so that a peg does not \
+               crack the wood beside the mortise, and one and a half pegs across.",
+        group: "Pegs",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: DRAWBORE,
+        label: "Drawbore",
+        help: "How much nearer the shoulder the hole through the tenon is bored than the holes \
+               through {second}, so that the peg pulls the joint tight. Kerf draws the holes in \
+               line, as the joint is once driven home; this is a step in the notes. Nothing for \
+               a plain pegged joint.",
+        group: "Pegs",
         kind: ParamKind::Length,
         only_where_it_applies: false,
     },
@@ -499,6 +625,8 @@ struct Sizes {
     /// How far the haunch reaches past the shoulder, or nothing where the
     /// tenon has none.
     haunch: Option<Length>,
+    /// The pegs through the tenon, or nothing where it has none.
+    pegs: Option<locks::Pegs>,
 }
 
 /// Reads the sizes back from `values`.
@@ -528,6 +656,15 @@ fn sizes(layout: &Layout, values: &Values) -> Sizes {
         deeper,
         mortise,
         haunch: (values.toggle(HAUNCHED) == Some(true)).then(|| length(HAUNCH)),
+        pegs: values
+            .count(PEGS)
+            .filter(|count| *count > 0)
+            .map(|count| locks::Pegs {
+                count,
+                diameter: length(PEG_DIAMETER),
+                from_shoulder: length(PEG_FROM_SHOULDER),
+                drawbore: length(DRAWBORE),
+            }),
     }
 }
 
@@ -694,6 +831,21 @@ impl JointKind for MortiseAndTenon {
         let haunch_default = Length::from_nm(groove.nm() - Length::SIXTY_FOURTH_INCH.nm())
             .max(Length::SIXTY_FOURTH_INCH);
         let haunch = set_length(joint, HAUNCH).unwrap_or(haunch_default);
+        // The pegs: none unless asked for. Half the tenon's thickness
+        // across, from 3/16 to 1 in (Kerf's own reading of its sources), and
+        // their centres the larger of Schwarz's 3/8 in and one and a half
+        // diameters from the shoulder, rounded up to 1/16 in.
+        let pegs_set = match joint.setting(PEGS) {
+            Some(Value::Count(count)) => Some(*count),
+            _ => None,
+        };
+        let pegs = pegs_set.unwrap_or(0);
+        let peg_default =
+            down_to_sixteenth(Length::from_nm(thickness.nm() / 2)).clamp(PEG_LEAST, PEG_MOST);
+        let peg = set_length(joint, PEG_DIAMETER).unwrap_or(peg_default);
+        let peg_in_default = up_to_sixteenth(Length::from_nm(peg.nm() * 3 / 2)).max(PEG_IN_LEAST);
+        let peg_in = set_length(joint, PEG_FROM_SHOULDER).unwrap_or(peg_in_default);
+        let drawbore = set_length(joint, DRAWBORE).unwrap_or(DRAWBORE_USUAL);
 
         let limits = |least: Length, most: Length| Limits::Length {
             least,
@@ -769,6 +921,29 @@ impl JointKind for MortiseAndTenon {
                 limits(Length::SIXTY_FOURTH_INCH, shown_length),
                 haunched,
             ),
+            Resolved {
+                key: PEGS,
+                value: Value::Count(pegs),
+                set: pegs_set.is_some(),
+                limits: Limits::Count {
+                    least: 0,
+                    most: MOST_PEGS,
+                },
+                applies: true,
+            },
+            length_param(PEG_DIAMETER, peg, limits(SIXTEENTH, width), pegs > 0),
+            length_param(
+                PEG_FROM_SHOULDER,
+                peg_in,
+                limits(SIXTEENTH, shown_length),
+                pegs > 0,
+            ),
+            length_param(
+                DRAWBORE,
+                drawbore,
+                limits(Length::ZERO, Length::from_nm(peg.nm() / 2)),
+                pegs > 0,
+            ),
         ])
     }
 
@@ -815,6 +990,24 @@ impl JointKind for MortiseAndTenon {
                 solid: solid(site.carry(room, 0, 1)).map_err(fault)?,
             });
         }
+        // What locks the tenon, if anything: holes taken from the tenon,
+        // more taken from the post, and the pieces that go in them.
+        let mut tenon_holes = Vec::new();
+        let mut post_holes = Vec::new();
+        let mut accessories = Vec::new();
+        if let Some(pegs) = &sizes.pegs {
+            let pegged = locks::pegged(site, &layout, foot, pegs).map_err(fault)?;
+            tenon_holes.extend(pegged.tenon_holes);
+            post_holes.extend(pegged.post_holes.into_iter().map(|solid| Piece {
+                label: "peg hole",
+                solid,
+            }));
+            accessories.extend(pegged.pegs);
+        }
+        let mut tenon_solid = solid(tenon).map_err(fault)?;
+        if !tenon_holes.is_empty() {
+            tenon_solid = Solid::Difference(Box::new(tenon_solid), tenon_holes);
+        }
         Ok(JointResult {
             cuts: [
                 PartCut {
@@ -823,7 +1016,7 @@ impl JointKind for MortiseAndTenon {
                         by: sizes.reach,
                         keeps: vec![Piece {
                             label: "tenon",
-                            solid: solid(tenon).map_err(fault)?,
+                            solid: tenon_solid,
                         }]
                         .into_iter()
                         .chain(haunch.as_ref().map(|(kept, _)| Piece {
@@ -845,11 +1038,12 @@ impl JointKind for MortiseAndTenon {
                         label: "notch for the haunch",
                         solid: notch,
                     }))
+                    .chain(post_holes)
                     .collect(),
                 },
             ],
             voids,
-            accessories: Vec::new(),
+            accessories,
             steps: vec![Step {
                 moves: 0,
                 along: layout.n.reversed(),
@@ -867,15 +1061,26 @@ impl JointKind for MortiseAndTenon {
     }
 
     fn variants(&self) -> Vec<Variant> {
-        vec![Variant {
-            name: "Haunched tenon",
-            about: "A tenon with a short stub, the haunch, beside it towards the end of the \
+        vec![
+            Variant {
+                name: "Haunched tenon",
+                about: "A tenon with a short stub, the haunch, beside it towards the end of the \
                     other part, in a notch in the mortise: for a frame's corner, where the \
                     haunch fills the end of the panel's groove. By default it fits Kerf's own \
                     groove in that part, held to 3/8 in, 1/64 in short of its depth.",
-            settings: vec![Setting::new(HAUNCHED, Value::Toggle(true))],
-            case: HAUNCHED_CASE,
-        }]
+                settings: vec![Setting::new(HAUNCHED, Value::Toggle(true))],
+                case: HAUNCHED_CASE,
+            },
+            Variant {
+                name: "Pegged tenon",
+                about: "A tenon locked by two round pegs driven through the mortised part and the \
+                    tenon, as a timber frame and old furniture are held, glued or dry. Kerf \
+                    lists the pegs to make, and notes how far to offset the tenon's holes to \
+                    drawbore it; it draws the joint driven home, holes in line.",
+                settings: vec![Setting::new(PEGS, Value::Count(2))],
+                case: PEGGED_CASE,
+            },
+        ]
     }
 }
 
@@ -1337,7 +1542,165 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
             );
         }
     }
+    if let Some(pegs) = &sizes.pegs {
+        check_pegs(site, &foot, layout, sizes, pegs, &mut findings);
+    }
     findings
+}
+
+/// What is wrong with the pegs, what is worth a warning, and the step in
+/// the notes for a drawbore.
+fn check_pegs(
+    site: &Site,
+    foot: &Extent,
+    layout: &Layout,
+    sizes: &Sizes,
+    pegs: &locks::Pegs,
+    findings: &mut Vec<Finding>,
+) {
+    let mut say = |level: Level, about: &'static str, says: Says| {
+        findings.push(Finding { level, says, about });
+    };
+    let post = site.parts[1].part;
+    let (diameter, from) = (pegs.diameter, pegs.from_shoulder);
+    if layout.thickness_axis == site.grain_in(1, 0) {
+        say(
+            Level::Wrong,
+            PEGS,
+            says![
+                "The tenon lies flat in ",
+                post,
+                ", so a peg through its cheeks would run along the grain of ",
+                post,
+                ": pegs need the tenon on edge, its cheeks along the grain."
+            ],
+        );
+        return;
+    }
+    if !diameter.is_positive() {
+        say(
+            Level::Wrong,
+            PEG_DIAMETER,
+            says!["The pegs' diameter must be more than nothing."],
+        );
+        return;
+    }
+    if pegs.drawbore < Length::ZERO {
+        say(
+            Level::Wrong,
+            DRAWBORE,
+            says!["The drawbore cannot be less than nothing."],
+        );
+        return;
+    }
+    if pegs.count > MOST_PEGS {
+        say(
+            Level::Wrong,
+            PEGS,
+            says![format!(
+                "Kerf puts at most {MOST_PEGS} pegs in a row across one tenon."
+            )],
+        );
+        return;
+    }
+    let radius = diameter.nm() / 2;
+    if from.nm() <= radius {
+        say(
+            Level::Wrong,
+            PEG_FROM_SHOULDER,
+            says![
+                "The peg holes, ",
+                diameter,
+                " across with their centres ",
+                from,
+                " from the shoulder, would break out through the face of ",
+                post,
+                ": set them further in."
+            ],
+        );
+        return;
+    }
+    if from.nm() + radius >= sizes.reach.nm() {
+        say(
+            Level::Wrong,
+            PEG_FROM_SHOULDER,
+            says![
+                "The peg holes, ",
+                diameter,
+                " across with their centres ",
+                from,
+                " from the shoulder, would break out of the end of the tenon, which is ",
+                sizes.reach,
+                " long: set them nearer the shoulder, or make the tenon longer."
+            ],
+        );
+        return;
+    }
+    let width = crate::boxes::size(*foot, layout.width_axis);
+    let count = i64::from(pegs.count);
+    if width.nm() <= diameter.nm() * count {
+        say(
+            Level::Wrong,
+            PEGS,
+            says![
+                format!("{} pegs ", pegs.count),
+                diameter,
+                " across do not fit side by side in the tenon's ",
+                width,
+                " width: use fewer pegs, or thinner ones."
+            ],
+        );
+        return;
+    }
+    // Nichols, "Determining End & Edge Distance Criteria for Tenon Joints
+    // in Timber Structures" (2004): about 2.5 diameters of tenon past a
+    // 3/4 in peg, and 2.8 past a 1 in peg, to develop its full strength.
+    let left = Length::from_nm(sizes.reach.nm() - from.nm());
+    let enough = Length::from_nm(diameter.nm() * 5 / 2);
+    if left < enough {
+        say(
+            Level::Warning,
+            PEG_FROM_SHOULDER,
+            says![
+                "Only ",
+                left,
+                " of the tenon is left past the pegs' centres, less than two and a half times \
+                 their diameter (",
+                enough,
+                "). In tests of oak pegs in tenons, a 3/4 in peg needed about two and a half \
+                 diameters there, and a 1 in peg about 2.8, to develop its full strength before \
+                 the end of the tenon split out: set the pegs nearer the shoulder, or make the \
+                 tenon longer."
+            ],
+        );
+    }
+    if from < PEG_IN_LEAST {
+        say(
+            Level::Warning,
+            PEG_FROM_SHOULDER,
+            says![
+                "The pegs are ",
+                from,
+                " from the shoulder, nearer than the 3/8\" a drawbore hole is kept in from the \
+                 edge of a mortise: any closer and driving the peg can crack ",
+                post,
+                " there."
+            ],
+        );
+    }
+    if pegs.drawbore.is_positive() {
+        say(
+            Level::Note,
+            DRAWBORE,
+            says![
+                "Drawbore the pegs: bore the hole through the tenon ",
+                pegs.drawbore,
+                " nearer the shoulder than the holes through ",
+                post,
+                ", so that driving each peg draws the shoulder tight."
+            ],
+        );
+    }
 }
 
 /// The made-up joints of this kind.
@@ -1641,7 +2004,77 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
                 vec![set(HAUNCHED, Value::Toggle(true))],
             ),
         ),
+        // The pegged tenon's picture: a short rail into a short post.
+        case(
+            "a pegged tenon, two pegs, rail into a post",
+            short(vec![set(PEGS, Value::Count(2))]),
+        ),
+        case(
+            "a pegged tenon, one peg, no drawbore, in odd sizes",
+            made_up::joined(
+                kind,
+                vec![odd_rail.clone(), odd_post.clone()],
+                rail_and_post(
+                    &odd_rail,
+                    &odd_post,
+                    inches_64(1279),
+                    inches_64(1921),
+                    inches_64(1601),
+                    false,
+                ),
+                vec![
+                    set(PEGS, Value::Count(1)),
+                    set(DRAWBORE, Value::Length(Length::ZERO)),
+                ],
+            ),
+        ),
+        case(
+            "a through tenon with four pegs, in a heavy timber",
+            made_up::joined(
+                kind,
+                vec![beam.clone(), timber.clone()],
+                rail_and_post(
+                    &beam,
+                    &timber,
+                    inches_64(5000),
+                    inches_64(6000),
+                    inches_64(5500),
+                    false,
+                ),
+                vec![
+                    set(THROUGH, Value::Toggle(true)),
+                    set(PEGS, Value::Count(4)),
+                ],
+            ),
+        ),
+        case(
+            "a door's haunched tenon with a peg",
+            door(vec![
+                set(HAUNCHED, Value::Toggle(true)),
+                set(PEGS, Value::Count(1)),
+            ]),
+        ),
     ]
+}
+
+/// A rail 3 1/2 by 1 1/2 in and 10 in long, on edge into a post 3 1/2 in
+/// square and 20 in tall, its upper edge 16 in up: short, for a picture.
+fn short(settings: Vec<kerf_core::Setting>) -> Result<kerf_core::Document, String> {
+    let rail = stock("rail", inches_64(224), inches_64(96));
+    let post = stock("post", inches_64(224), inches_64(224));
+    made_up::joined(
+        &MortiseAndTenon,
+        vec![rail.clone(), post.clone()],
+        rail_and_post(
+            &rail,
+            &post,
+            inches_64(640),
+            inches_64(1280),
+            inches_64(1024),
+            false,
+        ),
+        settings,
+    )
 }
 
 /// A door's top rail, 2 1/2 by 3/4 in and 6 in long, on edge against the
@@ -1810,6 +2243,70 @@ fn refusals(kind: &MortiseAndTenon) -> Vec<Refusal> {
             ),
             "The haunch, 1 1/4\" long, is no shorter than the tenon (1 1/4\"): make it \
              shorter, or leave it off.",
+        ),
+        refusal(
+            "a peg whose hole runs out of the end of the tenon",
+            schwarz(vec![
+                set(PEGS, Value::Count(1)),
+                set(PEG_FROM_SHOULDER, length(152)),
+            ]),
+            "The peg holes, 1/4\" across with their centres 2 3/8\" from the shoulder, would \
+             break out of the end of the tenon, which is 2 1/2\" long: set them nearer the \
+             shoulder, or make the tenon longer.",
+        ),
+        refusal(
+            "a peg whose hole runs out through the face of the post",
+            schwarz(vec![
+                set(PEGS, Value::Count(1)),
+                set(PEG_FROM_SHOULDER, length(8)),
+            ]),
+            "The peg holes, 1/4\" across with their centres 1/8\" from the shoulder, would \
+             break out through the face of Post: set them further in.",
+        ),
+        refusal(
+            "four pegs that do not fit across the tenon",
+            schwarz(vec![
+                set(PEGS, Value::Count(4)),
+                set(PEG_DIAMETER, length(28)),
+            ]),
+            "4 pegs 7/16\" across do not fit side by side in the tenon's 1 3/4\" width: use \
+             fewer pegs, or thinner ones.",
+        ),
+        refusal(
+            "five pegs",
+            schwarz(vec![set(PEGS, Value::Count(5))]),
+            "Kerf puts at most 4 pegs in a row across one tenon.",
+        ),
+        refusal(
+            "pegs of no diameter",
+            schwarz(vec![
+                set(PEGS, Value::Count(1)),
+                set(PEG_DIAMETER, length(0)),
+            ]),
+            "The pegs' diameter must be more than nothing.",
+        ),
+        refusal(
+            "a drawbore of less than nothing",
+            schwarz(vec![set(PEGS, Value::Count(1)), set(DRAWBORE, length(-1))]),
+            "The drawbore cannot be less than nothing.",
+        ),
+        refusal(
+            "pegs through a tenon laid flat",
+            made_up::joined(
+                kind,
+                vec![rail.clone(), post.clone()],
+                rail_and_post(
+                    &rail,
+                    &post,
+                    inches_64(1280),
+                    inches_64(1920),
+                    inches_64(1664),
+                    true,
+                ),
+                vec![set(PEGS, Value::Count(2))],
+            ),
+            "The tenon lies flat in Post, so a peg through its cheeks would run along the \
+             grain of Post: pegs need the tenon on edge, its cheeks along the grain.",
         ),
     ]
 }

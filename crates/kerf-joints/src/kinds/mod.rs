@@ -64,6 +64,17 @@ pub(crate) const fn down_to_sixteenth(length: Length) -> Length {
     Length::from_nm(length.nm() - length.nm().rem_euclid(SIXTEENTH.nm()))
 }
 
+/// `length` rounded up to a whole sixteenth of an inch. Up, so that a
+/// default worked out to be at least something stays at least that.
+pub(crate) const fn up_to_sixteenth(length: Length) -> Length {
+    let left = length.nm().rem_euclid(SIXTEENTH.nm());
+    if left == 0 {
+        length
+    } else {
+        Length::from_nm(length.nm() - left + SIXTEENTH.nm())
+    }
+}
+
 /// `length` rounded to the nearest whole sixteenth of an inch, a half
 /// going down. For a default that is a share of something, such as half
 /// a board, where rounding down would make the shares less even than they

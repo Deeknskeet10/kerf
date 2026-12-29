@@ -83,7 +83,6 @@ fn a_haunch_fills_the_set_back_and_the_stile_is_notched_for_it() {
 #[test]
 fn the_haunched_tenon_is_an_entry_and_old_joints_are_cut_as_before() {
     let entries = MortiseAndTenon.variants();
-    assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].name, "Haunched tenon");
     assert_eq!(MortiseAndTenon.rules(), 1);
     for case in MortiseAndTenon.cases() {
