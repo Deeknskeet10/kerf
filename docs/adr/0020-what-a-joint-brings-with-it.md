@@ -30,6 +30,6 @@ The milestone 4 joints need things that are neither of their two parts: a dowel,
 ## Consequences
 
 - The cut list's lengths to cut do not change: an accessory never grows a part.
-- `kerf-render` is handed an accessory's mesh as it is a part's, with a look of its own. `kerf-app` and `kerf-cli` ask `Derived::accessories` for them.
+- `kerf-render` is handed an accessory's mesh as it is a part's. It is drawn as the part it sits in is, in a colour set off from that part's (darker in a pale part, paler in a dark one), so that it reads as a separate piece where it shows in a face. `kerf-app` and `kerf-cli` ask `Derived::accessories` for them.
 - Files for other programs (STL, 3MF, STEP) carry the parts and not the accessories, for now.
 - An accessory cannot be given a species or be picked from the stock library. A woodworker who wants walnut pegs in an oak frame makes them so; Kerf does not say.
