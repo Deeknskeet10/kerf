@@ -811,6 +811,44 @@ fn parts_where_no_two_meet_offer_nothing_to_join() {
     assert_eq!(bench.dialog(), &Dialog::None);
 }
 
+/// The legs and aprons with the first leg and the first short apron each
+/// on a locked layer of its own: the sentence over the chooser names each
+/// layer once, and the status line after joining says layers.
+#[test]
+fn parts_on_two_locked_layers_are_said_with_both_layers() {
+    let folder = TestFolder::new("breadth-two-locks");
+    let (mut session, _) = session_on(&folder, &legs_and_aprons(), Registry::builtin());
+    // The first leg and the first short apron, each on a locked layer of
+    // its own.
+    let [leg, apron] = [PartId::new(1), PartId::new(7)];
+    for (part, name) in [(leg, "Front legs"), (apron, "End aprons")] {
+        let layer = session.add_layer().expect("a layer");
+        session.rename_layer(layer, name).expect("named");
+        session.select_only(part);
+        session.move_selected_to_layer(layer).expect("moved");
+        session.set_locked(layer, true).expect("locked");
+    }
+    let mut bench = Bench::start(folder, session, Setup::default());
+    bench.harness.run();
+    join_all(&mut bench);
+    let among = bench.wait_for_the_places();
+    let left = among.locked.as_ref().expect("places left").places;
+    // By hand: each layer once, the leg's first, as part 1 is the lowest.
+    let lock = "Leg is on the layer Front legs and Short apron on the layer End aprons, which \
+                are locked: unlock them to join these parts.";
+    assert!(bench.mentions(lock), "the two layers are named");
+    picture(&mut bench, "17-two-locked-layers");
+    bench.click_in_list(&chooser::kind_button("Mortise and tenon"));
+    assert_eq!(bench.dialog(), &Dialog::None);
+    assert!(
+        bench.status().contains(&format!(
+            "{left} places were left for locked layers: unlock them to join them."
+        )),
+        "{}",
+        bench.status()
+    );
+}
+
 /// The workbench's legs and aprons with one leg on a locked layer, every
 /// part selected. The chooser says once, over its list, that the two places
 /// at that leg are left out and why, in shop words, and counts each kind
@@ -944,6 +982,105 @@ fn the_chooser_for_several_parts_says_it_is_working_until_the_answer_comes() {
     assert!(!bench.says(chooser::WORKING));
     assert!(bench.mentions("These parts meet in 4 places with no joint yet."));
     assert!(enabled(&bench, "Groove"));
+    assert!(bench.says(&chooser::fits_count(4, 4)));
+    bench.press(egui::Key::Escape);
+}
+
+/// The app on a panel in four members, each frame a fiftieth of a second
+/// of the window's own time, so that the 150 ms the chooser waits before
+/// it says it is working are counted out frame by frame. The harness holds
+/// that time still between frames: it passes only as a frame is run.
+fn bench_in_fiftieths(test: &str) -> Bench {
+    let folder = TestFolder::new(test);
+    let (session, _) = session_on(&folder, &panel_in_four_members(), Registry::builtin());
+    let setup = Setup {
+        seconds_a_frame: 0.02,
+        ..Setup::default()
+    };
+    let mut bench = Bench::start(folder, session, setup);
+    bench.harness.run();
+    bench
+}
+
+/// The window's own time, in seconds.
+fn window_time(bench: &Bench) -> f64 {
+    bench.harness.ctx.input(|input| input.time)
+}
+
+/// With the worker held, the chooser opens with its heading and Cancel
+/// and no sentence; the sentence comes in the first frame at least
+/// `SAY_WORKING_AFTER` (150 ms) after the chooser opened, and not in the
+/// one before.
+#[test]
+fn the_chooser_says_it_is_working_only_after_a_moment() {
+    let mut bench = bench_in_fiftieths("breadth-working-late");
+    let release = bench.app().places().hold();
+    bench.press(egui::Key::Escape);
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::A);
+    let before = window_time(&bench);
+    bench.press(egui::Key::J);
+    // The frame the chooser was first drawn in, the one J was pressed in
+    // or the next.
+    let opened = bench.app().working_since().expect("the chooser waits");
+    assert!(
+        opened - before <= 0.04 + 1e-9,
+        "opened at {opened}, J at {before}"
+    );
+    assert!(bench.says(&chooser::several_heading(5)));
+    assert!(bench.mentions(chooser::CANCEL));
+    assert!(!bench.says(chooser::WORKING), "not at once");
+    picture(&mut bench, "19-the-chooser-before-it-says-it-works");
+    let wait = crate::app::SAY_WORKING_AFTER.as_secs_f64();
+    let mut last_without = window_time(&bench);
+    while !bench.says(chooser::WORKING) {
+        last_without = window_time(&bench);
+        assert!(
+            last_without - opened < 1.0,
+            "a second of frames, and no sentence"
+        );
+        bench.harness.step();
+    }
+    let said_at = window_time(&bench);
+    assert!(
+        said_at - opened >= wait - 1e-9,
+        "said at {said_at}, opened {opened}"
+    );
+    assert!(
+        last_without - opened < wait,
+        "not said at {last_without}, opened {opened}"
+    );
+    drop(release);
+    bench.wait_for_the_places();
+    assert!(!bench.says(chooser::WORKING));
+    bench.press(egui::Key::Escape);
+}
+
+/// An answer that comes within the moment is shown with no sentence
+/// before it: in no frame from the chooser's opening to its list does it
+/// say it is working.
+#[test]
+fn a_quick_answer_comes_with_no_sentence() {
+    let mut bench = bench_in_fiftieths("breadth-working-quick");
+    let release = join_all_held(&mut bench);
+    assert!(!bench.says(chooser::WORKING));
+    drop(release);
+    // The answer comes on the worker, with no frame run meanwhile, so no
+    // time passes in the window.
+    wait_for_the_worker(&bench, 1);
+    loop {
+        bench.harness.step();
+        assert!(!bench.says(chooser::WORKING), "said in passing");
+        if matches!(
+            bench.dialog(),
+            Dialog::JoinSeveral {
+                found: crate::places::Found::Ready(_),
+                ..
+            }
+        ) {
+            break;
+        }
+    }
+    bench.harness.run();
     assert!(bench.says(&chooser::fits_count(4, 4)));
     bench.press(egui::Key::Escape);
 }

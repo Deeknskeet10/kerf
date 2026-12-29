@@ -83,6 +83,10 @@ const NOTICES_MOST: f32 = 150.0;
 /// a clock that jumps cannot put the copy off for long.
 const LONGEST_NAP: Duration = Duration::from_secs(60);
 
+/// How long the chooser for several parts waits for its answer before it
+/// says it is working: about the least wait a hand notices.
+pub const SAY_WORKING_AFTER: Duration = Duration::from_millis(150);
+
 /// What the command line asked of the running app, and what `main` found
 /// out before the window opened.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -253,6 +257,12 @@ pub struct KerfApp {
     /// given up.
     in_passing: Option<Status>,
     dialog: Dialog,
+    /// When, in the window's own time (`egui::InputState::time`), the
+    /// chooser for several parts began to wait for its answer, while it
+    /// waits. It says it is working only once the wait has passed
+    /// [`SAY_WORKING_AFTER`]: an answer that comes sooner is not worth a
+    /// sentence that flashes.
+    working_since: Option<f64>,
     /// What the array's dialog asks for, worked out once for each change.
     array_checked: array::Remembered,
     files: Box<dyn FileDialog>,
@@ -357,6 +367,7 @@ impl KerfApp {
             status,
             in_passing: None,
             dialog,
+            working_since: None,
             array_checked: array::Remembered::default(),
             files,
             folder: options.folder,
@@ -498,6 +509,7 @@ impl KerfApp {
                     let parts: Vec<kerf_core::PartId> =
                         session.selection().iter().copied().collect();
                     self.places.ask(session, &parts);
+                    self.working_since = None;
                     self.dialog = Dialog::JoinSeveral {
                         parts,
                         found: Found::Working,
@@ -577,11 +589,32 @@ impl KerfApp {
                 // A place the kind fits and that was left all the same is
                 // left for a locked layer, and unlocking it is the way on.
                 // It is said first, where a narrow status line still shows it.
-                let lock = match joined.locked {
-                    0 => String::new(),
-                    1 => " 1 place was left for a locked layer: unlock it to join it.".to_owned(),
-                    locked => format!(
+                // Where the places left are on more than one locked layer,
+                // it says layers.
+                let document = session.document();
+                let mut layers: Vec<kerf_core::LayerId> = joined
+                    .left
+                    .iter()
+                    .flatten()
+                    .filter_map(|part| document.layer_of(*part))
+                    .filter(|layer| layer.locked)
+                    .map(|layer| layer.id)
+                    .collect();
+                layers.sort_unstable();
+                layers.dedup();
+                let lock = match (joined.locked, layers.len() > 1) {
+                    (0, _) => String::new(),
+                    (1, false) => {
+                        " 1 place was left for a locked layer: unlock it to join it.".to_owned()
+                    }
+                    (1, true) => {
+                        " 1 place was left for locked layers: unlock them to join it.".to_owned()
+                    }
+                    (locked, false) => format!(
                         " {locked} places were left for a locked layer: unlock it to join them."
+                    ),
+                    (locked, true) => format!(
+                        " {locked} places were left for locked layers: unlock them to join them."
                     ),
                 };
                 let made = format!("{}{lock}", chooser::made_said(joined.made, &name));
@@ -1407,12 +1440,27 @@ impl KerfApp {
                         self.places.ask(&self.session, &parts);
                     }
                 }
+                // The sentence that says it is working waits a moment: most
+                // answers come before it would be read.
+                let say_working = if fresh == Found::Working {
+                    let now = ctx.input(|input| input.time);
+                    let waited = now - *self.working_since.get_or_insert(now);
+                    let left = SAY_WORKING_AFTER.as_secs_f64() - waited;
+                    if left > 0.0 {
+                        ctx.request_repaint_after(Duration::from_secs_f64(left));
+                    }
+                    left <= 0.0
+                } else {
+                    self.working_since = None;
+                    false
+                };
                 let mut fold = unfit_open;
                 let chosen = chooser::show_several(
                     ctx,
                     &self.session,
                     &parts,
                     &fresh,
+                    say_working,
                     &self.joint_pictures,
                     &mut fold,
                 );
@@ -1883,6 +1931,12 @@ impl KerfApp {
     /// The worker, for a test to plant a fault in.
     pub fn shaper_mut(&mut self) -> &mut Shaper {
         &mut self.shaper
+    }
+
+    /// When the chooser for several parts began to wait for its answer, in
+    /// the window's own time, while it waits.
+    pub const fn working_since(&self) -> Option<f64> {
+        self.working_since
     }
 
     /// The worker that works out where joints fit among several parts.

@@ -353,6 +353,37 @@ fn widths(ui: &egui::Ui, columns: &[(&str, Fit)], rows: &[Vec<String>], room: f3
         }
     }
     let gaps = spacing * columns.len() as f32 + GUTTER;
+    // Where even the least does not fit, the columns that wrap give up
+    // the room they keep for a short line (`LEAST_WRAPPED`), each in
+    // proportion, down to their longest word: a name in "Sits in" wraps
+    // at its words rather than run past the panel's edge.
+    let over = least.iter().sum::<f32>() - (room - gaps);
+    if over > 0.0 {
+        let words: Vec<f32> = columns
+            .iter()
+            .enumerate()
+            .map(|(place, (heading, fit))| match fit {
+                Fit::Whole => least[place],
+                Fit::Wrap => rows
+                    .iter()
+                    .filter_map(|row| row.get(place))
+                    .map(|cell| widest_word(ui, cell))
+                    .fold(widest_word(ui, heading), f32::max)
+                    .ceil(),
+            })
+            .collect();
+        let give: f32 = least
+            .iter()
+            .zip(&words)
+            .map(|(least, word)| least - word)
+            .sum();
+        if give > 0.0 {
+            let share = (over / give).min(1.0);
+            for (least, word) in least.iter_mut().zip(&words) {
+                *least -= ((*least - word) * share).ceil().min(*least - word);
+            }
+        }
+    }
     let mut spare = (room - gaps - least.iter().sum::<f32>()).max(0.0);
     let mut widths = least.clone();
     // Each column that wraps is given what it wants, in turn, while there

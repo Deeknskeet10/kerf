@@ -35,7 +35,7 @@ use crate::action::{Action, Actions};
 use crate::chooser::meeting_words;
 use crate::fields::{FieldKey, Fields, Named, problem_text, show_problem};
 use crate::offers::{self, Now, Offer};
-use crate::panels::{name_column, row_in_column};
+use crate::panels::{name_column, row_wrapped};
 use crate::session::Session;
 
 /// What is written beside a value that is worked out.
@@ -94,6 +94,9 @@ pub fn show_panel(
     let joint = document.joint(id)?;
     let kind = session.registry().kind(&joint.kind);
     let units = document.units();
+    // The joint's two parts, whose names a kind's words may hold
+    // (`kerf_joints::naming`).
+    let parts = joint.meeting.parts();
 
     // A value that is typed and reads is shown before it is made: the
     // field with the keyboard first.
@@ -141,8 +144,12 @@ pub fn show_panel(
             // One column of names for all of the kind's settings, shown or
             // not, so that the fields stand under one another and do not
             // move as a setting comes and goes.
-            let column =
-                name_column(ui, kind.params().iter().map(|param| param.label)).min(NAMES_AT_MOST);
+            let labels: Vec<String> = kind
+                .params()
+                .iter()
+                .map(|param| session.named(parts, param.label))
+                .collect();
+            let column = name_column(ui, labels.iter().map(String::as_str)).min(NAMES_AT_MOST);
             let hidden = |param: &Param| {
                 param.only_where_it_applies
                     && values
@@ -351,9 +358,21 @@ fn param_row(
         stored.is_none_or(|stored| text.trim() != shown_value(&stored.value, units))
     });
     let set = stored.map_or(resolved.set, |stored| stored.set);
+    // The kind's words with the joint's parts named in them.
+    let parts = session
+        .document()
+        .joint(joint)
+        .map(|held| held.meeting.parts());
+    let named =
+        |text: &str| parts.map_or_else(|| text.to_owned(), |parts| session.named(parts, text));
+    let name = named(param.label);
+    let help = named(param.help);
+    let work_out = named(&work_out_button(param.label));
     ui.add_enabled_ui(resolved.applies, |ui| {
-        row_in_column(ui, param.label, Some(param.help), column, |ui, label| {
-            control(ui, fields, actions, joint, param, resolved, units, label);
+        row_wrapped(ui, &name, Some(&help), column, Some(column), |ui, label| {
+            control(
+                ui, fields, actions, joint, param, resolved, units, label, &named,
+            );
             if !resolved.applies {
                 ui.weak(DOES_NOT_APPLY);
             } else if typed {
@@ -362,8 +381,8 @@ fn param_row(
                 ui.weak(SET_BY_YOU);
                 let back = ui
                     .small_button("Work out")
-                    .accessible_name(work_out_button(param.label))
-                    .on_hover_text(work_out_button(param.label));
+                    .accessible_name(&work_out)
+                    .on_hover_text(&work_out);
                 if back.clicked() {
                     actions.push(Action::SetJointValue(joint, param.key, None));
                 }
@@ -398,6 +417,7 @@ fn control(
     resolved: &Resolved,
     units: Units,
     label: egui::Id,
+    named: &dyn Fn(&str) -> String,
 ) {
     let key = FieldKey::JointValue(joint, param.key);
     match (param.kind, &resolved.value) {
@@ -416,19 +436,22 @@ fn control(
             }
         }
         (ParamKind::Choice(choices), Value::Choice(now)) => {
+            // Each choice's words with the joint's parts named in them.
+            let labels: Vec<String> = choices.iter().map(|choice| named(choice.label)).collect();
             let shown = choices
                 .iter()
-                .find(|choice| choice.key == now)
-                .map_or(now.as_str(), |choice| choice.label);
+                .zip(&labels)
+                .find(|(choice, _)| choice.key == now)
+                .map_or(now.clone(), |(_, label)| label.clone());
             // As wide as its longest choice up to `CHOICE`, and no narrower
             // than a field: a long choice wraps onto a second line rather
             // than widen the panel and shrink the view.
             let font = egui::TextStyle::Button.resolve(ui.style());
-            let longest = choices
+            let longest = labels
                 .iter()
-                .map(|choice| {
+                .map(|label| {
                     ui.painter()
-                        .layout_no_wrap(choice.label.to_owned(), font.clone(), egui::Color32::WHITE)
+                        .layout_no_wrap(label.clone(), font.clone(), egui::Color32::WHITE)
                         .size()
                         .x
                 })
@@ -444,10 +467,12 @@ fn control(
                     .wrap()
                     .selected_text(shown)
                     .show_ui(ui, |ui| {
-                        for choice in choices {
-                            if ui
-                                .selectable_label(choice.key == now, choice.label)
-                                .clicked()
+                        // A choice that names a long part wraps in the list
+                        // as in the box, rather than run off the window.
+                        ui.set_max_width(2.0 * CHOICE);
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                        for (choice, words) in choices.iter().zip(&labels) {
+                            if ui.selectable_label(choice.key == now, words).clicked()
                                 && choice.key != now
                             {
                                 actions.push(Action::SetJointValue(
