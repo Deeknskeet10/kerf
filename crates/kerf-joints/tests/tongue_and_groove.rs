@@ -239,5 +239,5 @@ fn the_tongue_s_choices_name_the_boards() {
         .iter()
         .map(|choice| kerf_joints::naming(choice.label, ["Left board", "Right board"]).into_owned())
         .collect();
-    assert_eq!(named, ["On Left board", "On Right board"]);
+    assert_eq!(named, ["Left board", "Right board"]);
 }

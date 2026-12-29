@@ -87,7 +87,7 @@
 //!
 //! Which board carries the tongue is a setting: the first of the two the
 //! joint was made between, by default, or the other; its choices name the
-//! boards, "On {first}" and "On {second}" (`crate::naming`). The joint keeps the
+//! boards, "{first}" and "{second}" (`crate::naming`). The joint keeps the
 //! two in the order it was made with, and so does its mirrored copy
 //! (`docs/adr/0017-a-mirrored-copy.md`), so the copy's tongue is on the
 //! image of the original's board with nothing turned over; the shoulder's
@@ -145,11 +145,11 @@ const THIRTY_SECOND: Length = Length::from_nm(2 * Length::SIXTY_FOURTH_INCH.nm()
 const TONGUE_ON_CHOICES: &[Choice] = &[
     Choice {
         key: FIRST,
-        label: "On {first}",
+        label: "{first}",
     },
     Choice {
         key: SECOND,
-        label: "On {second}",
+        label: "{second}",
     },
 ];
 

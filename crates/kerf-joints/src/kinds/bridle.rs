@@ -109,11 +109,11 @@ const SECOND: &str = "second";
 const FORK_ON_CHOICES: &[Choice] = &[
     Choice {
         key: FIRST,
-        label: "On {first}",
+        label: "{first}",
     },
     Choice {
         key: SECOND,
-        label: "On {second}",
+        label: "{second}",
     },
 ];
 

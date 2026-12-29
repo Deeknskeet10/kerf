@@ -182,5 +182,5 @@ fn the_fork_s_choices_name_the_parts() {
         .iter()
         .map(|choice| kerf_joints::naming(choice.label, ["Rail", "Post"]).into_owned())
         .collect();
-    assert_eq!(named, ["On Rail", "On Post"]);
+    assert_eq!(named, ["Rail", "Post"]);
 }
