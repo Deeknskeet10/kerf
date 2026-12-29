@@ -67,34 +67,37 @@ pub fn pictures_of(kind: &dyn JointKind) -> Vec<(String, usize)> {
 
 /// Asks the worker for the picture of every kind in the session's registry,
 /// and of every named entry of each, that has not been asked for.
+///
+/// Only the asking is done here, on the window's thread: the kind's cases
+/// are built, worked out, meshed and drawn on the worker. Building every
+/// kind's cases and working each out here took the frame the chooser first
+/// opened in some 20 ms in a debug build. Each picture is asked for once
+/// for as long as the app runs (`Shaper::ask_picture`), and a picture does
+/// not depend on the project, so a chooser opened again asks for nothing.
 pub fn ask_all(shaper: &mut Shaper, session: &Session) {
     for kind in session.registry().kinds() {
-        let wanted: Vec<(String, usize)> = pictures_of(kind)
-            .into_iter()
-            .filter(|(key, _)| !shaper.picture_asked(key))
-            .collect();
-        if wanted.is_empty() {
-            continue;
-        }
-        let cases = kind.cases();
-        for (key, case) in wanted {
-            // An entry that names a case the kind does not have has no
-            // picture: that is the worker's answer too, so that its frame
-            // says so and does not wait for a picture that never comes.
-            let Some(case) = cases.get(case) else {
-                let said = format!("it names case {} of {}", case + 1, cases.len());
-                shaper.ask_picture(PictureJob {
-                    key,
-                    draw: Box::new(move || Err(said)),
-                });
+        for (key, case) in pictures_of(kind) {
+            if shaper.picture_asked(&key) {
                 continue;
-            };
-            // Worked out here, where it is quick; meshed and drawn there.
-            let derived = session.derive(&case.document);
-            let document = case.document.clone();
+            }
+            let registry = session.shared_registry();
+            let kind_key = kind.key();
             shaper.ask_picture(PictureJob {
                 key,
-                draw: Box::new(move || draw(&document, &derived)),
+                draw: Box::new(move || {
+                    let kind = registry
+                        .kind(kind_key)
+                        .ok_or_else(|| format!("no kind {kind_key}"))?;
+                    let cases = kind.cases();
+                    // An entry that names a case the kind does not have
+                    // has no picture: its frame says so and does not wait
+                    // for a picture that never comes.
+                    let case = cases
+                        .get(case)
+                        .ok_or_else(|| format!("it names case {} of {}", case + 1, cases.len()))?;
+                    let derived = kerf_joints::derive(&case.document, &registry);
+                    draw(&case.document, &derived)
+                }),
             });
         }
     }
