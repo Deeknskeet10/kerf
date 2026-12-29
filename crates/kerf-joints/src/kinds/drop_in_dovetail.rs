@@ -22,13 +22,20 @@
 //! only the way it went in, lifted along the level face's outward
 //! direction until the tail has left the socket.
 //!
-//! Optionally the beam's whole end is housed as well, a short way into the
-//! girder, with the tail beyond: Kumiki's `receiving_timber_shoulder_inset`
+//! The beam's whole end is housed as well, a short way into the girder,
+//! with the tail beyond: Kumiki's `receiving_timber_shoulder_inset`
 //! (`kumiki/joints/workshop/butt/dropin_dovetail_butt_joint.py`, MPL-2.0, at
-//! commit `48d8048`). It is the housed joint's cut (`super::housed`) with
-//! the tail on from its floor, so it is a setting here, nothing by
-//! default. Housed, the beam lifts out until the housed end has left the
-//! housing, as far as the beam meets the girder.
+//! commit `48d8048`), 1/2 in in its example. JAANUS describes the same
+//! pocket: "In front of the dovetail mortise a shallow rectangular pocket
+//! is made the height of the beam" ("ariotoshi", Japanese Architecture and
+//! Art Net Users System, read on 29 December 2026 at
+//! <https://aisf.or.jp/~jaanus/deta/a/ariotoshi.htm>). It is the housed
+//! joint's cut (`super::housed`) with the tail on from its floor. Where
+//! the beam is shallower than the girder, the pocket's wall on the far
+//! side from the face the tail drops from is the beam's seat: the beam
+//! bears there with its whole section, not on the tail alone. Housed, the
+//! beam lifts out until the housed end has left the housing, as far as
+//! the beam meets the girder.
 //!
 //! The beam must lie wholly on the girder along the girder's length, and
 //! the two must be level on the face the tail drops from; where they are
@@ -36,35 +43,102 @@
 //! that is turned over by a mirror keeps its own section, so the setting
 //! carries over as it is (`docs/adr/0017-a-mirrored-copy.md`).
 //!
+//! The tail may be the beam's whole depth, as in furniture: a rail lying
+//! flat, dovetailed its whole thickness into the top edge of an apron or a
+//! side. Where the beam is also as deep as the girder, the socket opens
+//! through both of the girder's faces; the beam lifts out the way it went
+//! in, and nothing stops it dropping on through the other way, which the
+//! frame must. A rail dovetailed into the top of a leg drops along the
+//! leg's grain, into its end, and is not this kind's layout (below).
+//!
 //! # Its sizes
 //!
 //! - The slope, by the dovetail's own rule (`super::dovetail`, which has
 //!   the sources): 1 in 8 where the beam is a hardwood, 1 in 6 where it is
 //!   a softwood or a panel, chosen by the species (`crate::Seen::wood`); a
 //!   note outside 1 in 4 to 1 in 8, and as steep as one in one or steeper
-//!   refused. It is a ratio, never an angle: Kumiki's `large = small +
-//!   2*length*tan(angle)` is worked as the flare on each side, the tail's
-//!   length times the rise over the run, to the nearest nanometre, a half
-//!   going up, so the tail's sides and the socket's run through the same
-//!   points.
+//!   refused. Those are the furniture dovetail's figures; using them for
+//!   timber is Kerf's own. Kumiki's example flares 3/16 in to the inch
+//!   (its `dovetail_angle` of `atan(3/16)`). It is a ratio, never an
+//!   angle: Kumiki's `large = small + 2*length*tan(angle)` is worked as the
+//!   flare on each side, the tail's length times the rise over the run, to
+//!   the nearest nanometre, a half going up, so the tail's sides and the
+//!   socket's run through the same points.
+//! - The neck, the tail's width where it leaves the beam at the girder's
+//!   face (or the housing's floor): half the beam's width across the tail,
+//!   rounded up to a whole 1/16 in, so that it is never less than half.
+//!   The wide end is the neck and the flare each side. The setting is the
+//!   neck, Kumiki's `dovetail_small_width`, because that is what a maker
+//!   marks out and what breaks: set the wide end instead, as Kerf first
+//!   did, and a steeper slope or a longer tail narrows the neck behind the
+//!   user's back (a 1 1/2 in softwood joist into a 6 in girder came out
+//!   with a neck of 1/8 in). The key was `wide-end`; no project outside
+//!   Kerf's tests had saved it, so it is renamed `neck`. Kumiki's example
+//!   keeps a 1 1/2 in neck on a 4 in timber, which this rule would warn of.
+//!   Half is Kerf's own: no source read gives a share.
+//! - The length into the girder: the lesser of half the girder's thickness
+//!   along the beam and the beam's width, rounded down to a whole 1/16 in.
+//!   So at 1 in 8 the wide end is three quarters of the beam's width, as
+//!   in Kumiki's example (3 in at the end of a 4 in timber), and at 1 in 6
+//!   five sixths. Kerf's own; Kumiki takes the length as given, 4 in in
+//!   its example on 4 by 5 in timbers
+//!   (`patterns/butt/dropin_dovetail_butt_joint_patterns.py`).
 //! - The depth, from the level face: half the beam's depth there, to the
 //!   nearest 1/16 in, Kumiki's default ("If None, defaults to half the
-//!   timber dimension").
-//! - The length into the girder: half the girder's depth along the beam,
-//!   rounded down to a whole 1/16 in. That is Kerf's own; Kumiki takes the
-//!   length as given, 4 in in its example on 4 by 5 in timbers
-//!   (`patterns/butt/dropin_dovetail_butt_joint_patterns.py`), and no
-//!   other source read gives one.
-//! - The tail's width at its wide end: three quarters of the beam's width,
-//!   to the nearest 1/16 in, the share of Kumiki's example, 3 in at the end
-//!   of a tail 1 1/2 in at its neck flaring 3/16 of its 4 in length each
-//!   side, on a 4 in timber. The neck is that less the flare on each side.
-//!   Taking the example's share for every beam is Kerf's own.
+//!   timber dimension"), where the girder reaches past the beam's other
+//!   face, so that the housing seats it. Where it does not (the beam level
+//!   with the girder on both faces, or past it) there is no seat, the beam
+//!   bears on the tail alone, and its end below the tail is a notch: the
+//!   depth is then three quarters of the beam's depth, rounded up to a
+//!   whole 1/16 in and no more than the depth the two meet over, so that
+//!   the notch is no more than the quarter of a joist's depth the code
+//!   allows at its end (below). Vermont Timber Works ("What are dovetail
+//!   joint sizes in design standards?", read on 29 December 2026 at
+//!   <https://www.vermonttimberworks.com/ask-the-timber-framing-experts/what-are-dovetail-joint-sizes-in-design-standards/>)
+//!   writes "Typically we use 1 ½” – 2” deep dovetails that are about 2”
+//!   less deep than the joist"; the page does not say what either "deep"
+//!   measures, and the two cannot both be the height, so no figure is
+//!   taken from it.
+//! - The housing: 1/2 in, Kumiki's, no more than a quarter of the girder's
+//!   thickness along the beam, rounded down to a whole 1/16 in (the cap is
+//!   Kerf's own, as the housed joint's is). Nothing where the tail is the
+//!   beam's whole depth: there is nothing below the tail to seat, and the
+//!   beam's end is all tail.
+//!
+//! # What it warns of
+//!
+//! - A neck less than half the beam's width (Kerf's own figure).
+//! - A beam with no seat, notched at its bearing by more than a quarter
+//!   of its depth: "Notches at the ends of the member shall not exceed
+//!   one-fourth the depth of the member" (International Residential Code,
+//!   2021, R502.8.1, sawn lumber, as quoted in the ICC's "CodeNotes:
+//!   Cutting, drilling and notching", read on 29 December 2026 at
+//!   <https://www.iccsafe.org/building-safety-journal/bsj-technical/codenotes-cutting-drilling-and-notching/>).
+//!   The warning claims that for a sawn joist and no more.
+//! - A socket near the girder's end: less wood between its wide end and
+//!   the girder's end, along the girder's grain, than the tail is long.
+//!   That short grain can shear out under the tail's pull; the figure is
+//!   Kerf's own.
+//!
+//! # Shrinkage
+//!
+//! The tail's width runs across the beam's grain and shrinks as it dries;
+//! the socket's width runs along the girder's grain and does not, so the
+//! joint works loose. Thomas Tredgold: "On account of the shrinkage of
+//! timber, dovetail joints should seldom be used in carpentry"
+//! (*Elementary Principles of Carpentry*, section XI, paragraph 395, read
+//! on 29 December 2026 at
+//! <https://chestofbooks.com/home-improvement/woodworking/Carpentry-Principles/Section-XI-Joints-Straps-And-Other-Fastenings.html>).
+//! That is true of every joint of the kind, so it is said in the kind's
+//! `about`, not in a note on each joint. No source read prescribes a
+//! wedge or a peg against it, so Kerf prescribes none.
 //!
 //! What is not modelled: a tail set off the beam's centre (Kumiki's
 //! lateral offset), the pegs or wedges sometimes driven beside it, and a
-//! dovetail that drops along the girder's grain, which Kumiki refuses too.
-//! The socket is drawn with square corners, as a chisel leaves them.
+//! dovetail that drops along the girder's grain, into its end, as a rail
+//! into the top of a leg, which Kumiki refuses too: choosing between that
+//! and a drop from a level side would need a setting of its own. The
+//! socket is drawn with square corners, as a chisel leaves them.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Point3, Value};
 use kerf_geom::{Extent, Prism, Solid};
@@ -78,7 +152,8 @@ use crate::{
 
 use super::dovetail::{default_slope, nearest_up};
 use super::{
-    SIXTEENTH, case, down_to_sixteenth, nearest_sixteenth, refusal, set_length, set_toggle,
+    SIXTEENTH, case, down_to_sixteenth, down_to_sixty_fourth, nearest_sixteenth, refusal,
+    set_length, set_toggle, up_to_sixteenth, up_to_sixty_fourth,
 };
 
 /// The drop-in dovetail.
@@ -89,7 +164,7 @@ pub struct DropInDovetail;
 /// written them.
 const DEPTH: &str = "depth";
 const LENGTH: &str = "length";
-const WIDE: &str = "wide-end";
+const NECK: &str = "neck";
 const SLOPE: &str = "slope";
 const HOUSING: &str = "housing";
 const FLIP: &str = "other-face";
@@ -98,8 +173,11 @@ const PARAMS: &[Param] = &[
     Param {
         key: DEPTH,
         label: "Depth",
-        help: "How far down from the face it drops in from the dovetail is cut: half the beam's \
-               depth by default. The beam below it butts the other timber.",
+        help: "How far down from the face it drops in from the dovetail is cut. Half the beam's \
+               depth by default where the other timber reaches past the beam's other face to \
+               seat it; three quarters where it does not, so that the beam's end is cut away by \
+               no more than a quarter. The beam below it butts the other timber. It may be the \
+               beam's whole depth, as for a rail lying flat.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -108,16 +186,18 @@ const PARAMS: &[Param] = &[
         key: LENGTH,
         label: "Length",
         help: "How far the dovetail reaches into the timber it drops into, from that timber's \
-               face, or from the floor of the housing where the end is housed.",
+               face, or from the floor of the housing where the end is housed. By default the \
+               lesser of half that timber's thickness and the beam's width.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
     },
     Param {
-        key: WIDE,
-        label: "Width at the end",
-        help: "How wide the dovetail is at its end, where it is widest. It narrows by the slope \
-               on each side to its neck at the face of the other timber.",
+        key: NECK,
+        label: "Width at the neck",
+        help: "How wide the dovetail is at its neck, where it leaves the beam at the face of the \
+               other timber: half the beam's width by default. It widens by the slope on each \
+               side to its end.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -125,17 +205,21 @@ const PARAMS: &[Param] = &[
     Param {
         key: SLOPE,
         label: "Slope",
-        help: "How steeply the dovetail's sides flare: across for so far along. By convention 1 \
-               in 6 in softwood and 1 in 8 in hardwood, as for any dovetail.",
+        help: "How steeply the dovetail's sides flare: across for so far along. Kerf takes the \
+               furniture dovetail's 1 in 6 in softwood and 1 in 8 in hardwood for timber as \
+               well; Kumiki's example flares 3/16 in to the inch.",
         group: "",
         kind: ParamKind::Slope,
         only_where_it_applies: false,
     },
     Param {
         key: HOUSING,
-        label: "Housed by",
+        label: "Housing depth",
         help: "How far the beam's whole end is let into the other timber as well, with the \
-               dovetail beyond: a housing to bear on and to hide the joint. Nothing by default.",
+               dovetail beyond: a seat for the beam below the dovetail, which also hides the \
+               joint. 1/2 in by default, never more than a quarter of the other timber's \
+               thickness; nothing where the dovetail is the beam's whole depth, which leaves \
+               nothing below it to seat.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -168,6 +252,10 @@ struct Layout {
     w: Axis,
     /// Whether the dovetail may be turned over.
     turns: bool,
+    /// Whether the other timber reaches past the beam's face opposite the
+    /// one the dovetail drops from, so that a housing has a wall there to
+    /// seat the beam.
+    seats: bool,
 }
 
 /// How a drop-in dovetail joins the parts of `site`, turned over where
@@ -182,7 +270,8 @@ fn layout(site: &Site, flip: bool) -> Result<Layout, Says> {
                 " and ",
                 other_id,
                 " pass through each other. A drop-in dovetail needs the end of one against the \
-                 side of the other: move them apart so that they touch."
+                 side of the other: move them apart so that they touch, or for two timbers that \
+                 cross, choose the half lap's Cross-lap housing."
             ]);
         }
         Meeting::Splice { .. } | Meeting::EdgeToEdge { .. } => {
@@ -254,6 +343,7 @@ fn layout(site: &Site, flip: bool) -> Result<Layout, Says> {
             ]);
         }
     };
+    let below = k.reversed();
     Ok(Layout {
         one,
         other,
@@ -262,6 +352,7 @@ fn layout(site: &Site, flip: bool) -> Result<Layout, Says> {
         k,
         w,
         turns: level(up) && level(down),
+        seats: beyond(face(other, below), face(one, below), below).is_positive(),
     })
 }
 
@@ -280,20 +371,34 @@ fn flare(length: Length, (rise, run): (u32, u32)) -> i64 {
 struct Sizes {
     depth: Length,
     length: Length,
-    wide: Length,
+    neck: Length,
     slope: (u32, u32),
     housing: Length,
+}
+
+impl Sizes {
+    /// The tail's width at its end: the neck and the flare each side. It
+    /// is worked in `i128` and held to the reach of a length, so that a
+    /// neck and a flare set absurdly large are refused, never wrapped.
+    fn wide(self) -> Length {
+        let found = i128::from(self.neck.nm()) + 2 * i128::from(flare(self.length, self.slope));
+        Length::from_nm(i64::try_from(found).unwrap_or(i64::MAX / 4))
+    }
 }
 
 fn sizes(values: &Values) -> Sizes {
     Sizes {
         depth: values.length(DEPTH).unwrap_or_default(),
         length: values.length(LENGTH).unwrap_or_default(),
-        wide: values.length(WIDE).unwrap_or_default(),
+        neck: values.length(NECK).unwrap_or_default(),
         slope: values.slope(SLOPE).unwrap_or((1, 8)),
         housing: values.length(HOUSING).unwrap_or_default(),
     }
 }
+
+/// 1/2 in, the housing worked out: Kumiki's example's
+/// `receiving_timber_shoulder_inset`.
+const HOUSED: Length = Length::from_nm(8 * SIXTEENTH.nm());
 
 fn flipped(values: &Values) -> bool {
     values.toggle(FLIP).unwrap_or(false)
@@ -314,9 +419,15 @@ impl JointKind for DropInDovetail {
 
     fn about(&self) -> &'static str {
         "The end of a joist or a beam cut to a dovetail that drops from above into a matching \
-         socket in the side of a girder, a sill or a plate, the two level on top. The flare \
-         holds it against pulling out; it lifts out the way it went in. The whole end can be \
-         housed as well. The socket is drawn square; pegs are not drawn. In Japanese work, ari \
+         socket in the side of a girder, a sill or a plate, the two level on top, with the \
+         joist's whole end housed a little way to seat it. The flare holds it against pulling \
+         out; it lifts out the way it went in. It drops in from a face, where a sliding \
+         dovetail slides along a groove. In furniture it joins a rail lying flat, dovetailed \
+         its whole thickness into the top edge of an apron or a side; dropped into the top of \
+         a leg, along the leg's grain, it is not drawn yet. The tail shrinks across its width \
+         and its socket does not, so it works loose as the wood dries: \"On account of the \
+         shrinkage of timber, dovetail joints should seldom be used in carpentry\" (Tredgold). \
+         The socket is drawn square; pegs and wedges are not drawn. In Japanese work, ari \
          otoshi."
     }
 
@@ -338,9 +449,23 @@ impl JointKind for DropInDovetail {
         let beam_deep = size(layout.one, layout.k.axis);
         let across = size(layout.one, layout.w);
         let into = size(layout.other, n.axis);
-        let depth_default = nearest_sixteenth(Length::from_nm(beam_deep.nm() / 2)).max(SIXTEENTH);
-        let length_default = down_to_sixteenth(Length::from_nm(into.nm() / 2)).max(SIXTEENTH);
-        let wide_default = nearest_sixteenth(Length::from_nm(across.nm() * 3 / 4)).max(SIXTEENTH);
+        // The module's notes give these rules and their sources.
+        let depth_default = if layout.seats {
+            nearest_sixteenth(Length::from_nm(beam_deep.nm() / 2)).max(SIXTEENTH)
+        } else {
+            let three_quarters = Length::from_nm((beam_deep.nm() * 3 + 3).div_euclid(4));
+            up_to_sixteenth(three_quarters).min(deep).max(SIXTEENTH)
+        };
+        let length_default =
+            down_to_sixteenth(Length::from_nm(into.nm() / 2).min(across)).max(SIXTEENTH);
+        let neck_default =
+            up_to_sixteenth(Length::from_nm((across.nm() + 1).div_euclid(2))).max(SIXTEENTH);
+        let depth = set_length(joint, DEPTH).unwrap_or(depth_default);
+        let housing_default = if depth >= beam_deep {
+            Length::ZERO
+        } else {
+            HOUSED.min(down_to_sixteenth(Length::from_nm(into.nm() / 4)))
+        };
         let slope = match joint.setting(SLOPE) {
             Some(Value::Slope { rise, run }) => (*rise, *run),
             _ => default_slope(site.parts[0].wood),
@@ -358,9 +483,16 @@ impl JointKind for DropInDovetail {
             applies: true,
         };
         Values(vec![
-            length(DEPTH, depth_default, up_to(deep)),
+            length(
+                DEPTH,
+                depth_default,
+                Limits::Length {
+                    least: mark,
+                    most: deep.max(mark),
+                },
+            ),
             length(LENGTH, length_default, up_to(into)),
-            length(WIDE, wide_default, up_to(across)),
+            length(NECK, neck_default, up_to(across)),
             Resolved {
                 key: SLOPE,
                 value: Value::Slope {
@@ -373,7 +505,7 @@ impl JointKind for DropInDovetail {
             },
             length(
                 HOUSING,
-                Length::ZERO,
+                housing_default,
                 Limits::Length {
                     least: Length::ZERO,
                     most: Length::from_nm(into.nm() - mark.nm()).max(Length::ZERO),
@@ -419,7 +551,7 @@ impl JointKind for DropInDovetail {
             );
         }
         let deep = size(layout.mouth, layout.k.axis);
-        if sizes.depth >= deep {
+        if sizes.depth > deep {
             return wrong(
                 DEPTH,
                 says![
@@ -431,7 +563,7 @@ impl JointKind for DropInDovetail {
                     other,
                     " over only ",
                     deep,
-                    ": make it shallower than that."
+                    ": make it no deeper than that."
                 ],
             );
         }
@@ -456,49 +588,142 @@ impl JointKind for DropInDovetail {
                     other,
                     ", which is only ",
                     into,
-                    " deep there: make it shorter."
+                    " thick there: make it shorter."
                 ],
+            );
+        }
+        if !sizes.neck.is_positive() {
+            return wrong(
+                NECK,
+                says!["The dovetail's neck must be more than nothing wide."],
             );
         }
         let across = size(layout.one, layout.w);
-        if sizes.wide >= across {
+        let wide = sizes.wide();
+        if wide >= across {
             return wrong(
-                WIDE,
+                NECK,
                 says![
                     "The dovetail is ",
-                    sizes.wide,
-                    " wide at its end, and ",
+                    up_to_sixty_fourth(wide),
+                    " wide at its end, its neck and the slope's flare each side, and ",
                     one,
                     " is only ",
                     across,
-                    " wide: make it narrower, to leave a shoulder each side."
+                    " wide: make the neck narrower, the dovetail shorter or its slope gentler, \
+                     to leave a shoulder each side."
                 ],
             );
         }
-        let flare = flare(sizes.length, sizes.slope);
-        if 2 * flare >= sizes.wide.nm() {
-            return wrong(
-                WIDE,
+        let mut found = Vec::new();
+        let warning = |about, says| Finding {
+            level: Level::Warning,
+            says,
+            about,
+        };
+        // The module's notes give the three warnings' figures and sources.
+        if 2 * sizes.neck.nm() < across.nm() {
+            found.push(warning(
+                NECK,
                 says![
-                    "The slope takes ",
-                    Length::from_nm(flare),
-                    " off each side of the dovetail over its length, and it is only ",
-                    sizes.wide,
-                    " wide at its end: make it wider or shorter, or the slope gentler."
+                    "The dovetail's neck is ",
+                    down_to_sixty_fourth(sizes.neck),
+                    ", less than half the width of ",
+                    one,
+                    ", ",
+                    up_to_sixty_fourth(Length::from_nm((across.nm() + 1).div_euclid(2))),
+                    ": it can break off there. Make the neck wider, and if that leaves no \
+                     shoulder at the dovetail's end, the dovetail shorter or its slope gentler."
                 ],
-            );
+            ));
+        }
+        let beam_deep = size(layout.one, layout.k.axis);
+        let notch = Length::from_nm(beam_deep.nm() - sizes.depth.nm());
+        let seated = layout.seats && sizes.housing.is_positive();
+        if !seated && notch.nm() * 4 > beam_deep.nm() {
+            let (why, fix) = if sizes.housing.is_positive() {
+                (
+                    says![
+                        "The housing gives ",
+                        one,
+                        " no seat, as ",
+                        one,
+                        " reaches the other face of ",
+                        other,
+                        ", so it hangs"
+                    ],
+                    says![" Cut the dovetail deeper."],
+                )
+            } else {
+                (
+                    says!["With no housing, ", one, " hangs"],
+                    says![
+                        " House its end in ",
+                        other,
+                        " to give it a seat, or cut the dovetail deeper."
+                    ],
+                )
+            };
+            found.push(warning(
+                HOUSING,
+                Says::of(
+                    [
+                        why.bits(),
+                        says![
+                            " on its dovetail alone: its end is cut away for ",
+                            down_to_sixty_fourth(notch),
+                            " of its ",
+                            down_to_sixty_fourth(beam_deep),
+                            " depth where it bears, more than the quarter of its depth that \
+                             the residential code (IRC R502.8.1) allows in a notch at the end \
+                             of a sawn joist."
+                        ]
+                        .bits(),
+                        fix.bits(),
+                    ]
+                    .concat(),
+                ),
+            ));
+        }
+        // Along the other timber's grain, from the socket's wide end to
+        // that timber's end, on the nearer side.
+        let (lo, hi) = (
+            layout.one.min.along(layout.w).nm(),
+            layout.one.max.along(layout.w).nm(),
+        );
+        let a = lo + (hi - lo - wide.nm()).div_euclid(2);
+        let b = a + wide.nm();
+        let left = (a - layout.other.min.along(layout.w).nm())
+            .min(layout.other.max.along(layout.w).nm() - b);
+        if left < sizes.length.nm() {
+            found.push(warning(
+                LENGTH,
+                says![
+                    "The socket's wide end is only ",
+                    down_to_sixty_fourth(Length::from_nm(left)),
+                    " from the end of ",
+                    other,
+                    ", less than the dovetail's ",
+                    down_to_sixty_fourth(sizes.length),
+                    " length: the short grain there can split out. Move ",
+                    one,
+                    " further from the end of ",
+                    other,
+                    ", or make the dovetail shorter or narrower."
+                ],
+            ));
         }
         if u64::from(rise) * 4 > u64::from(run) || u64::from(rise) * 8 < u64::from(run) {
-            return vec![Finding {
+            found.push(Finding {
                 level: Level::Note,
                 says: says![format!(
                     "A slope of {rise} in {run} is unusual: dovetails are cut from 1 in 4 to 1 \
                      in 8."
                 )],
                 about: SLOPE,
-            }];
+            });
         }
-        Vec::new()
+        found
     }
 
     fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
@@ -521,17 +746,19 @@ impl JointKind for DropInDovetail {
         let flare = flare(sizes.length, sizes.slope);
         // Centred across the beam, in its own frame.
         let (lo, hi) = (one.min.along(w).nm(), one.max.along(w).nm());
-        let a = lo + (hi - lo - sizes.wide.nm()).div_euclid(2);
-        let b = a + sizes.wide.nm();
+        let a = lo + (hi - lo - sizes.wide().nm()).div_euclid(2);
+        let b = a + sizes.wide().nm();
         let top = face(one, k);
         let bottom = step(top, sizes.depth, k.reversed());
         let (c0, c1) = (top.min(bottom), top.max(bottom));
-        // The wedges run past both faces of the socket's depth: its bounds
-        // set where it stops, so that no face of the wedges lies on the
-        // girder's face the socket opens through.
+        // The wedges run past both faces of the socket's depth, twice as far
+        // as its bounds reach past a face of the girder it opens through
+        // (one face, or both where the dovetail is the girder's whole
+        // depth): the bounds set where it stops, and no face of a wedge lies
+        // on a face of the bounds or of the girder.
         let (w0, w1) = (
-            Length::from_nm(c0.nm() - crate::boxes::REACH.nm()),
-            Length::from_nm(c1.nm() + crate::boxes::REACH.nm()),
+            Length::from_nm(c0.nm() - 2 * crate::boxes::REACH.nm()),
+            Length::from_nm(c1.nm() + 2 * crate::boxes::REACH.nm()),
         );
         // A point `by` into the other timber from the beam's end and at
         // `across` along `w`, in the order a prism along `c` takes.
@@ -569,7 +796,7 @@ impl JointKind for DropInDovetail {
         // by whole lengths of the tail, so that its corners stay on the
         // grid, cut off by its bounds.
         let back = (h + crate::boxes::REACH.nm()) / l.max(1) + 2;
-        let wide_span = sizes.wide.nm() + 4 * flare + 4 * l;
+        let wide_span = sizes.wide().nm() + 4 * flare + 4 * l;
         // Each wedge lies on the socket's side of its line, out to well past
         // the other side.
         let left = prism(
@@ -692,10 +919,36 @@ fn joist_on_girder(
     top: i64,
     settings: Vec<kerf_core::Setting>,
 ) -> Result<kerf_core::Document, String> {
+    let across = (inches_64(lengths[1]).nm() - stocks[0].thickness.starting().nm()) / 2;
+    joist_at(
+        kind,
+        stocks,
+        lengths,
+        [Length::from_nm(across), inches_64(top)],
+        true,
+        settings,
+    )
+}
+
+/// The parts of [`joist_on_girder`], the joist's low side at `at[0]` along
+/// the world's Y and its top at `at[1]`; on edge, or lying flat with its
+/// thickness up.
+fn joist_at(
+    kind: &DropInDovetail,
+    stocks: [&kerf_core::Stock; 2],
+    lengths: [i64; 2],
+    at: [Length; 2],
+    on_edge: bool,
+    settings: Vec<kerf_core::Setting>,
+) -> Result<kerf_core::Document, String> {
     let [joist, girder] = stocks;
-    let along_x = lying(plus(Axis::Z), plus(Axis::X)).ok_or("no facing")?;
+    let (up, deep) = if on_edge {
+        (plus(Axis::Z), joist.width.starting())
+    } else {
+        (plus(Axis::Y), joist.thickness.starting())
+    };
+    let along_x = lying(up, plus(Axis::X)).ok_or("no facing")?;
     let along_y = lying(plus(Axis::Z), plus(Axis::Y)).ok_or("no facing")?;
-    let across = (inches_64(lengths[1]).nm() - joist.thickness.starting().nm()) / 2;
     let parts = vec![
         part_at(
             1,
@@ -705,8 +958,8 @@ fn joist_on_girder(
             along_x,
             Point3::new(
                 girder.thickness.starting(),
-                Length::from_nm(across),
-                Length::from_nm(inches_64(top).nm() - joist.width.starting().nm()),
+                at[0],
+                Length::from_nm(at[1].nm() - deep.nm()),
             ),
         ),
         part_at(
@@ -737,6 +990,8 @@ fn cases(kind: &DropInDovetail) -> Vec<Case> {
     let odd_girder = stock("odd-girder", inches_64(383), inches_64(255));
     let heavy = stock("heavy-beam", inches_64(640), inches_64(384));
     let heavy_girder = stock("heavy-girder", inches_64(768), inches_64(512));
+    let rail = stock("rail", inches_64(128), inches_64(48));
+    let apron = stock("apron", inches_64(256), inches_64(64));
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
     vec![
@@ -763,13 +1018,13 @@ fn cases(kind: &DropInDovetail) -> Vec<Case> {
             joist_on_girder(kind, [&joist, &girder], [768, 768], 320, Vec::new()),
         ),
         case(
-            "housed 1/2 in as well",
+            "no housing: the joist hung on its dovetail",
             joist_on_girder(
                 kind,
                 [&joist, &girder],
                 [768, 768],
                 384,
-                vec![set(HOUSING, length(32))],
+                vec![set(HOUSING, Value::Length(Length::ZERO))],
             ),
         ),
         case(
@@ -777,7 +1032,7 @@ fn cases(kind: &DropInDovetail) -> Vec<Case> {
             joist_on_girder(kind, [&odd_joist, &odd_girder], [767, 769], 383, Vec::new()),
         ),
         case(
-            "heavy timbers, housed",
+            "heavy timbers, housed 3/4 in",
             joist_on_girder(
                 kind,
                 [&heavy, &heavy_girder],
@@ -800,13 +1055,45 @@ fn cases(kind: &DropInDovetail) -> Vec<Case> {
             ),
         ),
         case(
-            "the longest dovetail, the deepest",
+            "the longest dovetail, the joist's whole depth",
             joist_on_girder(
                 kind,
                 [&joist, &girder],
                 [768, 768],
                 384,
-                vec![set(LENGTH, length(255)), set(DEPTH, length(319))],
+                vec![set(LENGTH, length(255)), set(DEPTH, length(320))],
+            ),
+        ),
+        case(
+            "a dovetail the joist's whole depth, through the girder",
+            joist_on_girder(
+                kind,
+                [&deep_joist, &girder],
+                [768, 768],
+                384,
+                vec![set(DEPTH, length(384))],
+            ),
+        ),
+        case(
+            "a rail lying flat, dovetailed its whole thickness into an apron",
+            joist_at(
+                kind,
+                [&rail, &apron],
+                [768, 1536],
+                [inches_64(704), inches_64(256)],
+                false,
+                vec![set(DEPTH, length(48))],
+            ),
+        ),
+        case(
+            "a joist flush with the end of the girder",
+            joist_at(
+                kind,
+                [&joist, &girder],
+                [768, 768],
+                [Length::ZERO, inches_64(384)],
+                true,
+                Vec::new(),
             ),
         ),
     ]
@@ -873,6 +1160,31 @@ fn refusals(kind: &DropInDovetail) -> Vec<Refusal> {
         ],
         Vec::new(),
     );
+    // A joist on edge passing right through the girder, from 4 in before
+    // its left face to 4 in past its right.
+    let crossed = made_up::joined(
+        kind,
+        vec![joist.clone(), girder.clone()],
+        vec![
+            part_at(
+                1,
+                "Joist",
+                &joist,
+                inches_64(768),
+                along_x,
+                Point3::new(inches_64(-256), inches_64(320), inches_64(64)),
+            ),
+            part_at(
+                2,
+                "Girder",
+                &girder,
+                inches_64(768),
+                along_y,
+                Point3::default(),
+            ),
+        ],
+        Vec::new(),
+    );
     vec![
         refusal(
             "two joists end to end",
@@ -900,10 +1212,10 @@ fn refusals(kind: &DropInDovetail) -> Vec<Refusal> {
              wholly on the side of Girder.",
         ),
         refusal(
-            "a dovetail as deep as the joint",
-            at(pair, 384, vec![set(DEPTH, length(320))]),
-            "The dovetail is 5\" deep, but Joist meets Girder over only 5\": make it shallower \
-             than that.",
+            "a dovetail deeper than the joint",
+            at(pair, 384, vec![set(DEPTH, length(321))]),
+            "The dovetail is 5 1/64\" deep, but Joist meets Girder over only 5\": make it no \
+             deeper than that.",
         ),
         refusal(
             "a dovetail through the girder",
@@ -912,26 +1224,26 @@ fn refusals(kind: &DropInDovetail) -> Vec<Refusal> {
                 384,
                 vec![set(LENGTH, length(224)), set(HOUSING, length(32))],
             ),
-            "The dovetail reaches 4\" into Girder, which is only 4\" deep there: make it shorter.",
+            "The dovetail reaches 4\" into Girder, which is only 4\" thick there: make it shorter.",
         ),
         refusal(
-            "a dovetail as wide as the joist",
-            at(pair, 384, vec![set(WIDE, length(128))]),
-            "The dovetail is 2\" wide at its end, and Joist is only 2\" wide: make it narrower, \
-             to leave a shoulder each side.",
+            "a dovetail as wide at its end as the joist",
+            at(pair, 384, vec![set(NECK, length(96))]),
+            "The dovetail is 2\" wide at its end, its neck and the slope's flare each side, and \
+             Joist is only 2\" wide: make the neck narrower, the dovetail shorter or its slope \
+             gentler, to leave a shoulder each side.",
         ),
         refusal(
-            "a dovetail all flare",
-            at(
-                pair,
-                384,
-                vec![
-                    set(SLOPE, Value::Slope { rise: 1, run: 2 }),
-                    set(WIDE, length(64)),
-                ],
-            ),
-            "The slope takes 1\" off each side of the dovetail over its length, and it is only \
-             1\" wide at its end: make it wider or shorter, or the slope gentler.",
+            "a neck of nothing",
+            at(pair, 384, vec![set(NECK, Value::Length(Length::ZERO))]),
+            "The dovetail's neck must be more than nothing wide.",
+        ),
+        refusal(
+            "two timbers crossing",
+            crossed,
+            "Joist and Girder pass through each other. A drop-in dovetail needs the end of one \
+             against the side of the other: move them apart so that they touch, or for two \
+             timbers that cross, choose the half lap's Cross-lap housing.",
         ),
         refusal(
             "a slope of one in one",
