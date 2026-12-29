@@ -874,3 +874,95 @@ fn read_label(node: &egui_kittest::kittest::AccessKitNode<'_>) -> Option<String>
         node.label()
     }
 }
+
+/// The lists at the smallest the window may be. What to buy of a sheet,
+/// `2 sheets of 48" x 96"`, stays on one line, as high as the Buy column's
+/// heading, though the lists' rule would let it break after its `x`. A
+/// project whose joints bring dowels and pocket screws is drawn too, with
+/// its small tables of what to make and what to buy, to be looked at.
+#[test]
+fn the_lists_at_the_smallest_window() {
+    let mut bench = reference_bench("lists-smallest");
+    bench
+        .harness
+        .set_size(egui::Vec2::from(crate::SMALLEST_SIZE));
+    bench.harness.run();
+    bench.show_page(Page::ShoppingList);
+    let sheets = "2 sheets of 48\" x 96\"".replace(' ', "\u{a0}");
+    let cell = bench.harness.get_by_label(&sheets).rect();
+    let heading = bench.harness.get_by_label("Buy").rect();
+    assert!(
+        cell.height() < heading.height() * 1.5,
+        "the sheets' cell runs onto a second line: {cell:?} against {heading:?}"
+    );
+    if let Some(path) = keep("lists-smallest-shopping-list", &bench.window()) {
+        println!("kerf-app picture: {}", path.display());
+    }
+
+    // The reference bench with its tenons made dowels and pocket screws,
+    // one kind after the other.
+    let folder = TestFolder::new("lists-smallest-accessories");
+    let sample =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/reference-bench.kerf");
+    let text = std::fs::read_to_string(&sample).expect("the reference bench is read");
+    let mut turn = 0;
+    let changed: Vec<String> = text
+        .lines()
+        .map(|line| {
+            if line == "kind = \"mortise-and-tenon\"" {
+                turn += 1;
+                let kind = if turn % 2 == 0 {
+                    "dowel"
+                } else {
+                    "pocket-screw"
+                };
+                format!("kind = \"{kind}\"")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    let file = folder.path().join("accessories.kerf");
+    std::fs::write(&file, changed.join("\n")).expect("the project is written");
+    let copies = Autosave::in_folder(folder.path().join("copies"));
+    let (session, not_opened) = crate::open_session(Some(&file), Some(copies)).expect("a session");
+    assert_eq!(not_opened, None);
+    let mut bench = Bench::start(folder, session, Setup::default());
+    bench
+        .harness
+        .set_size(egui::Vec2::from(crate::SMALLEST_SIZE));
+    bench.harness.run();
+    let kinds: std::collections::BTreeSet<String> = bench
+        .session()
+        .document()
+        .joints()
+        .iter()
+        .map(|joint| joint.kind.clone())
+        .collect();
+    assert_eq!(
+        kinds.into_iter().collect::<Vec<_>>(),
+        ["dowel", "pocket-screw"]
+    );
+    for (page, foot, name) in [
+        (
+            Page::CutList,
+            // The last line: dowels and pocket screws are bought, so
+            // the cut list has nothing more to make.
+            "Vise jaw",
+            "lists-smallest-accessories-cut-list",
+        ),
+        (
+            Page::ShoppingList,
+            kerf_io::shop::words::HARDWARE,
+            "lists-smallest-accessories-shopping-list",
+        ),
+    ] {
+        bench.show_page(page);
+        // Scrolled down to the foot of the list.
+        bench.harness.get_by_label(foot).scroll_to_me();
+        bench.harness.run();
+        if let Some(path) = keep(name, &bench.window()) {
+            println!("kerf-app picture: {}", path.display());
+        }
+    }
+}

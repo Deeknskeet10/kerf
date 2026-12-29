@@ -83,44 +83,9 @@ pub fn lengths_field(stock: &str) -> String {
     format!("Lengths {stock} is sold in")
 }
 
-/// Text as it is drawn where it may wrap: a length such as `35 1/4"` or
-/// `19 mm` and a count such as `10 ft` are kept on one line, with a space
-/// that does not break. What a screen reader is given keeps the plain
-/// space.
-#[must_use]
-pub fn whole(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut drawn = String::with_capacity(text.len());
-    for (place, each) in chars.iter().enumerate() {
-        let before = place.checked_sub(1).and_then(|was| chars.get(was));
-        let after = chars.get(place + 1..).unwrap_or_default();
-        let digits = after.iter().take_while(|c| c.is_ascii_digit()).count();
-        let fraction = digits > 0
-            && after.get(digits) == Some(&'/')
-            && after.get(digits + 1).is_some_and(char::is_ascii_digit);
-        // A unit of its own after the number: feet, or a metric length.
-        let unit = ["ft", "mm", "cm", "m"].iter().any(|unit| {
-            let unit: Vec<char> = unit.chars().collect();
-            after.starts_with(&unit)
-                && !after
-                    .get(unit.len())
-                    .is_some_and(|next| next.is_alphanumeric())
-        });
-        let keeps = *each == ' ' && before.is_some_and(char::is_ascii_digit) && (fraction || unit);
-        drawn.push(if keeps { '\u{a0}' } else { *each });
-    }
-    // A size across, such as `48" x 96"`, stays whole too.
-    drawn.replace("\" x ", "\"\u{a0}x\u{a0}")
-}
-
-/// Text as [`whole`] draws it, except that a size across may break after
-/// each `x`, as `3/8" x` over `3/8" x 2 1/4"`: each measure is still whole,
-/// with its `x` after it.
-#[must_use]
-pub fn whole_measures(text: &str) -> String {
-    whole(text)
-        .replace("\u{a0}x\u{a0}", "\u{a0}x ")
-        .replace(" x ", "\u{a0}x ")
+/// A cell that is not let wrap: each of its spaces one that cannot break.
+fn one_line(text: &str) -> String {
+    text.replace(' ', "\u{a0}")
 }
 
 /// How a paragraph is set.
@@ -137,7 +102,7 @@ enum Ink {
 
 /// A paragraph that wraps, with its lengths kept whole.
 fn paragraph(ui: &mut egui::Ui, text: &str, ink: Ink) {
-    let drawn = whole(text);
+    let drawn = words::kept_whole(text);
     let text = match ink {
         Ink::Plain => egui::RichText::new(drawn),
         Ink::Weak => egui::RichText::new(drawn).weak(),
@@ -235,7 +200,7 @@ pub fn show_page(
             }
             match page {
                 Page::CutList => cut_list(ui, session, lists, cover, actions),
-                Page::ShoppingList => shopping_list(ui, lists),
+                Page::ShoppingList => shopping_list(ui, session.document(), lists),
                 Page::Layout => layout(ui, session, lists, fields, actions),
                 Page::Model => {}
             }
@@ -349,7 +314,7 @@ fn text_width(ui: &egui::Ui, text: &str) -> f32 {
 
 /// The width of the longest word of `text`.
 fn widest_word(ui: &egui::Ui, text: &str) -> f32 {
-    whole(text)
+    words::kept_whole(text)
         .split(' ')
         .map(|word| text_width(ui, word))
         .fold(0.0, f32::max)
@@ -603,7 +568,7 @@ fn group_total(ui: &mut egui::Ui, total: &str) {
     if !total.is_empty() {
         ui.add_space(2.0);
         ui.add(
-            egui::Label::new(egui::RichText::new(whole(total)).weak())
+            egui::Label::new(egui::RichText::new(words::kept_whole(total)).weak())
                 .wrap()
                 .selectable(false),
         );
@@ -621,7 +586,7 @@ fn table_foot(ui: &mut egui::Ui, table: &Table, room: f32) {
         ui.set_max_width(room);
         ui.add_space(8.0);
         if let Some(total) = &table.total {
-            ui.strong(whole(total));
+            ui.strong(words::kept_whole(total));
         }
         if let Some(extra) = &table.extra {
             extra_table(ui, extra);
@@ -642,7 +607,7 @@ fn table_foot(ui: &mut egui::Ui, table: &Table, room: f32) {
 ///
 /// It fits the width it is given: every column may wrap, down to its
 /// widest word, and a size across breaks after an `x`, each measure kept
-/// whole ([`whole_measures`]). A narrow panel is not made to scroll
+/// whole ([`words::kept_whole`]). A narrow panel is not made to scroll
 /// sideways by one long size.
 fn extra_table(ui: &mut egui::Ui, extra: &Extra) {
     let columns: Vec<(&str, Fit)> = extra
@@ -653,7 +618,7 @@ fn extra_table(ui: &mut egui::Ui, extra: &Extra) {
     let rows: Vec<Vec<String>> = extra
         .rows
         .iter()
-        .map(|cells| cells.iter().map(|cell| whole_measures(cell)).collect())
+        .map(|cells| cells.iter().map(|cell| words::kept_whole(cell)).collect())
         .collect();
     let right: Vec<bool> = extra
         .columns
@@ -727,7 +692,7 @@ fn cut_list(
                     .iter()
                     .enumerate()
                     .map(|(column, cell)| {
-                        let text = egui::RichText::new(whole(cell));
+                        let text = egui::RichText::new(words::kept_whole(cell));
                         if line.unsure && marked.contains(&column) {
                             text.color(warn)
                         } else {
@@ -756,11 +721,42 @@ fn cut_list(
 
 // ----- The shopping list -----------------------------------------------------
 
-fn shopping_list(ui: &mut egui::Ui, lists: &Lists) {
+fn shopping_list(ui: &mut egui::Ui, document: &Document, lists: &Lists) {
     let table = &lists.shopping_table;
     let columns = columns(table);
     let right = rights(table);
-    let rows = all_rows(table);
+    // What to buy of a sheet, `2 sheets of 48" x 96"`, is kept on one line:
+    // the lists' rule lets a size across break after its `x`, and a count
+    // of sheets read over two lines is easily taken for two sizes. That
+    // cell is not let wrap at all; every other keeps the shared rule.
+    let sheets: Vec<String> = lists
+        .shopping
+        .lines
+        .iter()
+        .filter(|line| matches!(line.buy, Buy::Sheets { .. }))
+        .map(|line| words::buy(document, line))
+        .collect();
+    let buy = table
+        .columns
+        .iter()
+        .position(|column| column.heading == "Buy");
+    let drawn = |column: usize, cell: &String| {
+        if Some(column) == buy && sheets.contains(cell) {
+            one_line(cell)
+        } else {
+            words::kept_whole(cell)
+        }
+    };
+    let rows: Vec<Vec<String>> = all_rows(table)
+        .iter()
+        .map(|cells| {
+            cells
+                .iter()
+                .enumerate()
+                .map(|(column, cell)| drawn(column, cell))
+                .collect()
+        })
+        .collect();
     let widths = widths(ui, &columns, &rows, ui.available_width() - EDGE);
     // What the panel shows across, less the room of the scroll bar.
     let room = ui.available_width() - EDGE - ui.spacing().scroll.allocated_width();
@@ -772,7 +768,8 @@ fn shopping_list(ui: &mut egui::Ui, lists: &Lists) {
             for cells in &group.rows {
                 let texts = cells
                     .iter()
-                    .map(|cell| egui::RichText::new(whole(cell)))
+                    .enumerate()
+                    .map(|(column, cell)| egui::RichText::new(drawn(column, cell)))
                     .collect();
                 table_row(ui, &widths, &right, texts, None, place % 2 == 1);
                 place += 1;
@@ -1099,36 +1096,4 @@ fn draw_board(
         font,
         ui.visuals().text_color(),
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{whole, whole_measures};
-
-    /// A number keeps its fraction and its unit, in inches, feet and the
-    /// metric units; a word after a number does not stick to it.
-    #[test]
-    fn a_measure_is_kept_on_one_line() {
-        assert_eq!(whole("35 1/4\""), "35\u{a0}1/4\"");
-        assert_eq!(whole("10 ft"), "10\u{a0}ft");
-        assert_eq!(whole("19 mm by 2 m"), "19\u{a0}mm by 2\u{a0}m");
-        assert_eq!(whole("4 meetings"), "4 meetings");
-        assert_eq!(whole("48\" x 96\""), "48\"\u{a0}x\u{a0}96\"");
-    }
-
-    /// A size across breaks after each `x` and nowhere else: three
-    /// measures, each whole, with its `x` after it.
-    #[test]
-    fn a_size_across_breaks_after_each_x() {
-        let inches = whole_measures("3/8\" x 3/8\" x 2 1/4\"");
-        assert_eq!(
-            inches.split(' ').collect::<Vec<_>>(),
-            ["3/8\"\u{a0}x", "3/8\"\u{a0}x", "2\u{a0}1/4\""]
-        );
-        let metric = whole_measures("10 mm x 10 mm x 57 mm");
-        assert_eq!(
-            metric.split(' ').collect::<Vec<_>>(),
-            ["10\u{a0}mm\u{a0}x", "10\u{a0}mm\u{a0}x", "57\u{a0}mm"]
-        );
-    }
 }
