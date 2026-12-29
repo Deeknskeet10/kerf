@@ -17,6 +17,7 @@ mod case_corner;
 mod dado;
 mod dovetail;
 mod dowel;
+mod drop_in_dovetail;
 mod fastened;
 mod groove;
 mod half_lap;
@@ -43,6 +44,7 @@ pub mod named {
     pub use super::dado::Dado;
     pub use super::dovetail::Dovetail;
     pub use super::dowel::Dowel;
+    pub use super::drop_in_dovetail::DropInDovetail;
     pub use super::groove::Groove;
     pub use super::half_lap::HalfLap;
     pub use super::housed::Housed;
