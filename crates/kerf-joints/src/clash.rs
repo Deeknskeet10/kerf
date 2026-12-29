@@ -126,7 +126,7 @@ pub fn clashes(document: &Document, derived: &Derived) -> Clashes {
         let accessories = carried.remove(&part.id).unwrap_or_default();
         for bounds in accessories.iter().filter_map(Solid::bounds) {
             if let Some(there) = stance.extent(bounds) {
-                world = hull(world, there);
+                world = world.hull(there);
             }
         }
         standing.push(Standing {
@@ -217,20 +217,6 @@ fn inside(
                 .find(|part| part.id == *third)
                 .is_some_and(|part| holds(part.stored, both))
         })
-}
-
-/// The box round two boxes.
-fn hull(one: Extent, other: Extent) -> Extent {
-    let mut found = one;
-    for axis in Axis::ALL {
-        found.min = found
-            .min
-            .with(axis, one.min.along(axis).min(other.min.along(axis)));
-        found.max = found
-            .max
-            .with(axis, one.max.along(axis).max(other.max.along(axis)));
-    }
-    found
 }
 
 /// Whether the box `outer` holds the box `inner`.

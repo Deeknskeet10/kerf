@@ -150,20 +150,6 @@ pub fn measure(solid: &Solid) -> Result<Measured, KernelError> {
     })
 }
 
-/// The box round two boxes.
-fn hull(one: Extent, other: Extent) -> Extent {
-    let mut found = one;
-    for axis in Axis::ALL {
-        found.min = found
-            .min
-            .with(axis, one.min.along(axis).min(other.min.along(axis)));
-        found.max = found
-            .max
-            .with(axis, one.max.along(axis).max(other.max.along(axis)));
-    }
-    found
-}
-
 /// What two boxes share, if that is more than nothing along every axis.
 fn overlap(one: Extent, other: Extent) -> Option<Extent> {
     let mut found = one;
@@ -222,7 +208,7 @@ impl Solid {
                     max: corner(highest(0)?, highest(1)?, prism.to()),
                 })
             }
-            Self::Union(solids) => solids.iter().filter_map(Self::bounds).reduce(hull),
+            Self::Union(solids) => solids.iter().filter_map(Self::bounds).reduce(Extent::hull),
             Self::Difference(from, _) => from.bounds(),
             Self::Intersection(solids) => {
                 let mut boxes = solids.iter().map(Self::bounds);
