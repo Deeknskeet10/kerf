@@ -796,14 +796,17 @@ pub const fn rounded(units: Units) -> &'static str {
 
 /// What the cut list says, once, where a joint of its parts does not fit:
 /// such a joint brings nothing with it (ADR 0020), so what it would need
-/// made is missing from "Also make", as its wood is from the sizes.
+/// made is missing from "Also make", as its wood is from the sizes. It
+/// names no accessory: a list of some would read as the whole of them,
+/// and a new kind would have to be added to it.
 pub const BRINGS_NOTHING_MADE: &str = "A joint that does not fit brings nothing to this list: \
-     whatever it would need made, such as a loose tenon or a spline, is left out until it fits.";
+     anything it would need made is left out until it fits.";
 
 /// What the shopping list says, once, where a joint of its parts does not
-/// fit: what it would need bought is missing from "Hardware".
+/// fit: what it would need bought is missing from "Hardware". It names no
+/// accessory, as [`BRINGS_NOTHING_MADE`] names none.
 pub const BRINGS_NOTHING_BOUGHT: &str = "A joint that does not fit brings nothing to this list: \
-     whatever it would need bought, such as dowels, biscuits or screws, is left out until it fits.";
+     anything it would need bought is left out until it fits.";
 
 /// The heading of what the cut list says to make besides the parts.
 pub const ALSO_MAKE: &str = "Also make";
