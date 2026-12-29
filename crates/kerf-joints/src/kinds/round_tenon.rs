@@ -13,27 +13,34 @@
 //! length and keeps the round; the post loses it.
 //!
 //! - **Diameter**: half the smaller of the rail's two sides and of the
-//!   post's two sides across the rail, rounded down to 1/16 in. Kumiki's
-//!   basic round tenon starts from "a third of the smallest cross-section
-//!   dimension of either timber"
-//!   (`kumiki/joints/workshop/basic_joints.py`), for a timber frame. A
-//!   chair's are fatter for their stock: Christopher Schwarz, *The Stick
-//!   Chair Book* (Lost Art Press, 2021, excerpt read on 28 December 2026
-//!   at <https://blog.lostartpress.com/wp-content/uploads/2022/05/Stick-Chair_excerpt.pdf>,
-//!   pp. 158 to 162), shows "Good tenons" of 5/8 in to 1 in, and "A
-//!   typical leg mortise for a cylindrical tenon is 1" in diameter, though
-//!   I have seen them as large as 1-1/2"." Half the stock, so a 5/8 in
-//!   tenon on a 1 1/4 in stretcher, is Kerf's own reading between them.
-//! - **Length**: three quarters of the post's depth, rounded down to 1/16
-//!   in: Kumiki's round tenon keeps "a quarter-depth reserve in the
-//!   receiver".
+//!   post's two sides across the rail, rounded down to 1/16 in. Half the
+//!   stock is Kerf's own figure. Kumiki's basic round tenon starts from "a
+//!   third of the smallest cross-section dimension of either timber"
+//!   (`kumiki/joints/workshop/basic_joints.py`), for a timber frame. The
+//!   chair book Kerf read gives no stretcher's tenon: Christopher Schwarz,
+//!   *The Stick Chair Book* (Lost Art Press, 2021, excerpt read on 28
+//!   December 2026 at
+//!   <https://blog.lostartpress.com/wp-content/uploads/2022/05/Stick-Chair_excerpt.pdf>),
+//!   pp. 158 to 162, "Leg-to-Seat Joinery", are about the leg's tenon
+//!   through the seat and wedged there. Its numbers are for that joint:
+//!   the leg tenons pictured as "Good tenons" are marked 5/8 in, 5/8 in and
+//!   1 in, and "A typical leg mortise for a cylindrical tenon is 1" in
+//!   diameter, though I have seen them as large as 1-1/2"."
+//! - **Length**: three quarters of the post's depth, Kumiki's round tenon
+//!   keeping "a quarter-depth reserve in the receiver", but never leaving
+//!   less than 3/8 in behind the hole; rounded down to 1/16 in.
+//! - **Wood left**: the mortise and tenon's 3/8 in (after Fine
+//!   Woodworking's "set the tenons at least 3/8 in. below the top of the
+//!   leg"), between the hole and an end of the post along its grain, and
+//!   behind the hole. Less is warned about, with the sizes.
 //!
 //! The round is centred on the rail's end by the rail's own sides, the
 //! half nanometre of an odd difference going to the high side, so that a
 //! turned or mirrored copy is cut the same. Nothing about it is handed. A
 //! tenon fatter than the rail, so that it has no shoulder, or one whose
-//! mortise would break out of the post's side, or that would reach
-//! through the post, is refused.
+//! mortise would break out of the post's side, is refused. So is one that
+//! would reach through the post: a round tenon through, wedged, as the
+//! chair's leg goes through its seat, is not offered yet.
 
 use kerf_core::{Axis, Direction, Joint, Length, Meeting, Setting, Value};
 use kerf_geom::{Extent, Solid, round};
@@ -45,7 +52,7 @@ use crate::{
     REACH, Refusal, Resolved, Says, Site, Step, Values, says,
 };
 
-use super::{SIXTEENTH, case, down_to_sixteenth, refusal, set_length};
+use super::{SIXTEENTH, case, down_to_sixteenth, down_to_sixty_fourth, refusal, set_length};
 
 /// The round tenon.
 #[derive(Debug, Clone, Copy, Default)]
@@ -53,6 +60,12 @@ pub struct RoundTenon;
 
 const DIAMETER: &str = "diameter";
 const LENGTH: &str = "length";
+
+/// 3/8 in, the least wood Kerf leaves between a mortise and the end of the
+/// part it is in, and behind a blind hole: the mortise and tenon's rule,
+/// after Fine Woodworking's "set the tenons at least 3/8 in. below the top
+/// of the leg".
+const WOOD_LEFT: Length = Length::from_nm(24 * Length::SIXTY_FOURTH_INCH.nm());
 
 static PARAMS: &[Param] = &[
     Param {
@@ -68,7 +81,7 @@ static PARAMS: &[Param] = &[
         key: LENGTH,
         label: "Length",
         help: "How far the tenon goes into {second}. Kerf makes it three quarters of the way \
-               through.",
+               through, leaving at least 3/8 in behind it.",
         group: "Tenon",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -243,7 +256,12 @@ impl JointKind for RoundTenon {
             down_to_sixteenth(Length::from_nm(layout.thinnest().nm() / 2)).max(SIXTEENTH);
         let diameter = set_length(joint, DIAMETER).unwrap_or(diameter_default);
         // A depth is at most 2^41 nm, so three times it fits in 64 bits.
-        let length_default = down_to_sixteenth(Length::from_nm(depth.nm() * 3 / 4)).max(SIXTEENTH);
+        // Three quarters of the way in, but never leaving less than 3/8 in
+        // behind the hole.
+        let length_default = down_to_sixteenth(Length::from_nm(
+            (depth.nm() * 3 / 4).min(depth.nm() - WOOD_LEFT.nm()),
+        ))
+        .max(SIXTEENTH);
         let length = set_length(joint, LENGTH).unwrap_or(length_default);
         let resolved = |key, value: Length, most: Length| Resolved {
             key,
@@ -341,17 +359,63 @@ impl JointKind for RoundTenon {
             return wrong(
                 LENGTH,
                 says![
-                    "A tenon ",
-                    sizes.length,
-                    " long would reach through ",
+                    "A round tenon through ",
                     post,
-                    ", which is ",
+                    ", wedged, is not offered yet: make it shorter than ",
                     layout.depth(),
-                    " deep: make it shorter."
+                    ", the depth of ",
+                    post,
+                    "."
                 ],
             );
         }
-        Vec::new()
+        let mut findings = Vec::new();
+        // Short grain between the hole and an end of the post, along the
+        // post's grain where that runs across the rail.
+        let grain = site.grain_in(1, 0);
+        if let Some(at) = layout.across.iter().position(|axis| *axis == grain) {
+            let middle = centre[at].nm();
+            let below = middle - radius - layout.post.min.along(grain).nm();
+            let above = layout.post.max.along(grain).nm() - (middle + sizes.diameter.nm() - radius);
+            let gap = Length::from_nm(below.min(above));
+            if gap < WOOD_LEFT {
+                findings.push(Finding {
+                    level: Level::Warning,
+                    says: says![
+                        "Only ",
+                        down_to_sixty_fourth(gap),
+                        " of ",
+                        post,
+                        " is left between the mortise and its end, short grain that can split \
+                         out: leave at least ",
+                        WOOD_LEFT,
+                        ". Move ",
+                        rail,
+                        " further from the end of ",
+                        post,
+                        ", or make the tenon thinner."
+                    ],
+                    about: DIAMETER,
+                });
+            }
+        }
+        let behind = Length::from_nm(layout.depth().nm() - sizes.length.nm());
+        if behind < WOOD_LEFT {
+            findings.push(Finding {
+                level: Level::Warning,
+                says: says![
+                    "Only ",
+                    down_to_sixty_fourth(behind),
+                    " of ",
+                    post,
+                    " is left behind the mortise: leave at least ",
+                    WOOD_LEFT,
+                    " there. Make the tenon shorter."
+                ],
+                about: LENGTH,
+            });
+        }
+        findings
     }
 
     fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
@@ -420,6 +484,8 @@ fn cases(kind: &RoundTenon) -> Vec<Case> {
     let post = stock("post", inches_64(224), inches_64(224));
     let beam = stock("beam", inches_64(459), inches_64(459));
     let timber = stock("timber", inches_64(617), inches_64(617));
+    let thin = stock("thin-stretcher", inches_64(48), inches_64(48));
+    let thin_leg = stock("thin-leg", inches_64(72), inches_64(72));
     let set = |key: &str, value: Value| Setting::new(key, value);
     let joined = |rail: &kerf_core::Stock,
                   post: &kerf_core::Stock,
@@ -469,6 +535,14 @@ fn cases(kind: &RoundTenon) -> Vec<Case> {
         case(
             "a heavy timber",
             joined(&beam, &timber, (5000, 6000, 5500), false, Vec::new()),
+        ),
+        case(
+            "a thin stretcher into a thin leg",
+            joined(&thin, &thin_leg, (1024, 1152, 512), false, Vec::new()),
+        ),
+        case(
+            "a chair's stretcher at the top of its leg",
+            joined(&stretcher, &leg, (1024, 1152, 1152), false, Vec::new()),
         ),
     ]
 }
@@ -522,8 +596,8 @@ fn refusals(kind: &RoundTenon) -> Vec<Refusal> {
         refusal(
             "a tenon that reaches through the leg",
             chair(vec![set(LENGTH, Value::Length(inches_64(112)))]),
-            "A tenon 1 3/4\" long would reach through Post, which is 1 3/4\" deep: make it \
-             shorter.",
+            "A round tenon through Post, wedged, is not offered yet: make it shorter than 1 \
+             3/4\", the depth of Post.",
         ),
         refusal(
             "a tenon of no diameter",

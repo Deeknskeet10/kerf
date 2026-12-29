@@ -95,3 +95,73 @@ fn nothing_about_a_round_tenon_is_handed() {
     assert_eq!(RoundTenon.rules(), 1);
     assert_eq!(RoundTenon.key(), "round-tenon");
 }
+
+/// What a case's joint says, warnings only, with `settings` set.
+fn warnings(name: &str, settings: &[(&str, kerf_core::Value)]) -> Vec<String> {
+    let mut contents = case(name).contents().clone();
+    for (key, value) in settings {
+        contents.joints[0]
+            .settings
+            .push(kerf_core::Setting::new(*key, value.clone()));
+    }
+    let document = Document::new(contents).unwrap();
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    joint
+        .findings
+        .iter()
+        .filter(|finding| finding.level == kerf_joints::Level::Warning)
+        .map(|finding| finding.says.show(&document))
+        .collect()
+}
+
+/// A stretcher 3/4 in square into a leg 1 1/8 in square: three quarters
+/// of 1 1/8 in is 27/32 in, 13/16 in rounded down, which would leave 5/16
+/// in behind the hole, under 3/8 in. The default is the shorter of that
+/// and 1 1/8 - 3/8 = 3/4 in: 3/4 in, leaving 3/8 in, and no warning. The
+/// tenon is half of 3/4 in, 3/8 in across.
+#[test]
+fn a_shallow_leg_keeps_three_eighths_behind_its_hole() {
+    let name = "a thin stretcher into a thin leg";
+    let document = case(name);
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.length("diameter"), Some(inches_64(24)));
+    assert_eq!(values.length("length"), Some(inches_64(48)));
+    assert_eq!(warnings(name, &[]), Vec::<String>::new());
+}
+
+/// The chair's tenon set 1 1/2 in long into the 1 3/4 in leg: 1/4 in left
+/// behind the hole.
+#[test]
+fn too_little_behind_the_hole_is_warned_about() {
+    assert_eq!(
+        warnings(
+            "a chair's stretcher into its leg",
+            &[("length", kerf_core::Value::Length(inches_64(96)))]
+        ),
+        vec![
+            "Only 1/4\" of Post is left behind the mortise: leave at least 3/8\" there. Make \
+             the tenon shorter."
+                .to_owned()
+        ]
+    );
+}
+
+/// The chair's stretcher level with the top of its leg: its 5/8 in tenon
+/// is centred 5/8 in below the top, so its hole comes to 5/8 - 5/16 = 5/16
+/// in of it, short grain under 3/8 in.
+#[test]
+fn a_hole_near_the_end_of_the_leg_is_warned_about() {
+    assert_eq!(
+        warnings("a chair's stretcher at the top of its leg", &[]),
+        vec![
+            "Only 5/16\" of Post is left between the mortise and its end, short grain that can \
+             split out: leave at least 3/8\". Move Rail further from the end of Post, or make the \
+             tenon thinner."
+                .to_owned()
+        ]
+    );
+}
