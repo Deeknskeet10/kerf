@@ -85,7 +85,9 @@ mod tests {
     /// know; the mortise and tenon adds its other-edge setting, switched
     /// on, the image of the top it takes when nothing is set; and the
     /// kinds that lay a row along a part's grain add theirs, switched on,
-    /// the image of the high end they take when nothing is set.
+    /// the image of the high end they take when nothing is set; the
+    /// wedged half dovetail adds its wedge-below setting and the nuki that
+    /// and its wedge-other-way, switched on, for the same reason.
     /// The joint's number, kind and rules are left as they were.
     #[test]
     fn a_mirrored_joint_carries_its_meeting_over_and_keeps_its_settings() {
@@ -114,6 +116,13 @@ mod tests {
             }
             if ["dowel", "biscuit", "pocket-screw"].contains(&kind) {
                 kept.push(Setting::new("row-from-other-end", Value::Toggle(true)));
+            }
+            if kind == "wedged-half-dovetail" {
+                kept.push(Setting::new("wedge-below", Value::Toggle(true)));
+            }
+            if kind == "nuki" {
+                kept.push(Setting::new("wedge-below", Value::Toggle(true)));
+                kept.push(Setting::new("wedge-other-way", Value::Toggle(true)));
             }
             assert_eq!(image.settings, kept, "{kind}");
             assert_eq!(

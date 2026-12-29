@@ -29,6 +29,7 @@ mod rabbet;
 mod round_tenon;
 mod sliding_dovetail;
 mod tongue_and_groove;
+mod wedged_half_dovetail;
 
 /// Every kind by the name of its type. The crate's root re-exports this
 /// module whole.
@@ -50,6 +51,7 @@ pub mod named {
     pub use super::round_tenon::RoundTenon;
     pub use super::sliding_dovetail::SlidingDovetail;
     pub use super::tongue_and_groove::TongueAndGroove;
+    pub use super::wedged_half_dovetail::WedgedHalfDovetail;
 }
 
 use kerf_core::{Joint, Length, Value};

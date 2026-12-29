@@ -40,6 +40,7 @@ impl Registry {
             Box::new(crate::SlidingDovetail),
             Box::new(crate::Bridle),
             Box::new(crate::RoundTenon),
+            Box::new(crate::WedgedHalfDovetail),
         ])
     }
 
