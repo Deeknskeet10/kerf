@@ -8,39 +8,63 @@
 //!
 //! # How it is laid out
 //!
-//! The part whose end meets the other carries the fork. It is worked out
-//! in that part's frame (`docs/adr/0001-frames-and-the-grid.md`): its end
-//! looks along `n`, its thickness runs along `t` (its own Y) and its
-//! width along `w` (its own X). The fork part grows past its end by the
-//! other part's width along `n` and keeps the two cheeks there, so the
-//! cut list has it longer by that much
-//! (`docs/adr/0013-what-a-joint-does-to-a-part.md`). The other part loses
-//! the wood the cheeks stand in, a notch in each face, and what is left
-//! between them is the tongue. Each notch is cut past every face of that
-//! part it is open at: its faces, the face the fork comes from and the far
-//! one, and its end where the joint is at a corner.
+//! It is worked out in the frame of the part whose end meets the other
+//! (`docs/adr/0001-frames-and-the-grid.md`), the first of the joint's
+//! meeting: its end looks along `n`, its thickness runs along `t` (its own
+//! Y) and its width along `w` (its own X). That part always grows past
+//! its end by the other part's width along `n`, and keeps there either the
+//! two cheeks or the tongue, so the cut list has it longer by that much
+//! (`docs/adr/0013-what-a-joint-does-to-a-part.md`). The other part keeps
+//! its drawn length: at a corner the square where the two cross is inside
+//! it as drawn, and it loses there the slot between its cheeks, or the
+//! wood beside the tongue. Each cut is carried past every face of that
+//! part it is open at: its faces, the face the first part comes from and
+//! the far one, and its end where the joint is at a corner.
 //!
 //! One layout makes both the corner and the tee. At a corner the other
-//! part ends at the joint and its tongue is open at its end; as a tee it
-//! runs past, and its tongue is a band across it with a shoulder on each
-//! side. The fork is the part with its end at the joint either way, as
-//! Kumiki's `cut_tongue_and_fork_butt_joint_on_face_aligned_timbers` has
-//! the butting timber take the fork
+//! part ends at the joint; as a tee it runs past, and its tongue is a band
+//! across it with a shoulder on each side. Kumiki's
+//! `cut_tongue_and_fork_butt_joint_on_face_aligned_timbers` has the
+//! butting timber take the fork
 //! (`kumiki/joints/workshop/butt/tongue_and_fork_butt_joint.py`, MPL-2.0;
 //! its corner joint, `tongue_and_fork_corner_joint.py`, is the same with
 //! the tongue at the end). No code is ported. Because the cuts are the
 //! same, the tee is a named entry with the tee's picture, not a kind of
 //! its own.
 //!
-//! The parts must be as thick as each other with their faces level: a
-//! bridle is a frame's joint, its parts in one plane. It comes apart one
-//! way, the fork drawn back off the tongue.
+//! # Which part carries the fork
+//!
+//! A setting, its choices naming the parts (`{first}`, `{second}`,
+//! `crate::naming`). Furniture makers slot the stile at a frame's corner:
+//! "Step 1: Slot the stiles." and "Step 2: Rip Rail Tenons." (Andy Rae, as
+//! below). So at a corner the fork is by default on the second part, the
+//! one the first's end meets, which runs past it in a frame: the stile.
+//! Timber framing's tongue and fork, as Kumiki cuts it, puts the fork on
+//! the butting timber instead, which the setting can choose. At a tee only
+//! the part whose end meets can carry the fork: a slot across the other,
+//! away from its end, would be a mortise, and the joint says so where the
+//! other is chosen. The joint keeps its two parts in the order it was made
+//! with, and so does its mirrored copy (`docs/adr/0017-a-mirrored-copy.md`),
+//! so the setting holds there as it is.
+//!
+//! Which part is cut longer does not change with it. With the fork on the
+//! stile, a rail 6 in long into a stile 2 1/2 in wide is cut 8 1/2 in and
+//! keeps the tongue, 2 1/2 in long, in the stile's slot; with it on the
+//! rail, the rail is cut the same 8 1/2 in and keeps the cheeks, 2 1/2 in
+//! long, across the stile's tongue. The stile is cut to its drawn length
+//! both ways (`tests/bridle.rs`).
+//!
+//! The parts must be as thick as each other with their faces level. That
+//! is Kerf's own limit for now, not a rule of the joint: a bridle between
+//! parts of different thickness, a leg thicker than its rail, is left for
+//! later. It comes apart one way, the first part drawn back off the other.
 //!
 //! # Its sizes
 //!
 //! "Typically, you divide the stock into thirds to determine the width of
 //! the mortise and the thickness of the tenon" (Andy Rae, "The Time-Tested
-//! Bridle Joint", Woodcraft, 8 August 2008, read on 28 December 2026 at
+//! Bridle Joint", Woodcraft, 8 August 2008, changed 1 September 2026, read
+//! again on 28 December 2026 at
 //! <https://www.woodcraft.com/blogs/cabinetry-furniture-making/the-time-tested-bridle-joint>);
 //! "The pins and sockets are normally one third the thickness of the
 //! timber" ("Bridle Joint", D&T Online, last changed 4 June 2016, read on
@@ -55,7 +79,7 @@
 //! The cheeks are glued to the tongue with their grain across it. Where
 //! either part is solid wood held across its grain for more than 4 in,
 //! the most WOODWEB's makers glue across the grain (`super::fastened`
-//! quotes it), the joint warns, as a glued joint across the grain does.
+//! quotes it), the joint warns, once, and says "if glued".
 
 use kerf_core::{Axis, Direction, Face, Grain, Joint, Length, Meeting, SpeciesKind, Value};
 use kerf_geom::Extent;
@@ -63,8 +87,8 @@ use kerf_geom::Extent;
 use crate::boxes::{beyond, face, reach_out, size, solid, step, with_face};
 use crate::made_up::{self, inches_64, stock};
 use crate::{
-    Case, Finding, Growth, JointKind, JointResult, Level, Limits, Param, ParamKind, PartCut, Piece,
-    Refusal, Resolved, Says, Site, Step, Values, Variant, says,
+    Case, Choice, Finding, Growth, JointKind, JointResult, Level, Limits, Param, ParamKind,
+    PartCut, Piece, Refusal, Resolved, Says, Site, Step, Values, Variant, says,
 };
 
 use super::fastened::ACROSS_GRAIN_MOST;
@@ -78,11 +102,37 @@ pub struct Bridle;
 /// written them.
 const TONGUE: &str = "tongue-thickness";
 const CHEEK: &str = "back-cheek";
+const FORK_ON: &str = "fork-on";
+const FIRST: &str = "first";
+const SECOND: &str = "second";
+
+const FORK_ON_CHOICES: &[Choice] = &[
+    Choice {
+        key: FIRST,
+        label: "On {first}",
+    },
+    Choice {
+        key: SECOND,
+        label: "On {second}",
+    },
+];
 
 /// The index of the tee's case, its entry's picture.
 const TEE_CASE: usize = 1;
 
 const PARAMS: &[Param] = &[
+    Param {
+        key: FORK_ON,
+        label: "Fork on",
+        help: "Which part is slotted into the fork, two cheeks, and which is cut to the tongue \
+               between them. At a corner the fork is on {second} by default, the part that \
+               runs past, as stiles are slotted for their rails. As a tee only {first}, whose \
+               end meets, can carry it: a slot across {second} away from its end is a mortise. \
+               Either way {first} is the part cut longer, by the width of {second}.",
+        group: "",
+        kind: ParamKind::Choice(FORK_ON_CHOICES),
+        only_where_it_applies: false,
+    },
     Param {
         key: TONGUE,
         label: "Tongue thickness",
@@ -129,8 +179,7 @@ impl Layout {
 
 fn layout(site: &Site) -> Result<Layout, Says> {
     let (one, other) = (site.parts[0].part, site.parts[1].part);
-    let joins = "A bridle joins the end of one part to another part of the same thickness, \
-                 their faces level: at a corner or as a tee.";
+    let joins = "A bridle joins the end of one part to another, at a corner or as a tee.";
     match site.meeting {
         Meeting::Butt { .. } | Meeting::Corner { .. } => {}
         Meeting::Splice { .. } => {
@@ -171,8 +220,9 @@ fn layout(site: &Site) -> Result<Layout, Says> {
             other,
             " is ",
             theirs_thick,
-            " the same way across the joint. ",
-            joins
+            " the same way across the joint. Kerf cuts a bridle only between parts of the same \
+             thickness, their faces level, for now: make them as thick as each other, or choose \
+             a mortise and tenon."
         ]);
     }
     let off = beyond(
@@ -229,18 +279,37 @@ fn sizes(values: &Values) -> Sizes {
     }
 }
 
-/// The two cheeks' bands across the thickness, back and front, as
-/// footprints on the fork part's end.
-fn cheeks(layout: &Layout, sizes: &Sizes) -> [Extent; 2] {
-    let low = Direction::minus(Axis::Y);
+/// The bands across the thickness, as footprints on the first part's end:
+/// the back cheek, the slot between the cheeks, and the front cheek. The
+/// back face is the one at the low end of the fork part's own Y, `low` in
+/// the first part's frame.
+fn bands(layout: &Layout, sizes: &Sizes, low: Direction) -> [Extent; 3] {
     let high = low.reversed();
     let back = face(layout.mine, low);
     let slot = step(back, sizes.cheek, high);
     let slot_end = step(slot, sizes.tongue, high);
     [
         with_face(layout.mouth, high, slot),
+        with_face(with_face(layout.mouth, low, slot), high, slot_end),
         with_face(layout.mouth, low, slot_end),
     ]
+}
+
+/// Which part carries the fork, 0 or 1, by the setting.
+fn fork_on(values: &Values) -> usize {
+    usize::from(values.choice(FORK_ON) == Some(SECOND))
+}
+
+/// The way, in the first part's frame, to the back face of the part at
+/// `fork`: the low end of its own Y. Both parts' thicknesses run along the
+/// first part's Y (`layout`).
+fn back_of(site: &Site, fork: usize) -> Direction {
+    let found = site.direction_in(fork, Direction::minus(Axis::Y), 0);
+    if found.axis == Axis::Y {
+        found
+    } else {
+        Direction::minus(Axis::Y)
+    }
 }
 
 /// `foot` carried from the fork part's end to `to` past it.
@@ -263,10 +332,11 @@ impl JointKind for Bridle {
     }
 
     fn about(&self) -> &'static str {
-        "The end of one part slotted into a fork whose two cheeks straddle a tongue cut across \
-         the other: an open mortise and tenon for frames, at a corner or as a tee. The part \
-         with the fork is cut longer by the other's width. Laid out for a tablesaw or a \
-         bandsaw, the tongue a third of the parts' thickness."
+        "The end of one part and the other slotted together, a fork's two cheeks straddling a \
+         tongue: an open mortise and tenon for frames, at a corner or as a tee. At a corner the \
+         stile carries the fork by default; as a tee, the rail. The rail is cut longer by the \
+         other's width. Laid out for a tablesaw or a bandsaw, the tongue a third of the parts' \
+         thickness."
     }
 
     fn params(&self) -> &'static [Param] {
@@ -289,7 +359,24 @@ impl JointKind for Bridle {
         let most = |length: Length| {
             Length::from_nm(length.nm() - Length::SIXTY_FOURTH_INCH.nm()).max(SIXTEENTH)
         };
+        // Andy Rae slots the stiles: at a corner the part that runs past.
+        let fork_default = if matches!(site.meeting, Meeting::Corner { .. }) {
+            SECOND
+        } else {
+            FIRST
+        };
+        let fork = match joint.setting(FORK_ON) {
+            Some(Value::Choice(choice)) => choice.clone(),
+            _ => fork_default.to_owned(),
+        };
         Values(vec![
+            Resolved {
+                key: FORK_ON,
+                value: Value::Choice(fork),
+                set: joint.setting(FORK_ON).is_some(),
+                limits: Limits::None,
+                applies: true,
+            },
             Resolved {
                 key: TONGUE,
                 value: Value::Length(tongue),
@@ -317,29 +404,43 @@ impl JointKind for Bridle {
         let Ok(layout) = layout(site) else {
             return Vec::new();
         };
-        check(site, &layout, &sizes(values))
+        check(site, &layout, &sizes(values), fork_on(values))
     }
 
     fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
         let layout = layout(site)?;
         let sizes = sizes(values);
+        let fork = fork_on(values);
         let fault = |_| says!["Kerf could not build the bridle. Please report it."];
         let depth = layout.depth();
+        let [back, slot, front] = bands(&layout, &sizes, back_of(site, fork));
+        // The first part keeps past its end what the fork part's cheeks
+        // are, or the tongue between them; the second loses the rest of
+        // that square, carried past every face of it the cut is open at.
+        let (kept_feet, lost_feet) = if fork == 0 {
+            (
+                vec![(back, "back cheek"), (front, "front cheek")],
+                vec![(back, "notch for a cheek"), (front, "notch for a cheek")],
+            )
+        } else {
+            (vec![(slot, "tongue")], vec![(slot, "slot")])
+        };
         let mut kept = Vec::new();
-        let mut lost = Vec::new();
-        for (foot, label) in cheeks(&layout, &sizes)
-            .into_iter()
-            .zip(["back cheek", "front cheek"])
-        {
-            let cheek = past_end(&layout, foot, depth);
+        for (foot, label) in kept_feet {
             kept.push(Piece {
                 label,
-                solid: solid(cheek).map_err(fault)?,
+                solid: solid(past_end(&layout, foot, depth)).map_err(fault)?,
             });
-            let notch = reach_out(site.carry(cheek, 0, 1), site.own_box(1));
+        }
+        let mut lost = Vec::new();
+        for (foot, label) in lost_feet {
+            let cut = reach_out(
+                site.carry(past_end(&layout, foot, depth), 0, 1),
+                site.own_box(1),
+            );
             lost.push(Piece {
-                label: "notch for a cheek",
-                solid: solid(notch).map_err(fault)?,
+                label,
+                solid: solid(cut).map_err(fault)?,
             });
         }
         Ok(JointResult {
@@ -379,7 +480,8 @@ impl JointKind for Bridle {
         vec![Variant {
             name: "Tee bridle",
             about: "The end of a rail slotted over a tongue cut across a post away from its \
-                    ends, a shoulder each side: a frame's middle rail, or a leg into a rail.",
+                    ends, a shoulder each side: a frame's middle rail, its stiles as thick as \
+                    it is.",
             settings: Vec::new(),
             case: TEE_CASE,
         }]
@@ -395,8 +497,8 @@ fn moves_along(site: &Site, place: usize, axis: Axis) -> bool {
         && site.grain_in(place, 0) != axis
 }
 
-fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
-    let one = site.parts[0].part;
+fn check(site: &Site, layout: &Layout, sizes: &Sizes, fork: usize) -> Vec<Finding> {
+    let (one, other) = (site.parts[0].part, site.parts[1].part);
     let wrong = |about, says| {
         vec![Finding {
             level: Level::Wrong,
@@ -404,12 +506,33 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
             about,
         }]
     };
+    if fork == 1 && !matches!(site.meeting, Meeting::Corner { .. }) {
+        return wrong(
+            FORK_ON,
+            says![
+                "The end of ",
+                one,
+                " meets ",
+                other,
+                " away from the end of ",
+                other,
+                ", so only ",
+                one,
+                " can carry the fork: a slot across ",
+                other,
+                " there is a mortise, closed on both sides. Put the fork on ",
+                one,
+                ", or choose a mortise and tenon."
+            ],
+        );
+    }
     if !sizes.tongue.is_positive() {
         return wrong(
             TONGUE,
             says!["The tongue's thickness must be more than nothing."],
         );
     }
+    let forked = site.parts[fork].part;
     let thick = layout.thickness();
     let front = Length::from_nm(thick.nm() - sizes.cheek.nm() - sizes.tongue.nm());
     if !sizes.cheek.is_positive() || !front.is_positive() {
@@ -421,7 +544,7 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
                 " thick with a cheek of ",
                 sizes.cheek,
                 " on the back face, leaves ",
-                one,
+                forked,
                 " no cheek on one face: the parts are ",
                 thick,
                 " thick. Make the tongue thinner, or centre it."
@@ -435,7 +558,7 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
             level: Level::Warning,
             says: says![
                 "A cheek of ",
-                one,
+                forked,
                 " is only ",
                 thinnest,
                 " thick, less than a third of the parts' ",
@@ -445,34 +568,40 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
             about: CHEEK,
         });
     }
-    // Held across the grain: the tongue part moves along `n` where the
-    // fork's grain runs; the fork part moves along its width where the
-    // tongue part's grain runs.
+    // Held across the grain: the second part moves along `n` where the
+    // first's grain runs; the first moves along its width where the
+    // second's grain runs. Said once, for the first found: the cure is
+    // the same.
     let n = layout.n.axis;
-    for (moves, held, along, long) in [
+    let across = [
         (1, 0, n, layout.depth()),
         (0, 1, Axis::X, size(layout.mouth, Axis::X)),
-    ] {
-        if moves_along(site, moves, along)
+    ]
+    .into_iter()
+    .find(|&(moves, held, along, long)| {
+        moves_along(site, moves, along)
             && !moves_along(site, held, along)
             && long > ACROSS_GRAIN_MOST
-        {
-            findings.push(Finding {
-                level: Level::Warning,
-                says: says![
-                    site.parts[moves].part,
-                    " is solid wood, which swells and shrinks across its grain, and the bridle \
-                     glues it to ",
-                    site.parts[held].part,
-                    " across that grain for ",
-                    long,
-                    ": past 4\", the most WOODWEB's furniture makers glue across the grain, the \
-                     wood cracks or the joint breaks as it moves. Make the parts narrower, or \
-                     choose a mortise and tenon."
-                ],
-                about: WHOLE,
-            });
-        }
+    });
+    if let Some((moves, held, _, long)) = across {
+        let (moving, holding) = (site.parts[moves].part, site.parts[held].part);
+        findings.push(Finding {
+            level: Level::Warning,
+            says: says![
+                moving,
+                " is solid wood, which swells and shrinks across its grain. If the bridle is \
+                 glued, it holds ",
+                moving,
+                " to ",
+                holding,
+                " across that grain for ",
+                long,
+                ": past 4\", the most WOODWEB's furniture makers glue across the grain, the \
+                 wood cracks or the joint breaks as it moves. Make the parts narrower, or \
+                 choose a mortise and tenon."
+            ],
+            about: WHOLE,
+        });
     }
     findings
 }
@@ -586,6 +715,26 @@ fn cases(kind: &Bridle) -> Vec<Case> {
             "wide parts, held across the grain past 4 in",
             frame(kind, [&wide, &wide], [640, 640], 640, Vec::new()),
         ),
+        case(
+            "a frame's corner, the fork on the rail",
+            frame(
+                kind,
+                [&frame_stock, &frame_stock],
+                [384, 384],
+                384,
+                set(FORK_ON, Value::Choice(FIRST.to_owned())),
+            ),
+        ),
+        case(
+            "a tee, the fork on the rail said so",
+            frame(
+                kind,
+                [&frame_stock, &frame_stock],
+                [384, 640],
+                400,
+                set(FORK_ON, Value::Choice(FIRST.to_owned())),
+            ),
+        ),
     ]
 }
 
@@ -599,9 +748,9 @@ fn refusals(kind: &Bridle) -> Vec<Refusal> {
         refusal(
             "a rail thinner than the post",
             frame(kind, [&thin, &frame_stock], [384, 640], 400, Vec::new()),
-            "Rail is 1/2\" thick, and Post is 3/4\" the same way across the joint. A bridle joins the end of \
-             one part to another part of the same thickness, their faces level: at a corner \
-             or as a tee.",
+            "Rail is 1/2\" thick, and Post is 3/4\" the same way across the joint. Kerf cuts a \
+             bridle only between parts of the same thickness, their faces level, for now: make \
+             them as thick as each other, or choose a mortise and tenon.",
         ),
         refusal(
             "a rail standing past the post's end",
@@ -624,8 +773,21 @@ fn refusals(kind: &Bridle) -> Vec<Refusal> {
                 384,
                 set(TONGUE, length(48)),
             ),
-            "The tongue, 3/4\" thick with a cheek of 0\" on the back face, leaves Rail no cheek \
+            "The tongue, 3/4\" thick with a cheek of 0\" on the back face, leaves Post no cheek \
              on one face: the parts are 3/4\" thick. Make the tongue thinner, or centre it.",
+        ),
+        refusal(
+            "a tee with the fork on the post",
+            frame(
+                kind,
+                [&frame_stock, &frame_stock],
+                [384, 640],
+                400,
+                set(FORK_ON, Value::Choice(SECOND.to_owned())),
+            ),
+            "The end of Rail meets Post away from the end of Post, so only Rail can carry the \
+             fork: a slot across Post there is a mortise, closed on both sides. Put the fork on \
+             Rail, or choose a mortise and tenon.",
         ),
         refusal(
             "a shelf on a side",
@@ -637,9 +799,9 @@ fn refusals(kind: &Bridle) -> Vec<Refusal> {
                 inches_64(512),
                 Vec::new(),
             ),
-            "Shelf is 3/4\" thick, and Side is 12\" the same way across the joint. A bridle \
-             joins the end of one part to another part of the same thickness, their faces level: at a corner \
-             or as a tee.",
+            "Shelf is 3/4\" thick, and Side is 12\" the same way across the joint. Kerf cuts a \
+             bridle only between parts of the same thickness, their faces level, for now: make \
+             them as thick as each other, or choose a mortise and tenon.",
         ),
     ]
 }
