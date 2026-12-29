@@ -329,6 +329,13 @@ use super::{SIXTEENTH, case, down_to_sixteenth, refusal, set_length, set_toggle,
 
 mod locks;
 
+/// So far across along a slope of `rise` in `run`: `along * rise / run` to
+/// the nearest nanometre, a half going up. Shared with the other kinds that
+/// taper a wedge.
+pub(super) fn slope_across(along: Length, slope: (u32, u32)) -> Length {
+    locks::across(along, slope)
+}
+
 /// The mortise and tenon.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MortiseAndTenon;

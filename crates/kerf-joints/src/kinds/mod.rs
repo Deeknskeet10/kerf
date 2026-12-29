@@ -74,6 +74,19 @@ pub(crate) const fn down_to_sixteenth(length: Length) -> Length {
     Length::from_nm(length.nm() - length.nm().rem_euclid(SIXTEENTH.nm()))
 }
 
+/// `length` rounded up to a whole sixty-fourth of an inch, for a size a
+/// refusal or a warning names that is not on the grid: up, so that what
+/// it says is needed is at least enough, and printed with no "~".
+pub(crate) const fn up_to_sixty_fourth(length: Length) -> Length {
+    let step = Length::SIXTY_FOURTH_INCH.nm();
+    let left = length.nm().rem_euclid(step);
+    if left == 0 {
+        length
+    } else {
+        Length::from_nm(length.nm() - left + step)
+    }
+}
+
 /// `length` rounded up to a whole sixteenth of an inch. Up, so that a
 /// default worked out to be at least something stays at least that.
 pub(crate) const fn up_to_sixteenth(length: Length) -> Length {

@@ -2,22 +2,30 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The wedged half dovetail (sage kama, katasage ari): a rail's tenon,
+//! The wedged half dovetail (kata-sage-ari, sage-kama): a rail's tenon,
 //! undercut on its lower edge so that it is deeper at its tip than at the
 //! shoulder, dropped into a mortise whose floor slopes to match it, and
-//! held down there by a wedge driven in over it.
+//! held down there by a tapered wedge driven in over it.
 //!
 //! The rail meets a post with its end, the post's grain running across the
 //! rail and along one of its sides, which is the tenon's height. The tenon
 //! is the rail's full height at its tip, its upper edge flush with the
 //! rail's upper side, and is undercut by the drop at the shoulder; across
-//! the rail it is as thick as a mortise and tenon's, centred. The mortise
-//! is the tenon dropped into place, and as much again above it: the tenon
-//! goes in raised by the drop, over the slope, and drops onto it, where its
-//! dovetailed underside keeps it from pulling out. The wedge, a made
-//! accessory in the post, fills the room left above it and locks the
-//! joint. With the wedge out, the rail comes out in two legs of one move
-//! (ADR 0014's check 5): up by the drop, and back out along itself.
+//! the rail it is as thick as a mortise and tenon's, centred. It goes half
+//! way into the post and stops there: the through form, which Bigsand's
+//! desk below cuts, is not offered. The mortise is the tenon dropped into
+//! place, and above it the room for the wedge: at least the drop high
+//! everywhere, so that the lifted tenon passes under it, and taller towards
+//! the mouth by the wedge's taper, its top sloping from the mouth down to
+//! the bottom of the mortise. The tenon goes in raised by the drop, over
+//! the slope, and drops onto it, where its dovetailed underside keeps it
+//! from pulling out. The wedge, a made accessory in the post, is the
+//! tapered prism that fills the room, its thin end inward; it locks the
+//! joint and is knocked back out the way it widens, through the face the
+//! rail enters. With the wedge out, the rail comes out in two legs of one
+//! move (ADR 0014's check 5): up by the drop, and back out along itself.
+//! Every slope lies on the one plane of the rail's length and the post's
+//! grain, so nothing slants two ways (ADR 0022).
 //!
 //! Kumiki's version (`kumiki/joints/workshop/butt/wedged_half_dovetail_joint.py`,
 //! MPL-2.0; nothing ported) cuts the same shape, "the nuki keeps its full
@@ -25,14 +33,13 @@
 //! on the side opposite" the wedge, and takes the rail out in one slanted
 //! move along the undercut. Kerf's steps run along the axes, so the two
 //! legs take it out the way a woodworker lifts it. Kumiki's wedge tapers
-//! at 10 degrees and is driven from either side; Kerf draws the room the
-//! wedge fills, a box the drop high, driven in from the face the rail
-//! enters. A real wedge is tapered, longer, and stands proud to be driven;
-//! the lists give the blank to cut, 1 in longer than the room (a trimmed
-//! accessory, ADR 0020).
+//! at 10 degrees and is driven from either side; Kerf's is driven in from
+//! the face the rail enters, at the source's slope below.
 //!
 //! Proportions, from "Katasage Ari (half Dovetailed Joint)" by WOmadeOD
-//! (Instructables, undated, read on 29 December 2026 at
+//! (Instructables, undated, read on 29 December 2026 through the site's
+//! own JSON, `https://www.instructables.com/json-api/showInstructableModel?urlString=Katasage-Ari-half-Dovetailed-Joint`,
+//! since the page's body comes back empty to a plain fetch; the page is
 //! <https://www.instructables.com/Katasage-Ari-half-Dovetailed-Joint/>),
 //! for "the roughly 2½" square post, and 2½" beam":
 //!
@@ -41,8 +48,29 @@
 //! - **Drop**: "an undercut of about ¾"" on the 2 1/2 in beam, three tenths
 //!   of its height. Kerf takes three tenths of the rail's height, to the
 //!   nearest 1/16 in: its own reading of one example.
+//! - **Wedge taper**: the mortise is chopped leaving its wedge end about
+//!   1/4 in short, and "The top/wedge end is sloped from the layout line to
+//!   the base of the mortise", "so that it flares by the ¼" we left
+//!   initially"; then "Take the angle for the wedge from the slope at the
+//!   top of the mortise". A flare of 1/4 in over a mortise half the 2 1/2
+//!   in post deep, 1 1/4 in, is a slope of 1 in 5: the setting's default,
+//!   kept as a ratio, never an angle.
 //! - **Thickness**: as the mortise and tenon's, a third of the thinner of
 //!   the rail and the post across it (Schwarz), rounded down to 1/16 in.
+//!
+//! The name: Jon of Bigsand Woodworking, "Sage-Kama Desk – Build 1" (4
+//! March 2023, read on 29 December 2026 at
+//! <https://www.bigsandwoodworking.com/sage-kama-desk-build-1/>): "The
+//! technical name for these joints are kata-sage-ari (片下げ蟻), but a more
+//! colloquial name is sage-kama (下げ鎌)", the kama a sickle, "a reference
+//! to this joints half-dovetail". His desk's mortises are through ("Since
+//! these are through mortises"). Of the wedges in his shelves' kata-sage-ari
+//! ("Heavy Duty Shelves – Completion", 8 January 2023, read on 29 December
+//! 2026 at <https://bigsandwoodworking.com/heavy-duty-shelves-completion>):
+//! "I made the wedges long, tapped them from the inside to the outside of
+//! the joint, and then cut the excess off flush". So the lists give the
+//! blank to cut (a trimmed accessory, ADR 0020): tapered as its room is, 1
+//! in longer than the room, Kerf's own allowance, with a note that says so.
 //!
 //! The wedge is above the tenon, towards the post's top, so that the rail
 //! hangs on the slope. Set to drop the other way, it is below, towards the
@@ -71,6 +99,11 @@ const LENGTH: &str = "length";
 const DROP: &str = "drop";
 const THICKNESS: &str = "thickness";
 const BELOW: &str = "wedge-below";
+const TAPER: &str = "wedge-taper";
+
+/// 1 in 5, the wedge's taper worked out: WOmadeOD's flare of 1/4 in over
+/// a mortise 1 1/4 in deep.
+const TAPER_USUAL: (u32, u32) = (1, 5);
 
 /// 1 in, how much longer than its room the wedge is cut, to be driven home
 /// and sawn off flush: Kerf's own figure. WOmadeOD saws the wedge "with a
@@ -112,6 +145,16 @@ static PARAMS: &[Param] = &[
                tenon drops upwards onto its slope. Off, the wedge is above it.",
         group: "Wedge",
         kind: ParamKind::Toggle,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: TAPER,
+        label: "Wedge taper",
+        help: "How fast the room for the wedge, and the wedge, narrow from the mouth of the \
+               mortise to its bottom, a rise over a run. Kerf makes it 1 in 5, a flare of 1/4 in \
+               over a mortise 1 1/4 in deep.",
+        group: "Wedge",
+        kind: ParamKind::Slope,
         only_where_it_applies: false,
     },
 ];
@@ -251,6 +294,17 @@ struct Sizes {
     length: Length,
     drop: Length,
     thickness: Length,
+    /// The wedge's taper, a rise over a run along the mortise.
+    taper: (u32, u32),
+}
+
+impl Sizes {
+    /// How much taller the wedge's room is at the mouth than at the bottom
+    /// of the mortise: the tenon's length along the taper, to the nearest
+    /// nanometre.
+    fn flare(&self) -> Length {
+        super::mortise_and_tenon::slope_across(self.length, self.taper)
+    }
 }
 
 fn sizes(values: &Values) -> Sizes {
@@ -259,6 +313,7 @@ fn sizes(values: &Values) -> Sizes {
         length: length(LENGTH),
         drop: length(DROP),
         thickness: length(THICKNESS),
+        taper: values.slope(TAPER).unwrap_or(TAPER_USUAL),
     }
 }
 
@@ -281,8 +336,9 @@ impl JointKind for WedgedHalfDovetail {
 
     fn about(&self) -> &'static str {
         "A tenon undercut on one edge to a half dovetail, dropped into a mortise whose floor \
-         slopes to match and held there by a wedge driven in over it: the Japanese sage kama. \
-         It holds without glue, and knocks apart."
+         slopes to match, and held there by a tapered wedge driven in over it: the Japanese \
+         kata-sage-ari, in everyday words sage-kama. It goes half way into the other part; the \
+         through form is not offered. It holds without glue, and knocks apart."
     }
 
     fn params(&self) -> &'static [Param] {
@@ -322,6 +378,10 @@ impl JointKind for WedgedHalfDovetail {
             },
             applies: true,
         };
+        let taper = match joint.setting(TAPER) {
+            Some(Value::Slope { rise, run }) => (*rise, *run),
+            _ => TAPER_USUAL,
+        };
         let below_one =
             |length: Length| Length::from_nm(length.nm() - Length::SIXTY_FOURTH_INCH.nm());
         Values(vec![
@@ -332,6 +392,16 @@ impl JointKind for WedgedHalfDovetail {
                 key: BELOW,
                 value: Value::Toggle(below_set.unwrap_or(false)),
                 set: below_set.is_some(),
+                limits: Limits::None,
+                applies: true,
+            },
+            Resolved {
+                key: TAPER,
+                value: Value::Slope {
+                    rise: taper.0,
+                    run: taper.1,
+                },
+                set: joint.setting(TAPER).is_some(),
                 limits: Limits::None,
                 applies: true,
             },
@@ -361,6 +431,16 @@ impl JointKind for WedgedHalfDovetail {
             return wrong(
                 THICKNESS,
                 says!["The tenon's thickness must be more than nothing."],
+            );
+        }
+        let (rise, run) = sizes.taper;
+        if rise == 0 || run == 0 || rise >= run {
+            return wrong(
+                TAPER,
+                says![format!(
+                    "A taper of {rise} in {run} is not one a wedge can have: make it a gentle \
+                     slope, less than one in one and more than none."
+                )],
             );
         }
         if !sizes.drop.is_positive() || sizes.drop >= layout.height() {
@@ -407,13 +487,14 @@ impl JointKind for WedgedHalfDovetail {
                 ],
             );
         }
-        // The room for the wedge, the drop past the rail's side, must stay
-        // inside the post.
+        // The room for the wedge, the drop and the taper past the rail's
+        // side at the mouth, must stay inside the post.
+        let tallest = Length::from_nm(sizes.drop.nm() + sizes.flare().nm());
         let side = face(layout.rail, layout.up).nm();
         let room = if layout.up.positive {
-            side + sizes.drop.nm()
+            side + tallest.nm()
         } else {
-            side - sizes.drop.nm()
+            side - tallest.nm()
         };
         let end = face(layout.post, layout.up).nm();
         let inside = if layout.up.positive {
@@ -426,10 +507,10 @@ impl JointKind for WedgedHalfDovetail {
                 DROP,
                 says![
                     "The room for the wedge, ",
-                    sizes.drop,
+                    super::up_to_sixty_fourth(tallest),
                     " past the side of ",
                     rail,
-                    ", would break out of the end of ",
+                    " at the mouth of the mortise, would break out of the end of ",
                     post,
                     ": move ",
                     rail,
@@ -440,14 +521,16 @@ impl JointKind for WedgedHalfDovetail {
         vec![Finding {
             level: Level::Note,
             says: says![
-                "The wedge is listed as a blank to cut, ",
+                "The wedge is listed as a blank to cut, tapered as its room is, ",
+                format!("{rise} in {run}"),
+                ", and ",
                 WEDGE_ALLOWANCE,
-                " longer than its room: drive it home over the tenon and saw off what stands \
-                 out of ",
+                " longer than the room: drive it home over the tenon, thin end first, and saw off \
+                 what stands out of ",
                 post,
                 " flush with its face."
             ],
-            about: BELOW,
+            about: TAPER,
         }]
     }
 
@@ -465,13 +548,17 @@ impl JointKind for WedgedHalfDovetail {
                 cheeks,
             )
             .map_err(fault)?;
+        // The room over the tenon is the drop high at the bottom of the
+        // mortise and taller by the taper towards the mouth.
+        let flare = sizes.flare().nm();
         // The mortise: the tenon's slope carried back one length past the
-        // face it enters, where it stands a drop higher (on whole
-        // nanometres), and the room above it the drop high.
+        // face it enters, where it stands a drop higher, and the room's top
+        // carried back on its own line, where it stands two flares higher:
+        // all on whole nanometres.
         let mortise = layout
             .prism(
                 &[
-                    (-long, drop),
+                    (-long, drop + 2 * flare),
                     (long, drop),
                     (long, -height),
                     (-long, -height + 2 * drop),
@@ -480,9 +567,14 @@ impl JointKind for WedgedHalfDovetail {
             )
             .map_err(fault)?;
         let wedge = layout
-            .prism(&[(0, drop), (long, drop), (long, 0), (0, 0)], cheeks)
+            .prism(
+                &[(0, drop + flare), (long, drop), (long, 0), (0, 0)],
+                cheeks,
+            )
             .map_err(fault)?;
         let carry = |solid: &Solid| site.stance(0).solid(solid).map_err(fault);
+        // The wedge at its head, the mouth of the mortise.
+        let head = Length::from_nm(drop + flare);
         Ok(JointResult {
             cuts: [
                 PartCut {
@@ -509,8 +601,8 @@ impl JointKind for WedgedHalfDovetail {
                 label: "wedge",
                 source: Source::Made,
                 size: Size::Flat {
-                    width: sizes.thickness.max(sizes.drop),
-                    thickness: sizes.thickness.min(sizes.drop),
+                    width: sizes.thickness.max(head),
+                    thickness: sizes.thickness.min(head),
                     length: Length::from_nm(sizes.length.nm() + WEDGE_ALLOWANCE.nm()),
                 },
                 trimmed: true,
@@ -625,6 +717,16 @@ fn cases(kind: &WedgedHalfDovetail) -> Vec<Case> {
                 ],
             ),
         ),
+        case(
+            "a gentle taper set by hand, 1 in 10",
+            joined(
+                &rail,
+                &post,
+                (640, 1280, 1024),
+                false,
+                vec![set(TAPER, Value::Slope { rise: 1, run: 10 })],
+            ),
+        ),
     ]
 }
 
@@ -657,6 +759,12 @@ fn refusals(kind: &WedgedHalfDovetail) -> Vec<Refusal> {
              is no dovetail to hold it.",
         ),
         refusal(
+            "a wedge taper as steep as one in one",
+            at(1024, vec![set(TAPER, Value::Slope { rise: 1, run: 1 })]),
+            "A taper of 1 in 1 is not one a wedge can have: make it a gentle slope, less than \
+             one in one and more than none.",
+        ),
+        refusal(
             "a tenon that reaches through the post",
             at(1024, vec![set(LENGTH, length(224))]),
             "A tenon 3 1/2\" long would reach through Post, which is 3 1/2\" deep: make it \
@@ -671,8 +779,9 @@ fn refusals(kind: &WedgedHalfDovetail) -> Vec<Refusal> {
         refusal(
             "the wedge's room through the top of the post",
             at(1280, Vec::new()),
-            "The room for the wedge, 1 1/16\" past the side of Rail, would break out of the end \
-             of Post: move Rail further from that end, or put the wedge on its other side.",
+            "The room for the wedge, 1 27/64\" past the side of Rail at the mouth of the mortise, \
+             would break out of the end of Post: move Rail further from that end, or put the \
+             wedge on its other side.",
         ),
         refusal(
             "a tenon of no length",

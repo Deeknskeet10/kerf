@@ -15,15 +15,23 @@
 //! its lower edge runs from 16 - (3 1/2 - 1 1/16) = 13 9/16 in up at the
 //! shoulder down to 12 1/2 in up at its tip.
 //!
+//! The wedge's room over the tenon tapers at 1 in 5: over the tenon's 1
+//! 3/4 in it is 1 3/4 / 5 = 0.35 in (8,890,000 nm, exactly) taller at the
+//! mouth than at the bottom, so 1 1/16 + 0.35 = 1.4125 in high at the post's
+//! face and 1 1/16 in at the bottom of the mortise.
+//!
 //! The tenon's side is a trapezoid (2 7/16 + 3 1/2) / 2 x 1 3/4 =
 //! 5.1953125 in2, so it is 2.59765625 in3. The rail grows 1 3/4 x 3 1/2 x
 //! 1 1/2 = 9.1875 in3 and keeps the tenon: it loses 6.58984375 in3. The
-//! post loses the tenon and the room above it, 1 3/4 x 1 1/16 x 1/2 =
-//! 0.9296875 in3, which the wedge fills: 3.52734375 in3.
+//! room's side is a trapezoid (1.4125 + 1.0625) / 2 x 1 3/4 = 2.165625 in2,
+//! so the room is 1.0828125 in3, which the wedge fills; the post loses the
+//! tenon and the room, 3.68046875 in3. The wedge is listed as the blank to
+//! cut: 1/2 in thick, 1.4125 in (35,877,500 nm) at its head, and 1 in
+//! longer than its room, 2 3/4 in.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kerf_core::{Axis, Direction, Document, PartId, Setting, Value};
+use kerf_core::{Axis, Direction, Document, Length, PartId, Setting, Value};
 use kerf_geom::{Solid, Stance, Volume, measure, part_blank};
 use kerf_joints::made_up::inches_64;
 use kerf_joints::{
@@ -34,8 +42,9 @@ const RAIL: PartId = PartId::new(1);
 const POST: PartId = PartId::new(2);
 
 /// The note on the wedge, as the joint gives it.
-const WEDGE_NOTE: &str = "Note: The wedge is listed as a blank to cut, 1\" longer than its room: \
-     drive it home over the tenon and saw off what stands out of Post flush with its face.";
+const WEDGE_NOTE: &str = "Note: The wedge is listed as a blank to cut, tapered as its room is, 1 in 5, \
+     and 1\" longer than the room: drive it home over the tenon, thin end first, and saw off \
+     what stands out of Post flush with its face.";
 
 type CubicInches = f64; // not a length: a volume
 
@@ -79,9 +88,10 @@ fn the_tenon_drops_onto_its_slope_and_the_wedge_fills_the_room_above() {
     assert_eq!(values.length("drop"), Some(inches_64(68)));
     assert_eq!(values.length("thickness"), Some(inches_64(32)));
     assert_eq!(values.toggle("wedge-below"), Some(false));
+    assert_eq!(values.slope("wedge-taper"), Some((1, 5)));
 
     assert!(removed(&derived, RAIL).equals(in3(6.589_843_75)));
-    assert!(removed(&derived, POST).equals(in3(3.527_343_75)));
+    assert!(removed(&derived, POST).equals(in3(3.680_468_75)));
 
     let result = joint.result.as_ref().unwrap();
     // Up 1 1/16 in, the rail's own +X, then back out 1 3/4 in, its own +Z.
@@ -102,7 +112,7 @@ fn the_tenon_drops_onto_its_slope_and_the_wedge_fills_the_room_above() {
     assert_eq!(
         wedge.size,
         Size::Flat {
-            width: inches_64(68),
+            width: Length::from_nm(35_877_500),
             thickness: inches_64(32),
             length: inches_64(176),
         }
@@ -110,15 +120,19 @@ fn the_tenon_drops_onto_its_slope_and_the_wedge_fills_the_room_above() {
     // The blank to cut: 1 in longer than the 1 3/4 in room, 2 3/4 in.
     assert!(wedge.trimmed);
     let solid = wedge.solid.as_ref().unwrap();
-    assert!(measure(solid).unwrap().volume.equals(in3(0.929_687_5)));
+    assert!(measure(solid).unwrap().volume.equals(in3(1.082_812_5)));
     // In the world: from the post's right face 1 3/4 in in, over the rail
-    // from 16 to 17 1/16 in up, 1/2 in thick about y = 0.
+    // from 16 in up to 16 + 1.4125 in at the mouth, 1/2 in thick about
+    // y = 0.
     let post = Stance::of(&document.part(POST).unwrap().placement).unwrap();
     let bounds = post.solid(solid).unwrap().bounds().unwrap();
     assert_eq!(bounds.min.x, inches_64(0));
     assert_eq!(bounds.max.x, inches_64(112));
     assert_eq!(bounds.min.z, inches_64(1024));
-    assert_eq!(bounds.max.z, inches_64(1092));
+    assert_eq!(
+        bounds.max.z,
+        Length::from_nm(inches_64(1092).nm() + 8_890_000)
+    );
     assert_eq!(bounds.min.y, inches_64(-16));
     assert_eq!(bounds.max.y, inches_64(16));
 }
