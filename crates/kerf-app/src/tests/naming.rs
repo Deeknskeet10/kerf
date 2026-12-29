@@ -107,18 +107,31 @@ fn all_words(bench: &Bench) -> Vec<String> {
 
 /// Rests the pointer on the widget with these words until its tooltip
 /// shows, and returns every word then in the window.
+///
+/// More than one thing in the window can carry the same words: a setting
+/// named "Pegs" and the pegs in the lists' table. The pointer rests on each
+/// in turn, and the words of all of them come back.
 fn hover_words(bench: &mut Bench, name: &str) -> Vec<String> {
-    bench
-        .harness
-        .get_by_role_and_label(egui::Role::Label, name)
-        .hover();
-    for _ in 0..4 {
-        bench.harness.step();
+    let labelled = || {
+        egui_kittest::kittest::By::new()
+            .role(egui::Role::Label)
+            .label(name)
+    };
+    let count = bench.harness.query_all(labelled()).count();
+    assert!(count > 0, "nothing in the window is labelled {name:?}");
+    let mut words = Vec::new();
+    for place in 0..count {
+        if let Some(node) = bench.harness.query_all(labelled()).nth(place) {
+            node.hover();
+        }
+        for _ in 0..4 {
+            bench.harness.step();
+        }
+        bench.harness.run();
+        words.extend(all_words(bench));
+        bench.harness.remove_cursor();
+        bench.harness.run();
     }
-    bench.harness.run();
-    let words = all_words(bench);
-    bench.harness.remove_cursor();
-    bench.harness.run();
     words
 }
 
