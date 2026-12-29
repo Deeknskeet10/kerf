@@ -16,10 +16,11 @@
 //! stand, so a joint turned or mirrored cuts the same solids.
 
 use kerf_core::{Axis, Direction, Length, Point3};
-use kerf_geom::{Extent, Solid, SolidError};
+use kerf_geom::{Extent, Prism, Solid, SolidError};
 
 use super::Layout;
-use crate::{Accessory, REACH, Site, Size, Source};
+use crate::boxes::{face, solid};
+use crate::{Accessory, REACH, Site, Size, Source, Void};
 
 /// The pegs through a tenon, as set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,4 +153,317 @@ pub(super) fn pegged(
         });
     }
     Ok(found)
+}
+
+/// The flare of a wedged tenon's mortise, as set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Flare {
+    /// How far each end wall of the mortise leans: a rise across over a
+    /// run along the rail.
+    pub slope: (u32, u32),
+    /// How far in from the far face the flare starts.
+    pub depth: Length,
+}
+
+/// `numerator / denominator` to the nearest whole number, a half going up.
+/// Both at least nothing, the denominator more.
+pub(super) const fn nearest(numerator: i128, denominator: i128) -> i128 {
+    (2 * numerator + denominator) / (2 * denominator)
+}
+
+/// So far along a slope of `rise` in `run`: `along * rise / run` to the
+/// nearest nanometre, a half going up.
+pub(super) fn across(along: Length, (rise, run): (u32, u32)) -> Length {
+    let found = nearest(
+        i128::from(along.nm().max(0)) * i128::from(rise),
+        i128::from(run.max(1)),
+    );
+    // A length within a solid's reach times a rise of at most 2^32, over a
+    // run of at least one: back within 64 bits unless the slope is steeper
+    // than any joint asks; the fallback is never taken for one a document
+    // holds that is checked first.
+    Length::from_nm(i64::try_from(found).unwrap_or(i64::MAX))
+}
+
+/// A prism whose outline lies on the plane of `n` and `on`, at `corners`
+/// each so far past the shoulder and so far along `on`, pushed along the
+/// third axis from `low` to `high`.
+fn prism(
+    layout: &Layout,
+    on: Axis,
+    corners: &[(i64, i64)],
+    (low, high): (i64, i64),
+) -> Result<Solid, SolidError> {
+    let through = Axis::ALL
+        .into_iter()
+        .find(|axis| *axis != layout.n.axis && *axis != on)
+        .unwrap_or(Axis::Z);
+    let outline = corners
+        .iter()
+        .map(|(by, along)| {
+            let mut point = at(layout, *by, 0, 0);
+            point = point.with(on, Length::from_nm(*along));
+            [
+                point.along(through.next()),
+                point.along(through.next().next()),
+            ]
+        })
+        .collect();
+    Ok(Prism::new(
+        through,
+        outline,
+        Length::from_nm(low),
+        Length::from_nm(high),
+    )?
+    .into())
+}
+
+/// The axis the wedges spread the tenon along: whichever of its width and
+/// thickness runs along the post's grain, so that they press on the end
+/// grain at the mortise's ends.
+pub(super) fn spread_axis(site: &Site, layout: &Layout) -> Axis {
+    let grain = site.grain_in(1, 0);
+    if layout.thickness_axis == grain {
+        layout.thickness_axis
+    } else {
+        layout.width_axis
+    }
+}
+
+/// What the flare adds to a through tenon: the flare at each end of the mortise,
+/// along the spread axis from `flare.depth` in from the far face to the far
+/// face (rail frame), and the two wedges in the room the flare leaves
+/// beside the straight tenon.
+pub(super) struct Flared {
+    pub flare: Solid,
+    pub wedges: Vec<Accessory>,
+}
+
+/// How much the flare widens the mortise at each end, at the far face.
+pub(super) fn flare_at_face(flare: &Flare) -> Length {
+    across(flare.depth, flare.slope)
+}
+
+/// The flared mortise and the wedges, for a tenon over `foot` whose
+/// straight mortise is `mortise` (reached out past the post's faces).
+pub(super) fn flared(
+    site: &Site,
+    layout: &Layout,
+    foot: Extent,
+    mortise: Extent,
+    flare: &Flare,
+) -> Result<Flared, SolidError> {
+    let on = spread_axis(site, layout);
+    let other = if on == layout.width_axis {
+        layout.thickness_axis
+    } else {
+        layout.width_axis
+    };
+    let (low, high) = span(foot, on);
+    let depth = layout.depth.nm();
+    let long = flare.depth.nm();
+    let start = depth - long;
+    let widen = flare_at_face(flare).nm();
+    // The flare is cut over the straight mortise as a prism of its own,
+    // since the two together are not convex. Its sides are carried on, on
+    // the same lines, one flare length back inside the mortise, where they
+    // stand in by the flare (so they cross the mortise's sides rather than
+    // lie on them), and past the far face to twice its length, where they
+    // stand out by twice as much: all on whole nanometres.
+    let (before, past) = (start - long, start + 2 * long);
+    let outline = [
+        (before, low + widen),
+        (past, low - 2 * widen),
+        (past, high + 2 * widen),
+        (before, high - widen),
+    ];
+    let flare_solid = prism(layout, on, &outline, span(mortise, other))?;
+    let through = span(foot, other);
+    let wedge = |corners: &[(i64, i64)]| prism(layout, on, corners, through);
+    let wedges = [
+        wedge(&[(start, low), (depth, low), (depth, low - widen)])?,
+        wedge(&[(start, high), (depth, high + widen), (depth, high)])?,
+    ];
+    let width = Length::from_nm(through.1 - through.0);
+    Ok(Flared {
+        flare: site.stance(0).solid(&flare_solid)?,
+        wedges: wedges
+            .into_iter()
+            .map(|solid| Accessory {
+                label: "wedge",
+                source: Source::Made,
+                size: Size::Flat {
+                    width: width.max(Length::from_nm(widen)),
+                    thickness: width.min(Length::from_nm(widen)),
+                    length: flare.depth,
+                },
+                within: 0,
+                solid: Some(solid),
+                out: layout.n,
+                travel: flare.depth,
+                locks: true,
+            })
+            .collect(),
+    })
+}
+
+/// The wood left between the flared mortise and the post's faces along the
+/// spread axis, at the far face: low side, high side.
+pub(super) fn wood_past_flare(
+    site: &Site,
+    layout: &Layout,
+    foot: Extent,
+    flare: &Flare,
+) -> (Length, Length) {
+    let on = spread_axis(site, layout);
+    let widen = flare_at_face(flare).nm();
+    let low = Direction::minus(on);
+    let high = Direction::plus(on);
+    let wood = |outward: Direction| {
+        Length::from_nm(
+            crate::boxes::beyond(face(layout.post, outward), face(foot, outward), outward).nm()
+                - widen,
+        )
+    };
+    (wood(low), wood(high))
+}
+
+/// A tusk through the tenon past the far side, as set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Tusk {
+    /// How fast its sloped edge closes: a rise across over a run along
+    /// its length.
+    pub taper: (u32, u32),
+    /// Across the tenon's thickness.
+    pub thickness: Length,
+    /// Along the rail, where it leaves the tenon's far edge.
+    pub width: Length,
+    /// How far inside the far face of the post its mortise starts.
+    pub inset: Length,
+    /// Driven from the tenon's edge on the low side of its width axis,
+    /// towards the high side; otherwise from the high side.
+    pub from_low_edge: bool,
+}
+
+/// How a tusk lies, worked out from its settings and the tenon's width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TuskLay {
+    /// How far it stands past the tenon's far edge, and back past the edge
+    /// it is driven from.
+    pub tip: Length,
+    pub back: Length,
+    /// Along the rail at its tip and at its back.
+    pub at_tip: Length,
+    pub at_back: Length,
+    /// Along the rail where it enters the tenon: how far its mortise
+    /// reaches past the far face there.
+    pub at_entry: Length,
+}
+
+/// Two thirds of `width`, to the nearest 1/16 in: how far a tusk stands
+/// past each edge of the tenon, after Kumiki.
+pub(super) fn stand_past(width: Length) -> Length {
+    super::super::nearest_sixteenth(Length::from_nm(width.nm() * 2 / 3))
+}
+
+/// The tusk's lay through a tenon `width` wide.
+pub(super) fn tusk_lay(width: Length, tusk: &Tusk) -> TuskLay {
+    let past = stand_past(width);
+    let widening = |by: Length| across(by, tusk.taper);
+    TuskLay {
+        tip: past,
+        back: past,
+        at_tip: Length::from_nm(tusk.width.nm() - widening(past).nm()),
+        at_back: Length::from_nm(
+            tusk.width.nm() + widening(Length::from_nm(width.nm() + past.nm())).nm(),
+        ),
+        at_entry: Length::from_nm(tusk.width.nm() + widening(width).nm()),
+    }
+}
+
+/// What a tusk adds: the mortise through the tenon (taken from the tenon),
+/// the room inside the post's far face, and the tusk, which sits in the
+/// rail.
+pub(super) struct Tusked {
+    pub hole: Solid,
+    pub room: Void,
+    pub tusk: Accessory,
+}
+
+/// The tusk through a tenon over `foot`.
+pub(super) fn tusked(layout: &Layout, foot: Extent, tusk: &Tusk) -> Result<Tusked, SolidError> {
+    let on = layout.width_axis;
+    let (low, high) = span(foot, on);
+    let width = Length::from_nm(high - low);
+    let lay = tusk_lay(width, tusk);
+    // Measured back from the far edge, against the way it is driven.
+    let (far, back_sign) = if tusk.from_low_edge {
+        (high, -1)
+    } else {
+        (low, 1)
+    };
+    let x = |u: i64| far + back_sign * u;
+    let (tip_x, back_x) = (x(-lay.tip.nm()), x(width.nm() + lay.back.nm()));
+    let f = layout.depth.nm();
+    let inside = f - tusk.inset.nm();
+    let (t_low, t_high) = span(foot, layout.thickness_axis);
+    let thick_low = t_low + (t_high - t_low - tusk.thickness.nm()).div_euclid(2);
+    let through = (thick_low, thick_low + tusk.thickness.nm());
+    let tusk_solid = prism(
+        layout,
+        on,
+        &[
+            (f, tip_x),
+            (f + lay.at_tip.nm(), tip_x),
+            (f + lay.at_back.nm(), back_x),
+            (f, back_x),
+        ],
+        through,
+    )?;
+    let hole = prism(
+        layout,
+        on,
+        &[
+            (inside, tip_x),
+            (f + lay.at_tip.nm(), tip_x),
+            (f + lay.at_back.nm(), back_x),
+            (inside, back_x),
+        ],
+        through,
+    )?;
+    let mut room = Extent {
+        min: at(layout, inside, low, through.0),
+        max: at(layout, f, high, through.1),
+    };
+    let (one, other) = (room.min, room.max);
+    for axis in Axis::ALL {
+        let (a, b) = (one.along(axis), other.along(axis));
+        room.min = room.min.with(axis, a.min(b));
+        room.max = room.max.with(axis, a.max(b));
+    }
+    let long = Length::from_nm(lay.tip.nm() + width.nm() + lay.back.nm());
+    Ok(Tusked {
+        hole,
+        room: Void {
+            within: 0,
+            solid: solid(room)?,
+        },
+        tusk: Accessory {
+            label: "tusk",
+            source: Source::Made,
+            size: Size::Flat {
+                width: lay.at_back,
+                thickness: tusk.thickness,
+                length: long,
+            },
+            within: 0,
+            solid: Some(tusk_solid),
+            out: Direction {
+                axis: on,
+                positive: !tusk.from_low_edge,
+            },
+            travel: long,
+            locks: true,
+        },
+    })
 }
