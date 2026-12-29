@@ -220,6 +220,9 @@ pub(crate) enum Lies {
         /// Whether it is open at an end rather than along a side.
         at_end: bool,
     },
+    /// A dado cut with a dovetail bit: a sliding dovetail's trench, which
+    /// lies as a dado does.
+    Slide,
 }
 
 impl Lies {
@@ -229,6 +232,7 @@ impl Lies {
             Self::Dado => "dado",
             Self::Groove => "groove",
             Self::Rabbet { .. } => "rabbet",
+            Self::Slide => "sliding dovetail",
         }
     }
 }
@@ -282,6 +286,26 @@ pub(crate) struct Ends {
 }
 
 impl Housing {
+    /// The way the face of the part that meets looks.
+    pub(crate) const fn n(&self) -> Direction {
+        self.n
+    }
+
+    /// Where the parts touch, with no size along `n`.
+    pub(crate) const fn mouth(&self) -> Extent {
+        self.mouth
+    }
+
+    /// The receiving part's box, in the first part's frame.
+    pub(crate) const fn receiver(&self) -> Extent {
+        self.receiver
+    }
+
+    /// The axis across the trench.
+    pub(crate) const fn wide(&self) -> Axis {
+        self.wide
+    }
+
     /// The two ways along the trench: towards the receiving part's own low
     /// face, and towards its high face.
     pub(crate) const fn ways(&self) -> [Direction; 2] {
@@ -530,9 +554,33 @@ pub(crate) fn layout(site: &Site, wanted: Lies) -> Result<Housing, Says> {
             " level with it."
         ]);
     }
-    if lies != wanted && !matches!((lies, wanted), (Lies::Rabbet { .. }, Lies::Rabbet { .. })) {
+    if wanted == Lies::Slide {
+        match lies {
+            Lies::Dado => {}
+            Lies::Groove => {
+                return Err(says![
+                    "This sliding dovetail would run along the grain of ",
+                    other,
+                    ". Kerf cuts a sliding dovetail across the grain of the board it is in: for \
+                     a part along the grain, choose a groove."
+                ]);
+            }
+            _ => {
+                return Err(says![
+                    "This housing is open at ",
+                    if run == across { "the end" } else { "the side" },
+                    " of ",
+                    other,
+                    ", so there is no wood beside it for a dovetail to lock against: choose a \
+                     rabbet."
+                ]);
+            }
+        }
+    } else if lies != wanted
+        && !matches!((lies, wanted), (Lies::Rabbet { .. }, Lies::Rabbet { .. }))
+    {
         return Err(match lies {
-            Lies::Dado => says![
+            Lies::Dado | Lies::Slide => says![
                 "This housing runs across the grain of ",
                 other,
                 ", away from its ends: that is a dado."

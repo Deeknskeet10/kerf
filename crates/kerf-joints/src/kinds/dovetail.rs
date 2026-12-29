@@ -279,7 +279,7 @@ struct Layout {
 
 /// `numerator / denominator` to the nearest whole number, a half going
 /// up. Both above nothing.
-const fn nearest_up(numerator: i128, denominator: i128) -> i128 {
+pub(crate) const fn nearest_up(numerator: i128, denominator: i128) -> i128 {
     (2 * numerator + denominator) / (2 * denominator)
 }
 
@@ -640,7 +640,7 @@ fn pieces(
 
 /// The slope worked out for a tail board of `wood`: 1 in 8 in a hardwood,
 /// 1 in 6 in a softwood or a panel.
-const fn default_slope(wood: SpeciesKind) -> (u32, u32) {
+pub(crate) const fn default_slope(wood: SpeciesKind) -> (u32, u32) {
     match wood {
         SpeciesKind::Hardwood => (1, 8),
         SpeciesKind::Softwood | SpeciesKind::Panel => (1, 6),
