@@ -47,7 +47,7 @@ use kerf_joints::{JointKind, Offers};
 use crate::fields::problem_text;
 use crate::joint_pictures::picture_key;
 use crate::places::Found;
-use crate::session::joints::{Reason, Tally, count_of};
+use crate::session::joints::{LockedOut, Reason, Tally, count_of};
 use crate::session::{Revision, Session};
 
 /// What the user chose.
@@ -348,6 +348,8 @@ pub fn show_several(
         }
     };
     let open = among.open.len();
+    // The places that can be joined now: the list counts only these.
+    let to_join = among.open_to_join();
     framed(&heading, parts, |ui| {
         let joined = match among.joined {
             0 => String::new(),
@@ -377,12 +379,16 @@ pub fn show_several(
                 .wrap(),
             );
         }
+        // Said once, here, and not under every kind.
+        if let Some(locked) = &among.locked {
+            ui.add(egui::Label::new(problem_text(ui, &locked_out(locked, open))).wrap());
+        }
     })
     .rows(ctx, pictures, unfit_open, |rows| {
         // With no place to join, a list of kinds none of which can be
         // chosen would only be read for nothing: the words above and
         // Cancel are all there is.
-        if open == 0 {
+        if to_join == 0 {
             return;
         }
         // Each kind's and entry's count was worked out with the rest, once:
@@ -391,19 +397,45 @@ pub fn show_several(
             let Some(tally) = among.tallied(kind.key(), None) else {
                 continue;
             };
-            let mut group = vec![(None, several_row(session, kind, None, tally, open))];
+            let mut group = vec![(None, several_row(session, kind, None, tally, to_join))];
             for (place, _) in kind.variants().iter().enumerate() {
                 let Some(tally) = among.tallied(kind.key(), Some(place)) else {
                     continue;
                 };
                 group.push((
                     Some(place),
-                    several_row(session, kind, Some(place), tally, open),
+                    several_row(session, kind, Some(place), tally, to_join),
                 ));
             }
             rows.push((kind.key(), group));
         }
     })
+}
+
+/// What the chooser for several parts says, once, of the `locked` places
+/// left out of the `open` places where the parts meet with no joint yet:
+/// "2 of them are left out, because a part at each is on a locked layer.
+/// Leg is on the layer Front legs, which is locked: unlock it to join this
+/// part. The joints below are counted at the other 6."
+#[must_use]
+pub fn locked_out(locked: &LockedOut, open: usize) -> String {
+    let words = &locked.words;
+    let rest = open.saturating_sub(locked.places);
+    let left = match (locked.places, open) {
+        (1, 1) => "It is left out, because a part at it is on a locked layer.".to_owned(),
+        (all, _) if all == open => {
+            format!("All {all} are left out, because a part at each is on a locked layer.")
+        }
+        (1, _) => "1 of them is left out, because a part at it is on a locked layer.".to_owned(),
+        (some, _) => {
+            format!("{some} of them are left out, because a part at each is on a locked layer.")
+        }
+    };
+    match rest {
+        0 => format!("{left} {words}"),
+        1 => format!("{left} {words} The joints below are counted at the other one."),
+        rest => format!("{left} {words} The joints below are counted at the other {rest}."),
+    }
 }
 
 /// The line of a kind, or of its entry at `entry`, among several parts
@@ -847,6 +879,41 @@ mod tests {
         assert_eq!(
             said(2, 6, 4),
             "At 4 of the other 6, as at Panel and Left stile: It is too short."
+        );
+    }
+
+    /// What is said once of the places left out for a locked layer, in each
+    /// of its wordings, written out by hand.
+    #[test]
+    fn the_places_left_for_a_lock_are_said_once_in_words() {
+        use crate::session::joints::LockedOut;
+
+        let words = "Leg is on the layer Legs, which is locked: unlock it to join this part.";
+        let locked = |places| LockedOut {
+            places,
+            words: words.to_owned(),
+        };
+        assert_eq!(
+            locked_out(&locked(2), 8),
+            format!(
+                "2 of them are left out, because a part at each is on a locked layer. {words} \
+                 The joints below are counted at the other 6."
+            )
+        );
+        assert_eq!(
+            locked_out(&locked(1), 2),
+            format!(
+                "1 of them is left out, because a part at it is on a locked layer. {words} The \
+                 joints below are counted at the other one."
+            )
+        );
+        assert_eq!(
+            locked_out(&locked(3), 3),
+            format!("All 3 are left out, because a part at each is on a locked layer. {words}")
+        );
+        assert_eq!(
+            locked_out(&locked(1), 1),
+            format!("It is left out, because a part at it is on a locked layer. {words}")
         );
     }
 

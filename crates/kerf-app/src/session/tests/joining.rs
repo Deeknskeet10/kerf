@@ -13,7 +13,7 @@ use kerf_core::{Document, JointId, Value};
 use kerf_joints::{JointState, ParamKind, Registry};
 
 use super::*;
-use crate::session::joints::{Deleted, Joined};
+use crate::session::joints::{Deleted, Joined, LockedOut};
 use crate::test_kinds::{
     NEVER, framed_panel, legs_and_aprons, made_up_registry, session_on, unjoined_case,
 };
@@ -628,14 +628,14 @@ fn several_parts_are_joined_in_one_step() {
 
 /// The workbench's legs and aprons with one leg on a locked layer, every
 /// part selected. A locked part can be selected, but not changed, so the
-/// two places at that leg are left, counted with the places the kind does
-/// not fit, with the lock as their reason; the rest are joined in one
+/// two places at that leg are left out, once, for the lock, and each kind
+/// is counted at the other places only; the rest are joined in one
 /// step, which one Undo takes away whole.
 ///
 /// By hand: each of the four aprons' two ends meets a leg, eight places,
 /// two at each leg. The mortise and tenon fits all eight (see
 /// `several_parts_are_joined_in_one_step`). With one leg locked: it fits
-/// 8 - 2 = 6, and 2 do not, both for the lock.
+/// 8 - 2 = 6, the two at the leg left out, so it fits 6 of 6.
 #[test]
 fn a_part_on_a_locked_layer_is_left_and_the_rest_joined() {
     let (_folder, mut session) = all_selected("joining-locked", &legs_and_aprons());
@@ -678,15 +678,20 @@ fn a_part_on_a_locked_layer_is_left_and_the_rest_joined() {
             .iter()
             .all(|open| open.locked.is_some() == open.pair.contains(&leg))
     );
-    let tally = among.tally(session.document(), MORTISE, None);
-    assert_eq!((tally.fits, tally.fails), (6, 2));
-    let reason = tally.why_not.expect("why two are left");
-    assert_eq!(reason.given, 2);
-    assert_eq!(reason.at, at_the_leg[0]);
+    // The two at the leg are left out once, for the lock, and each kind is
+    // counted at the other six only: the tenon fits all six.
     assert_eq!(
-        reason.words,
-        "Leg is on the layer Front legs, which is locked: unlock it to join this part."
+        among.locked,
+        Some(LockedOut {
+            places: 2,
+            words: "Leg is on the layer Front legs, which is locked: unlock it to join this \
+                    part."
+                .to_owned()
+        })
     );
+    assert_eq!(among.open_to_join(), 6);
+    let tally = among.tally(session.document(), MORTISE, None);
+    assert_eq!((tally.fits, tally.fails, tally.why_not), (6, 0, None));
 
     // What the chooser counted is what joining does.
     let joined = session

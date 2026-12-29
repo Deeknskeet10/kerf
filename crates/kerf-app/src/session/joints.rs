@@ -529,6 +529,20 @@ pub fn work_out_among(
             }
         }
     }
+    // The places left out for a locked layer are said once, over the list,
+    // with the words of the first of them.
+    among.locked = among
+        .open
+        .iter()
+        .find_map(|open| open.locked.as_ref())
+        .map(|first| LockedOut {
+            places: among
+                .open
+                .iter()
+                .filter(|open| open.locked.is_some())
+                .count(),
+            words: first.show(document),
+        });
     // Counted once, here, and not in every frame the chooser is drawn.
     among.tallies = registry
         .kinds()
@@ -572,6 +586,29 @@ pub struct Among {
     /// How each kind does here, and each of its entries, in the registry's
     /// order.
     pub tallies: Vec<Tallied>,
+    /// The places left out because a part at them is on a locked layer,
+    /// if any are.
+    pub locked: Option<LockedOut>,
+}
+
+/// The places where several parts meet that are left out because a part
+/// at them is on a locked layer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockedOut {
+    /// How many.
+    pub places: usize,
+    /// Why, in the words of the first of them: "Leg is on the layer Front
+    /// legs, which is locked: unlock it to join this part."
+    pub words: String,
+}
+
+impl Among {
+    /// How many places where the parts meet with no joint yet can be
+    /// joined now: those with no part on a locked layer.
+    #[must_use]
+    pub fn open_to_join(&self) -> usize {
+        self.open.len() - self.locked.as_ref().map_or(0, |locked| locked.places)
+    }
 }
 
 /// How one kind and each of its named entries do at the places where
@@ -640,6 +677,7 @@ impl Among {
             open: Vec::new(),
             joined: 0,
             tallies: Vec::new(),
+            locked: None,
         }
     }
 
@@ -655,9 +693,10 @@ impl Among {
         }
     }
 
-    /// How the kind `key`, or its named entry at `entry`, does here. A
-    /// place it fits with a part on a locked layer is counted with those
-    /// it does not fit, with that as its reason, since joining leaves it.
+    /// How the kind `key`, or its named entry at `entry`, does here, at the
+    /// places that can be joined now. A place with a part on a locked layer
+    /// is not counted: the chooser says once, over its list, that those are
+    /// left out ([`Among::locked`]).
     #[must_use]
     pub fn tally(&self, document: &kerf_core::Document, key: &str, entry: Option<usize>) -> Tally {
         let mut fits = 0;
@@ -670,12 +709,10 @@ impl Among {
             let Some(offer) = open.offers.kinds.iter().find(|offer| offer.key == key) else {
                 continue;
             };
-            let fitting: Result<(), &Says> = match (fits_as(offer, entry), &open.locked) {
-                (Ok(()), None) => Ok(()),
-                (Ok(()), Some(locked)) => Err(locked),
-                (Err(why), _) => Err(why),
-            };
-            match fitting {
+            if open.locked.is_some() {
+                continue;
+            }
+            match fits_as(offer, entry) {
                 Ok(()) => fits += 1,
                 Err(why) => {
                     fails += 1;

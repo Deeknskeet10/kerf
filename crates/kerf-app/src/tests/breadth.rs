@@ -812,14 +812,16 @@ fn parts_where_no_two_meet_offer_nothing_to_join() {
 }
 
 /// The workbench's legs and aprons with one leg on a locked layer, every
-/// part selected. The chooser counts the two places at that leg with those
-/// the kind does not fit, and says why in shop words; choosing joins the
-/// other six as one step, says why two were left, and one Undo takes all
-/// six away.
+/// part selected. The chooser says once, over its list, that the two places
+/// at that leg are left out and why, in shop words, and counts each kind
+/// at the other six only, with nothing of the lock under any kind; choosing
+/// joins the six as one step, says why two were left, and one Undo takes
+/// all six away.
 ///
 /// By hand: eight places, two at each leg (see
 /// `four_legs_and_four_aprons_are_tenoned_by_one_choice`); the mortise and
-/// tenon fits all eight, so with one leg locked it fits 6 of 8.
+/// tenon fits all eight, so with one leg locked, two left out, it fits 6
+/// of the other 6.
 #[test]
 fn a_leg_on_a_locked_layer_is_counted_as_left_and_the_rest_are_joined() {
     let folder = TestFolder::new("breadth-locked-leg");
@@ -840,13 +842,22 @@ fn a_leg_on_a_locked_layer_is_counted_as_left_and_the_rest_are_joined() {
     bench.harness.run();
     join_all(&mut bench);
     assert!(bench.mentions("These parts meet in 8 places with no joint yet."));
-    assert!(bench.says(&chooser::fits_count(6, 8)));
-    assert!(
-        bench.mentions(
-            "Leg is on the layer Front legs, which is locked: unlock it to join this part."
-        )
+    assert!(bench.says(&chooser::fits_count(6, 6)));
+    let lock = "Leg is on the layer Front legs, which is locked: unlock it to join this part.";
+    let said: Vec<String> = bench
+        .harness
+        .query_all_by_label_contains(lock)
+        .map(|node| node.accesskit_node().value().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        said,
+        [format!(
+            "2 of them are left out, because a part at each is on a locked layer. {lock} The \
+             joints below are counted at the other 6."
+        )],
+        "the lock is said once"
     );
-    assert!(bench.mentions("At the other 2, as at Leg and "));
+    assert!(!bench.mentions("At the other 2"));
     wait_for_the_kinds_pictures(&mut bench);
     picture(&mut bench, "17-a-leg-on-a-locked-layer");
 
