@@ -502,7 +502,7 @@ fn the_places_where_several_parts_meet_are_found_once_each() {
     let pairs: Vec<[u64; 2]> = among
         .open
         .iter()
-        .map(|(pair, _)| pair.map(PartId::get))
+        .map(|open| open.pair.map(PartId::get))
         .collect();
     // The panel, 1, meets all four; each rail, 4 and 5, meets each stile,
     // 2 and 3.
@@ -622,4 +622,44 @@ fn several_parts_are_joined_in_one_step() {
         Err(SessionError::TooFewToJoin)
     ));
     assert!(session.document().joints().is_empty());
+}
+
+/// What the chooser worked out is used to join only while the project is
+/// as it was: after a change under it, it is worked out again, and what
+/// joining does follows the project as it now is, not as it was shown.
+///
+/// By hand: the legs and aprons meet in eight places, and the mortise and
+/// tenon fits all eight. Worked out then, one place joined by hand, and
+/// joining with what was worked out makes the other 7, not a second joint
+/// at the place already joined.
+#[test]
+fn what_was_worked_out_for_a_state_that_has_passed_is_worked_out_again() {
+    let (_folder, mut session) = all_selected("joining-stale", &legs_and_aprons());
+    let everything = session.selection().clone();
+    let parts: Vec<PartId> = everything.iter().copied().collect();
+    let among = session.meetings_among(&parts);
+    assert_eq!(among.tally(session.document(), MORTISE, None).fits, 8);
+    let [one, other] = among.open[0].pair;
+    session.clear_selection();
+    session.toggle(one);
+    session.toggle(other);
+    session.join(MORTISE).expect("one tenon by hand");
+    let joined = session
+        .join_among(MORTISE, None, &among)
+        .expect("the other tenons");
+    assert_eq!(joined.made, 7);
+    assert_eq!(session.document().joints().len(), 8);
+    let mut pairs: Vec<[PartId; 2]> = session
+        .document()
+        .joints()
+        .iter()
+        .map(|joint| {
+            let mut pair = joint.meeting.parts();
+            pair.sort_unstable();
+            pair
+        })
+        .collect();
+    pairs.sort_unstable();
+    pairs.dedup();
+    assert_eq!(pairs.len(), 8, "no place is joined twice");
 }

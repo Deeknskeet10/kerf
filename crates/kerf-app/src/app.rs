@@ -129,6 +129,9 @@ pub enum Dialog {
     Join {
         /// The two parts, the lower number first.
         parts: [kerf_core::PartId; 2],
+        /// What can join them, worked out when the chooser opened and
+        /// again only if the project changes under it: not in every frame.
+        offers: Arc<chooser::PairOffers>,
         /// Whether the fold of the joints that do not fit is open: `None`
         /// until the user opens or closes it, and then open from the start
         /// only if nothing fits. A chooser opened again starts at `None`.
@@ -137,12 +140,13 @@ pub enum Dialog {
     /// The chooser of joints for every place where two of these parts
     /// meet, three or more (`docs/adr/0021-the-library-and-joining-several.md`).
     JoinSeveral {
-        /// The parts, in the order of their numbers.
-        parts: Vec<kerf_core::PartId>,
-        /// Where they meet with no joint yet, and what fits each place,
-        /// found when the chooser opened. Nothing can change the project
-        /// while it is open.
-        among: crate::session::joints::Among,
+        /// The parts, where they meet with no joint yet, and what fits each
+        /// place, worked out when the chooser opened. What it shows is
+        /// what joining uses. The box is modal, but should the project
+        /// change under it all the same, as by an undo, it is worked out
+        /// again for the state it then shows, and joining works it out
+        /// again for a state that has passed.
+        among: Arc<crate::session::joints::Among>,
         /// As for [`Dialog::Join`].
         unfit_open: Option<bool>,
     },
@@ -472,6 +476,7 @@ impl KerfApp {
                     let parts = session.selected_pair()?;
                     self.dialog = Dialog::Join {
                         parts,
+                        offers: Arc::new(chooser::PairOffers::work_out(session, parts)),
                         unfit_open: None,
                     };
                     return Ok(None);
@@ -480,9 +485,8 @@ impl KerfApp {
                 if session.selection().len() > 2 {
                     let parts: Vec<kerf_core::PartId> =
                         session.selection().iter().copied().collect();
-                    let among = session.meetings_among(&parts);
+                    let among = Arc::new(session.meetings_among(&parts));
                     self.dialog = Dialog::JoinSeveral {
-                        parts,
                         among,
                         unfit_open: None,
                     };
@@ -509,6 +513,7 @@ impl KerfApp {
                     let parts = session.selected_pair()?;
                     self.dialog = Dialog::Join {
                         parts,
+                        offers: Arc::new(chooser::PairOffers::work_out(session, parts)),
                         unfit_open: None,
                     };
                     return Ok(None);
@@ -542,7 +547,16 @@ impl KerfApp {
                 }
             }
             Action::JoinAll(kind, entry) => {
-                let joined = session.join_several(&kind, entry)?;
+                // What the chooser showed is what is joined: its places,
+                // worked out once when it opened. Joining works them out
+                // again only if the project has changed since.
+                let joined = match &self.dialog {
+                    Dialog::JoinSeveral { among, .. } => {
+                        let among = Arc::clone(among);
+                        session.join_among(&kind, entry, &among)?
+                    }
+                    _ => session.join_several(&kind, entry)?,
+                };
                 self.dialog = Dialog::None;
                 let name = session
                     .registry()
@@ -1302,17 +1316,36 @@ impl KerfApp {
                     ),
                 }
             }
-            Dialog::Join { parts, unfit_open } => {
+            Dialog::Join {
+                parts,
+                offers,
+                unfit_open,
+            } => {
                 self.keep_pictures(ctx);
+                // Worked out when the chooser opened. Should the project
+                // change under it, it is worked out again, once.
+                let fresh = offers.revision != self.session.revision();
+                let offers = if fresh {
+                    Arc::new(chooser::PairOffers::work_out(&self.session, parts))
+                } else {
+                    offers
+                };
                 let mut fold = unfit_open;
-                let chosen =
-                    chooser::show(ctx, &self.session, parts, &self.joint_pictures, &mut fold);
+                let chosen = chooser::show(
+                    ctx,
+                    &self.session,
+                    parts,
+                    &offers.offers,
+                    &self.joint_pictures,
+                    &mut fold,
+                );
                 match chosen {
                     // The fold opened or closed: kept for as long as this
                     // chooser is open.
-                    None if fold != unfit_open => {
+                    None if fresh || fold != unfit_open => {
                         self.dialog = Dialog::Join {
                             parts,
+                            offers,
                             unfit_open: fold,
                         };
                         ctx.request_repaint();
@@ -1331,25 +1364,35 @@ impl KerfApp {
                     ),
                 }
             }
-            Dialog::JoinSeveral {
-                parts,
-                among,
-                unfit_open,
-            } => {
+            Dialog::JoinSeveral { among, unfit_open } => {
                 self.keep_pictures(ctx);
+                // As for two parts: worked out again only for a project that
+                // has changed under the chooser, and kept, so that joining
+                // uses what is shown.
+                let fresh = among.revision != self.session.revision();
+                let among = if fresh {
+                    Arc::new(self.session.meetings_among(&among.parts))
+                } else {
+                    among
+                };
+                if fresh {
+                    self.dialog = Dialog::JoinSeveral {
+                        among: Arc::clone(&among),
+                        unfit_open,
+                    };
+                }
                 let mut fold = unfit_open;
                 let chosen = chooser::show_several(
                     ctx,
                     &self.session,
-                    &parts,
+                    &among.parts,
                     &among,
                     &self.joint_pictures,
                     &mut fold,
                 );
                 match chosen {
-                    None if fold != unfit_open => {
+                    None if fresh || fold != unfit_open => {
                         self.dialog = Dialog::JoinSeveral {
-                            parts,
                             among,
                             unfit_open: fold,
                         };

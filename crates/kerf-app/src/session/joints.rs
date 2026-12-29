@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 use kerf_core::{Command, Joint, JointId, Meeting, Member, PartId, Value};
 use kerf_joints::{JointKind, Offer, Offers, Param, Says, detect, new_joint_as, offers, swapped};
 
-use super::{Change, Session, SessionError};
+use super::{Change, Revision, Session, SessionError};
 
 /// What Delete removed: the current joint, or the selected parts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,13 +115,23 @@ impl Session {
     /// meets and has no joint yet, with what fits it, and how many pairs
     /// meet and are joined already. Pairs come in the order of their part
     /// numbers.
+    ///
+    /// It is worked out once for a choice: the chooser shows it and joining
+    /// uses it ([`Session::join_among`]). It holds the revision it was
+    /// worked out for, so that one worked out for a project that has since
+    /// changed is known as such and worked out again.
     #[must_use]
     pub fn meetings_among(&self, parts: &[PartId]) -> Among {
         let document = self.document();
         let mut sorted: Vec<PartId> = parts.to_vec();
         sorted.sort_unstable();
         sorted.dedup();
-        let mut among = Among::default();
+        let mut among = Among {
+            revision: self.revision(),
+            parts: sorted.clone(),
+            open: Vec::new(),
+            joined: 0,
+        };
         for (place, one) in sorted.iter().enumerate() {
             for other in &sorted[place + 1..] {
                 if document.joint_between(*one, *other).is_some() {
@@ -132,25 +142,22 @@ impl Session {
                 }
                 let found = offers(document, self.registry(), *one, *other);
                 if found.meeting.is_ok() {
-                    among.open.push(([*one, *other], found));
+                    among.open.push(Open {
+                        pair: [*one, *other],
+                        offers: found,
+                    });
                 }
             }
         }
         among
     }
 
-    /// Joins the selected parts, three or more, with the kind `kind` and
-    /// its named entry at `entry`, at every place where two of them meet
-    /// with no joint yet and it fits, as one step that undoes as one. The
-    /// joints made and the places left without one are said. Where any is
-    /// left, the parts at those places become the selection.
+    /// Joins the selected parts, three or more, as [`Session::join_among`]
+    /// does, with the places where they meet worked out now.
     ///
     /// # Errors
     ///
-    /// [`SessionError::TooFewToJoin`], [`SessionError::UnknownKind`],
-    /// [`SessionError::FitsNoMeeting`] where it fits none of them, and the
-    /// document's refusal, as for a part in a locked layer: then nothing is
-    /// joined.
+    /// [`SessionError::TooFewToJoin`], and as for [`Session::join_among`].
     pub fn join_several(
         &mut self,
         kind: &str,
@@ -160,25 +167,59 @@ impl Session {
         if parts.len() < 3 {
             return Err(SessionError::TooFewToJoin);
         }
+        let among = self.meetings_among(&parts);
+        self.join_among(kind, entry, &among)
+    }
+
+    /// Joins the parts of `among`, three or more, with the kind `kind` and
+    /// its named entry at `entry`, at every place where two of them meet
+    /// with no joint yet and it fits, as one step that undoes as one. The
+    /// joints made and the places left without one are said. Where any is
+    /// left, the parts at those places become the selection.
+    ///
+    /// `among` is what the chooser showed. If the project has changed since
+    /// it was worked out, as by an undo, it is worked out again for the same
+    /// parts, so that nothing is joined by what no longer holds.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::TooFewToJoin`], [`SessionError::UnknownKind`],
+    /// [`SessionError::FitsNoMeeting`] where it fits none of them, and the
+    /// document's refusal, as for a part in a locked layer: then nothing is
+    /// joined.
+    pub fn join_among(
+        &mut self,
+        kind: &str,
+        entry: Option<usize>,
+        among: &Among,
+    ) -> Result<Joined, SessionError> {
+        if among.parts.len() < 3 {
+            return Err(SessionError::TooFewToJoin);
+        }
         let found = self
             .registry()
             .kind(kind)
             .ok_or_else(|| SessionError::UnknownKind(kind.to_owned()))?;
         let name = entry_name(found, entry);
-        let among = self.meetings_among(&parts);
+        let fresh;
+        let among = if among.revision == self.revision() {
+            among
+        } else {
+            fresh = self.meetings_among(&among.parts);
+            &fresh
+        };
         let mut fitting = Vec::new();
         let mut left = Vec::new();
-        for (pair, offers) in &among.open {
-            let meeting = offers.meeting.as_ref().ok().filter(|_| {
-                offers
-                    .kinds
-                    .iter()
-                    .find(|offer| offer.key == kind)
-                    .is_some_and(|offer| fits_as(offer, entry).is_ok())
-            });
-            match meeting {
-                Some(meeting) => fitting.push(*meeting),
-                None => left.push(*pair),
+        for open in &among.open {
+            let fits = open
+                .offers
+                .kinds
+                .iter()
+                .find(|offer| offer.key == kind)
+                .is_some_and(|offer| fits_as(offer, entry).is_ok());
+            match (open.offers.meeting.as_ref(), fits) {
+                (Ok(meeting), true) => fitting.push(*meeting),
+                _ => left.push(open.pair),
             }
         }
         if fitting.is_empty() {
@@ -202,7 +243,7 @@ impl Session {
         };
         let label = format!(
             "Join {} parts: {} at {}",
-            parts.len(),
+            among.parts.len(),
             lower_first(name),
             count_of(joined.made, "meeting", "meetings")
         );
@@ -461,14 +502,27 @@ impl Session {
 }
 
 /// The places where several parts meet with no joint yet, each with what
-/// fits it, and how many places where they meet are joined already.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// fits it, and how many places where they meet are joined already, as
+/// they were for one state of the project.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Among {
-    /// Each pair that meets and has no joint, the lower number first, with
-    /// what can join it.
-    pub open: Vec<([PartId; 2], Offers)>,
+    /// The state of the project it was worked out for.
+    pub revision: Revision,
+    /// The parts, in the order of their numbers, each once.
+    pub parts: Vec<PartId>,
+    /// Each pair that meets and has no joint, the lower number first.
+    pub open: Vec<Open>,
     /// How many pairs meet and have a joint already.
     pub joined: usize,
+}
+
+/// A place where two parts meet with no joint yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Open {
+    /// The two parts, the lower number first.
+    pub pair: [PartId; 2],
+    /// What can join them.
+    pub offers: Offers,
 }
 
 /// How one kind, or one of its named entries, does at the places where
@@ -510,8 +564,9 @@ impl Among {
         // Each reason with the parts it names left out, how many give it,
         // and the first place that does.
         let mut reasons: Vec<(Shape<'_>, usize, [PartId; 2], &Says)> = Vec::new();
-        for (pair, offers) in &self.open {
-            let Some(offer) = offers.kinds.iter().find(|offer| offer.key == key) else {
+        for open in &self.open {
+            let pair = &open.pair;
+            let Some(offer) = open.offers.kinds.iter().find(|offer| offer.key == key) else {
                 continue;
             };
             match fits_as(offer, entry) {
