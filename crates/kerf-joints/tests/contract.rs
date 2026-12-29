@@ -32,6 +32,10 @@
 //! it may leave the part still held, it is checked for overlap at every
 //! place along its travel but not past it, and the part stops where it
 //! ends; the last leg frees it (milestone 4's wedged half dovetail).
+//! Check 5 looks at the places [`places`] gives along each travel: eight
+//! even steps, 1/64 in inside each end where the travel is more than 1/16
+//! in, and 10 mm past the end. A clash that begins and ends between two of
+//! them is not seen.
 //!
 //! Every failure is collected, with the kind, the case and the check, and
 //! the test fails once at the end with all of them, so that a fault shows
@@ -148,10 +152,22 @@ fn shifted(solid: &Solid, way: Direction, by: i64) -> Solid {
     solid.moved(Square::IDENTITY, offset).unwrap()
 }
 
+/// 1/64 in, how far inside each end of a travel the two places at its ends
+/// are; and 1/16 in, the least travel that takes them.
+const NEAR_END: i64 = Length::SIXTY_FOURTH_INCH.nm();
+const SHORTEST_WITH_ENDS: i64 = 4 * NEAR_END;
+
 /// The places along a travel at which a moving solid is checked: eight
-/// even steps and 10 mm past the end.
+/// even steps; 1/64 in inside each end, where the travel is more than 1/16
+/// in; and, last, 10 mm past the end. A clash that begins and ends between
+/// two of these places is not seen: the ends are added because a fault
+/// planted in a leg (the wedged half dovetail's first leg 1/64 in short)
+/// clashed only over the last 1.5% of the next leg's travel.
 fn places(travel: i64) -> Vec<i64> {
     let mut found: Vec<i64> = (0..=8).map(|eighth| travel * eighth / 8).collect();
+    if travel > SHORTEST_WITH_ENDS {
+        found.extend([NEAR_END, travel - NEAR_END]);
+    }
     found.push(travel + PAST.nm());
     found
 }
@@ -266,8 +282,8 @@ fn comes_apart(
         let mover = step.moves;
         let travel = step.travel.nm();
         // A leg of a move: a later step moves the same part, so this one
-        // may leave it still held. It is checked at the eight places along
-        // its travel and not past it, and the part stops where the leg
+        // may leave it still held. It is checked at the places along its
+        // travel ([`places`]) and not past it, and the part stops where the leg
         // ends; the last leg frees it.
         let leg = steps[number + 1..].iter().any(|later| later.moves == mover);
         let moved = |by: i64| -> Vec<Solid> {
