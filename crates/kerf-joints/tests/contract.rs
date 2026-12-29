@@ -1356,6 +1356,88 @@ fn a_made_up_kind_with_a_peg_and_a_dowel_keeps_the_widened_contract() {
     );
 }
 
+/// The pegged stub under its own key, with its peg said to sit in a third
+/// part, `within` 2 where a joint has parts 0 and 1 only; or, `void`, with
+/// a void there instead (its post's mortise again). Made up to show that
+/// the suite reports such a kind rather than failing on it.
+struct InAThirdPart {
+    void: bool,
+}
+
+impl JointKind for InAThirdPart {
+    fn key(&self) -> &'static str {
+        pegged::PeggedStub.key()
+    }
+    fn rules(&self) -> u32 {
+        pegged::PeggedStub.rules()
+    }
+    fn name(&self) -> &'static str {
+        "In a third part"
+    }
+    fn about(&self) -> &'static str {
+        "The pegged stub with its peg, or a void, in a part the joint does not have."
+    }
+    fn params(&self) -> &'static [kerf_joints::Param] {
+        pegged::PeggedStub.params()
+    }
+    fn accepts(&self, site: &kerf_joints::Site) -> Result<(), kerf_joints::Says> {
+        pegged::PeggedStub.accepts(site)
+    }
+    fn resolve(&self, site: &kerf_joints::Site, joint: &kerf_core::Joint) -> kerf_joints::Values {
+        pegged::PeggedStub.resolve(site, joint)
+    }
+    fn check(
+        &self,
+        site: &kerf_joints::Site,
+        values: &kerf_joints::Values,
+    ) -> Vec<kerf_joints::Finding> {
+        pegged::PeggedStub.check(site, values)
+    }
+    fn cut(
+        &self,
+        site: &kerf_joints::Site,
+        values: &kerf_joints::Values,
+    ) -> Result<JointResult, kerf_joints::Says> {
+        let mut result = pegged::PeggedStub.cut(site, values)?;
+        if self.void {
+            let solid = result.cuts[1].removes[0].solid.clone();
+            result.voids.push(kerf_joints::Void { within: 2, solid });
+        } else {
+            result.accessories[0].within = 2;
+        }
+        Ok(result)
+    }
+    fn cases(&self) -> Vec<Case> {
+        pegged::PeggedStub.cases()
+    }
+    fn refusals(&self) -> Vec<kerf_joints::Refusal> {
+        Vec::new()
+    }
+}
+
+/// An accessory or a void in a third part is refused by `derive`, as a
+/// step that moves one is, and the suite reports each case of such a kind
+/// as one that does not fit, in those words, rather than looking for the
+/// part. Before `derive` refused them the suite failed on the index.
+#[test]
+fn a_kind_with_an_accessory_or_a_void_in_a_third_part_is_reported() {
+    for (void, words) in [
+        (false, "an accessory sits in a third part"),
+        (true, "a void is in a third part"),
+    ] {
+        let registry = Registry::of(vec![Box::new(InAThirdPart { void })]);
+        let (failures, cases) = case_failures(&registry);
+        assert_eq!(cases, 2);
+        assert_eq!(failures.len(), 2, "{}", failures.join("\n"));
+        for failure in &failures {
+            assert!(
+                failure.contains("/ fits: ") && failure.contains(words),
+                "{failure}"
+            );
+        }
+    }
+}
+
 /// The mirror clause by hand, so that it is not only the code agreeing
 /// with itself: a mortise and tenon whose tenon is set off centre, flush
 /// with the end of the post ("corner, tenon flush with the end of the

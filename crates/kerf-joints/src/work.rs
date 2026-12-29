@@ -173,7 +173,8 @@ fn setting_findings(kind: &dyn JointKind, joint: &Joint) -> Vec<Finding> {
 
 /// The result of a kind, if it keeps the rules of
 /// `docs/adr/0013-what-a-joint-does-to-a-part.md`: growth of more than
-/// nothing, at most once at a face, and at least one step apart.
+/// nothing, at most once at a face, and at least one step apart; and
+/// nothing moved, brought or left empty in a part other than its two.
 fn sound(result: JointResult) -> Result<JointResult, Says> {
     let fault = |what: &str| {
         Err(says![
@@ -187,6 +188,16 @@ fn sound(result: JointResult) -> Result<JointResult, Says> {
     }
     if result.steps.iter().any(|step| step.moves > 1) {
         return fault("a step moves a third part");
+    }
+    if result
+        .accessories
+        .iter()
+        .any(|accessory| accessory.within > 1)
+    {
+        return fault("an accessory sits in a third part");
+    }
+    if result.voids.iter().any(|void| void.within > 1) {
+        return fault("a void is in a third part");
     }
     for cut in &result.cuts {
         for (place, growth) in cut.grows.iter().enumerate() {
