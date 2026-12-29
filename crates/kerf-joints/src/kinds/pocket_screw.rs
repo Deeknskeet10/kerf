@@ -101,9 +101,9 @@
 //! recommend them for hardwoods. Use in woods such as: • Ash • Oak • Maple
 //! • Walnut • Hickory • Cherry • Mahogany • Birch". Basswood and poplar
 //! are hardwoods by their trees, and a kind is told only the sort of wood,
-//! not the species (ADR 0020): so where the part met is a hardwood and the
-//! thread is fine, a note names the two and says to set the thread to
-//! coarse for them.
+//! not the species (ADR 0020), so it cannot tell them from oak: the thread
+//! setting's help names the two and says to set the thread to coarse for
+//! them. No note asks it of every joint in a hardwood.
 //!
 //! The head is as Kreg's chart of indoor screws names it ("Spec Chart Zinc
 //! Pocket Hole Screws", read on 28 December 2026 at
@@ -799,18 +799,6 @@ impl JointKind for PocketScrew {
                 about: LENGTH,
             }),
             None => {}
-        }
-        if set.fine && site.parts[1].wood == SpeciesKind::Hardwood {
-            findings.push(Finding {
-                level: Level::Note,
-                says: says![
-                    "Kreg's manual lists basswood and poplar with the woods for coarse-thread \
-                     screws: if ",
-                    other,
-                    " is one of those, set the thread to coarse."
-                ],
-                about: THREAD,
-            });
         }
         let inside = if set.front {
             inside(site, &faces, true)

@@ -101,15 +101,9 @@ fn one_fine_thread_screw_holds_a_face_frame_rail() {
     let derived = derive(&document, &Registry::builtin());
     let worked = derived.joints.values().next().unwrap();
     assert_eq!(worked.state, JointState::Fits);
-    assert_eq!(
-        said(&document),
-        vec![(
-            Level::Note,
-            "Kreg's manual lists basswood and poplar with the woods for coarse-thread screws: \
-             if Post is one of those, set the thread to coarse."
-                .to_owned()
-        )]
-    );
+    // Nothing to say: the advice on basswood and poplar is in the thread
+    // setting's help, not a note on every joint in a hardwood.
+    assert_eq!(said(&document), Vec::new());
     let values = worked.values.as_ref().unwrap();
     assert_eq!(values.choice("thread"), Some("fine"));
     assert_eq!(values.choice("pocket-face"), Some("back"));
@@ -297,7 +291,7 @@ fn pockets_inside_a_plywood_corner_have_a_note() {
 }
 
 /// The thread is a setting: set to coarse in a hardwood face frame, the
-/// label follows it, and the note on basswood and poplar goes.
+/// label follows it, and nothing is said.
 #[test]
 fn the_thread_set_by_hand_names_the_screw() {
     let document = case("a face-frame rail into a stile, coarse thread");
