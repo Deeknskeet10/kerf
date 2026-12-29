@@ -692,6 +692,32 @@ impl Bench {
         self.app().dialog()
     }
 
+    /// Waits, for at most a minute, until the chooser for several parts
+    /// has what its worker found, and returns it.
+    fn wait_for_the_places(&mut self) -> std::sync::Arc<crate::session::joints::Among> {
+        let started = std::time::Instant::now();
+        loop {
+            match self.dialog() {
+                Dialog::JoinSeveral {
+                    found: crate::places::Found::Ready(among),
+                    ..
+                } => {
+                    let among = std::sync::Arc::clone(among);
+                    self.harness.run();
+                    return among;
+                }
+                Dialog::JoinSeveral { .. } => {}
+                other => panic!("the chooser for several parts is open: {other:?}"),
+            }
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(60),
+                "waited a minute for where the joints fit"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.harness.step();
+        }
+    }
+
     fn root_output(&self) -> &egui::ViewportOutput {
         &self.harness.output().viewport_output[&egui::ViewportId::ROOT]
     }

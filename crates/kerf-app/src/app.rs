@@ -49,6 +49,7 @@ use crate::panels::properties::TurnEntry;
 use crate::panels::status::Status;
 use crate::panels::{array, layers, library, lists, menu, notices, properties, status, toolbar};
 use crate::pictures::{PicturePlan, Pictures};
+use crate::places::{Found, Places};
 use crate::session::joints::{Deleted, count_of, entry_name, lower_first};
 use crate::session::{Session, SessionError, UNTITLED, axis_name};
 use crate::shaper::Shaper;
@@ -140,13 +141,17 @@ pub enum Dialog {
     /// The chooser of joints for every place where two of these parts
     /// meet, three or more (`docs/adr/0021-the-library-and-joining-several.md`).
     JoinSeveral {
-        /// The parts, where they meet with no joint yet, and what fits each
-        /// place, worked out when the chooser opened. What it shows is
-        /// what joining uses. The box is modal, but should the project
-        /// change under it all the same, as by an undo, it is worked out
-        /// again for the state it then shows, and joining works it out
-        /// again for a state that has passed.
-        among: Arc<crate::session::joints::Among>,
+        /// The parts, in the order of their numbers, each once.
+        parts: Vec<kerf_core::PartId>,
+        /// Where they meet with no joint yet, and what fits each place,
+        /// worked out on a thread of its own (`crate::places`): asked for
+        /// when the chooser opens, and nothing can be chosen until it is
+        /// in. What it shows is what joining uses. The box is modal, but
+        /// should the project change under it all the same, as by an undo,
+        /// what was found is dropped and asked for again for the state it
+        /// then shows, and joining works it out again for a state that has
+        /// passed.
+        found: Found,
         /// As for [`Dialog::Join`].
         unfit_open: Option<bool>,
     },
@@ -222,6 +227,9 @@ pub struct KerfApp {
     /// The meshes of joined parts and the clashes, worked out on a thread
     /// of their own.
     shaper: Shaper,
+    /// Where each joint fits among several parts, worked out on a thread
+    /// of its own for the chooser.
+    places: Places,
     /// The change a value typed in the joint's panel would make, shown in
     /// the view before it is made.
     joint_change: Option<kerf_core::Command>,
@@ -332,10 +340,12 @@ impl KerfApp {
         let files = options.chooser.dialog(&cc.egui_ctx);
         let files_own_only = files.own_only();
         let wake = cc.egui_ctx.clone();
+        let wake_for_places = cc.egui_ctx.clone();
         Ok(Self {
             session,
             view: Viewport::new(gpu)?,
             shaper: Shaper::new(Arc::new(move || wake.request_repaint())),
+            places: Places::new(Arc::new(move || wake_for_places.request_repaint())),
             joint_change: None,
             joint_pictures: HashMap::new(),
             fields: Fields::default(),
@@ -483,11 +493,14 @@ impl KerfApp {
                 }
                 // Three or more: every place where two of them meet.
                 if session.selection().len() > 2 {
+                    // The selection is a set: its parts come each once, in
+                    // the order of their numbers.
                     let parts: Vec<kerf_core::PartId> =
                         session.selection().iter().copied().collect();
-                    let among = Arc::new(session.meetings_among(&parts));
+                    self.places.ask(session, &parts);
                     self.dialog = Dialog::JoinSeveral {
-                        among,
+                        parts,
+                        found: Found::Working,
                         unfit_open: None,
                     };
                     return Ok(None);
@@ -551,7 +564,10 @@ impl KerfApp {
                 // worked out once when it opened. Joining works them out
                 // again only if the project has changed since.
                 let joined = match &self.dialog {
-                    Dialog::JoinSeveral { among, .. } => {
+                    Dialog::JoinSeveral {
+                        found: Found::Ready(among),
+                        ..
+                    } => {
                         let among = Arc::clone(among);
                         session.join_among(&kind, entry, &among)?
                     }
@@ -1262,6 +1278,11 @@ impl KerfApp {
 
     /// Draws whatever is open over the window and acts on the answer.
     fn show_dialog(&mut self, ctx: &egui::Context) {
+        // The chooser for several parts, closed however it was, wants
+        // nothing more of its worker.
+        if !matches!(self.dialog, Dialog::JoinSeveral { .. }) && self.places.is_asked() {
+            self.places.forget();
+        }
         match self.dialog.clone() {
             Dialog::None => {}
             Dialog::Unsaved { then } => {
@@ -1374,42 +1395,50 @@ impl KerfApp {
                     ),
                 }
             }
-            Dialog::JoinSeveral { among, unfit_open } => {
+            Dialog::JoinSeveral {
+                parts,
+                found,
+                unfit_open,
+            } => {
                 self.keep_pictures(ctx);
-                // As for two parts: worked out again only for a project that
-                // has changed under the chooser, and kept, so that joining
-                // uses what is shown.
-                let fresh = among.revision != self.session.revision();
-                let among = if fresh {
-                    Arc::new(self.session.meetings_among(&among.parts))
-                } else {
-                    among
-                };
-                if fresh {
-                    self.dialog = Dialog::JoinSeveral {
-                        among: Arc::clone(&among),
-                        unfit_open,
-                    };
+                // Worked out on the worker, and kept, so that joining uses
+                // what is shown. What was found for a project that has
+                // changed under the chooser is dropped, and asked for again.
+                let now = self.session.revision();
+                let mut fresh = found.clone();
+                if !fresh.is_for(now) {
+                    fresh = self
+                        .places
+                        .take()
+                        .filter(|answer| answer.is_for(now))
+                        .unwrap_or(Found::Working);
+                    if fresh == Found::Working {
+                        self.places.ask(&self.session, &parts);
+                    }
                 }
                 let mut fold = unfit_open;
                 let chosen = chooser::show_several(
                     ctx,
                     &self.session,
-                    &among.parts,
-                    &among,
+                    &parts,
+                    &fresh,
                     &self.joint_pictures,
                     &mut fold,
                 );
                 match chosen {
-                    None if fresh || fold != unfit_open => {
+                    None if fresh != found || fold != unfit_open => {
                         self.dialog = Dialog::JoinSeveral {
-                            among,
+                            parts,
+                            found: fresh,
                             unfit_open: fold,
                         };
                         ctx.request_repaint();
                     }
                     None => {}
                     Some(Chosen::Cancel) => {
+                        // Nothing more is wanted of the worker: it gives up
+                        // what it is working on.
+                        self.places.forget();
                         self.dialog = Dialog::None;
                         ctx.request_repaint();
                     }
@@ -1865,6 +1894,11 @@ impl KerfApp {
         &mut self.shaper
     }
 
+    /// The worker that works out where joints fit among several parts.
+    pub const fn places(&self) -> &crate::places::Places {
+        &self.places
+    }
+
     /// The change the joint's panel shows before it is made, if any.
     pub fn joint_change(&self) -> Option<&kerf_core::Command> {
         self.joint_change.as_ref()
@@ -1905,6 +1939,11 @@ impl KerfApp {
     /// What is open over the window.
     pub fn dialog(&self) -> &Dialog {
         &self.dialog
+    }
+
+    /// Puts `dialog` over the window, as a test needs it to be.
+    pub fn set_dialog(&mut self, dialog: Dialog) {
+        self.dialog = dialog;
     }
 
     /// What the status line says.

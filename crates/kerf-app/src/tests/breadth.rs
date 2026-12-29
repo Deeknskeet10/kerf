@@ -597,7 +597,8 @@ fn the_chooser_lists_a_kinds_named_entries() {
     picture(&mut bench, "4-four-pegs-and-their-panel");
 }
 
-/// Selects every part, by Ctrl+A, and opens the chooser for them all.
+/// Selects every part, by Ctrl+A, opens the chooser for them all, and
+/// waits until its worker has found where each joint fits.
 fn join_all(bench: &mut Bench) {
     bench.press(egui::Key::Escape);
     bench.press_with(egui::Modifiers::COMMAND, egui::Key::A);
@@ -609,6 +610,7 @@ fn join_all(bench: &mut Bench) {
         bench.session().selection().len(),
         bench.status()
     );
+    bench.wait_for_the_places();
 }
 
 /// A panel with four members round it, every part selected: Join opens the
@@ -735,6 +737,7 @@ fn the_places_left_without_a_joint_are_named_and_selected() {
 
     bench.press(egui::Key::J);
     assert!(matches!(bench.dialog(), Dialog::JoinSeveral { .. }));
+    bench.wait_for_the_places();
     assert!(bench.says(&chooser::several_heading(3)));
     assert!(bench.mentions("These parts meet in 2 places with no joint yet."));
     // A choice for other parts starts at the top of its list, though the
@@ -861,4 +864,203 @@ fn a_leg_on_a_locked_layer_is_counted_as_left_and_the_rest_are_joined() {
     picture(&mut bench, "18-six-tenons-and-the-locked-leg-left");
     bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
     assert!(bench.session().document().joints().is_empty());
+}
+
+/// Selects every part by Ctrl+A and presses J, with the worker that finds
+/// where joints fit held: the chooser is open, and says it is working.
+/// Returns what lets the worker go.
+fn join_all_held(bench: &mut Bench) -> std::sync::mpsc::Sender<()> {
+    let release = bench.app().places().hold();
+    bench.press(egui::Key::Escape);
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::A);
+    bench.press(egui::Key::J);
+    assert!(
+        matches!(
+            bench.dialog(),
+            Dialog::JoinSeveral {
+                found: crate::places::Found::Working,
+                ..
+            }
+        ),
+        "{:?}",
+        bench.dialog()
+    );
+    release
+}
+
+/// Waits, for at most a minute, until the worker that finds where joints
+/// fit has finished with `ended` asks in all. No frame is run meanwhile, so
+/// that the window has not yet taken what it answered.
+fn wait_for_the_worker(bench: &Bench, ended: u64) {
+    let started = Instant::now();
+    while bench.app().places().done().0 < ended {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "waited a minute for the worker"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The chooser for several parts opens at once, before the worker has
+/// found where each joint fits: it says it is working, lists no kind, so
+/// none can be chosen, and Cancel is there. When the answer comes, the
+/// list is drawn from it.
+#[test]
+fn the_chooser_for_several_parts_says_it_is_working_until_the_answer_comes() {
+    let mut bench = bench_on(
+        "breadth-working",
+        &panel_in_four_members(),
+        Registry::builtin(),
+    );
+    let release = join_all_held(&mut bench);
+    assert!(bench.says(&chooser::several_heading(5)));
+    assert!(bench.says(chooser::WORKING));
+    assert!(bench.mentions(chooser::CANCEL));
+    for kind in bench.session().registry().kinds().map(|kind| kind.name()) {
+        assert!(
+            bench
+                .harness
+                .query_by_label(&chooser::kind_button(kind))
+                .is_none(),
+            "{kind} is listed before the answer"
+        );
+    }
+    picture(&mut bench, "19-the-chooser-working");
+
+    drop(release);
+    bench.wait_for_the_places();
+    assert!(!bench.says(chooser::WORKING));
+    assert!(bench.mentions("These parts meet in 4 places with no joint yet."));
+    assert!(enabled(&bench, "Groove"));
+    assert!(bench.says(&chooser::fits_count(4, 4)));
+    bench.press(egui::Key::Escape);
+}
+
+/// The project changes under the chooser after the worker has answered and
+/// before the window has taken the answer: that answer, for a state that
+/// has passed, is dropped, and the chooser works again until the answer
+/// for the present state comes.
+///
+/// By hand: a panel in four members meets them in four places. With the
+/// panel grooved into its left stile under the chooser, three are without a
+/// joint and one more is joined already.
+#[test]
+fn an_answer_for_a_state_that_has_passed_is_dropped() {
+    let mut bench = bench_on(
+        "breadth-stale",
+        &panel_in_four_members(),
+        Registry::builtin(),
+    );
+    let release = join_all_held(&mut bench);
+    // Joined under the chooser, as an undo might change it, with no frame
+    // run: the worker is to answer for the state that has passed.
+    {
+        let session = bench.harness.state_mut().session_mut();
+        let selection = session.selection().clone();
+        let [panel, stile] = [PartId::new(1), PartId::new(2)];
+        session.select_only(panel);
+        session.toggle(stile);
+        session
+            .join("groove")
+            .expect("the panel is grooved into a stile");
+        session.clear_selection();
+        for part in selection {
+            session.toggle(part);
+        }
+    }
+    // The worker answers the first ask, for the state that has passed, and
+    // is then held again, so that the window is seen working.
+    drop(release);
+    wait_for_the_worker(&bench, 1);
+    assert_eq!(bench.app().places().done(), (1, 1));
+    let release = bench.app().places().hold();
+    bench.harness.step();
+    assert!(
+        matches!(
+            bench.dialog(),
+            Dialog::JoinSeveral {
+                found: crate::places::Found::Working,
+                ..
+            }
+        ),
+        "the answer for the state that has passed is dropped: {:?}",
+        bench.dialog()
+    );
+    assert!(!bench.mentions("These parts meet in 4 places"));
+    drop(release);
+    let among = bench.wait_for_the_places();
+    assert_eq!(among.revision, bench.session().revision());
+    assert_eq!(bench.app().places().done(), (2, 2));
+    assert!(
+        bench.mentions(
+            "These parts meet in 3 places with no joint yet. One more is joined already."
+        )
+    );
+    assert!(bench.says(&chooser::fits_count(3, 3)));
+    bench.press(egui::Key::Escape);
+}
+
+/// What joining uses is the answer that came, not one worked out again:
+/// with the answer's places cut down to the first, the groove, which fits
+/// all four, makes one joint.
+#[test]
+fn joining_uses_the_answer_that_arrived() {
+    let mut bench = bench_on(
+        "breadth-answer-used",
+        &panel_in_four_members(),
+        Registry::builtin(),
+    );
+    join_all(&mut bench);
+    let Dialog::JoinSeveral {
+        parts, unfit_open, ..
+    } = bench.dialog().clone()
+    else {
+        panic!("the chooser for several parts is open");
+    };
+    let mut among = (*bench.wait_for_the_places()).clone();
+    assert_eq!(among.open.len(), 4);
+    among.open.truncate(1);
+    let first = among.open[0].pair;
+    bench.harness.state_mut().set_dialog(Dialog::JoinSeveral {
+        parts,
+        found: crate::places::Found::Ready(std::sync::Arc::new(among)),
+        unfit_open,
+    });
+    bench.harness.run();
+    bench.click_in_list(&chooser::kind_button("Groove"));
+    assert_eq!(bench.dialog(), &Dialog::None);
+    let joints = bench.session().document().joints();
+    assert_eq!(joints.len(), 1, "{joints:?}");
+    assert_eq!(joints[0].meeting.parts(), first);
+}
+
+/// Escape while the worker works closes the chooser with nothing done, and
+/// the worker, let go, finishes with the ask without answering it: nothing
+/// is left that will change anything.
+#[test]
+fn escape_while_working_closes_the_chooser() {
+    let mut bench = bench_on(
+        "breadth-escape-working",
+        &panel_in_four_members(),
+        Registry::builtin(),
+    );
+    let before = bench.session().revision();
+    let release = join_all_held(&mut bench);
+    let status = bench.status();
+    bench.press(egui::Key::Escape);
+    assert_eq!(bench.dialog(), &Dialog::None);
+    assert!(!bench.app().places().is_asked());
+    drop(release);
+    wait_for_the_worker(&bench, 1);
+    assert_eq!(
+        bench.app().places().done(),
+        (1, 0),
+        "the ask is passed over, not answered"
+    );
+    bench.harness.run();
+    assert_eq!(bench.dialog(), &Dialog::None);
+    assert_eq!(bench.session().revision(), before);
+    assert!(bench.session().document().joints().is_empty());
+    assert_eq!(bench.status(), status);
 }

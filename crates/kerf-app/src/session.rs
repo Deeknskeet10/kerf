@@ -344,6 +344,12 @@ impl Session {
         &self.registry
     }
 
+    /// The kinds of joint there are, to hand to a worker thread.
+    #[must_use]
+    pub fn shared_registry(&self) -> Arc<Registry> {
+        Arc::clone(&self.registry)
+    }
+
     /// The project as it is now, worked out.
     #[must_use]
     pub const fn derived(&self) -> &Derived {

@@ -120,56 +120,20 @@ impl Session {
     /// It is worked out once for a choice: the chooser shows it and joining
     /// uses it ([`Session::join_among`]). It holds the revision it was
     /// worked out for, so that one worked out for a project that has since
-    /// changed is known as such and worked out again.
+    /// changed is known as such and worked out again. The window works it
+    /// out on a thread of its own ([`work_out_among`], `crate::places`);
+    /// this is for joining when what the chooser showed has passed.
     #[must_use]
     pub fn meetings_among(&self, parts: &[PartId]) -> Among {
-        let document = self.document();
-        let mut sorted: Vec<PartId> = parts.to_vec();
-        sorted.sort_unstable();
-        sorted.dedup();
-        let mut among = Among {
-            revision: self.revision(),
-            parts: sorted.clone(),
-            open: Vec::new(),
-            joined: 0,
-        };
-        for (place, one) in sorted.iter().enumerate() {
-            for other in &sorted[place + 1..] {
-                if document.joint_between(*one, *other).is_some() {
-                    if detect(document, *one, *other).is_ok() {
-                        among.joined += 1;
-                    }
-                    continue;
-                }
-                let found = offers(document, self.registry(), *one, *other);
-                if found.meeting.is_ok() {
-                    among.open.push(Open {
-                        pair: [*one, *other],
-                        offers: found,
-                        locked: self
-                            .locked_words(*one)
-                            .or_else(|| self.locked_words(*other)),
-                    });
-                }
-            }
-        }
-        among
-    }
-
-    /// Why `part` cannot be joined, if it is on a locked layer: "Leg 2 is
-    /// on the layer Legs, which is locked: unlock it to join this part."
-    fn locked_words(&self, part: PartId) -> Option<Says> {
-        let layer = self
-            .document()
-            .layer_of(part)
-            .filter(|layer| layer.locked)?;
-        Some(kerf_joints::says![
-            part,
-            format!(
-                " is on the layer {}, which is locked: unlock it to join this part.",
-                layer.name
-            )
-        ])
+        // Nothing gives it up, so it is always worked out to its end.
+        work_out_among(
+            self.document(),
+            self.registry(),
+            self.revision(),
+            parts,
+            &|| true,
+        )
+        .unwrap_or_else(|| Among::nothing(self.revision(), parts))
     }
 
     /// Joins the selected parts, three or more, as [`Session::join_among`]
@@ -528,6 +492,70 @@ impl Session {
     }
 }
 
+/// Every place where two of `parts` meet in `document`, as
+/// [`Session::meetings_among`] says, for the state of the project
+/// `revision`, with how each kind of `registry` and each of its entries
+/// does at them. It needs nothing of the window, so that it can be worked
+/// out on a thread of its own. `go_on` is asked between one pair and the
+/// next whether it is still wanted; once it says no, it is given up and
+/// `None` is returned.
+pub fn work_out_among(
+    document: &kerf_core::Document,
+    registry: &kerf_joints::Registry,
+    revision: Revision,
+    parts: &[PartId],
+    go_on: &dyn Fn() -> bool,
+) -> Option<Among> {
+    let mut among = Among::nothing(revision, parts);
+    let sorted = among.parts.clone();
+    for (place, one) in sorted.iter().enumerate() {
+        for other in &sorted[place + 1..] {
+            if !go_on() {
+                return None;
+            }
+            if document.joint_between(*one, *other).is_some() {
+                if detect(document, *one, *other).is_ok() {
+                    among.joined += 1;
+                }
+                continue;
+            }
+            let found = offers(document, registry, *one, *other);
+            if found.meeting.is_ok() {
+                among.open.push(Open {
+                    pair: [*one, *other],
+                    offers: found,
+                    locked: locked_words(document, *one).or_else(|| locked_words(document, *other)),
+                });
+            }
+        }
+    }
+    // Counted once, here, and not in every frame the chooser is drawn.
+    among.tallies = registry
+        .kinds()
+        .map(|kind| Tallied {
+            key: kind.key(),
+            kind: among.tally(document, kind.key(), None),
+            entries: (0..kind.variants().len())
+                .map(|place| among.tally(document, kind.key(), Some(place)))
+                .collect(),
+        })
+        .collect();
+    Some(among)
+}
+
+/// Why `part` cannot be joined, if it is on a locked layer: "Leg 2 is on
+/// the layer Legs, which is locked: unlock it to join this part."
+fn locked_words(document: &kerf_core::Document, part: PartId) -> Option<Says> {
+    let layer = document.layer_of(part).filter(|layer| layer.locked)?;
+    Some(kerf_joints::says![
+        part,
+        format!(
+            " is on the layer {}, which is locked: unlock it to join this part.",
+            layer.name
+        )
+    ])
+}
+
 /// The places where several parts meet with no joint yet, each with what
 /// fits it, and how many places where they meet are joined already, as
 /// they were for one state of the project.
@@ -541,6 +569,21 @@ pub struct Among {
     pub open: Vec<Open>,
     /// How many pairs meet and have a joint already.
     pub joined: usize,
+    /// How each kind does here, and each of its entries, in the registry's
+    /// order.
+    pub tallies: Vec<Tallied>,
+}
+
+/// How one kind and each of its named entries do at the places where
+/// several parts meet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tallied {
+    /// The kind's key.
+    pub key: &'static str,
+    /// How the kind does as it is.
+    pub kind: Tally,
+    /// How each of its entries does, in the order of its entries.
+    pub entries: Vec<Tally>,
 }
 
 /// A place where two parts meet with no joint yet.
@@ -586,6 +629,32 @@ pub struct Reason {
 }
 
 impl Among {
+    /// `parts`, sorted and each once, with nothing found among them yet.
+    fn nothing(revision: Revision, parts: &[PartId]) -> Self {
+        let mut sorted: Vec<PartId> = parts.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        Self {
+            revision,
+            parts: sorted,
+            open: Vec::new(),
+            joined: 0,
+            tallies: Vec::new(),
+        }
+    }
+
+    /// How the kind `key`, or its named entry at `entry`, does here, as it
+    /// was counted when this was worked out: `None` for a kind or an entry
+    /// that was not in the registry then.
+    #[must_use]
+    pub fn tallied(&self, key: &str, entry: Option<usize>) -> Option<&Tally> {
+        let kind = self.tallies.iter().find(|tallied| tallied.key == key)?;
+        match entry {
+            None => Some(&kind.kind),
+            Some(place) => kind.entries.get(place),
+        }
+    }
+
     /// How the kind `key`, or its named entry at `entry`, does here. A
     /// place it fits with a part on a locked layer is counted with those
     /// it does not fit, with that as its reason, since joining leaves it.

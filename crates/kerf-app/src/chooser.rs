@@ -27,7 +27,10 @@
 //! For several parts the list is the same, and each kind and entry says
 //! at how many of the places where two of the parts meet with no joint yet
 //! it fits ("Fits 4 of 8 meetings"). One that fits none says why, in the
-//! words most of those places give.
+//! words most of those places give. Where each fits is worked out on a
+//! thread of its own (`crate::places`), and the counts with it: the
+//! chooser opens at once, says it is working, and lists nothing to choose
+//! until the answer is in.
 //!
 //! Each button joins with its kind or entry at once, as one step. Tab goes
 //! from one to the next, and Enter or the space bar presses one; the fold's
@@ -43,7 +46,8 @@ use kerf_joints::{JointKind, Offers};
 
 use crate::fields::problem_text;
 use crate::joint_pictures::picture_key;
-use crate::session::joints::{Among, Reason, Tally, count_of};
+use crate::places::Found;
+use crate::session::joints::{Reason, Tally, count_of};
 use crate::session::{Revision, Session};
 
 /// What the user chose.
@@ -96,6 +100,22 @@ const ENTRY_INDENT: f32 = 28.0;
 #[must_use]
 pub fn heading(session: &Session, parts: [PartId; 2]) -> String {
     format!("Join {}", session.pair_names(parts))
+}
+
+/// What the chooser for several parts says while the worker works out
+/// where each joint fits.
+pub const WORKING: &str = "Working out where each joint fits at the places where these parts \
+                           meet\u{2026}";
+
+/// What the chooser for several parts says where working out where each
+/// joint fits ran into a fault in Kerf itself.
+#[must_use]
+pub fn could_not_work_out(why: &str) -> String {
+    format!(
+        "Kerf could not work out where the joints fit, because of a fault in Kerf itself \
+         ({why}). Close this and try again; if it happens again, save your work and start Kerf \
+         again."
+    )
 }
 
 /// The heading of the chooser for several parts.
@@ -254,19 +274,35 @@ pub fn show(
 
 /// Draws the chooser for joining every place where two of `parts` meet,
 /// three parts or more, and says what was chosen, if anything was in this
-/// frame. `among` is what [`Session::meetings_among`] found for them, and
-/// `unfit_open` is as for [`show`].
+/// frame. `found` is what the worker has found for them so far
+/// (`crate::places`): while it works, the chooser says so, and nothing can
+/// be chosen. `unfit_open` is as for [`show`].
 pub fn show_several(
     ctx: &egui::Context,
     session: &Session,
     parts: &[PartId],
-    among: &Among,
+    found: &Found,
     pictures: &Pictures,
     unfit_open: &mut Option<bool>,
 ) -> Option<Chosen> {
-    let document = session.document();
+    let heading = several_heading(parts.len());
+    let among = match found {
+        Found::Ready(among) => among,
+        Found::Working => {
+            return framed(&heading, parts, |ui| {
+                ui.add(egui::Label::new(WORKING).wrap());
+            })
+            .rows(ctx, pictures, unfit_open, |_| {});
+        }
+        Found::Failed(_, why) => {
+            return framed(&heading, parts, |ui| {
+                ui.add(egui::Label::new(problem_text(ui, &could_not_work_out(why))).wrap());
+            })
+            .rows(ctx, pictures, unfit_open, |_| {});
+        }
+    };
     let open = among.open.len();
-    framed(&several_heading(parts.len()), parts, |ui| {
+    framed(&heading, parts, |ui| {
         let joined = match among.joined {
             0 => String::new(),
             1 => " One more is joined already.".to_owned(),
@@ -303,14 +339,20 @@ pub fn show_several(
         if open == 0 {
             return;
         }
+        // Each kind's and entry's count was worked out with the rest, once:
+        // here it is only looked up.
         for kind in session.registry().kinds() {
-            let tally = among.tally(document, kind.key(), None);
-            let mut group = vec![(None, several_row(session, kind, None, &tally, open))];
+            let Some(tally) = among.tallied(kind.key(), None) else {
+                continue;
+            };
+            let mut group = vec![(None, several_row(session, kind, None, tally, open))];
             for (place, _) in kind.variants().iter().enumerate() {
-                let tally = among.tally(document, kind.key(), Some(place));
+                let Some(tally) = among.tallied(kind.key(), Some(place)) else {
+                    continue;
+                };
                 group.push((
                     Some(place),
-                    several_row(session, kind, Some(place), &tally, open),
+                    several_row(session, kind, Some(place), tally, open),
                 ));
             }
             rows.push((kind.key(), group));

@@ -186,9 +186,7 @@ fn the_chooser_for_several_parts_folds_what_fits_nowhere() {
     bench.press(egui::Key::Escape);
     bench.press_with(egui::Modifiers::COMMAND, egui::Key::A);
     bench.press(egui::Key::J);
-    let Dialog::JoinSeveral { among, .. } = bench.dialog().clone() else {
-        panic!("the chooser for several parts is open");
-    };
+    let among = bench.wait_for_the_places();
     // The first kind of which neither it nor any entry fits a meeting.
     let first_folded = {
         let session = bench.session();

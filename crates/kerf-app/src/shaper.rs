@@ -192,7 +192,7 @@ impl Drop for Ending {
 }
 
 /// What a panic said, in words.
-fn panic_words(payload: &(dyn std::any::Any + Send)) -> String {
+pub fn panic_words(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
         .map(|words| (*words).to_owned())

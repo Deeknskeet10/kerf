@@ -52,6 +52,7 @@ mod orbit;
 mod outcome;
 mod panels;
 mod pictures;
+mod places;
 mod session;
 mod shaper;
 mod shop;
