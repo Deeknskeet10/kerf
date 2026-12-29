@@ -28,7 +28,8 @@
 //! at 10 degrees and is driven from either side; Kerf draws the room the
 //! wedge fills, a box the drop high, driven in from the face the rail
 //! enters. A real wedge is tapered, longer, and stands proud to be driven;
-//! the lists give the room.
+//! the lists give the blank to cut, 1 in longer than the room (a trimmed
+//! accessory, ADR 0020).
 //!
 //! Proportions, from "Katasage Ari (half Dovetailed Joint)" by WOmadeOD
 //! (Instructables, undated, read on 29 December 2026 at
@@ -70,6 +71,12 @@ const LENGTH: &str = "length";
 const DROP: &str = "drop";
 const THICKNESS: &str = "thickness";
 const BELOW: &str = "wedge-below";
+
+/// 1 in, how much longer than its room the wedge is cut, to be driven home
+/// and sawn off flush: Kerf's own figure. WOmadeOD saws the wedge "with a
+/// point to begin with" and shortens it to fit, and Bigsand Woodworking
+/// "made the wedges long" and cut "the excess off flush".
+const WEDGE_ALLOWANCE: Length = Length::from_nm(Length::NM_PER_INCH);
 
 static PARAMS: &[Param] = &[
     Param {
@@ -430,7 +437,18 @@ impl JointKind for WedgedHalfDovetail {
                 ],
             );
         }
-        Vec::new()
+        vec![Finding {
+            level: Level::Note,
+            says: says![
+                "The wedge is listed as a blank to cut, ",
+                WEDGE_ALLOWANCE,
+                " longer than its room: drive it home over the tenon and saw off what stands \
+                 out of ",
+                post,
+                " flush with its face."
+            ],
+            about: BELOW,
+        }]
     }
 
     fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
@@ -493,8 +511,9 @@ impl JointKind for WedgedHalfDovetail {
                 size: Size::Flat {
                     width: sizes.thickness.max(sizes.drop),
                     thickness: sizes.thickness.min(sizes.drop),
-                    length: sizes.length,
+                    length: Length::from_nm(sizes.length.nm() + WEDGE_ALLOWANCE.nm()),
                 },
+                trimmed: true,
                 within: 1,
                 solid: Some(carry(&wedge)?),
                 out: site.direction_in(0, layout.n.reversed(), 1),

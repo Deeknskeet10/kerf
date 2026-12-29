@@ -163,6 +163,7 @@ impl JointKind for PeggedStub {
                 diameter: Length::from_nm(2 * peg_radius),
                 length: Length::from_nm(post_back - post_front),
             },
+            trimmed: false,
             within: 1,
             solid: Some(carry(&peg)),
             out: peg_out,
@@ -194,6 +195,7 @@ impl JointKind for PeggedStub {
                     diameter: Length::from_nm(2 * radius),
                     length: inches_64(128),
                 },
+                trimmed: false,
                 within: 0,
                 solid: Some(round_along(
                     Axis::Z,

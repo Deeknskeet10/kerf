@@ -35,6 +35,10 @@ use kerf_joints::{Derived, JointKind, JointState, Nuki, Registry, Size, Source, 
 const NUKI: PartId = PartId::new(1);
 const POST: PartId = PartId::new(2);
 
+/// The note on the wedge, as the joint gives it.
+const WEDGE_NOTE: &str = "Note: The wedge is listed as a blank to cut, 1\" longer than Post is \
+     wide: drive it home over Nuki and saw its ends off flush with the faces of Post.";
+
 type CubicInches = f64; // not a length: a volume
 type Inches = f64; // not a length: worked by hand, compared through `in3`
 
@@ -65,7 +69,13 @@ fn the_wedge_holds_the_notched_nuki_down_in_its_mortise() {
     let derived = derive(&document, &Registry::builtin());
     let joint = &derived.joints[&document.joints()[0].id];
     assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
-    assert!(joint.findings.is_empty(), "{:?}", joint.findings);
+    // One note, on the wedge to cut long, and nothing else.
+    let said: Vec<String> = joint
+        .findings
+        .iter()
+        .map(|finding| format!("{:?}: {}", finding.level, finding.says.show(&document)))
+        .collect();
+    assert_eq!(said, vec![WEDGE_NOTE.to_owned()]);
     let values = joint.values.as_ref().unwrap();
     assert_eq!(values.length("notch"), Some(inches_64(24)));
     assert_eq!(values.length("wedge-room"), Some(inches_64(28)));
@@ -94,9 +104,11 @@ fn the_wedge_holds_the_notched_nuki_down_in_its_mortise() {
         Size::Flat {
             width: kerf_core::Length::from_nm(inches_64(28).nm() + 14_816_667),
             thickness: inches_64(48),
-            length: inches_64(224),
+            length: inches_64(288),
         }
     );
+    // The blank to cut: 1 in longer than the post's 3 1/2 in, 4 1/2 in.
+    assert!(wedge.trimmed);
     let solid = wedge.solid.as_ref().unwrap();
     assert!(
         measure(solid)

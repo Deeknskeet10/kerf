@@ -140,9 +140,15 @@ pub struct Accessory {
     pub label: &'static str,
     /// Whether it is bought or made.
     pub source: Source,
-    /// Its size, as the lists give it. Where it has a solid, these are the
-    /// extents of that solid along its own axes.
+    /// Its size, as the lists give it: the size it is cut to. Unless it is
+    /// `trimmed`, and where it has a solid, these are the extents of that
+    /// solid along its own axes.
     pub size: Size,
+    /// Whether it is cut larger than the room it fills and trimmed once it
+    /// is driven home: a peg, a wedge. Its `size` is then the blank to cut,
+    /// of the same sort as its solid and no smaller than it in any
+    /// direction, and its solid is what is left in the joint.
+    pub trimmed: bool,
     /// Which of the two parts it sits in, and stays in when the joint is
     /// taken apart: 0 or 1, by its place in `Meeting::members`.
     pub within: usize,

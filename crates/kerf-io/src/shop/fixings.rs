@@ -41,6 +41,7 @@ fn brought(site: &Site, misfit: bool) -> Vec<Accessory> {
         label,
         source,
         size,
+        trimmed: false,
         within,
         solid: None,
         out: site.parts[within].face.outward(),

@@ -33,6 +33,10 @@ use kerf_joints::{
 const RAIL: PartId = PartId::new(1);
 const POST: PartId = PartId::new(2);
 
+/// The note on the wedge, as the joint gives it.
+const WEDGE_NOTE: &str = "Note: The wedge is listed as a blank to cut, 1\" longer than its room: \
+     drive it home over the tenon and saw off what stands out of Post flush with its face.";
+
 type CubicInches = f64; // not a length: a volume
 
 fn in3(cubic_inches: CubicInches) -> Volume {
@@ -63,7 +67,13 @@ fn the_tenon_drops_onto_its_slope_and_the_wedge_fills_the_room_above() {
     let derived = derive(&document, &Registry::builtin());
     let joint = &derived.joints[&document.joints()[0].id];
     assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
-    assert!(joint.findings.is_empty(), "{:?}", joint.findings);
+    // One note, on the wedge to cut long, and nothing else.
+    let said: Vec<String> = joint
+        .findings
+        .iter()
+        .map(|finding| format!("{:?}: {}", finding.level, finding.says.show(&document)))
+        .collect();
+    assert_eq!(said, vec![WEDGE_NOTE.to_owned()]);
     let values = joint.values.as_ref().unwrap();
     assert_eq!(values.length("length"), Some(inches_64(112)));
     assert_eq!(values.length("drop"), Some(inches_64(68)));
@@ -94,9 +104,11 @@ fn the_tenon_drops_onto_its_slope_and_the_wedge_fills_the_room_above() {
         Size::Flat {
             width: inches_64(68),
             thickness: inches_64(32),
-            length: inches_64(112),
+            length: inches_64(176),
         }
     );
+    // The blank to cut: 1 in longer than the 1 3/4 in room, 2 3/4 in.
+    assert!(wedge.trimmed);
     let solid = wedge.solid.as_ref().unwrap();
     assert!(measure(solid).unwrap().volume.equals(in3(0.929_687_5)));
     // In the world: from the post's right face 1 3/4 in in, over the rail

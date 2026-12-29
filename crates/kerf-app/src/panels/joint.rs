@@ -676,6 +676,7 @@ mod tests {
             label,
             source,
             size,
+            trimmed: false,
             within: 0,
             solid: None,
             out: kerf_core::Direction::plus(kerf_core::Axis::Z),

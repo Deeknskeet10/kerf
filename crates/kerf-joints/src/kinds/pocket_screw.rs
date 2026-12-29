@@ -887,6 +887,7 @@ impl JointKind for PocketScrew {
                     label,
                     source: Source::Bought,
                     size: Size::Long { length: set.length },
+                    trimmed: false,
                     within: 0,
                     solid: None,
                     out: faces.n.reversed(),

@@ -22,6 +22,20 @@ use super::Layout;
 use crate::boxes::{face, solid};
 use crate::{Accessory, REACH, Site, Size, Source, Void};
 
+/// 1 in, how much longer than the post is thick a peg is cut, so that one
+/// end can be pointed to drive it and both sawn off flush once it is home
+/// (the parent module's notes). Kerf's own figure.
+pub(super) const PEG_ALLOWANCE: Length = Length::from_nm(Length::NM_PER_INCH);
+
+/// 1 in, how much longer than the flare it goes into a tenon's wedge is
+/// cut: Caspar's "about 1" longer than the tenon".
+pub(super) const WEDGE_ALLOWANCE: Length = Length::from_nm(Length::NM_PER_INCH);
+
+/// 1/8 in, the saw kerf in the tenon's end that a wedge is driven into, and
+/// so how much thicker than the flare it fills a wedge is cut at its head:
+/// Burton's slot, "typically a heavy 1/8"".
+pub(super) const WEDGE_KERF: Length = Length::from_nm(8 * Length::SIXTY_FOURTH_INCH.nm());
+
 /// The pegs through a tenon, as set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Pegs {
@@ -137,8 +151,9 @@ pub(super) fn pegged(
             source: Source::Made,
             size: Size::Round {
                 diameter: Length::from_nm(2 * radius.nm()),
-                length: long,
+                length: Length::from_nm(long.nm() + PEG_ALLOWANCE.nm()),
             },
+            trimmed: true,
             within: 1,
             solid: Some(carry(&peg_round(
                 layout,
@@ -285,6 +300,9 @@ pub(super) fn flared(
         wedge(&[(start, high), (depth, high + widen), (depth, high)])?,
     ];
     let width = Length::from_nm(through.1 - through.0);
+    // The blank to cut: a kerf thicker at its head than the flare it
+    // fills, and longer than the flare to drive it and saw it off.
+    let head = Length::from_nm(widen + WEDGE_KERF.nm());
     Ok(Flared {
         flare: site.stance(0).solid(&flare_solid)?,
         wedges: wedges
@@ -293,10 +311,11 @@ pub(super) fn flared(
                 label: "wedge",
                 source: Source::Made,
                 size: Size::Flat {
-                    width: width.max(Length::from_nm(widen)),
-                    thickness: width.min(Length::from_nm(widen)),
-                    length: flare.depth,
+                    width: width.max(head),
+                    thickness: width.min(head),
+                    length: Length::from_nm(flare.depth.nm() + WEDGE_ALLOWANCE.nm()),
                 },
+                trimmed: true,
                 within: 0,
                 solid: Some(solid),
                 out: layout.n,
@@ -456,6 +475,7 @@ pub(super) fn tusked(layout: &Layout, foot: Extent, tusk: &Tusk) -> Result<Tuske
                 thickness: tusk.thickness,
                 length: long,
             },
+            trimmed: false,
             within: 0,
             solid: Some(tusk_solid),
             out: Direction {

@@ -125,6 +125,8 @@ fn a_tusk_through_the_proud_tenon_bears_on_the_far_face() {
     assert_eq!(result.accessories.len(), 1);
     let tusk = &result.accessories[0];
     assert_eq!(tusk.label, "tusk");
+    // Listed as it is drawn: a tusk is not cut long and trimmed.
+    assert!(!tusk.trimmed);
     assert_eq!(tusk.source, Source::Made);
     assert!(tusk.locks);
     assert_eq!(tusk.within, 0);

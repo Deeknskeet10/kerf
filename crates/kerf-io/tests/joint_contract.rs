@@ -214,6 +214,7 @@ impl JointKind for Pegged {
                 diameter: kerf_joints::made_up::inches_64(16),
                 length: site.parts[1].size.width,
             },
+            trimmed: false,
             within: 1,
             solid: None,
             out: site.parts[1].face.outward(),

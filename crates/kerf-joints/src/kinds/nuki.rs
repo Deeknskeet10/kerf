@@ -35,8 +35,9 @@
 //! nearest 1/16 in; and the room over the nuki at the wedge's thin end
 //! 1/16 in more than the notch, which Kumiki requires to be at least the
 //! notch "for the nuki to pass over the ridge". Kerf draws the wedge
-//! flush with the post's faces; a real kusabi stands proud at both ends
-//! to be driven and drawn, so the lists give the room it fills.
+//! flush with the post's faces; a real one is cut long, driven and
+//! trimmed, so the lists give the blank to cut, 1 in longer than the post
+//! is wide (a trimmed accessory, ADR 0020).
 //!
 //! The wedge goes over the nuki, towards the post's top, and is driven
 //! along the nuki's own length towards its top end; settings put it below
@@ -64,6 +65,11 @@ const ROOM: &str = "wedge-room";
 const TAPER: &str = "wedge-taper";
 const BELOW: &str = "wedge-below";
 const OTHER_WAY: &str = "wedge-other-way";
+
+/// 1 in, how much longer than the post is wide the wedge is cut, to be
+/// driven home and sawn off flush: Kerf's own figure, after Bigsand
+/// Woodworking, who "made the wedges long" and cut "the excess off flush".
+const WEDGE_ALLOWANCE: Length = Length::from_nm(Length::NM_PER_INCH);
 
 /// 1 in 6, the wedge's taper worked out: Kumiki's 10 degrees (the tangent
 /// of 10 degrees is one in 5.67).
@@ -459,7 +465,21 @@ impl JointKind for Nuki {
                 ],
             );
         }
-        Vec::new()
+        vec![Finding {
+            level: Level::Note,
+            says: says![
+                "The wedge is listed as a blank to cut, ",
+                WEDGE_ALLOWANCE,
+                " longer than ",
+                post,
+                " is wide: drive it home over ",
+                nuki,
+                " and saw its ends off flush with the faces of ",
+                post,
+                "."
+            ],
+            about: TAPER,
+        }]
     }
 
     fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
@@ -556,8 +576,9 @@ impl JointKind for Nuki {
                 size: Size::Flat {
                     width: nuki_thick.max(thickest),
                     thickness: nuki_thick.min(thickest),
-                    length: wedge_long,
+                    length: Length::from_nm(wedge_long.nm() + WEDGE_ALLOWANCE.nm()),
                 },
+                trimmed: true,
                 within: layout.post(),
                 solid: Some(carry(&wedge)?),
                 out: site.direction_in(layout.nuki, out, layout.post()),

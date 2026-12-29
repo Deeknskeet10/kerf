@@ -750,6 +750,7 @@ impl JointKind for LooseTenon {
                     Source::Made
                 },
                 size,
+                trimmed: false,
                 within: 0,
                 solid: Some(to_solid(slab([-half, set.length().nm() - half]))?),
                 out: faces.n,

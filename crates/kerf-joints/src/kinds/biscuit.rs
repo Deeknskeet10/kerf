@@ -676,6 +676,7 @@ impl JointKind for Biscuit {
                     label: "biscuit",
                     source: Source::Bought,
                     size: Size::Named(kind.name),
+                    trimmed: false,
                     within: 0,
                     solid: Some(biscuit),
                     out: faces.n,

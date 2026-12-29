@@ -22,7 +22,9 @@
 //! rounds"): every accessory is held as a finished part is in checks 1, 2
 //! and 4 and in the mirror; check 5 draws the locking ones first, holds
 //! each to being a lock, runs the steps with the others riding, then draws
-//! those out; an accessory's size is its solid's; a round's volume is its
+//! those out; an accessory's size is its solid's, or for one cut long and
+//! trimmed a blank of the same sort no smaller than its solid, larger in
+//! some way and at most 2 in larger in any; a round's volume is its
 //! outline's area times its length; and every named entry has its picture
 //! among its kind's cases, with its settings, under a name of its own.
 //! Check 6 compares each joint's whole result, accessories and all. A
@@ -429,6 +431,9 @@ fn size_fault(accessory: &kerf_joints::Accessory) -> Option<String> {
     let extent = |axis: kerf_core::Axis| bounds.max.along(axis).nm() - bounds.min.along(axis).nm();
     let mut extents: Vec<i64> = kerf_core::Axis::ALL.into_iter().map(extent).collect();
     let found = |extents: &[i64]| format!("its solid is {extents:?} nm");
+    if accessory.trimmed {
+        return trimmed_fault(accessory, solid, &extents, extent);
+    }
     match accessory.size {
         Size::Named(_) => None,
         Size::Round { diameter, length } => {
@@ -462,6 +467,84 @@ fn size_fault(accessory: &kerf_joints::Accessory) -> Option<String> {
         Size::Long { length } => (extents.iter().max() != Some(&length.nm()))
             .then(|| format!("{:?}, and {}", accessory.size, found(&extents))),
     }
+}
+
+/// 2 in, the most a trimmed accessory's blank may be larger than its solid
+/// in any direction: a guard against a slip (a blank sized from the wrong
+/// part, or in the wrong unit), not a rule of the trade. The allowances
+/// the kinds give for driving and trimming are 1 in or less.
+const TRIM_MOST: i64 = 2 * Length::NM_PER_INCH;
+
+/// Why a trimmed accessory's size is not a blank its solid can be cut
+/// from, if it is not (ADR 0020, as amended by milestone 4's review of the
+/// timber tenons). The size is of the sort the solid's shape gives: a
+/// round solid (one prism of 32 corners, ADR 0022) is listed round, any
+/// other solid flat. It is no smaller than the solid in any direction,
+/// larger in at least one, and no more than [`TRIM_MOST`] larger in any.
+/// A round is held along its axis and across it; a flat piece's three
+/// sizes are held against the solid's three extents each in order of
+/// size, smallest to smallest, which is the one pairing that can hold if
+/// any can. A trimmed piece's width is still the larger across.
+fn trimmed_fault(
+    accessory: &kerf_joints::Accessory,
+    solid: &Solid,
+    extents: &[i64],
+    extent: impl Fn(kerf_core::Axis) -> i64,
+) -> Option<String> {
+    let round = match solid {
+        Solid::Prism(prism) if prism.outline().len() == 32 => Some(prism.axis()),
+        _ => None,
+    };
+    // Each size against the extent it must cover: (size, extent).
+    let pairs: Vec<(i64, i64)> = match (accessory.size, round) {
+        (Size::Round { diameter, length }, Some(along)) => {
+            let mut pairs = vec![(length.nm(), extent(along))];
+            pairs.extend(
+                kerf_core::Axis::ALL
+                    .into_iter()
+                    .filter(|axis| *axis != along)
+                    .map(|axis| (diameter.nm(), extent(axis))),
+            );
+            pairs
+        }
+        (
+            Size::Flat {
+                width,
+                thickness,
+                length,
+            },
+            None,
+        ) => {
+            if width < thickness {
+                return Some(format!(
+                    "{:?} is a trimmed piece listed thicker than it is wide",
+                    accessory.size
+                ));
+            }
+            let mut sizes = vec![width.nm(), thickness.nm(), length.nm()];
+            sizes.sort_unstable();
+            let mut sorted = extents.to_vec();
+            sorted.sort_unstable();
+            sizes.into_iter().zip(sorted).collect()
+        }
+        (size, _) => {
+            return Some(format!(
+                "{size:?} is not the sort of size its solid's shape gives (round {})",
+                round.is_some()
+            ));
+        }
+    };
+    let short = pairs.iter().any(|(size, solid)| size < solid);
+    let longer = pairs.iter().any(|(size, solid)| size > solid);
+    let too_long = pairs.iter().any(|(size, solid)| size - solid > TRIM_MOST);
+    (short || !longer || too_long).then(|| {
+        format!(
+            "{:?} is a blank to cut and trim, and its solid is {extents:?} nm: as (size, solid) \
+             {pairs:?}, a blank must be no smaller than its solid, larger in at least one way, \
+             and no more than 2 in larger in any",
+            accessory.size
+        )
+    })
 }
 
 fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &mut Report) {
@@ -689,12 +772,17 @@ fn check_case(registry: &Registry, kind: &dyn JointKind, case: &Case, report: &m
         }
     }
     // A round's figure is its outline's area, from `kerf-geom`, times its
-    // length (ADR 0022).
+    // length (ADR 0022). A trimmed round is listed at the blank to cut,
+    // and the room it fills is as long as its solid along its axis.
     for accessory in &result.accessories {
         if let (Size::Round { diameter, length }, Some(solid)) = (accessory.size, &accessory.solid)
         {
+            let length = match solid {
+                Solid::Prism(prism) if accessory.trimmed => prism.to().nm() - prism.from().nm(),
+                _ => length.nm(),
+            };
             let figure = Volume::from_nm3(
-                round_area(Length::from_nm(diameter.nm() / 2)) * i128::from(length.nm()),
+                round_area(Length::from_nm(diameter.nm() / 2)) * i128::from(length),
             );
             let measured = volume(solid);
             if !measured.equals(figure) {
@@ -1134,9 +1222,16 @@ fn check_mirrored(
     let differs = |was: &kerf_joints::Accessory, is: &kerf_joints::Accessory| -> Option<String> {
         let label = was.label;
         if (
-            was.label, was.source, was.size, was.within, was.travel, was.locks,
-        ) != (is.label, is.source, is.size, is.within, is.travel, is.locks)
-        {
+            was.label,
+            was.source,
+            was.size,
+            was.trimmed,
+            was.within,
+            was.travel,
+            was.locks,
+        ) != (
+            is.label, is.source, is.size, is.trimmed, is.within, is.travel, is.locks,
+        ) {
             return Some(format!("the {label} becomes {is:?}"));
         }
         let part = parts[was.within];

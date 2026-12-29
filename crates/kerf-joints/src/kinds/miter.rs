@@ -844,6 +844,7 @@ impl JointKind for Miter {
                 thickness: spline.thickness,
                 length: Length::from_nm(2 * spline.depth.nm()),
             },
+            trimmed: false,
             within: 0,
             solid: Some(layout.spline(slot).map_err(fault)?.into()),
             out: Direction::plus(layout.t),

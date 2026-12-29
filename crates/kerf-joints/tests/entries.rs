@@ -112,6 +112,7 @@ impl JointKind for Strap {
                 thickness: Length::from_nm(size),
                 length: Length::from_nm(size),
             },
+            trimmed: false,
             within,
             solid: Some(little(size)),
             out: Face::Top.outward(),

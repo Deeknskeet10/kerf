@@ -104,10 +104,17 @@ fn two_wedges_fill_the_flares_at_the_ends_of_the_mortise() {
         else {
             panic!("a wedge is flat: {:?}", wedge.size);
         };
+        // Listed as the blank to cut (a trimmed accessory, ADR 0020): Caspar's
+        // "about 1\" longer than the tenon", here 1 in longer than the flare
+        // it goes into, 2 5/8 + 1 = 3 5/8 in; and at its head the flare's w
+        // (to the nearest nanometre: 2 5/8 in is 66,675,000 nm, over 19)
+        // and 1/8 in more for the saw kerf it is driven into, 3,509,211 +
+        // 3,175,000 = 6,684,211 nm, under the tenon's 1/2 in across.
+        assert!(wedge.trimmed);
         assert_eq!(width, inches_64(32));
-        assert_eq!(length, inches_64(168));
-        // w to the nearest nanometre: 2 5/8 in is 66,675,000 nm, over 19.
-        assert_eq!(thickness, Length::from_nm(3_509_211));
+        assert_eq!(length, inches_64(232));
+        assert_eq!(thickness, Length::from_nm(6_684_211));
+        let w_nm = Length::from_nm(3_509_211);
         let solid = wedge.solid.as_ref().unwrap();
         assert!(measure(solid).unwrap().volume.equals(in3(0.65625 * w)));
         // Carried with the rail, which it is within. In the world: from 2 5/8 in in from the far face, at x = 7/8 in,
@@ -122,14 +129,14 @@ fn two_wedges_fill_the_flares_at_the_ends_of_the_mortise() {
             ends.push("below");
             assert_eq!(
                 bounds.min.z,
-                Length::from_nm(inches_64(856).nm() - thickness.nm())
+                Length::from_nm(inches_64(856).nm() - w_nm.nm())
             );
         } else {
             ends.push("above");
             assert_eq!(bounds.min.z, inches_64(968));
             assert_eq!(
                 bounds.max.z,
-                Length::from_nm(inches_64(968).nm() + thickness.nm())
+                Length::from_nm(inches_64(968).nm() + w_nm.nm())
             );
         }
         // Driven in from the far face, so knocked back out through it:

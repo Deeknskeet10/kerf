@@ -746,6 +746,7 @@ impl JointKind for Dowel {
                         diameter: Length::from_nm(2 * radius.nm()),
                         length: set.length,
                     },
+                    trimmed: false,
                     within: 0,
                     solid: Some(round(-into_own.nm(), into_other.nm())?),
                     out: faces.n,

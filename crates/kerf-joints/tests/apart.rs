@@ -111,6 +111,7 @@ impl JointKind for Pegged {
                 diameter: Length::from_nm(radius.nm() * 2),
                 length: Length::from_nm(size.width.nm() * 3),
             },
+            trimmed: false,
             within: 1,
             solid,
             out,

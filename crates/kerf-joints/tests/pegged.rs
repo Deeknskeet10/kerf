@@ -21,7 +21,9 @@
 //! of the tenon's width, 7/16 in and 1 5/16 in up from its lower edge:
 //! 13 13/16 and 14 11/16 in up. Each runs through the post from face to
 //! face, 3 1/2 in long, and the tenon is left 2 1/2 - 3/8 = 2 1/8 in past
-//! it, more than the two and a half diameters Nichols asks.
+//! it, more than the two and a half diameters Nichols asks. Each peg is
+//! listed to cut 1 in longer than the post is thick, 3 1/2 + 1 = 4 1/2 in,
+//! to be pointed and trimmed flush (a trimmed accessory, ADR 0020).
 //!
 //! A peg is a round (ADR 0022) of radius 1/8 in, whose area A is
 //! `round_area`'s, a little under pi / 64 in2. The rail grows 2 1/2 in,
@@ -108,9 +110,10 @@ fn two_pegs_go_through_the_post_and_the_tenon_where_the_hand_puts_them() {
             peg.size,
             Size::Round {
                 diameter: inches_64(16),
-                length: inches_64(224)
+                length: inches_64(288)
             }
         );
+        assert!(peg.trimmed);
         let solid = peg.solid.as_ref().unwrap();
         assert!(measure(solid).unwrap().volume.equals(in3(a * 3.5)));
         // In the world: 1 3/8 in out, through the post from y = -1 3/4 to
@@ -137,6 +140,9 @@ fn two_pegs_go_through_the_post_and_the_tenon_where_the_hand_puts_them() {
         vec![
             "Drawbore the pegs: bore the hole through the tenon 1/16\" nearer the shoulder than \
              the holes through Post, so that driving each peg draws the shoulder tight."
+                .to_owned(),
+            "Cut each peg 1\" longer than Post is thick, point one end to drive it, and saw \
+             both ends flush once it is home. Kerf draws it flush and does not draw the point."
                 .to_owned()
         ]
     );

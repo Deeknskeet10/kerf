@@ -211,8 +211,17 @@
 //!   should usually set this to 1-2mm",
 //!   `kumiki/joints/workshop/shavings/build_a_butt.py`).
 //!
-//! The pegs are drawn flush with the post's faces; a peg is made long and
-//! trimmed, which the lists leave to the maker.
+//! The pegs are drawn flush with the post's faces, and the lists give the
+//! blank to cut (a trimmed accessory, ADR 0020): 1 in longer than the post
+//! is thick, Kerf's own figure, so that one end can be pointed and both
+//! sawn off flush, with a note that says so. "After you cut the pins to
+//! length, use a chisel or utility knife to sharpen one end into a blunt
+//! point", and once driven "use a flush trim saw to trim the excess pin
+//! stock" (Spagnuolo, as above); Richard Maguire, "How To Make Wooden
+//! Pegs" (The English Woodworker, 5 September 2016, read on 29 December
+//! 2026 at <https://www.theenglishwoodworker.com/?p=6302>): "You need to
+//! cut your blank much longer than the thickness of the material you're
+//! pegging in to", 4 in for a 2 in top. The point is not drawn.
 //!
 //! # Wedged
 //!
@@ -245,7 +254,17 @@
 //! wedge in each flare, the shape of the wood the wedge and the spread
 //! tenon fill between them. A real wedge is longer than the flare so that
 //! it can be driven and trimmed, a saw kerf thicker, and sits in a kerf
-//! sawn into the tenon's end; the lists give the room it fills. A flare
+//! sawn into the tenon's end, so the lists give the blank to cut (a
+//! trimmed accessory, ADR 0020), with a note: as wide as the tenon is
+//! thick, 1 in longer than the flare is deep, Caspar's "Raise the blade to
+//! make wedges that are about 1" longer than the tenon" read against the
+//! flare the wedge fills, and 1/8 in thicker at its head than the flare is
+//! wide there, for the kerf, Burton's slot "(typically a heavy 1/8")".
+//! Caspar sets "the thin end of the wedge" to "the same thickness as the
+//! tenon's kerfs". Burton resaws his strip to "about twice the width of
+//! the slot", which is a wedge for a round tenon with no flare; Kerf's
+//! wedge also fills the flare, so it takes Caspar's length and the kerf
+//! added to the flare, and not Burton's doubling. A flare
 //! too steep for the tenon, or one that would break out of the post, is
 //! refused, as are wedges in a blind tenon.
 //!
@@ -1397,7 +1416,7 @@ impl JointKind for MortiseAndTenon {
                 name: "Pegged tenon",
                 about: "A tenon locked by two round pegs driven through the mortised part and the \
                     tenon, as a timber frame and old furniture are held, glued or dry. Kerf \
-                    lists the pegs to make, and notes how far to offset the tenon's holes to \
+                    lists the pegs to make, cut long to point and trim flush, and notes how far to offset the tenon's holes to \
                     drawbore it; it draws the joint driven home, holes in line.",
                 settings: vec![Setting::new(PEGS, Value::Count(2))],
                 case: PEGGED_CASE,
@@ -2117,7 +2136,20 @@ fn check_flare(
                  the tenon narrower."
             ],
         );
+        return;
     }
+    findings.push(Finding {
+        level: Level::Note,
+        says: says![
+            "The wedges are listed as blanks to cut: each ",
+            locks::WEDGE_ALLOWANCE,
+            " longer than the flare is deep, and ",
+            locks::WEDGE_KERF,
+            " thicker at its head than the flare is wide there, for the saw kerf it is driven \
+             into. Once the glue is dry, saw off what stands past the tenon and plane it flush."
+        ],
+        about: WEDGED,
+    });
 }
 
 /// What is wrong with the pegs, what is worth a warning, and the step in
@@ -2273,6 +2305,18 @@ fn check_pegs(
             ],
         );
     }
+    say(
+        Level::Note,
+        PEGS,
+        says![
+            "Cut each peg ",
+            locks::PEG_ALLOWANCE,
+            " longer than ",
+            post,
+            " is thick, point one end to drive it, and saw both ends flush once it is home. \
+             Kerf draws it flush and does not draw the point."
+        ],
+    );
 }
 
 /// The made-up joints of this kind.

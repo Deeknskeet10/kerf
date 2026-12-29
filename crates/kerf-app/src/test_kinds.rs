@@ -373,6 +373,7 @@ impl JointKind for Pegged {
                     thickness: PEG,
                     length: Length::from_nm(size.thickness.nm() + 2 * PROUD.nm()),
                 },
+                trimmed: false,
                 within: 0,
                 solid: Some(solid),
                 out: kerf_core::Direction::plus(kerf_core::Axis::Y),
@@ -386,6 +387,7 @@ impl JointKind for Pegged {
             size: kerf_joints::Size::Long {
                 length: Length::from_nm(Length::NM_PER_INCH * 5 / 4),
             },
+            trimmed: false,
             within: 1,
             solid: None,
             out: kerf_core::Direction::plus(kerf_core::Axis::Z),

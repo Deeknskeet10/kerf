@@ -225,6 +225,7 @@ impl kerf_joints::JointKind for ProudPeg {
                     diameter: inches_64(24),
                     length: inches_64(64),
                 },
+                trimmed: false,
                 within: 0,
                 solid: Some(peg),
                 out: kerf_core::Face::Right.outward(),
