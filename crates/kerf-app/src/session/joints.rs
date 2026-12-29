@@ -93,7 +93,7 @@ impl Session {
             .map(|offer| fits_as(offer, entry))
         {
             return Err(SessionError::DoesNotFit {
-                kind: name.to_owned(),
+                kind: lower_first(name),
                 why: why.show(document),
             });
         }
@@ -214,7 +214,7 @@ impl Session {
         }
         if fitting.is_empty() {
             return Err(SessionError::FitsNoMeeting {
-                kind: name.to_owned(),
+                kind: lower_first(name),
             });
         }
         // Each joint is worked out on the project as the ones before it
@@ -301,9 +301,9 @@ impl Session {
     pub fn remove_joint(&mut self, joint: JointId) -> Result<(), SessionError> {
         let held = self.joint(joint)?;
         let label = format!(
-            "Remove the {} between {}",
-            lower_first(&self.kind_name(&held.kind)),
-            self.pair_names(held.meeting.parts())
+            "Remove the joint between {}: {}",
+            self.pair_names(held.meeting.parts()),
+            lower_first(&self.kind_name(&held.kind))
         );
         self.run(label, Command::RemoveJoint(joint))?;
         if self.current_joint == Some(joint) {
@@ -435,7 +435,7 @@ impl Session {
             .map_err(|why| SessionError::DoNotMeet(why.show(document)))?;
         kind.accepts(&site)
             .map_err(|why| SessionError::DoesNotFit {
-                kind: kind.name().to_owned(),
+                kind: lower_first(kind.name()),
                 why: why.show(document),
             })?;
         let label = format!(

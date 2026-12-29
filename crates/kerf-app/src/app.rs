@@ -50,7 +50,7 @@ use crate::panels::status::Status;
 use crate::panels::{array, layers, library, lists, menu, notices, properties, status, toolbar};
 use crate::pictures::{PicturePlan, Pictures};
 use crate::places::{Found, Places};
-use crate::session::joints::{Deleted, count_of, entry_name, lower_first};
+use crate::session::joints::{Deleted, count_of, entry_name};
 use crate::session::{Session, SessionError, UNTITLED, axis_name};
 use crate::shaper::Shaper;
 use crate::shop::{self, Page, Saved, Shop};
@@ -551,11 +551,7 @@ impl KerfApp {
                     |found| entry_name(found, entry).to_owned(),
                 );
                 match parts {
-                    Some(parts) => format!(
-                        "Joined {} with a {}. Its sizes are in the panel on the right.",
-                        session.pair_names(parts),
-                        lower_first(&name)
-                    ),
+                    Some(parts) => chooser::joined_said(&session.pair_names(parts), &name),
                     None => "Joined the parts.".to_owned(),
                 }
             }
@@ -574,10 +570,10 @@ impl KerfApp {
                     _ => session.join_several(&kind, entry)?,
                 };
                 self.dialog = Dialog::None;
-                let name = session
-                    .registry()
-                    .kind(&kind)
-                    .map_or_else(String::new, |found| lower_first(entry_name(found, entry)));
+                let name = session.registry().kind(&kind).map_or_else(
+                    || session.kind_name(&kind),
+                    |found| entry_name(found, entry).to_owned(),
+                );
                 // A place the kind fits and that was left all the same is
                 // left for a locked layer, and unlocking it is the way on.
                 // It is said first, where a narrow status line still shows it.
@@ -588,10 +584,7 @@ impl KerfApp {
                         " {locked} places were left for a locked layer: unlock it to join them."
                     ),
                 };
-                let made = format!(
-                    "Made {} with a {name}.{lock}",
-                    count_of(joined.made, "joint", "joints")
-                );
+                let made = format!("{}{lock}", chooser::made_said(joined.made, &name));
                 // The places left are named where they are few enough to
                 // read in a line, and counted where they are not; either
                 // way their parts are now selected, the work still to do.
@@ -622,20 +615,18 @@ impl KerfApp {
             }
             Action::SelectJoint(joint) => {
                 session.select_joint(joint)?;
-                let name = session
-                    .document()
-                    .joint(joint)
-                    .map(|held| {
-                        format!(
-                            "{} between {}",
-                            lower_first(&session.kind_name(&held.kind)),
-                            session.pair_names(held.meeting.parts())
+                let picked = session.document().joint(joint).map_or_else(
+                    || "Picked the joint.".to_owned(),
+                    |held| {
+                        chooser::picked_said(
+                            &session.pair_names(held.meeting.parts()),
+                            &session.kind_name(&held.kind),
                         )
-                    })
-                    .unwrap_or_default();
+                    },
+                );
                 format!(
-                    "Picked the {name}. Both parts are selected and move together; Delete \
-                     removes the joint."
+                    "{picked} Both parts are selected and move together; Delete removes the \
+                     joint."
                 )
             }
             Action::SelectJoined => {

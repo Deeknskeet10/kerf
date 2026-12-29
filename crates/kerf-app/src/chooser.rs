@@ -131,6 +131,56 @@ pub fn kind_button(name: &str) -> String {
     format!("Join with {name}")
 }
 
+/// The name of a kind or an entry in a sentence. A name may be plural
+/// ("Pocket screws") or not ("Groove"), and the window does not know
+/// which, so no sentence puts an article or a verb that agrees with it
+/// beside it: the name is set off after a colon, as the undo labels set it,
+/// in lower case as words in the middle of a sentence are.
+#[must_use]
+pub fn named(name: &str) -> String {
+    crate::session::joints::lower_first(name)
+}
+
+/// What the status line says once two parts are joined with the kind or
+/// entry `name`: "Joined Rail and Post: pocket screws. Its sizes are in the
+/// panel on the right."
+#[must_use]
+pub fn joined_said(pair: &str, name: &str) -> String {
+    format!(
+        "Joined {pair}: {}. Its sizes are in the panel on the right.",
+        named(name)
+    )
+}
+
+/// What the status line says first once several parts are joined with the
+/// kind or entry `name`: "Made 4 joints: groove."
+#[must_use]
+pub fn made_said(made: usize, name: &str) -> String {
+    format!(
+        "Made {}: {}.",
+        count_of(made, "joint", "joints"),
+        named(name)
+    )
+}
+
+/// What the status line says first once a joint's mark is clicked: "Picked
+/// the joint between Rail and Post: pocket screws."
+#[must_use]
+pub fn picked_said(pair: &str, name: &str) -> String {
+    format!("Picked the joint between {pair}: {}.", named(name))
+}
+
+/// What the chooser for two parts says when they are joined already: "They
+/// are joined already: pocket screws. Click its mark to change it, or
+/// remove it first."
+#[must_use]
+pub fn joined_already(name: &str) -> String {
+    format!(
+        "They are joined already: {}. Click its mark to change it, or remove it first.",
+        named(name)
+    )
+}
+
 /// What a kind or an entry says of the places it fits among several parts:
 /// "Fits 4 of 8 meetings."
 #[must_use]
@@ -221,11 +271,7 @@ pub fn show(
             ui.add(
                 egui::Label::new(problem_text(
                     ui,
-                    &format!(
-                        "They are joined already, by a {}. Click its mark to change it, or \
-                         remove it first.",
-                        crate::session::joints::lower_first(&session.kind_name(&joint.kind))
-                    ),
+                    &joined_already(&session.kind_name(&joint.kind)),
                 ))
                 .wrap(),
             );
@@ -694,6 +740,61 @@ mod tests {
                 .expect("a part")
         });
         (meeting_words(document, meeting), names)
+    }
+
+    /// Every sentence that holds a joint's name reads right whatever the
+    /// name, plural or not: the name stands after a colon with no article
+    /// or verb of its own. Walked over every kind of the registry and every
+    /// entry, with two of the sentences written out by hand.
+    #[test]
+    fn a_joints_name_reads_right_in_every_sentence() {
+        let registry = Registry::builtin();
+        let pair = "Rail and Post";
+        let mut names = Vec::new();
+        for kind in registry.kinds() {
+            names.push(kind.name());
+            names.extend(kind.variants().iter().map(|variant| variant.name));
+        }
+        for name in names {
+            let lower = crate::session::joints::lower_first(name);
+            let sentences = [
+                (
+                    joined_said(pair, name),
+                    format!(
+                        "Joined Rail and Post: {lower}. Its sizes are in the panel on the right."
+                    ),
+                ),
+                (made_said(4, name), format!("Made 4 joints: {lower}.")),
+                (
+                    picked_said(pair, name),
+                    format!("Picked the joint between Rail and Post: {lower}."),
+                ),
+                (
+                    joined_already(name),
+                    format!(
+                        "They are joined already: {lower}. Click its mark to change it, or \
+                         remove it first."
+                    ),
+                ),
+            ];
+            for (said, expected) in sentences {
+                assert_eq!(said, expected, "{name}");
+                for article in [" a ", " an ", " the "] {
+                    assert!(
+                        !said.contains(&format!("{article}{lower}")),
+                        "an article before {name:?}: {said}"
+                    );
+                }
+            }
+        }
+        // By hand: a plural name and one that is not.
+        let screws = registry.kind("pocket-screw").expect("pocket screws").name();
+        assert_eq!(
+            joined_said(pair, screws),
+            "Joined Rail and Post: pocket screws. Its sizes are in the panel on the right."
+        );
+        let groove = registry.kind("groove").expect("the groove").name();
+        assert_eq!(made_said(4, groove), "Made 4 joints: groove.");
     }
 
     /// A rail's end into a post three and a half inches square: no side of

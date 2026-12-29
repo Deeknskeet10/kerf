@@ -166,8 +166,8 @@ fn a_join_that_is_refused_changes_nothing() {
     assert_eq!(
         again.to_string(),
         format!(
-            "{} and {} are joined already, by a mortise and tenon joint. Change that joint, or \
-             remove it first",
+            "{} and {} are joined already: mortise and tenon. Change that joint, or remove it \
+             first",
             name(&session, rail),
             name(&session, post)
         )
@@ -188,7 +188,7 @@ fn a_kind_that_does_not_fit_says_why_and_changes_nothing() {
     let refused = session.join("made-up-never").expect_err("it fits nothing");
     assert_eq!(
         refused.to_string(),
-        format!("Made-up never does not fit here: {NEVER}")
+        format!("this joint does not fit here: made-up never. {NEVER}")
     );
     assert_eq!(session.document(), &before);
     assert_eq!(session.undo_label(), None);
@@ -204,7 +204,7 @@ fn delete_with_a_joint_current_removes_only_the_joint() {
     assert!(joints(&session).is_empty());
     assert_eq!(session.document().parts().len(), 2);
     let label = format!(
-        "Remove the mortise and tenon between {} and {}",
+        "Remove the joint between {} and {}: mortise and tenon",
         name(&session, rail),
         name(&session, post)
     );

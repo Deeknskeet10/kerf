@@ -137,7 +137,7 @@ fn two_parts_are_joined_through_the_chooser_and_undone() {
     assert!(
         bench
             .status()
-            .starts_with("Joined Rail and Post with a mortise and tenon.")
+            .starts_with("Joined Rail and Post: mortise and tenon.")
     );
     assert!(bench.says(&joint::heading("Mortise and tenon")));
     let shown = marks(&bench);

@@ -137,7 +137,7 @@ pub enum SessionError {
     #[error("the joint has no setting \"{0}\"")]
     NoSuchParam(String),
     /// The two parts are joined already.
-    #[error("{parts} are joined already, by a {kind} joint. Change that joint, or remove it first")]
+    #[error("{parts} are joined already: {kind}. Change that joint, or remove it first")]
     AlreadyJoined {
         /// The two parts, by name.
         parts: String,
@@ -148,9 +148,9 @@ pub enum SessionError {
     #[error("{0}")]
     DoNotMeet(String),
     /// The kind does not fit the way the parts meet, in the engine's words.
-    #[error("{kind} does not fit here: {why}")]
+    #[error("this joint does not fit here: {kind}. {why}")]
     DoesNotFit {
-        /// The kind's name.
+        /// The kind's name, or its entry's, in lower case.
         kind: String,
         /// Why not.
         why: String,
@@ -172,9 +172,9 @@ pub enum SessionError {
     TooFewToJoin,
     /// Several parts were to be joined with a kind, and it fits none of the
     /// places where two of them meet with no joint yet.
-    #[error("{kind} fits none of the places where these parts meet without a joint")]
+    #[error("this joint fits none of the places where these parts meet without a joint: {kind}")]
     FitsNoMeeting {
-        /// The kind's name, or its entry's.
+        /// The kind's name, or its entry's, in lower case.
         kind: String,
     },
 }

@@ -589,7 +589,7 @@ fn the_chooser_lists_a_kinds_named_entries() {
         "{:?}",
         bench.session().undo_label()
     );
-    assert!(bench.status().contains("with a made-up four pegs."));
+    assert!(bench.status().contains(": made-up four pegs."));
     wait_for(&mut bench, "four pegs", |bench| {
         accessories_shown(bench).len() == 4
     });
@@ -644,7 +644,7 @@ fn a_panel_is_grooved_on_all_four_edges_in_one_step() {
     );
     assert_eq!(
         bench.status(),
-        "Made 4 joints with a groove. Every place where two of them meet is joined. Undo \
+        "Made 4 joints: groove. Every place where two of them meet is joined. Undo \
          takes them all away."
     );
     assert_eq!(
@@ -699,7 +699,7 @@ fn a_kind_that_fits_some_places_says_why_not_at_the_others() {
     assert_eq!(bench.session().document().joints().len(), 4);
     assert_eq!(
         bench.status(),
-        "Made 4 joints with a groove. Undo takes them all away. 4 places where two of them \
+        "Made 4 joints: groove. Undo takes them all away. 4 places where two of them \
          meet are left without a joint. The 4 parts at them are selected: press J to join \
          them another way."
     );
@@ -722,7 +722,7 @@ fn the_places_left_without_a_joint_are_named_and_selected() {
     assert_eq!(bench.session().document().joints().len(), 2);
     assert_eq!(
         bench.status(),
-        "Made 2 joints with a mortise and tenon. Undo takes them all away. Left without a \
+        "Made 2 joints: mortise and tenon. Undo takes them all away. Left without a \
          joint: Panel and Left stile; Panel and Right stile. Their 3 parts are selected: press \
          J to join them another way."
     );
@@ -774,7 +774,7 @@ fn four_legs_and_four_aprons_are_tenoned_by_one_choice() {
     assert!(joints.iter().all(|joint| joint.kind == "mortise-and-tenon"));
     assert_eq!(
         bench.status(),
-        "Made 8 joints with a mortise and tenon. Every place where two of them meet is \
+        "Made 8 joints: mortise and tenon. Every place where two of them meet is \
          joined. Undo takes them all away."
     );
     picture(&mut bench, "7-eight-tenons-in-one-step");
@@ -855,7 +855,7 @@ fn a_leg_on_a_locked_layer_is_counted_as_left_and_the_rest_are_joined() {
     assert_eq!(bench.session().document().joints().len(), 6);
     assert!(
         bench.status().starts_with(
-            "Made 6 joints with a mortise and tenon. 2 places were left for a locked layer: \
+            "Made 6 joints: mortise and tenon. 2 places were left for a locked layer: \
              unlock it to join them. Undo takes them all away. Left without a joint: Leg and "
         ),
         "{}",
