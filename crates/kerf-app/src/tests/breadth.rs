@@ -671,20 +671,22 @@ fn a_panel_is_grooved_on_all_four_edges_in_one_step() {
 }
 
 /// A panel in a door frame whose rails run between its stiles, every part
-/// selected: eight places. The groove as Kerf has it fits only where the
-/// panel's ends meet the rails, two of the eight: along a stile the panel
-/// stops short of its ends, which is a stopped groove, and a rail's end on
-/// a stile's edge is open at the stile's end, which is a rabbet. The
-/// chooser says "Fits 2 of 8" and quotes the reason most of the other six
-/// give, the rabbet, with the place it is quoted from.
+/// selected: eight places. The groove fits the panel on all four members,
+/// four of the eight: its ends on the rails, and its long edges on the
+/// stiles as a stopped groove, since along a stile the panel stops short of
+/// the stile's ends. A rail's end on a stile's edge is open at the stile's
+/// end, which is a rabbet. The chooser says "Fits 4 of 8" and quotes the
+/// reason the other four give, the rabbet, with the place it is quoted from.
+/// Joined, the four corners are left, and their parts, the stiles and the
+/// rails and not the panel, are selected.
 #[test]
 fn a_kind_that_fits_some_places_says_why_not_at_the_others() {
     let mut bench = bench_on("breadth-door", &framed_panel(), Registry::builtin());
     join_all(&mut bench);
     assert!(bench.mentions("These parts meet in 8 places with no joint yet."));
-    assert!(bench.says(&chooser::fits_count(2, 8)));
+    assert!(bench.says(&chooser::fits_count(4, 8)));
     assert!(bench.says(
-        "At 4 of the other 6, as at Left stile and Bottom rail: This housing is open at the \
+        "At the other 4, as at Left stile and Bottom rail: This housing is open at the \
          end of Left stile: that is a rabbet."
     ));
     // The picture is taken once the worker has drawn every kind's: taken
@@ -692,11 +694,11 @@ fn a_kind_that_fits_some_places_says_why_not_at_the_others() {
     wait_for_the_kinds_pictures(&mut bench);
     picture(&mut bench, "5b-joining-a-door-frame");
     bench.click_in_list(&chooser::kind_button("Groove"));
-    assert_eq!(bench.session().document().joints().len(), 2);
+    assert_eq!(bench.session().document().joints().len(), 4);
     assert_eq!(
         bench.status(),
-        "Made 2 joints with a groove. Undo takes them all away. 6 places where two of them \
-         meet are left without a joint. The 5 parts at them are selected: press J to join \
+        "Made 4 joints with a groove. Undo takes them all away. 4 places where two of them \
+         meet are left without a joint. The 4 parts at them are selected: press J to join \
          them another way."
     );
 }

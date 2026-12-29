@@ -519,12 +519,13 @@ fn the_places_where_several_parts_meet_are_found_once_each() {
             [3, 5]
         ]
     );
-    // The groove as Kerf has it fits the panel's ends on the rails. Along a
-    // stile the panel stops short of the stile's ends, a stopped groove,
-    // and a rail's end on a stile's edge is open at the stile's end, a
-    // rabbet: four of those and two of these, the rabbet given most.
+    // The groove fits the panel on all four members: its ends on the rails,
+    // and its long edges on the stiles as a stopped groove, since along a
+    // stile the panel stops short of the stile's ends. A rail's end on a
+    // stile's edge is open at the stile's end, a rabbet: four fit, and the
+    // four corners do not, all for that reason.
     let tally = among.tally(session.document(), "groove", None);
-    assert_eq!((tally.fits, tally.fails), (2, 6));
+    assert_eq!((tally.fits, tally.fails), (4, 4));
     let reason = tally.why_not.expect("a reason");
     assert_eq!(reason.given, 4);
     assert_eq!(reason.at.map(PartId::get), [2, 4]);
@@ -538,21 +539,21 @@ fn the_places_where_several_parts_meet_are_found_once_each() {
 
 /// Where a kind fits only some of the places, the places left are said by
 /// their parts, and those parts become the selection: in the door frame
-/// (see `framed_panel`) the groove fits the panel's ends on the rails, [1,
-/// 4] and [1, 5], and the six others are left, which between them touch
-/// every one of the five parts.
+/// (see `framed_panel`) the groove fits the panel on all four members,
+/// [1, 2] to [1, 5], and the four corners are left, which between them
+/// touch the two stiles and the two rails and not the panel.
 #[test]
 fn the_parts_at_the_places_left_are_selected() {
     let (_folder, mut session) = all_selected("joining-left", &framed_panel());
-    let joined = session.join_several("groove", None).expect("two grooves");
-    assert_eq!(joined.made, 2);
+    let joined = session.join_several("groove", None).expect("four grooves");
+    assert_eq!(joined.made, 4);
     assert_eq!(
         joined
             .left
             .iter()
             .map(|pair| pair.map(PartId::get))
             .collect::<Vec<_>>(),
-        [[1, 2], [1, 3], [2, 4], [2, 5], [3, 4], [3, 5]]
+        [[2, 4], [2, 5], [3, 4], [3, 5]]
     );
     assert_eq!(
         session
@@ -560,7 +561,7 @@ fn the_parts_at_the_places_left_are_selected() {
             .iter()
             .map(|part| part.get())
             .collect::<Vec<_>>(),
-        [1, 2, 3, 4, 5]
+        [2, 3, 4, 5]
     );
 }
 
