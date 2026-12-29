@@ -11,6 +11,7 @@
 
 mod biscuit;
 mod box_joint;
+mod bridle;
 mod butt;
 mod case_corner;
 mod dado;
@@ -33,6 +34,7 @@ mod tongue_and_groove;
 pub mod named {
     pub use super::biscuit::Biscuit;
     pub use super::box_joint::BoxJoint;
+    pub use super::bridle::Bridle;
     pub use super::butt::Butt;
     pub use super::dado::Dado;
     pub use super::dovetail::Dovetail;

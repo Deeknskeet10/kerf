@@ -38,6 +38,7 @@ impl Registry {
             Box::new(crate::LooseTenon),
             Box::new(crate::TongueAndGroove),
             Box::new(crate::SlidingDovetail),
+            Box::new(crate::Bridle),
         ])
     }
 
