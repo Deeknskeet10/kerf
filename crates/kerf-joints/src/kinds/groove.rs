@@ -39,10 +39,12 @@
 //!
 //! A solid panel housed by its long-grain edge is left room at the bottom
 //! of the groove, after Paul Anthony, and grows by the depth less that
-//! room; a plywood panel, or a panel's end, is housed to the bottom
-//! (`super::housing`). The room is 1/8 in at each edge for each foot of
-//! the panel's width, never less than 1/8 in: the groove's second rules,
-//! from milestone 4. A groove saved with the first rules keeps 1/8 in
+//! room; a solid panel's end is housed to the bottom (`super::housing`).
+//! The room is 1/8 in at each edge for each foot of the panel's width,
+//! never less than 1/8 in, Paul Anthony's figure for a panel built in
+//! winter (in summer he leaves 1/16 in); and a panel of plywood or MDF is
+//! left 1/8 in at every edge and end, so that it goes in: the groove's
+//! second rules, from milestone 4. A groove saved with the first rules keeps 1/8 in
 //! whatever the panel's width, and reads a panel's wood by its stock
 //! alone, as it did, so that an old project works out as it was.
 //!
@@ -90,7 +92,7 @@ const PARAMS: &[Param] = &[
         kind: ParamKind::Length,
         only_where_it_applies: false,
     },
-    housing::ROOM_PARAM,
+    housing::GROOVE_ROOM_PARAM,
     housing::GROOVE_STOP_PARAMS[0],
     housing::GROOVE_STOP_PARAMS[1],
 ];
@@ -135,8 +137,9 @@ impl JointKind for Groove {
                 name: "Panel in a groove",
                 about: "A panel's edge in a groove in each member of its frame, one joint for \
                         each. A solid panel is not glued: it floats, with room at each edge to \
-                        swell, 1/8 in for each foot of its width. Plywood is housed to the \
-                        bottom and may be glued.",
+                        swell, 1/8 in for each foot of its width, as for a panel built in \
+                        winter. Plywood or MDF is left 1/8 in at every edge and end, to go \
+                        in, and may be glued.",
                 settings: Vec::new(),
                 case: PANEL_CASE,
             },
@@ -452,11 +455,29 @@ fn stopped_and_panels(kind: &Groove) -> Vec<Case> {
             panel(&thick_stile, &wide, [1152, 512, 512], [24, 0], Vec::new()),
         ),
         case(
-            "a plywood panel in a groove, no room",
+            "a plywood panel in a groove, 1/8 in at its edge",
             of_wood(
                 panel(&stile, &quarter, [448, 512, 512], [16, 0], Vec::new()),
                 kerf_core::SpeciesKind::Panel,
             ),
+        ),
+        case(
+            "a plywood panel's end in the edge of a rail, 1/8 in of room",
+            of_wood(
+                housing::end_in_edge(
+                    kind,
+                    &stile,
+                    &wide,
+                    [inches_64(1280), inches_64(768)],
+                    inches_64(16),
+                    Vec::new(),
+                ),
+                kerf_core::SpeciesKind::Panel,
+            ),
+        ),
+        case(
+            "a solid panel 23 in wide in a 3/4 in stile, its room held to 3/16 in",
+            panel(&stile, &wide, [1472, 512, 512], [16, 0], Vec::new()),
         ),
         case(
             "a panel 3/8 in short of the top of the stile, the groove run out through it",

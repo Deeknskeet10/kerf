@@ -329,14 +329,14 @@ fn a_groove_runs_out_through_an_end_nearer_than_its_depth() {
 /// 1 in thick, whose edge takes a groove 1/2 in deep, so that the room's
 /// cap of half the depth is 1/4 in: a panel 23 in wide is left 23 / 12
 /// eighths, 1.92 eighths, 3.83 sixteenths, rounded up to 1/4 in; one 18
-/// in wide 3 sixteenths, 3/16 in; a plywood panel nothing. The 23 in panel
+/// in wide 3 sixteenths, 3/16 in; a plywood panel 1/8 in, to go in. The 23 in panel
 /// saved with the first rules keeps the 1/8 in it always had.
 #[test]
 fn a_solid_panel_is_left_room_by_its_width() {
     for (name, room) in [
         ("a solid panel 23 in wide, 1/4 in of room", 16),
         ("a solid panel 18 in wide, 3/16 in of room", 12),
-        ("a plywood panel in a groove, no room", 0),
+        ("a plywood panel in a groove, 1/8 in at its edge", 8),
         (
             "a wide solid panel saved with the first rules, 1/8 in of room",
             8,
@@ -382,4 +382,72 @@ fn a_mirrored_groove_swaps_its_stops() {
 fn the_groove_has_second_rules() {
     assert_eq!(Groove.rules(), 2);
     assert_eq!(Dado.rules(), 1);
+}
+
+/// The room by the panel's width is held to half the groove's depth, so
+/// that a shallow groove still takes its panel, and Kerf says so when it
+/// is: a solid panel 23 in wide wants 23 / 12 x 1/8 in, 0.24 in, rounded up
+/// to 1/16 in, 1/4 in; in the edge of a stile 3/4 in thick the groove is
+/// 3/8 in deep, half of that 3/16 in. So it gets 3/16 in, and the warning
+/// names both and the cure: a groove twice the room it wants, 1/2 in, or a
+/// narrower panel. The same panel in a stile 1 in thick, its groove 1/2 in,
+/// gets its 1/4 in and nothing is said (`a_solid_panel_is_left_room_by_its_width`).
+#[test]
+fn a_room_held_to_half_the_groove_is_warned_about() {
+    let document = case(
+        &Groove,
+        "a solid panel 23 in wide in a 3/4 in stile, its room held to 3/16 in",
+    );
+    let derived = worked(&document);
+    assert_eq!(length(&derived, &document, "depth"), Some(inches_64(24)));
+    assert_eq!(length(&derived, &document, "room"), Some(inches_64(12)));
+    let joint = &derived.joints[&document.joints()[0].id];
+    let said: Vec<String> = joint
+        .findings
+        .iter()
+        .map(|finding| finding.says.show(&document))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "Panel is solid wood 23\" wide, and wants 1/4\" of room at each edge to swell: 1/8\" \
+             for each foot of its width. The groove, 3/8\" deep, leaves it 3/16\", half its depth. \
+             Cut the groove 1/2\" deep, or make Panel narrower."
+        ]
+    );
+    // Set by hand, the room is the user's, and nothing is said.
+    let mut contents = document.contents().clone();
+    contents.joints[0]
+        .settings
+        .push(Setting::new("room", Value::Length(inches_64(12))));
+    let set = Document::new(contents).unwrap();
+    let derived = worked(&set);
+    assert!(derived.joints[&set.joints()[0].id].findings.is_empty());
+}
+
+/// A panel of plywood or MDF does not move, but is left 1/8 in at every
+/// edge and end so that it goes in: "Add 1/2" to the length and width of
+/// these openings, and cut your 1/4" plywood panels to this size", in
+/// grooves "3/8" deep" (Woodcraft, "Building Paneled Doors"): 3/8 in less
+/// a quarter of the 1/2 in, 1/8 in, at each of the four. In a 3/8 in
+/// groove it grows 3/8 - 1/8 = 1/4 in, at an edge and at an end alike.
+#[test]
+fn a_sheet_panel_is_left_an_eighth_at_every_edge_and_end() {
+    for name in [
+        "a plywood panel in a groove, 1/8 in at its edge",
+        "a plywood panel's end in the edge of a rail, 1/8 in of room",
+    ] {
+        let document = case(&Groove, name);
+        let derived = worked(&document);
+        assert_eq!(
+            length(&derived, &document, "room"),
+            Some(inches_64(8)),
+            "{name}"
+        );
+        let grown = &derived.parts[&MEETS].growth;
+        assert_eq!(grown.len(), 1, "{name}");
+        assert_eq!(grown[0].1, inches_64(16), "{name}");
+        let joint = &derived.joints[&document.joints()[0].id];
+        assert!(joint.findings.is_empty(), "{name}: {:?}", joint.findings);
+    }
 }

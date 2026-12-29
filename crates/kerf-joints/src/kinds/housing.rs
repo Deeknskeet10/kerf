@@ -138,19 +138,33 @@
 //! # Room for the wood to move
 //!
 //! A solid panel swells and shrinks across its grain, so it is not housed
-//! tight: "leave at least 1/8" between each edge and its adjacent stile
-//! groove bottom" (Paul Anthony, "Frame-and-Panel Finesse", Woodcraft,
-//! read on 27 December 2026 at
-//! <https://www.woodcraft.com/blogs/cabinetry-furniture-making/frame-and-panel-finesse-looks-and-longevity-are-in-the-details>),
-//! who says a plywood panel, which barely moves, "can be glued into the
-//! frame grooves". Room is not fit clearance (ADR 0013): it is a parameter,
-//! worked out as 1/8 in where the housed side is a long-grain edge of a
-//! part that is not a sheet, and nothing for an end or a sheet. So a
-//! panel's length to cut stops short of the bottom of its groove. Two
+//! tight. Paul Anthony ("Frame-and-Panel Finesse", Woodcraft, 8 April 2014,
+//! changed 18 May 2026, read again on 28 December 2026 at
+//! <https://www.woodcraft.com/blogs/cabinetry-furniture-making/frame-and-panel-finesse-looks-and-longevity-are-in-the-details>)
+//! gives the figure by the season the panel is built in: "if you're
+//! building in the dead of a northeast winter, a 1'-wide panel has probably
+//! shrunk as much as it's going to", "so you'll want to leave at least 1⁄8"
+//! between each edge and its adjacent stile groove bottom"; "Conversely, in
+//! deep summertime, you can seat a panel almost fully in its stile
+//! grooves", "leaving perhaps a 1⁄16" clearance on each side as insurance."
+//! Kerf keeps the winter figure as its default, which a panel built in
+//! summer can take down to the summer one. He keeps a floating panel
+//! centred so: "Use a dowel or brad to pin a solid-wood panel in place
+//! through the back of the rails", "to ensure the panel stays centered as
+//! it expands and contracts." And "a plywood panel can be glued in its
+//! grooves to increase the overall strength of the door."
+//!
+//! Room is not fit clearance (ADR 0013): it is a parameter. As the first
+//! rules work it out, it is 1/8 in where the housed side is a long-grain
+//! edge of a part that is not a sheet, and nothing for an end or a sheet.
+//! So a panel's length to cut stops short of the bottom of its groove. Two
 //! choices are Kerf's own: the room is never more than half the depth,
-//! rounded down to 1/16 in, so that a shallow groove still takes its panel;
-//! and a solid edge with no room, set or worked out, is a warning. Room as
-//! much as the depth, or more, is wrong.
+//! rounded down to 1/16 in, so that a shallow groove still takes its panel,
+//! and where that cap holds a solid panel to less than its width asks for,
+//! the joint warns, with both sizes, and says to cut the groove twice as
+//! deep as the room it wants, or to make the panel narrower; and a solid
+//! edge with no room, set or worked out, is a warning. Room as much as the
+//! depth, or more, is wrong.
 //!
 //! The groove's second rules (milestone 4) work the room out by the
 //! panel's width. Paul Anthony, as above, writes that "most seasoned
@@ -160,10 +174,23 @@
 //! 1/8 in for each foot of the panel's width as drawn (the opening between
 //! the grooves), rounded up to a whole 1/16 in, and never less than his
 //! 1/8 in: 1/8 in up to 12 in wide, 3/16 in up to 18 in, 1/4 in up to 24
-//! in. Taking his foot as a rate for every width is Kerf's own reading. And
-//! a panel whose wood is a panel's, plywood or MDF (`crate::Seen::wood`),
-//! is left none, whatever its stock is sold as. A groove with the first
-//! rules, as milestones 2 and 3 saved it, keeps 1/8 in, so an old project
+//! in. Taking his foot as a rate for every width is Kerf's own reading.
+//!
+//! A panel of sheet, of plywood or MDF (`crate::Seen::wood`) or of stock
+//! sold as a sheet, barely moves, but it must go into its grooves: "Add
+//! 1/2" to the length and width of these openings, and cut your 1/4"
+//! plywood panels to this size", in grooves "1/4" wide and 3/8" deep"
+//! (Woodcraft, "Building Paneled Doors", 15 August 2016, changed 11 April
+//! 2026, read again on 28 December 2026 at
+//! <https://www.woodcraft.com/blogs/shop-knowledge-guides/building-paneled-doors>).
+//! Half an inch over the opening is 1/4 in into each of two grooves 3/8 in
+//! deep: 1/8 in of room at every edge, ends included. The second rules
+//! leave a sheet that, at its edges and its ends alike. That article
+//! floats its panels ("The panels will not be glued into the assembly");
+//! Anthony glues a plywood one, as quoted above. Either way the room is
+//! the same. A groove with the first rules, as milestones 2 and 3 saved it,
+//! keeps 1/8 in at a long-grain edge of stock that is not sold as a
+//! sheet and nothing for a sheet, so an old project
 //! works out as it did.
 
 use kerf_core::{Axis, Category, Direction, Face, Grain, Length, Meeting};
@@ -282,8 +309,25 @@ pub(crate) const ROOM_PARAM: Param = Param {
     key: ROOM,
     label: "Room to move",
     help: "Space left between the housed edge and the bottom of the trench, so that a solid \
-           panel can swell across its grain. A solid panel is not glued in: it floats. 1/8 in \
-           is usual; plywood, and an end, need none.",
+           part can swell across its grain; it is not glued in. Kerf leaves 1/8 in at a solid \
+           edge, never more than half the depth; plywood, and an end, need none.",
+    group: "",
+    kind: ParamKind::Length,
+    only_where_it_applies: false,
+};
+
+/// The groove's room parameter: its second rules.
+pub(crate) const GROOVE_ROOM_PARAM: Param = Param {
+    key: ROOM,
+    label: "Room to move",
+    help: "Space left between the housed edge and the bottom of the groove. A solid panel \
+           floats, not glued, and swells across its grain: Kerf leaves it 1/8 in at each edge \
+           for each foot of its width, the most a panel built in winter, when it has shrunk, \
+           will want; built in midsummer, 1/16 in at each edge is enough. Never more than half \
+           the groove's depth: cut the groove deeper for a wide panel. Its ends need none. Pin \
+           it at the middle of each rail, with a dowel or a brad through the back of the rail, \
+           to keep it centred. A panel of plywood or MDF is left 1/8 in at every edge and end, \
+           to go in, and may be glued.",
     group: "",
     kind: ParamKind::Length,
     only_where_it_applies: false,
@@ -360,6 +404,9 @@ pub(crate) struct Housing {
     /// Whether the part that meets is of a panel's wood, plywood or MDF,
     /// which does not move whatever its stock is sold as.
     panel_wood: bool,
+    /// Whether the part that meets is of sheet: of a panel's wood, or of
+    /// stock sold as a sheet. It barely moves, and is left room to go in.
+    sheet: bool,
     /// How wide the part that meets is along `n`: a panel's width as drawn,
     /// between its grooves.
     across_n: Length,
@@ -723,6 +770,7 @@ pub(crate) fn layout(site: &Site, wanted: Lies) -> Result<Housing, Says> {
             && seen.category != Category::Sheet
             && seen.grain == Grain::AlongLength,
         panel_wood: seen.wood == kerf_core::SpeciesKind::Panel,
+        sheet: seen.wood == kerf_core::SpeciesKind::Panel || seen.category == Category::Sheet,
         across_n: size(mine, n.axis),
         run,
         low: site.direction_in(1, Direction::minus(own), 0),
@@ -799,6 +847,54 @@ pub(crate) fn mirrored_along_grain(joint: &kerf_core::Joint) -> Vec<kerf_core::S
     settings
 }
 
+/// The depth a housing is worked out at, with nothing set: in a narrow
+/// face of the receiving part, an edge (the part is `deep` along the
+/// trench's depth and only `thick` across it, and `deep` is more), half of
+/// `thick`; in a broad face, `share` of `deep`, as a numerator and a
+/// denominator. Either is rounded down to a whole sixteenth so that it
+/// stays inside the share, and is never less than a sixteenth.
+pub(crate) fn default_depth(deep: Length, thick: Length, share: (i64, i64)) -> Length {
+    // A depth is at most 2^41 nm, so twice it fits in 64 bits.
+    if deep > thick {
+        down_to_sixteenth(Length::from_nm(thick.nm() / 2))
+    } else {
+        down_to_sixteenth(Length::from_nm(deep.nm() * share.0 / share.1))
+    }
+    .max(SIXTEENTH)
+}
+
+/// The room the part that meets asks for at the bottom of the trench,
+/// before it is held to half the depth: with `by_width`, the groove's
+/// second rules, 1/8 in for each foot of a solid panel's width rounded up
+/// to a whole sixteenth and never less than 1/8 in, 1/8 in for a part of
+/// sheet at its edges and its ends alike, and nothing for an end of solid
+/// wood; with the first rules, 1/8 in at a solid long-grain edge and
+/// nothing otherwise.
+fn room_wanted(housing: &Housing, by_width: bool) -> Length {
+    if by_width {
+        if housing.sheet {
+            EIGHTH
+        } else if housing.moves {
+            // 1/8 in a foot is two sixteenths for each 192 of them: a width
+            // at most 2^41 nm, so twice it fits in 64 bits.
+            let sixteenths = (2 * housing.across_n.nm() + FOOT.nm() - 1).div_euclid(FOOT.nm());
+            Length::from_nm(sixteenths * SIXTEENTH.nm()).max(EIGHTH)
+        } else {
+            Length::ZERO
+        }
+    } else if housing.moves {
+        EIGHTH
+    } else {
+        Length::ZERO
+    }
+}
+
+/// Half `depth`, rounded down to a whole sixteenth: the most room is
+/// worked out at, so that a shallow trench still takes its part.
+fn room_cap(depth: Length) -> Length {
+    down_to_sixteenth(Length::from_nm(depth.nm().div_euclid(2))).max(Length::ZERO)
+}
+
 /// The depth and the room, as [`resolve`] works them out.
 fn resolve_depth(
     housing: &Housing,
@@ -807,33 +903,10 @@ fn resolve_depth(
     by_width: bool,
 ) -> Values {
     let deep = housing.deep.nm();
-    // A depth is at most 2^41 nm, so twice it fits in 64 bits.
-    let default = if housing.edge {
-        down_to_sixteenth(Length::from_nm(housing.thick.nm() / 2))
-    } else {
-        down_to_sixteenth(Length::from_nm(deep * share.0 / share.1))
-    }
-    .max(SIXTEENTH);
+    let default = default_depth(housing.deep, housing.thick, share);
     let depth = set_length(joint, DEPTH).unwrap_or(default);
     let most = Length::from_nm(deep - Length::SIXTY_FOURTH_INCH.nm());
-    let half = down_to_sixteenth(Length::from_nm(depth.nm().div_euclid(2)));
-    let room_default = if by_width {
-        if housing.moves && !housing.panel_wood {
-            // 1/8 in a foot is two sixteenths for each 192 of them: a width
-            // at most 2^41 nm, so twice it fits in 64 bits.
-            let sixteenths = (2 * housing.across_n.nm() + FOOT.nm() - 1).div_euclid(FOOT.nm());
-            Length::from_nm(sixteenths * SIXTEENTH.nm())
-                .max(EIGHTH)
-                .min(half)
-                .max(Length::ZERO)
-        } else {
-            Length::ZERO
-        }
-    } else if housing.moves {
-        EIGHTH.min(half).max(Length::ZERO)
-    } else {
-        Length::ZERO
-    };
+    let room_default = room_wanted(housing, by_width).min(room_cap(depth));
     let room = set_length(joint, ROOM).unwrap_or(room_default);
     let room_most = Length::from_nm(depth.nm() - Length::SIXTY_FOURTH_INCH.nm()).max(Length::ZERO);
     Values(vec![
@@ -1071,7 +1144,45 @@ pub(crate) fn check(
                 word.to_owned(),
                 " it will burst the frame or crack: leave room there (",
                 EIGHTH,
-                " is usual), and do not glue it in."
+                " at each edge for each foot of its width, built in winter), and do not glue it \
+                 in."
+            ],
+        );
+    }
+    // Where the room worked out is held to half the depth, short of what
+    // the panel's width asks for.
+    let wanted = room_wanted(housing, true);
+    let set = values.get(ROOM).is_some_and(|room| room.set);
+    if housing.moves
+        && !housing.panel_wood
+        && !set
+        && room.is_positive()
+        && room == room_cap(depth)
+        && room < wanted
+    {
+        warn(
+            ROOM,
+            says![
+                one,
+                " is solid wood ",
+                housing.across_n,
+                " wide, and wants ",
+                wanted,
+                " of room at each edge to swell: ",
+                EIGHTH,
+                " for each foot of its width. The ",
+                word.to_owned(),
+                ", ",
+                depth,
+                " deep, leaves it ",
+                room,
+                ", half its depth. Cut the ",
+                word.to_owned(),
+                " ",
+                Length::from_nm(2 * wanted.nm()),
+                " deep, or make ",
+                one,
+                " narrower."
             ],
         );
     }

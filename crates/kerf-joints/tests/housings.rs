@@ -598,7 +598,7 @@ fn a_solid_panel_wants_room_to_move() {
         [
             "Panel is solid wood, and it swells and shrinks across its grain. Housed tight to \
           the bottom of the groove it will burst the frame or crack: leave room there (1/8\" \
-          is usual), and do not glue it in."
+          at each edge for each foot of its width, built in winter), and do not glue it in."
         ]
     );
     assert_eq!(
@@ -622,9 +622,11 @@ fn a_solid_panel_wants_room_to_move() {
     );
 }
 
-/// A sheet moves too little to need room, and an end is not where a panel
-/// moves: a plywood panel in the stile's edge, and a solid panel's end in
-/// a rail's edge, are housed to the bottom.
+/// A sheet moves too little to need room to swell, but is left 1/8 in to go
+/// in (the groove's second rules, `stopped.rs` has the source); an end is
+/// not where a solid panel moves: a plywood panel in the stile's edge grows
+/// 3/8 - 1/8 = 1/4 in, with the 1/8 in under it a void, and a solid
+/// panel's end in a rail's edge is housed to the bottom.
 ///
 /// The rail is the stile's stock lying on edge along the world's X, 20 in
 /// long, its box x from 0 to 20 in, y from 0 to 3/4 in, z from 0 to
@@ -636,7 +638,7 @@ fn a_solid_panel_wants_room_to_move() {
 /// of 3/4 in is 3/8 in: the panel grows 3/8 in past its end, 12 3/8 in to
 /// cut, and the rail loses 3/8 x 1/4 x 20 = 1.875 in3.
 #[test]
-fn a_sheet_or_an_end_is_housed_to_the_bottom() {
+fn a_sheet_is_left_room_to_go_in_and_a_solid_end_none() {
     let mut plywood = quarter_panel();
     plywood.category = kerf_core::Category::Sheet;
     let document = in_an_edge(&Groove, &plywood, 16, Vec::new());
@@ -644,11 +646,11 @@ fn a_sheet_or_an_end_is_housed_to_the_bottom() {
     let joint = &derived.joints[&document.joints()[0].id];
     assert_eq!(
         joint.values.as_ref().unwrap().length("room"),
-        Some(Length::ZERO)
+        Some(inches_64(8))
     );
     assert!(joint.findings.is_empty(), "{:?}", joint.findings);
-    assert!(joint.result.as_ref().unwrap().voids.is_empty());
-    assert_eq!(derived.parts[&MEETS].growth, [(Face::Left, inches_64(24))]);
+    assert_eq!(joint.result.as_ref().unwrap().voids.len(), 1);
+    assert_eq!(derived.parts[&MEETS].growth, [(Face::Left, inches_64(16))]);
 
     let rail = stock("stile", inches_64(160), inches_64(48));
     let wide = stock("wide-panel", inches_64(1536), inches_64(16));
