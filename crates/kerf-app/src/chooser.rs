@@ -797,6 +797,59 @@ mod tests {
         assert_eq!(made_said(4, groove), "Made 4 joints: groove.");
     }
 
+    /// Every wording of why a kind does not fit some of the places where
+    /// several parts meet, each sentence written out by hand: it fits none
+    /// and there is one place; it fits none, all for one reason; it fits
+    /// none, for several; it fits all but one; it fits some, the others for
+    /// one reason; it fits some, the others for several.
+    #[test]
+    fn every_wording_of_not_fitting() {
+        use crate::session::joints::{Reason, Tally};
+        use crate::test_folder::TestFolder;
+        use crate::test_kinds::{panel_in_four_members, session_on};
+
+        let folder = TestFolder::new("chooser-not-fitting");
+        let (session, _) = session_on(&folder, &panel_in_four_members(), Registry::builtin());
+        let reason = |given| Reason {
+            given,
+            at: [PartId::new(1), PartId::new(2)],
+            words: "It is too short.".to_owned(),
+        };
+        let said = |fits, fails, given| {
+            not_fitting(
+                &session,
+                &Tally {
+                    fits,
+                    fails,
+                    why_not: Some(reason(given)),
+                },
+                &reason(given),
+            )
+        };
+        assert_eq!(said(0, 1, 1), "Does not fit: It is too short.");
+        assert_eq!(
+            said(0, 8, 8),
+            "Does not fit at any of the 8. At Panel and Left stile: It is too short."
+        );
+        assert_eq!(
+            said(0, 8, 4),
+            "Does not fit at any of the 8. At 4 of them, as at Panel and Left stile: It is \
+             too short."
+        );
+        assert_eq!(
+            said(3, 1, 1),
+            "At the other one, Panel and Left stile: It is too short."
+        );
+        assert_eq!(
+            said(2, 6, 6),
+            "At the other 6, as at Panel and Left stile: It is too short."
+        );
+        assert_eq!(
+            said(2, 6, 4),
+            "At 4 of the other 6, as at Panel and Left stile: It is too short."
+        );
+    }
+
     /// A rail's end into a post three and a half inches square: no side of
     /// the post is an edge or a face more than another.
     #[test]
