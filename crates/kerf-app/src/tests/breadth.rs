@@ -353,6 +353,32 @@ fn the_panels_of_kinds_with_many_settings() {
         let held = bench.session().document().joint(joint).expect("it").clone();
         assert_eq!(held.kind, key);
         picture(&mut bench, &format!("14-the-panel-of-{key}"));
+        // What it brings is said in the panel as the shopping list says
+        // it: where more than one of a label comes, its name, before any
+        // comma, is made plural by the lists' own rule.
+        let accessories = bench
+            .session()
+            .worked(joint)
+            .and_then(|worked| worked.result.as_ref())
+            .map(|result| result.accessories.clone())
+            .unwrap_or_default();
+        let units = bench.session().document().units();
+        for line in crate::panels::joint::brought_lines(&accessories, units) {
+            assert!(bench.says(&line), "{name}: {line}");
+        }
+        for accessory in &accessories {
+            let count = accessories
+                .iter()
+                .filter(|other| other.label == accessory.label)
+                .count();
+            if count > 1 {
+                let named = format!(
+                    "{count} {}, ",
+                    kerf_io::shop::words::plural(accessory.label)
+                );
+                assert!(bench.mentions(&named), "{name}: {named}");
+            }
+        }
         for param in kind.params() {
             if param.only_where_it_applies {
                 continue;
@@ -360,6 +386,53 @@ fn the_panels_of_kinds_with_many_settings() {
             assert!(bench.says(param.label), "{name}: {}", param.label);
         }
     }
+}
+
+/// Two pocket screws, typed into "How many": the panel names them by the
+/// lists' rule, plural on the name before the first comma ("2 pocket
+/// screws, #7 fine thread, Maxi-Loc head"), and not at the end of the
+/// whole label, as the CSV's hardware row does; the window's shopping list
+/// names the same label in its "What" column.
+#[test]
+fn two_pocket_screws_are_named_as_the_shopping_list_names_them() {
+    use kerf_io::shop::words;
+
+    use crate::shop::Page;
+
+    let mut bench = bench_on(
+        "breadth-two-screws",
+        &unjoined_case("pocket-screw"),
+        Registry::builtin(),
+    );
+    select_both(&mut bench);
+    bench.press(egui::Key::J);
+    bench.click_in_list(&chooser::kind_button("Pocket screws"));
+    let joint = bench.session().current_joint().expect("a joint");
+    bench.enter("How many", "2");
+    let accessories = bench
+        .session()
+        .worked(joint)
+        .and_then(|worked| worked.result.as_ref())
+        .map(|result| result.accessories.clone())
+        .unwrap_or_default();
+    assert_eq!(accessories.len(), 2);
+    let label = accessories[0].label;
+    assert!(label.contains(", "), "a label with a comma: {label}");
+    let line = label_starting(&bench, &format!("2 {}, ", words::plural(label)));
+    assert!(line.starts_with("2 pocket screws, "), "{line}");
+    assert!(!line.contains("heads,"), "{line}");
+    picture(&mut bench, "15-two-pocket-screws-in-the-panel");
+
+    bench.show_page(Page::ShoppingList);
+    assert!(bench.says(words::HARDWARE));
+    // The window's table counts in a column of its own and names the label
+    // once, as the cut list names a part: "2", "Pocket screw, #7 fine
+    // thread, Maxi-Loc head". The words after the name are the panel's.
+    assert!(
+        bench.reads(&words::accessory(label)),
+        "the shopping list's row"
+    );
+    picture(&mut bench, "16-two-pocket-screws-on-the-shopping-list");
 }
 
 /// A click on a peg's end, where it stands proud of its part's face, is a
