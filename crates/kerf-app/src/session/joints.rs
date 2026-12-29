@@ -344,9 +344,12 @@ impl Session {
     ) -> Result<Change, SessionError> {
         let held = self.joint(joint)?;
         let param = self.param(held, key)?;
+        // Lowered before the names go in, so that a part's name keeps its
+        // capital where the label starts with it.
+        let label = self.named(held.meeting.parts(), &lower_first(param.label));
         let label = match value {
-            Some(_) => format!("Change {}", lower_first(param.label)),
-            None => format!("Work out {} again", lower_first(param.label)),
+            Some(_) => format!("Change {label}"),
+            None => format!("Work out {label} again"),
         };
         let changed = held.clone().with_setting(key, value);
         Ok(Change {
@@ -464,6 +467,16 @@ impl Session {
             self.part_name(parts[0]),
             self.part_name(parts[1])
         )
+    }
+
+    /// A kind's text (a setting's label, its help, a choice's label) with
+    /// `{first}` and `{second}` put as the names of `parts`, the joint's
+    /// two parts in the order of its meeting: "On {first}" is "On Rail".
+    /// Filled by `kerf_joints::naming`, the one way Kerf fills them.
+    #[must_use]
+    pub fn named(&self, parts: [PartId; 2], text: &str) -> String {
+        let names = parts.map(|part| self.part_name(part));
+        kerf_joints::naming(text, [names[0].as_str(), names[1].as_str()]).into_owned()
     }
 
     /// A message from the engine, as text for this project.

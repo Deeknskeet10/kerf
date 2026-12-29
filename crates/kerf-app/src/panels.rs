@@ -109,11 +109,43 @@ pub fn row_in_column<R>(
     column: f32,
     contents: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
 ) -> R {
+    row_wrapped(ui, name, help, column, None, contents)
+}
+
+/// [`row_in_column`], with a name wider than `wrap_at` wrapped onto more
+/// lines within the column, where it is given: a name that holds a part's
+/// name can be as long as that name, and must not widen the panel.
+pub fn row_wrapped<R>(
+    ui: &mut egui::Ui,
+    name: &str,
+    help: Option<&str>,
+    column: f32,
+    wrap_at: Option<f32>,
+    contents: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
+) -> R {
     ui.horizontal(|ui| {
         let starts_at = ui.cursor().left();
-        let mut label = ui.label(name);
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let long = wrap_at.filter(|wrap_at| {
+            ui.painter()
+                .layout_no_wrap(name.to_owned(), font, egui::Color32::WHITE)
+                .size()
+                .x
+                > *wrap_at
+        });
+        let mut label = match long {
+            Some(wrap_at) => {
+                ui.allocate_ui(egui::vec2(wrap_at, ui.spacing().interact_size.y), |ui| {
+                    ui.add(egui::Label::new(name).wrap())
+                })
+                .inner
+            }
+            None => ui.label(name),
+        };
         if let Some(help) = help {
-            label = label.on_hover_text(help);
+            // Said of a setting greyed out too: what it is, and often why
+            // it does not apply.
+            label = label.on_hover_text(help).on_disabled_hover_text(help);
         }
         // Whatever the name's length, what follows starts one column on.
         let used = ui.cursor().left() - starts_at;

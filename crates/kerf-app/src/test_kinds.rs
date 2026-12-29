@@ -616,3 +616,121 @@ pub fn session_on(
         .collect();
     (session, [parts[0], parts[1]])
 }
+
+/// The choices of the made-up kind whose words name its parts.
+const GLUED_ON: &[Choice] = &[
+    Choice {
+        key: "first",
+        label: "Spread on {first}",
+    },
+    Choice {
+        key: "second",
+        label: "Spread on {second}",
+    },
+];
+
+/// Two settings whose label, help and choices hold both `{first}` and
+/// `{second}` (`kerf_joints::naming`), and one whose words hold neither.
+const NAMED_PARAMS: &[Param] = &[
+    Param {
+        key: "glue",
+        label: "Glue on",
+        help: "Which board takes the glue, {first} or {second}.",
+        group: "",
+        kind: ParamKind::Choice(GLUED_ON),
+        only_where_it_applies: false,
+    },
+    Param {
+        key: "gap",
+        label: "{first} to {second}",
+        help: "The gap left between {first} and {second}.",
+        group: "",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: "pins",
+        label: "Made-up pins",
+        help: "How many pins the made-up joint has.",
+        group: "",
+        kind: ParamKind::Count,
+        only_where_it_applies: false,
+    },
+];
+
+/// The name of the made-up kind whose words name its parts.
+pub const NAMED: &str = "Made-up named";
+
+/// A kind that fits any two parts that meet and cuts nothing, as
+/// [`Anything`] does, whose settings' words name the joint's parts.
+pub struct Named;
+
+impl JointKind for Named {
+    fn key(&self) -> &'static str {
+        "made-up-named"
+    }
+
+    fn rules(&self) -> u32 {
+        1
+    }
+
+    fn name(&self) -> &'static str {
+        NAMED
+    }
+
+    fn about(&self) -> &'static str {
+        "A made-up joint for the tests, whose words name its parts."
+    }
+
+    fn params(&self) -> &'static [Param] {
+        NAMED_PARAMS
+    }
+
+    fn accepts(&self, site: &Site) -> Result<(), Says> {
+        Anything.accepts(site)
+    }
+
+    fn resolve(&self, _site: &Site, joint: &Joint) -> Values {
+        let value = |key: &'static str, worked_out: Value, limits: Limits| {
+            let set = joint.setting(key).cloned();
+            Resolved {
+                key,
+                set: set.is_some(),
+                value: set.unwrap_or(worked_out),
+                limits,
+                applies: true,
+            }
+        };
+        Values(vec![
+            value("glue", Value::Choice("first".to_owned()), Limits::None),
+            value(
+                "gap",
+                Value::Length(Length::SIXTY_FOURTH_INCH),
+                Limits::None,
+            ),
+            value("pins", Value::Count(2), Limits::None),
+        ])
+    }
+
+    fn check(&self, _site: &Site, _values: &Values) -> Vec<Finding> {
+        Vec::new()
+    }
+
+    fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
+        Anything.cut(site, values)
+    }
+
+    fn cases(&self) -> Vec<Case> {
+        Vec::new()
+    }
+
+    fn refusals(&self) -> Vec<Refusal> {
+        Vec::new()
+    }
+}
+
+/// A registry of the made-up kind whose words name its parts alone.
+#[must_use]
+pub fn named_registry() -> Registry {
+    Registry::of(vec![Box::new(Named)])
+}
