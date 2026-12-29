@@ -662,6 +662,18 @@ fn through(
     on_edge: bool,
     settings: Vec<Setting>,
 ) -> Result<kerf_core::Document, String> {
+    through_of(kind, nuki, post, (1536, post_len, z), on_edge, settings)
+}
+
+/// As [`through`], with the nuki `nuki_len` long, centred on the post.
+fn through_of(
+    kind: &Nuki,
+    nuki: &kerf_core::Stock,
+    post: &kerf_core::Stock,
+    (nuki_len, post_len, z): (i64, i64, i64),
+    on_edge: bool,
+    settings: Vec<Setting>,
+) -> Result<kerf_core::Document, String> {
     let upright = lying(plus(Axis::X), plus(Axis::Z)).ok_or("no facing")?;
     let facing = if on_edge {
         lying(plus(Axis::Z), plus(Axis::X))
@@ -680,9 +692,9 @@ fn through(
             1,
             "Nuki",
             nuki,
-            inches_64(1536),
+            inches_64(nuki_len),
             facing,
-            kerf_core::Point3::new(inches_64(-768), half(across), inches_64(z)),
+            kerf_core::Point3::new(inches_64(-nuki_len / 2), half(across), inches_64(z)),
         ),
         part_at(
             2,
@@ -710,6 +722,12 @@ fn cases(kind: &Nuki) -> Vec<Case> {
     let timber = stock("timber", inches_64(512), inches_64(512));
     let set = |key: &str, value: Value| Setting::new(key, value);
     vec![
+        // The kind's picture: short parts, so that the post and the joint
+        // fill the frame.
+        case(
+            "a short nuki through a short post",
+            through_of(kind, &nuki, &post, (640, 576, 192), true, Vec::new()),
+        ),
         case(
             "a nuki through a post",
             through(kind, &nuki, &post, (1920, 768), true, Vec::new()),

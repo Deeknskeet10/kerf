@@ -4,12 +4,14 @@
 
 //! The wedged through tenon, the mortise and tenon's entry, worked by hand.
 //!
-//! The same short rail and post as the pegged tenon's case: a rail 3 1/2
-//! by 1 1/2 in and 10 in long, on edge, its bottom end against the right
-//! face of a post 3 1/2 in square and 20 in tall, at x = 1 3/4 in, the
-//! rail from 12 1/2 to 16 in up. The tenon goes through: 1/2 in thick, 1
-//! 3/4 in wide, from 13 3/8 to 15 1/8 in up (as in `pegged.rs`). Wedged,
-//! it stands 1/8 in proud of the post's far (left) face at x = -1 3/4 in,
+//! The pegged tenon's rail and post, shorter, the rail behind the post so
+//! that the picture shows the far face: a rail 3 1/2 by 1 1/2 in and 5 in
+//! long, on edge along -Y, x from -3/4 to 3/4 in, its bottom end against
+//! the back face of a post 3 1/2 in square and 8 in tall, at y = -1 3/4
+//! in, the rail from 2 to 5 1/2 in up. The tenon goes through: 1/2 in
+//! thick (x from -1/4 to 1/4 in), 1 3/4 in wide, set back 7/8 in from the
+//! rail's upper edge, from 2 7/8 to 4 5/8 in up. Wedged, it stands 1/8 in
+//! proud of the post's far (front) face at y = 1 3/4 in,
 //! to be sawn flush (Burton's "1/8 in – 1/4 in longer", the least of it):
 //! 3 1/2 + 1/8 = 3 5/8 in long.
 //!
@@ -56,7 +58,7 @@ fn removed(derived: &Derived, part: PartId) -> Volume {
         .less(measure(&shaped.solid).unwrap().volume)
 }
 
-const WEDGED: &str = "a wedged through tenon, rail into a post";
+const WEDGED: &str = "a wedged through tenon, rail into a post from the far side";
 
 fn case(name: &str) -> Document {
     MortiseAndTenon
@@ -120,30 +122,31 @@ fn two_wedges_fill_the_flares_at_the_ends_of_the_mortise() {
         let w_nm = Length::from_nm(3_509_211);
         let solid = wedge.solid.as_ref().unwrap();
         assert!(measure(solid).unwrap().volume.equals(in3(0.65625 * w)));
-        // Carried with the rail, which it is within. In the world: from 2 5/8 in in from the far face, at x = 7/8 in,
-        // to the far face at x = -1 3/4 in; the flat side on the tenon's
-        // end, at 13 3/8 or 15 1/8 in up.
+        // Carried with the rail, which it is within. In the world: from 2
+        // 5/8 in in from the far face, at y = 1 3/4 - 2 5/8 = -7/8 in, to
+        // the far face at y = 1 3/4 in; 1/2 in thick about x = 0; the flat
+        // side on the tenon's end, at 2 7/8 or 4 5/8 in up.
         let bounds = rail.solid(solid).unwrap().bounds().unwrap();
-        assert_eq!(bounds.min.x, inches_64(-112));
-        assert_eq!(bounds.max.x, inches_64(-112 + 168));
-        assert_eq!(bounds.min.y, inches_64(-16));
-        assert_eq!(bounds.max.y, inches_64(16));
-        if bounds.max.z == inches_64(856) {
+        assert_eq!(bounds.min.y, inches_64(112 - 168));
+        assert_eq!(bounds.max.y, inches_64(112));
+        assert_eq!(bounds.min.x, inches_64(-16));
+        assert_eq!(bounds.max.x, inches_64(16));
+        if bounds.max.z == inches_64(184) {
             ends.push("below");
             assert_eq!(
                 bounds.min.z,
-                Length::from_nm(inches_64(856).nm() - w_nm.nm())
+                Length::from_nm(inches_64(184).nm() - w_nm.nm())
             );
         } else {
             ends.push("above");
-            assert_eq!(bounds.min.z, inches_64(968));
+            assert_eq!(bounds.min.z, inches_64(296));
             assert_eq!(
                 bounds.max.z,
-                Length::from_nm(inches_64(968).nm() + w_nm.nm())
+                Length::from_nm(inches_64(296).nm() + w_nm.nm())
             );
         }
         // Driven in from the far face, so knocked back out through it:
-        // along the rail, which is its own -Z, world -X.
+        // along the rail, which is its own -Z, world +Y.
         assert_eq!(wedge.out, Direction::minus(Axis::Z));
     }
     ends.sort_unstable();

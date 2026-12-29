@@ -686,6 +686,12 @@ fn cases(kind: &WedgedHalfDovetail) -> Vec<Case> {
         )
     };
     vec![
+        // The kind's picture: short parts, so that the tenon's undercut and
+        // the tapered wedge fill the frame.
+        case(
+            "a short rail into a short post",
+            joined(&rail, &post, (256, 576, 384), false, Vec::new()),
+        ),
         case(
             "a rail on edge into a post",
             joined(&rail, &post, (640, 1280, 1024), false, Vec::new()),

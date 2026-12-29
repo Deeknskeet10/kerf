@@ -2922,9 +2922,12 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
                 set(PEGS, Value::Count(1)),
             ]),
         ),
+        // The wedged tenon's picture: the rail comes from the far side, so
+        // that the face its tenon comes through, with the wedges, faces the
+        // camera.
         case(
-            "a wedged through tenon, rail into a post",
-            short(vec![
+            "a wedged through tenon, rail into a post from the far side",
+            short_from_far_side(vec![
                 set(THROUGH, Value::Toggle(true)),
                 set(WEDGED, Value::Toggle(true)),
             ]),
@@ -3050,6 +3053,37 @@ fn short(settings: Vec<kerf_core::Setting>) -> Result<kerf_core::Document, Strin
         ),
         settings,
     )
+}
+
+/// The rail and post of [`short`], shorter, and the rail behind the post: a
+/// rail 5 in long lying along the world's -Y, on edge, its upper edge 5 1/2
+/// in up, its bottom end against the back face of a post 8 in tall, at y =
+/// -1 3/4 in, so that its tenon comes through the post's front face, at y =
+/// 1 3/4 in, which the view's camera at +X and +Y sees broadside.
+fn short_from_far_side(settings: Vec<kerf_core::Setting>) -> Result<kerf_core::Document, String> {
+    let rail = stock("rail", inches_64(224), inches_64(96));
+    let post = stock("post", inches_64(224), inches_64(224));
+    let facing =
+        made_up::lying(made_up::plus(Axis::Z), made_up::minus(Axis::Y)).ok_or("no facing")?;
+    let parts = vec![
+        made_up::part_at(
+            1,
+            "Rail",
+            &rail,
+            inches_64(320),
+            facing,
+            kerf_core::Point3::new(inches_64(-48), inches_64(-112 - 320), inches_64(128)),
+        ),
+        made_up::part(
+            2,
+            "Post",
+            &post,
+            inches_64(512),
+            made_up::STANDING,
+            kerf_core::Point3::default(),
+        ),
+    ];
+    made_up::joined(&MortiseAndTenon, vec![rail, post], parts, settings)
 }
 
 /// As [`short`], with a rail 3 1/2 by 2 1/4 in: its tenon 3/4 in thick.
