@@ -16,8 +16,9 @@ ADR 0012 expected the panel in a frame to be one joint of up to five parts, adde
 - **The chooser lists the kind and then its entries**, each with its own name and picture, and each said to fit or not as the parts stand. Choosing an entry makes a joint of the kind with those settings set.
 - **The joint does not remember the entry.** It is a joint of its kind with some values set, like any other, and the user can change them. Nothing new is saved, so the project file's format does not change.
 - **One kind where the cut is the same cut with a setting changed; a kind of its own where the layout differs.** A pegged tenon is an entry. A bridle is a kind.
-- **The contract suite holds every entry**: its picture is one of the kind's cases and so passes every check, that case has the entry's settings, and no two entries in the registry share a name.
+- **The contract suite holds every entry**: its picture is one of the kind's cases and so passes every check, that case has exactly the entry's settings and no other (each one a parameter of the kind), and no two entries in the registry share a name.
 - "Has a library picture" in the SPEC is read as: every kind and every entry has one.
+- **A picture is laid out in one place.** (Added on 2026-12-28, after the code review found the rule written twice.) How a joint is laid out pulled apart for its picture, that is how far each part goes, where a piece that locks the joint stands, and the box the camera frames, is worked out by `kerf_joints::pulled_apart` and nowhere else. The window's chooser and `kerf-cli joint-library` mesh and draw what it lays out, so the picture in the library folder is the picture in the chooser, pixel for pixel. `kerf-render` cannot hold the rule, since it may not depend on `kerf-joints`; the drawing stays with each caller. `joint-shot` uses the same function with a distance of its own, and drawn together it keeps a wider frame on the joint's mark, because with nothing pulled the box where two thin boards meet is too small to frame a picture on.
 
 ### A joint keeps two parts
 
