@@ -137,6 +137,55 @@
         ];
       };
 
+      # ---------------------------------------------------------------------
+      # Sample projects
+      # ---------------------------------------------------------------------
+
+      # Every `samples/<name>.kerf` is in exactly one of these two lists, by
+      # its name without the ending. The package installs each shipped one
+      # as `share/kerf/samples/<name>.kerf`; the `sample-validate` check
+      # fails, naming the file, for one that is in neither list, and
+      # validates every one strictly; `sample-render` draws the shipped ones.
+      shippedSamples = [
+        "workbench"
+        "cabinet"
+      ];
+
+      # In `samples/` but not in the package, each with the reason.
+      unshippedSamples = [
+        # The fixture `just check-lists` and `just check-model-files` write
+        # their lists and model files from; a test file, not a first project.
+        "reference-bench"
+      ];
+
+      # The sample the app's start checks open. One is enough there.
+      appSample = builtins.head shippedSamples;
+
+      sampleSource = name: ./samples + "/${name}.kerf";
+
+      # The `.kerf` files in `samples/`, read from the directory when the
+      # flake is evaluated. A flake sees the files git knows of.
+      sampleFiles = lib.filter (file: lib.hasSuffix ".kerf" file) (
+        lib.attrNames (lib.filterAttrs (_: type: type == "regular") (builtins.readDir ./samples))
+      );
+      sampleNames = map (lib.removeSuffix ".kerf") sampleFiles;
+      listedSamples = shippedSamples ++ unshippedSamples;
+      forgottenSamples = lib.filter (name: !(lib.elem name listedSamples)) sampleNames;
+
+      # A name in a list with no file behind it, or in both lists, is a
+      # mistake in this file, so the flake does not evaluate.
+      sampleListsHold =
+        let
+          missing = lib.filter (name: !(lib.elem name sampleNames)) listedSamples;
+          both = lib.filter (name: lib.elem name unshippedSamples) shippedSamples;
+        in
+        if missing != [ ] then
+          throw "flake.nix lists samples that samples/ does not hold: ${lib.concatStringsSep ", " missing}"
+        else if both != [ ] then
+          throw "flake.nix lists samples as shipped and as kept out: ${lib.concatStringsSep ", " both}"
+        else
+          true;
+
       # Nix builds and checks always include STEP export.
       stepFeature = "--features kerf-cli/step";
 
@@ -170,15 +219,20 @@
           # opens a project in Kerf. The `desktop-entry` check validates
           # what lands here.
           #
-          # The sample project comes with the package as a first file to
-          # open. The `sample-validate` and `sample-render` checks hold it.
-          postInstall = ''
-            install -D -m 644 ${./packaging/linux/kerf.desktop} "$out/share/applications/kerf.desktop"
-            install -D -m 644 ${./packaging/linux/kerf.svg} "$out/share/icons/hicolor/scalable/apps/kerf.svg"
-            install -D -m 644 ${./packaging/linux/kerf.xml} "$out/share/mime/packages/kerf.xml"
-            install -D -m 644 ${./samples/workbench.kerf} "$out/share/kerf/samples/workbench.kerf"
-            install -D -m 644 ${./LICENSE} "$out/share/licenses/kerf/LICENSE"
-          '';
+          # The shipped sample projects come with the package as first files
+          # to open. The `sample-validate` and `sample-render` checks hold
+          # them.
+          postInstall =
+            assert sampleListsHold;
+            ''
+              install -D -m 644 ${./packaging/linux/kerf.desktop} "$out/share/applications/kerf.desktop"
+              install -D -m 644 ${./packaging/linux/kerf.svg} "$out/share/icons/hicolor/scalable/apps/kerf.svg"
+              install -D -m 644 ${./packaging/linux/kerf.xml} "$out/share/mime/packages/kerf.xml"
+              ${lib.concatMapStrings (name: ''
+                install -D -m 644 ${sampleSource name} "$out/share/kerf/samples/${name}.kerf"
+              '') shippedSamples}
+              install -D -m 644 ${./LICENSE} "$out/share/licenses/kerf/LICENSE"
+            '';
 
           # winit and wgpu open their libraries by name at run time. Record
           # where those are in each program's run path, so the installed
@@ -456,23 +510,24 @@
         }
       '';
 
-      # A shell function for the two start checks: the packaged app opens the
-      # sample project that ships beside it. The app must say that it opened
-      # the file and how many parts it holds, which is counted here from the
-      # file itself. Its picture of its own window is kept as `sample.png`,
-      # and must not be the picture of the empty project, `before.png`.
+      # A shell function for the two start checks: the packaged app opens
+      # `appSample`, a sample project that ships beside it. The app must say
+      # that it opened the file and how many parts it holds, counted here
+      # from the file itself. Its picture of its own window is kept as
+      # `sample.png`, and must not be the picture of the empty project,
+      # `before.png`.
       #
       #   runAppOnSample <label> VARIABLE=value...
       startSample = ''
         runAppOnSample() {
-          local label="$1" sample="${kerf}/share/kerf/samples/workbench.kerf" parts
+          local label="$1" sample="${kerf}/share/kerf/samples/${appSample}.kerf" parts
           shift
           parts="$(grep -c -x -F '[[part]]' "$sample" || true)"
           if [ "$parts" -lt 1 ]; then
             echo "error: $label: $sample holds no part" >&2
             exit 1
           fi
-          kerfOpens="workbench.kerf, $parts parts"
+          kerfOpens="${appSample}.kerf, $parts parts"
           runApp "$label" "$@" -- "$sample" --exit-after-frames 30 \
             --picture-before "$out/sample.png"
           unset kerfOpens
@@ -721,78 +776,119 @@
               cp found.txt "$out"
             '';
 
-        # Milestone 1: the sample project comes with the package, and the
-        # packaged kerf-cli finds nothing in it to warn about.
+        # Milestone 1, widened in milestone 4: the sample projects come with
+        # the package, and the packaged kerf-cli finds nothing in any file
+        # of `samples/` to warn about.
         #
-        # The packaged file must be samples/workbench.kerf byte for byte:
-        # that is the file the workspace's tests build again and compare, so
-        # what they say of it holds for what is installed. `validate
-        # --strict` ends with status 1 if the project has a warning, and
-        # the last line of its report counts them. The report is kept.
+        # First, every `.kerf` file in `samples/` must be in one of the two
+        # lists at the top of this file, so that a new sample cannot be left
+        # out of the package by forgetting it. Then the package must hold
+        # the shipped samples and nothing else, each the file in `samples/`
+        # byte for byte: that is the file the workspace's tests read, so
+        # what they say of it holds for what is installed. Last, `validate
+        # --strict` runs on every file, shipped or kept out; it ends with
+        # status 1 if the project has a warning, and the last line of its
+        # report counts them. Each report is kept as `<name>.txt`.
         sample-validate = packageCheck "sample-validate" {
           script = ''
-            sample=${kerf}/share/kerf/samples/workbench.kerf
-            if [ ! -f "$sample" ]; then
-              echo "error: the package has no share/kerf/samples/workbench.kerf" >&2
-              exit 1
-            fi
-            if ! cmp "$sample" ${./samples/workbench.kerf}; then
-              echo "error: the packaged sample is not samples/workbench.kerf byte for byte" >&2
-              exit 1
-            fi
-            echo "the packaged sample is samples/workbench.kerf byte for byte"
+            ${lib.concatMapStrings (name: ''
+              echo "error: samples/${name}.kerf is neither shipped nor kept out of the package: add \"${name}\" to shippedSamples or unshippedSamples in flake.nix" >&2
+            '') forgottenSamples}
+            ${lib.optionalString (forgottenSamples != [ ]) "exit 1"}
+            echo "every file in samples/ is listed: shipped ${toString shippedSamples}; kept out ${toString unshippedSamples}"
 
-            status=0
-            env -i ${kerf}/bin/kerf-cli validate --strict "$sample" > "$out/said.txt" || status=$?
-            cat "$out/said.txt"
-            echo "kerf-cli validate --strict: exit $status"
-            if [ "$status" -ne 0 ]; then
-              echo "error: kerf-cli validate --strict failed on the packaged sample" >&2
+            installed="$(cd ${kerf}/share/kerf/samples && find . -mindepth 1 -printf '%P\n' | sort | tr '\n' ' ')"
+            expected="${toString (lib.sort (a: b: a < b) (map (name: "${name}.kerf") shippedSamples))} "
+            if [ "$installed" != "$expected" ]; then
+              echo "error: the package's share/kerf/samples holds \"$installed\", not \"$expected\"" >&2
               exit 1
             fi
-            if [ "$(tail -n 1 "$out/said.txt")" != "no warnings" ]; then
-              echo "error: the report on the packaged sample does not end with the line \"no warnings\"" >&2
-              exit 1
-            fi
+
+            validateSample() {
+              local name="$1" sample="$2" status=0
+              env -i ${kerf}/bin/kerf-cli validate --strict "$sample" > "$out/$name.txt" || status=$?
+              echo "--- $name: kerf-cli validate --strict $sample"
+              cat "$out/$name.txt"
+              echo "--- $name: exit $status"
+              if [ "$status" -ne 0 ]; then
+                echo "error: kerf-cli validate --strict failed on $name" >&2
+                exit 1
+              fi
+              if [ "$(tail -n 1 "$out/$name.txt")" != "no warnings" ]; then
+                echo "error: the report on $name does not end with the line \"no warnings\"" >&2
+                exit 1
+              fi
+            }
+
+            ${lib.concatMapStrings (name: ''
+              if ! cmp ${kerf}/share/kerf/samples/${name}.kerf ${sampleSource name}; then
+                echo "error: the packaged ${name}.kerf is not samples/${name}.kerf byte for byte" >&2
+                exit 1
+              fi
+              echo "the packaged ${name}.kerf is samples/${name}.kerf byte for byte"
+              validateSample ${name} ${kerf}/share/kerf/samples/${name}.kerf
+            '') shippedSamples}
+            ${lib.concatMapStrings (name: ''
+              validateSample ${name} ${sampleSource name}
+            '') unshippedSamples}
           '';
         };
 
-        # The packaged `shot` draws the packaged sample on the flake's
+        # The packaged `shot` draws each shipped sample on the flake's
         # software driver, started as in the `render` check: one variable,
-        # the driver's manifest. It must end with status 0 within a minute,
-        # say that it drew parts through Vulkan on a CPU device, and leave a
-        # PNG of 1280 x 720. The size is read from the file, by the script
-        # that reads it for the Windows and macOS jobs.
+        # the driver's manifest. Each must end with status 0 within a
+        # minute, say that it drew parts through Vulkan on a CPU device, and
+        # leave a PNG of 1280 x 720. The size is read from the file, by the
+        # script that reads it for the Windows and macOS jobs. No two of the
+        # pictures may be the same file byte for byte, which would mean a
+        # sample was not read.
         #
-        # The picture is kept as `workbench.png` for a person to look at. It
-        # is compared with nothing that is committed: the only reference
-        # picture is the demo part's, in the two checks above.
+        # Each picture is kept as `<name>.png` and what `shot` said as
+        # `<name>.txt`, for a person to look at. They are compared with
+        # nothing that is committed: the only reference picture is the demo
+        # part's, in the two checks above.
         sample-render = packageCheck "sample-render" {
           script = ''
-            sample=${kerf}/share/kerf/samples/workbench.kerf
-            started="$(date +%s%N)"
-            status=0
-            timeout 60 env -i VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" \
-              ${kerf}/bin/kerf-cli shot "$sample" "$out/workbench.png" > "$out/said.txt" || status=$?
-            milliseconds=$(( ($(date +%s%N) - started) / 1000000 ))
+            drawSample() {
+              local name="$1" sample="${kerf}/share/kerf/samples/$1.kerf" started status=0 milliseconds
+              started="$(date +%s%N)"
+              timeout 60 env -i VK_DRIVER_FILES="$KERF_LAVAPIPE_ICD" \
+                ${kerf}/bin/kerf-cli shot "$sample" "$out/$name.png" > "$out/$name.txt" || status=$?
+              milliseconds=$(( ($(date +%s%N) - started) / 1000000 ))
 
-            cat "$out/said.txt"
-            echo "kerf-cli shot of the sample: exit $status after $milliseconds ms"
-            if [ "$status" -ne 0 ]; then
-              echo "error: kerf-cli shot failed on the packaged sample" >&2
-              exit 1
-            fi
-            if ! grep -q -F 'backend Vulkan, type Cpu' "$out/said.txt"; then
-              echo "error: the picture was not drawn through Vulkan by a CPU device" >&2
-              exit 1
-            fi
-            # "15 parts of <file>", or "14 of the 15 parts of <file>" when a
-            # layer is hidden. Not the ground alone.
-            if ! grep -q -E ': ([0-9]+ of the )?[0-9]+ parts? of ' "$out/said.txt"; then
-              echo "error: kerf-cli shot does not say that it drew parts of the sample" >&2
-              exit 1
-            fi
-            bash ${./.github/scripts/png-size.sh} "$out/workbench.png" 1280 720
+              echo "--- $name: kerf-cli shot $sample"
+              cat "$out/$name.txt"
+              echo "--- $name: exit $status after $milliseconds ms"
+              if [ "$status" -ne 0 ]; then
+                echo "error: kerf-cli shot failed on $name" >&2
+                exit 1
+              fi
+              if ! grep -q -F 'backend Vulkan, type Cpu' "$out/$name.txt"; then
+                echo "error: the picture of $name was not drawn through Vulkan by a CPU device" >&2
+                exit 1
+              fi
+              # "15 parts of <file>", or "14 of the 15 parts of <file>" when
+              # a layer is hidden. Not the ground alone.
+              if ! grep -q -E ': ([0-9]+ of the )?[0-9]+ parts? of ' "$out/$name.txt"; then
+                echo "error: kerf-cli shot does not say that it drew parts of $name" >&2
+                exit 1
+              fi
+              bash ${./.github/scripts/png-size.sh} "$out/$name.png" 1280 720
+            }
+
+            names=(${toString shippedSamples})
+            for name in "''${names[@]}"; do
+              drawSample "$name"
+            done
+            for ((i = 0; i < ''${#names[@]}; i++)); do
+              for ((j = i + 1; j < ''${#names[@]}; j++)); do
+                if cmp -s "$out/''${names[i]}.png" "$out/''${names[j]}.png"; then
+                  echo "error: the pictures of ''${names[i]} and ''${names[j]} are the same, byte for byte" >&2
+                  exit 1
+                fi
+              done
+            done
+            echo "the ''${#names[@]} pictures differ from each other"
           '';
         };
 
@@ -1009,7 +1105,7 @@
               appSource = ./crates/kerf-app/src/main.rs;
               ioSource = ./crates/kerf-io/src/lib.rs;
               # A real project, to be given the name `x.kerf`.
-              project = ./samples/workbench.kerf;
+              project = sampleSource appSample;
               # Both are started with `env -i`, so by their full paths.
               updateMimeDatabase = "${pkgs.shared-mime-info}/bin/update-mime-database";
               gio = "${pkgs.glib.bin}/bin/gio";
