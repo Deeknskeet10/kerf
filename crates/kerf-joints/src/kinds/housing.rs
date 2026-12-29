@@ -715,8 +715,16 @@ pub(crate) fn layout(site: &Site, wanted: Lies) -> Result<Housing, Says> {
                     if run == across { "the end" } else { "the side" },
                     " of ",
                     other,
-                    ", so there is no wood beside it for a dovetail to lock against: choose a \
-                     rabbet."
+                    ", so the tail would have a shoulder on one side only. A half dovetail locks \
+                     on that one side, but Kerf does not cut a one-shouldered sliding dovetail \
+                     yet: move ",
+                    one,
+                    if run == across {
+                        " in from the end"
+                    } else {
+                        " in from the side"
+                    },
+                    ", or choose a rabbet."
                 ]);
             }
         }
@@ -1461,4 +1469,76 @@ pub(crate) fn in_stile(
         part_at(2, "Stile", stile, stile_length, STANDING, Point3::default()),
     ];
     joined(kind, both(panel, stile), parts, settings)
+}
+
+/// The case [`in_stile`] builds, turned as a whole a quarter turn about
+/// the world's Y so that the stile lies on its edge along the world's X,
+/// its grooved edge up, and the panel stands above it: the view's camera,
+/// above and at +X and +Y, looks down into the groove. The turn takes the
+/// world's X to Z and Z to -X; the stile's bottom end is at the high X.
+pub(crate) fn in_stile_lying(
+    kind: &dyn crate::JointKind,
+    stile: &kerf_core::Stock,
+    panel: &kerf_core::Stock,
+    sizes: [Length; 3],
+    at: [Length; 2],
+    settings: Vec<kerf_core::Setting>,
+) -> Result<kerf_core::Document, String> {
+    use crate::made_up::{joined, lying, part, plus, put_at};
+    use kerf_core::{Direction, Point3};
+    let [panel_width, panel_length, stile_length] = sizes;
+    let facing = lying(plus(Axis::Z), Direction::minus(Axis::X)).ok_or("no facing")?;
+    let mut board = part(1, "Panel", panel, panel_length, facing, Point3::default());
+    board.width = kerf_core::Sizing::Own(panel_width);
+    let stile_part = part(2, "Stile", stile, stile_length, facing, Point3::default());
+    let panel_low = stile_length.nm() - at[1].nm() - panel_length.nm();
+    let parts = vec![
+        put_at(
+            board,
+            panel,
+            Point3::new(Length::from_nm(panel_low), at[0], stile.width.starting()),
+        ),
+        put_at(stile_part, stile, Point3::default()),
+    ];
+    joined(kind, both(panel, stile), parts, settings)
+}
+
+/// The case [`shelf_at`] builds, turned as a whole a quarter turn about
+/// the world's Z so that the side's front face looks along +X and the
+/// back edge, where a trench stopped at the front opens, looks along +Y:
+/// the view's camera, above and at +X and +Y, sees the trench's open end.
+/// The turn takes the world's X to -Y and Y to X; the side's front edge is
+/// at the world's Y of nothing.
+pub(crate) fn shelf_turned(
+    kind: &dyn crate::JointKind,
+    side: &kerf_core::Stock,
+    shelf: &kerf_core::Stock,
+    lengths: [Length; 2],
+    [x, top]: [Length; 2],
+    settings: Vec<kerf_core::Setting>,
+) -> Result<kerf_core::Document, String> {
+    use crate::made_up::{joined, lying, part_at, plus};
+    use kerf_core::{Direction, Point3};
+    let [side_length, shelf_length] = lengths;
+    let flat = lying(Direction::minus(Axis::Y), plus(Axis::X)).ok_or("no facing")?;
+    let standing = lying(Direction::minus(Axis::Y), plus(Axis::Z)).ok_or("no facing")?;
+    let thickness = shelf.thickness.starting();
+    let side_width = side.width.starting();
+    let shelf_width = shelf.width.starting();
+    let parts = vec![
+        part_at(
+            1,
+            "Shelf",
+            shelf,
+            shelf_length,
+            flat,
+            Point3::new(
+                side.thickness.starting(),
+                Length::from_nm(side_width.nm() - x.nm() - shelf_width.nm()),
+                Length::from_nm(top.nm() - thickness.nm()),
+            ),
+        ),
+        part_at(2, "Side", side, side_length, standing, Point3::default()),
+    ];
+    joined(kind, both(shelf, side), parts, settings)
 }

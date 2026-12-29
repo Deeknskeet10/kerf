@@ -77,6 +77,18 @@ use super::case_corner::of_wood;
 use super::housing::{self, DEPTH, Lies, Stops};
 use super::{case, refusal};
 
+/// How deep a groove in a broad face is worked out, as a share of the
+/// part: a third, as for a dado.
+const SHARE: (i64, i64) = (1, 3);
+
+/// The depth a groove is worked out at, with nothing set, in a part `deep`
+/// along the groove's depth and `thick` across it: half the thickness in
+/// an edge, a third of the part in a broad face, rounded down to 1/16 in.
+/// A haunch is sized from it (`super::mortise_and_tenon`).
+pub(crate) fn default_depth(deep: Length, thick: Length) -> Length {
+    housing::default_depth(deep, thick, SHARE)
+}
+
 /// The groove.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Groove;
@@ -157,7 +169,7 @@ impl JointKind for Groove {
     fn resolve(&self, site: &Site, joint: &Joint) -> Values {
         housing::layout(site, Lies::Groove).map_or_else(
             |_| Values::default(),
-            |layout| housing::resolve(&layout, joint, (1, 3), Stops::RunOn, joint.rules >= 2),
+            |layout| housing::resolve(&layout, joint, SHARE, Stops::RunOn, joint.rules >= 2),
         )
     }
 
@@ -373,10 +385,10 @@ impl JointKind for Groove {
 }
 
 /// The case that is the stopped groove's picture, counted from nothing.
-const STOPPED_CASE: usize = 12;
+const STOPPED_CASE: usize = 25;
 
 /// The case that is the panel in a groove's picture.
-const PANEL_CASE: usize = 13;
+const PANEL_CASE: usize = 26;
 
 /// The stopped grooves and the panels among the kind's cases, after the
 /// first twelve: a panel's edge in the edge of a stile, the stile 12 in
@@ -403,6 +415,17 @@ fn stopped_and_panels(kind: &Groove) -> Vec<Case> {
             settings,
         )
     };
+    let lying =
+        |stile: &kerf_core::Stock, panel: &kerf_core::Stock, sizes: [i64; 3], at: [i64; 2]| {
+            housing::in_stile_lying(
+                kind,
+                stile,
+                panel,
+                sizes.map(inches_64),
+                at.map(inches_64),
+                Vec::new(),
+            )
+        };
     let first_rules = |document: Result<kerf_core::Document, String>| {
         let mut contents = document?.contents().clone();
         for joint in &mut contents.joints {
@@ -496,6 +519,17 @@ fn stopped_and_panels(kind: &Groove) -> Vec<Case> {
                 [24, 0],
                 Vec::new(),
             )),
+        ),
+        // The two above that are the entries' pictures, turned as a whole so
+        // that the stile lies on its edge and the camera looks down into
+        // its groove.
+        case(
+            "a panel between a door's rails, the stile lying on its edge",
+            lying(&stile, &quarter, [448, 512, 768], [16, 128]),
+        ),
+        case(
+            "a panel's edge in a groove, the stile lying on its edge",
+            lying(&stile, &quarter, [448, 512, 512], [16, 0]),
         ),
     ]
 }

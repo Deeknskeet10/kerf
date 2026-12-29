@@ -47,13 +47,20 @@
 //!   December 2026 at
 //!   <https://www.rockler.com/14-dovetail-pattern-router-bit>). Past
 //!   half the board is warned about, as for a dado.
-//! - The slope: the dovetail's rule (`super::dovetail`), 1 in 8 in a
-//!   hardwood and 1 in 6 in a softwood or a panel. "Angles range from 7°
-//!   to 14°. (I used a 14°, 1/2″ wide bit, the standard for half-blind
-//!   dovetail jigs)" (Chad Stanton, "How to make a Sliding Dovetail",
-//!   Popular Woodworking, 17 September 2026, read on 28 December 2026 at
-//!   <https://www.popularwoodworking.com/techniques/how-to-make-a-sliding-dovetail/>):
-//!   1 in 8 is 7.1 degrees and 1 in 6 9.5.
+//! - The slope: 1 in 4 by default, a setting. A sliding dovetail is cut
+//!   with a router bit, and the usual one is 14 degrees, whose tangent is
+//!   0.249: "Angles range from 7° to 14°. (I used a 14°, 1/2″ wide bit,
+//!   the standard for half-blind dovetail jigs)" (Chad Stanton, "How to
+//!   make a Sliding Dovetail", Popular Woodworking, 17 September 2026, read
+//!   again on 28 December 2026 at
+//!   <https://www.popularwoodworking.com/techniques/how-to-make-a-sliding-dovetail/>),
+//!   and Rockler sells it as the "Rockler 14° Dovetail Pattern Router Bit -
+//!   1/2" Dia x 1/2" H x 1/4" Shank" (read again on 28 December 2026 at
+//!   <https://www.rockler.com/14-dovetail-pattern-router-bit>). The hand-cut
+//!   dovetail's 1 in 8 (`super::dovetail`), 7.1 degrees, has no usual bit,
+//!   so it is not the default here, though it can be set. The slope's help
+//!   says how wide a bit the drawn sizes need: the tail's width at the
+//!   bottom of the trench, the neck and the flare on each side.
 //! - The neck, the tail's width at the mouth: half the thickness of the
 //!   part that meets, to the nearest 1/16 in. That is Kerf's own reading:
 //!   a 14 degree bit 1/2 in wide cut 1/4 in deep leaves a neck of 1/2 - 2
@@ -81,7 +88,7 @@ use crate::{
     Refusal, Resolved, Says, Site, Step, Values, Void, says,
 };
 
-use super::dovetail::{default_slope, nearest_up};
+use super::dovetail::nearest_up;
 use super::housing::{self, Housing, Lies, Stops};
 use super::{SIXTEENTH, WHOLE, case, down_to_sixteenth, nearest_sixteenth, refusal, set_length};
 
@@ -94,6 +101,10 @@ pub struct SlidingDovetail;
 const DEPTH: &str = housing::DEPTH;
 const NECK: &str = "neck";
 const SLOPE: &str = "slope";
+
+/// 1 in 4, the slope worked out: the usual 14 degree bit's, tan 14
+/// degrees being 0.249.
+const BIT_SLOPE: (u32, u32) = (1, 4);
 
 /// 1/2 in, the most the depth is worked out at: the usual bit's height.
 const MOST: Length = Length::from_nm(8 * SIXTEENTH.nm());
@@ -120,8 +131,10 @@ const PARAMS: &[Param] = &[
     Param {
         key: SLOPE,
         label: "Slope",
-        help: "How steeply the tail's sides lean: across for so far deep. 1 in 8 in hardwood and \
-               1 in 6 in softwood, as for dovetails; a 14 degree bit cuts about 1 in 4.",
+        help: "How steeply the tail's sides lean: across for so far deep. 1 in 4 by default, \
+               the 14 degree bit sold for dovetail jigs; bits run from 7 degrees, about 1 in 8, \
+               to 14. The bit must be as wide as the tail at the bottom of the trench, the neck \
+               and the lean on each side: 1/2 in for a neck of 3/8 in, 1/4 in deep, at 1 in 4.",
         group: "",
         kind: ParamKind::Slope,
         only_where_it_applies: false,
@@ -322,7 +335,7 @@ impl JointKind for SlidingDovetail {
         let neck = set_length(joint, NECK).unwrap_or(neck_default);
         let slope = match joint.setting(SLOPE) {
             Some(Value::Slope { rise, run }) => (*rise, *run),
-            _ => default_slope(site.parts[0].wood),
+            _ => BIT_SLOPE,
         };
         values.0.insert(
             1,
@@ -423,7 +436,11 @@ fn check(site: &Site, housing: &Housing, values: &Values) -> Vec<Finding> {
                 one,
                 " could not be slid into ",
                 other,
-                ": set one stop to nothing."
+                ": set one stop to nothing, or move ",
+                one,
+                " so that it reaches an edge of ",
+                other,
+                "."
             ],
         );
     }
@@ -546,6 +563,19 @@ fn cases(kind: &SlidingDovetail) -> Vec<Case> {
     };
     let set = |key: &str, value: Value| vec![kerf_core::Setting::new(key, value)];
     vec![
+        // The kind's picture: a short shelf set back from the front, turned
+        // as a whole so that the camera sees the trench open at the back.
+        case(
+            "a short shelf 3 in wide, set back 1 in, seen from the back of the side",
+            housing::shelf_turned(
+                kind,
+                &stock("narrow-side", inches_64(256), inches_64(48)),
+                &stock("narrow-shelf", inches_64(192), inches_64(48)),
+                [inches_64(384), inches_64(192)],
+                [Length::ZERO, inches_64(256)],
+                Vec::new(),
+            ),
+        ),
         case("a shelf slid into a side", at(&side, &side, 0, Vec::new())),
         case(
             "a shelf set back 1 in, the trench stopped at the front",
@@ -571,12 +601,12 @@ fn cases(kind: &SlidingDovetail) -> Vec<Case> {
             at(&thick, &thick, 0, Vec::new()),
         ),
         case(
-            "a 14 degree bit, 1 in 4",
+            "the hand-cut slope, 1 in 8",
             at(
                 &side,
                 &side,
                 0,
-                set(SLOPE, Value::Slope { rise: 1, run: 4 }),
+                set(SLOPE, Value::Slope { rise: 1, run: 8 }),
             ),
         ),
     ]
@@ -605,11 +635,26 @@ fn refusals(kind: &SlidingDovetail) -> Vec<Refusal> {
             "a shelf stopped short of both edges",
             at(&set_back, 64, Vec::new()),
             "Both ends of the trench are stopped, so Shelf could not be slid into Side: set one \
-             stop to nothing.",
+             stop to nothing, or move Shelf so that it reaches an edge of Side.",
+        ),
+        refusal(
+            "a shelf level with the top of the side",
+            housing::shelf(
+                kind,
+                &side,
+                &side,
+                [inches_64(2304), inches_64(1280)],
+                inches_64(2304),
+                Vec::new(),
+            ),
+            "This housing is open at the end of Side, so the tail would have a shoulder on one \
+             side only. A half dovetail locks on that one side, but Kerf does not cut a \
+             one-shouldered sliding dovetail yet: move Shelf in from the end, or choose a \
+             rabbet.",
         ),
         refusal(
             "a neck so wide the tail is wider than the shelf",
-            at(&side, 0, set(NECK, length(44))),
+            at(&side, 0, set(NECK, length(40))),
             "The tail would be 3/4\" wide at the bottom of the trench, and Shelf is only 3/4\" \
              thick: make the neck narrower or the trench shallower.",
         ),
