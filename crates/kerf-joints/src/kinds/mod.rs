@@ -25,6 +25,7 @@ mod miter;
 mod mortise_and_tenon;
 mod pocket_screw;
 mod rabbet;
+mod tongue_and_groove;
 
 /// Every kind by the name of its type. The crate's root re-exports this
 /// module whole.
@@ -42,6 +43,7 @@ pub mod named {
     pub use super::mortise_and_tenon::MortiseAndTenon;
     pub use super::pocket_screw::PocketScrew;
     pub use super::rabbet::Rabbet;
+    pub use super::tongue_and_groove::TongueAndGroove;
 }
 
 use kerf_core::{Joint, Length, Value};
