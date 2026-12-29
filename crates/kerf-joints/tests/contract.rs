@@ -1278,37 +1278,62 @@ fn mirror_failures(registry: &Registry) -> (Vec<String>, usize) {
 }
 
 /// The named entries (ADR 0021, held by ADR 0014): every entry of a kind
-/// names one of its cases as its picture, that case's joint holds every
-/// setting of the entry, and no two entries or kinds in the registry have
-/// the same name.
+/// names one of its cases as its picture, sets only the kind's own
+/// parameters, each once, and that case's joint has exactly the entry's
+/// settings, no more and no fewer, so that the picture is of the entry
+/// and nothing else; and no two entries or kinds in the registry have the
+/// same name.
 fn entry_failures(registry: &Registry) -> Vec<String> {
     let mut failures = Vec::new();
     let mut names: Vec<&'static str> = Vec::new();
     for kind in registry.kinds() {
         names.push(kind.name());
         let cases = kind.cases();
+        let params: Vec<&str> = kind.params().iter().map(|param| param.key).collect();
         for variant in kind.variants() {
             names.push(variant.name);
+            let mut fail = |what: String| {
+                failures.push(format!("{} / {}: {what}", kind.key(), variant.name));
+            };
+            for (place, setting) in variant.settings.iter().enumerate() {
+                if !params.contains(&setting.key.as_str()) {
+                    fail(format!(
+                        "it sets {}, which is not one of the kind's parameters",
+                        setting.key
+                    ));
+                }
+                if variant.settings[..place]
+                    .iter()
+                    .any(|earlier| earlier.key == setting.key)
+                {
+                    fail(format!("it sets {} twice", setting.key));
+                }
+            }
             let Some(case) = cases.get(variant.case) else {
-                failures.push(format!(
-                    "{} / {}: its picture is case {}, and the kind has {}",
-                    kind.key(),
-                    variant.name,
+                fail(format!(
+                    "its picture is case {}, and the kind has {}",
                     variant.case,
                     cases.len()
                 ));
                 continue;
             };
-            let joint = &case.document.joints()[0];
+            let Some(joint) = case.document.joints().first() else {
+                fail(format!("its picture, \"{}\", holds no joint", case.name));
+                continue;
+            };
             for setting in &variant.settings {
                 if joint.setting(&setting.key) != Some(&setting.value) {
-                    failures.push(format!(
-                        "{} / {}: its picture, \"{}\", does not hold {} = {:?}",
-                        kind.key(),
-                        variant.name,
-                        case.name,
-                        setting.key,
-                        setting.value
+                    fail(format!(
+                        "its picture, \"{}\", does not hold {} = {:?}",
+                        case.name, setting.key, setting.value
+                    ));
+                }
+            }
+            for setting in &joint.settings {
+                if !variant.settings.iter().any(|own| own.key == setting.key) {
+                    fail(format!(
+                        "its picture, \"{}\", also sets {} = {:?}, which the entry does not",
+                        case.name, setting.key, setting.value
                     ));
                 }
             }
