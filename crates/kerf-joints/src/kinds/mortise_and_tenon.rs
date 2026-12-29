@@ -213,6 +213,41 @@
 //!
 //! The pegs are drawn flush with the post's faces; a peg is made long and
 //! trimmed, which the lists leave to the maker.
+//!
+//! # Wedged
+//!
+//! A through tenon set to be wedged has its mortise flared at both ends,
+//! from some way in from the far face to the far face, and two wedges,
+//! made accessories that ride with the rail and lock the joint, fill the
+//! flares beside the tenon. They are knocked out through the far face.
+//! The "Wedged through tenon" entry sets through and wedged. Not wedged is
+//! the default, so a joint saved before is cut as it always was.
+//!
+//! - **Which ends**: the ends along the post's grain. Ken Burton,
+//!   "Avoiding Splits with Wedged Tenons" (Woodcraft, 10 August 2019, read
+//!   on 28 December 2026 at
+//!   <https://www.woodcraft.com/blogs/tips-and-techniques/avoiding-splits-with-wedged-tenons>):
+//!   "wedging slots in through tenons should always be oriented
+//!   perpendicular to the grain" of the mortised part, so the wedges press
+//!   on its end grain and do not split it.
+//! - **Slope and depth**: Tom Caspar, "Wedged Mortise and Tenon"
+//!   (American Woodworker, July 2006, posted on Popular Woodworking on 20
+//!   June 2014, read on 28 December 2026 at
+//!   <https://www.popularwoodworking.com/techniques/wedged-mortise-and-tenon/>):
+//!   "The taper leans 3 degrees from square", "up to 8 degrees" in a long
+//!   mortise, and "Make the taper about three-fourths the depth of the
+//!   mortise". Kerf's flare is 1 in 19, the nearest whole run to 3
+//!   degrees, and three quarters of the post's depth, rounded down to
+//!   1/16 in. Peter Follansbee drives two wedges ("The Wedged Mortise &
+//!   Tenon", Popular Woodworking, 24 October 2023).
+//!
+//! What Kerf draws is the joint driven home with a straight tenon and a
+//! wedge in each flare, the shape of the wood the wedge and the spread
+//! tenon fill between them. A real wedge is longer than the flare so that
+//! it can be driven and trimmed, a saw kerf thicker, and sits in a kerf
+//! sawn into the tenon's end; the lists give the room it fills. A flare
+//! too steep for the tenon, or one that would break out of the post, is
+//! refused, as are wedges in a blind tenon.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Setting, Value};
 use kerf_geom::{Extent, Solid};
@@ -248,6 +283,16 @@ const PEGS: &str = "pegs";
 const PEG_DIAMETER: &str = "peg-diameter";
 const PEG_FROM_SHOULDER: &str = "peg-from-shoulder";
 const DRAWBORE: &str = "drawbore";
+const WEDGED: &str = "wedged";
+const FLARE: &str = "flare";
+const FLARE_DEPTH: &str = "flare-depth";
+
+/// The index of the wedged through tenon's case, its entry's picture.
+const WEDGED_CASE: usize = 30;
+
+/// 1 in 19, the flare worked out: Caspar's "The taper leans 3 degrees from
+/// square" (the tangent of 3 degrees is one in 19.08).
+const FLARE_USUAL: (u32, u32) = (1, 19);
 
 /// The index of the haunched tenon's case, its entry's picture.
 const HAUNCHED_CASE: usize = 23;
@@ -414,6 +459,34 @@ const PARAMS: &[Param] = &[
                line, as the joint is once driven home; this is a step in the notes. Nothing for \
                a plain pegged joint.",
         group: "Pegs",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: WEDGED,
+        label: "Wedged",
+        help: "Flare the ends of a through mortise towards the far side of {second}, and drive \
+               two wedges into the tenon's end there to spread it into the flare, so that it \
+               cannot pull back out.",
+        group: "Wedges",
+        kind: ParamKind::Toggle,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: FLARE,
+        label: "Flare",
+        help: "How far each end of the mortise leans out, a rise over a run along the tenon. \
+               Kerf makes it 1 in 19, about 3 degrees.",
+        group: "Wedges",
+        kind: ParamKind::Slope,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: FLARE_DEPTH,
+        label: "Flare depth",
+        help: "How far in from the far side of {second} the flare starts. Kerf makes it three \
+               quarters of the way through.",
+        group: "Wedges",
         kind: ParamKind::Length,
         only_where_it_applies: false,
     },
@@ -627,6 +700,9 @@ struct Sizes {
     haunch: Option<Length>,
     /// The pegs through the tenon, or nothing where it has none.
     pegs: Option<locks::Pegs>,
+    /// The flare of a wedged tenon's mortise, or nothing where it is not
+    /// wedged.
+    flare: Option<locks::Flare>,
 }
 
 /// Reads the sizes back from `values`.
@@ -665,6 +741,10 @@ fn sizes(layout: &Layout, values: &Values) -> Sizes {
                 from_shoulder: length(PEG_FROM_SHOULDER),
                 drawbore: length(DRAWBORE),
             }),
+        flare: (values.toggle(WEDGED) == Some(true)).then(|| locks::Flare {
+            slope: values.slope(FLARE).unwrap_or(FLARE_USUAL),
+            depth: length(FLARE_DEPTH),
+        }),
     }
 }
 
@@ -846,6 +926,16 @@ impl JointKind for MortiseAndTenon {
         let peg_in_default = up_to_sixteenth(Length::from_nm(peg.nm() * 3 / 2)).max(PEG_IN_LEAST);
         let peg_in = set_length(joint, PEG_FROM_SHOULDER).unwrap_or(peg_in_default);
         let drawbore = set_length(joint, DRAWBORE).unwrap_or(DRAWBORE_USUAL);
+        // The wedges: Caspar's 3 degrees, as 1 in 19, and his three quarters
+        // of the mortise's depth, rounded down to 1/16 in.
+        let wedged_set = set_toggle(joint, WEDGED);
+        let wedged = wedged_set.unwrap_or(false);
+        let flare = match joint.setting(FLARE) {
+            Some(Value::Slope { rise, run }) => (*rise, *run),
+            _ => FLARE_USUAL,
+        };
+        let flare_depth = set_length(joint, FLARE_DEPTH)
+            .unwrap_or_else(|| down_to_sixteenth(Length::from_nm(depth.nm() * 3 / 4)));
 
         let limits = |least: Length, most: Length| Limits::Length {
             least,
@@ -944,6 +1034,24 @@ impl JointKind for MortiseAndTenon {
                 limits(Length::ZERO, Length::from_nm(peg.nm() / 2)),
                 pegs > 0,
             ),
+            Resolved {
+                key: WEDGED,
+                value: Value::Toggle(wedged),
+                set: wedged_set.is_some(),
+                limits: Limits::None,
+                applies: true,
+            },
+            Resolved {
+                key: FLARE,
+                value: Value::Slope {
+                    rise: flare.0,
+                    run: flare.1,
+                },
+                set: joint.setting(FLARE).is_some(),
+                limits: Limits::None,
+                applies: wedged,
+            },
+            length_param(FLARE_DEPTH, flare_depth, limits(SIXTEENTH, depth), wedged),
         ])
     }
 
@@ -1004,6 +1112,17 @@ impl JointKind for MortiseAndTenon {
             }));
             accessories.extend(pegged.pegs);
         }
+        // A wedged tenon's mortise flares towards the far face, and the
+        // wedges fill the flares beside the straight tenon.
+        let mut flares = Vec::new();
+        if let (Some(flare), true) = (&sizes.flare, sizes.through) {
+            let flared = locks::flared(site, &layout, foot, mortise, flare).map_err(fault)?;
+            flares.push(Piece {
+                label: "flare for the wedges",
+                solid: flared.flare,
+            });
+            accessories.extend(flared.wedges);
+        }
         let mut tenon_solid = solid(tenon).map_err(fault)?;
         if !tenon_holes.is_empty() {
             tenon_solid = Solid::Difference(Box::new(tenon_solid), tenon_holes);
@@ -1039,6 +1158,7 @@ impl JointKind for MortiseAndTenon {
                         solid: notch,
                     }))
                     .chain(post_holes)
+                    .chain(flares)
                     .collect(),
                 },
             ],
@@ -1079,6 +1199,18 @@ impl JointKind for MortiseAndTenon {
                     drawbore it; it draws the joint driven home, holes in line.",
                 settings: vec![Setting::new(PEGS, Value::Count(2))],
                 case: PEGGED_CASE,
+            },
+            Variant {
+                name: "Wedged through tenon",
+                about: "A tenon through the mortised part, its end spread by two wedges driven \
+                        from the far side into a mortise flared there, so that it cannot pull \
+                        back out. Kerf draws the wedges in the flares beside the tenon and lists \
+                        them to make; cut each kerf in the tenon's end for its wedge.",
+                settings: vec![
+                    Setting::new(THROUGH, Value::Toggle(true)),
+                    Setting::new(WEDGED, Value::Toggle(true)),
+                ],
+                case: WEDGED_CASE,
             },
         ]
     }
@@ -1545,7 +1677,95 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
     if let Some(pegs) = &sizes.pegs {
         check_pegs(site, &foot, layout, sizes, pegs, &mut findings);
     }
+    if let Some(flare) = &sizes.flare {
+        check_flare(site, &foot, layout, sizes, flare, &mut findings);
+    }
     findings
+}
+
+/// What is wrong with a wedged tenon's flare.
+fn check_flare(
+    site: &Site,
+    foot: &Extent,
+    layout: &Layout,
+    sizes: &Sizes,
+    flare: &locks::Flare,
+    findings: &mut Vec<Finding>,
+) {
+    let post = site.parts[1].part;
+    let mut wrong = |about: &'static str, says: Says| {
+        findings.push(Finding {
+            level: Level::Wrong,
+            says,
+            about,
+        });
+    };
+    if !sizes.through {
+        wrong(
+            WEDGED,
+            says![
+                "Wedges are driven into the end of a tenon from the far side of ",
+                post,
+                ", so a wedged tenon must go through: turn on Through, or leave the wedges off."
+            ],
+        );
+        return;
+    }
+    let (rise, run) = flare.slope;
+    if rise == 0 || run == 0 || rise >= run {
+        wrong(
+            FLARE,
+            says![format!(
+                "A flare of {rise} in {run} is not one the wedges can fill: make it a gentle \
+                 slope, less than one in one and more than none."
+            )],
+        );
+        return;
+    }
+    if !flare.depth.is_positive() || flare.depth > layout.depth {
+        wrong(
+            FLARE_DEPTH,
+            says![
+                "The flare must start inside ",
+                post,
+                ", which is ",
+                layout.depth,
+                " deep, and run some way: set its depth between nothing and that."
+            ],
+        );
+        return;
+    }
+    let spread = crate::boxes::size(*foot, locks::spread_axis(site, layout));
+    let widen = locks::flare_at_face(flare);
+    if widen.nm() * 2 >= spread.nm() {
+        wrong(
+            FLARE,
+            says![
+                "A flare of ",
+                widen,
+                " at each end is too steep or too deep for a tenon ",
+                spread,
+                " across: the wedges would be thicker than half the tenon. Make the flare \
+                 gentler or shallower."
+            ],
+        );
+        return;
+    }
+    let (low, high) = locks::wood_past_flare(site, layout, *foot, flare);
+    let least = low.min(high);
+    if !least.is_positive() {
+        wrong(
+            FLARE,
+            says![
+                "The flared mortise would break out of ",
+                post,
+                ": a flare of ",
+                locks::flare_at_face(flare),
+                " at each end leaves no wood beside it. Make the flare gentler or shallower, or \
+                 the tenon narrower."
+            ],
+        );
+    }
 }
 
 /// What is wrong with the pegs, what is worth a warning, and the step in
@@ -2054,6 +2274,55 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
                 set(PEGS, Value::Count(1)),
             ]),
         ),
+        case(
+            "a wedged through tenon, rail into a post",
+            short(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(WEDGED, Value::Toggle(true)),
+            ]),
+        ),
+        case(
+            "a wedged through tenon laid flat, in odd sizes, standing proud",
+            made_up::joined(
+                kind,
+                vec![odd_rail.clone(), odd_post.clone()],
+                rail_and_post(
+                    &odd_rail,
+                    &odd_post,
+                    inches_64(1279),
+                    inches_64(1921),
+                    inches_64(1601),
+                    true,
+                ),
+                vec![
+                    set(THROUGH, Value::Toggle(true)),
+                    set(PROUD, Value::Length(inches_64(9))),
+                    set(WEDGED, Value::Toggle(true)),
+                ],
+            ),
+        ),
+        case(
+            "a wedged and pegged through tenon in a heavy timber, a steep shallow flare",
+            made_up::joined(
+                kind,
+                vec![beam.clone(), timber.clone()],
+                rail_and_post(
+                    &beam,
+                    &timber,
+                    inches_64(5000),
+                    inches_64(6000),
+                    inches_64(5500),
+                    false,
+                ),
+                vec![
+                    set(THROUGH, Value::Toggle(true)),
+                    set(WEDGED, Value::Toggle(true)),
+                    set(FLARE, Value::Slope { rise: 1, run: 8 }),
+                    set(FLARE_DEPTH, Value::Length(inches_64(97))),
+                    set(PEGS, Value::Count(2)),
+                ],
+            ),
+        ),
     ]
 }
 
@@ -2307,6 +2576,67 @@ fn refusals(kind: &MortiseAndTenon) -> Vec<Refusal> {
             ),
             "The tenon lies flat in Post, so a peg through its cheeks would run along the \
              grain of Post: pegs need the tenon on edge, its cheeks along the grain.",
+        ),
+        refusal(
+            "wedges in a blind tenon",
+            schwarz(vec![set(WEDGED, Value::Toggle(true))]),
+            "Wedges are driven into the end of a tenon from the far side of Post, so a wedged \
+             tenon must go through: turn on Through, or leave the wedges off.",
+        ),
+        refusal(
+            "a flare that breaks out of the post",
+            made_up::joined(
+                kind,
+                vec![rail.clone(), post.clone()],
+                rail_and_post(
+                    &rail,
+                    &post,
+                    inches_64(1280),
+                    inches_64(1920),
+                    inches_64(1920),
+                    false,
+                ),
+                vec![
+                    set(THROUGH, Value::Toggle(true)),
+                    set(WEDGED, Value::Toggle(true)),
+                    set(WIDTH, length(192)),
+                    set(FLARE, Value::Slope { rise: 1, run: 4 }),
+                ],
+            ),
+            "The flared mortise would break out of Post: a flare of 21/32\" at each end \
+             leaves no wood beside it. Make the flare gentler or shallower, or the tenon \
+             narrower.",
+        ),
+        refusal(
+            "a flare too steep for the tenon",
+            schwarz(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(WEDGED, Value::Toggle(true)),
+                set(FLARE, Value::Slope { rise: 1, run: 2 }),
+            ]),
+            "A flare of 1 5/16\" at each end is too steep or too deep for a tenon 1 3/4\" \
+             across: the wedges would be thicker than half the tenon. Make the flare gentler \
+             or shallower.",
+        ),
+        refusal(
+            "a flare as steep as one in one",
+            schwarz(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(WEDGED, Value::Toggle(true)),
+                set(FLARE, Value::Slope { rise: 1, run: 1 }),
+            ]),
+            "A flare of 1 in 1 is not one the wedges can fill: make it a gentle slope, less \
+             than one in one and more than none.",
+        ),
+        refusal(
+            "a flare deeper than the post",
+            schwarz(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(WEDGED, Value::Toggle(true)),
+                set(FLARE_DEPTH, length(225)),
+            ]),
+            "The flare must start inside Post, which is 3 1/2\" deep, and run some way: set \
+             its depth between nothing and that.",
         ),
     ]
 }
