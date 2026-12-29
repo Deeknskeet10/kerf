@@ -38,7 +38,7 @@ fn sample(name: &str) -> PathBuf {
         .join(name)
 }
 
-const SAMPLES: [&str; 2] = ["workbench.kerf", "reference-bench.kerf"];
+const SAMPLES: [&str; 3] = ["workbench.kerf", "reference-bench.kerf", "cabinet.kerf"];
 
 #[test]
 fn each_sample_is_the_text_kerf_writes_for_it() {
