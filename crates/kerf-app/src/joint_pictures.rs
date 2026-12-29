@@ -7,7 +7,8 @@
 //!
 //! The picture is of the kind's first case (`kerf_joints::JointKind::cases`)
 //! pulled apart by its own steps, so that what each part is cut to can be
-//! seen: the way `kerf-cli joint-shot` draws a case, which this follows.
+//! seen, as `kerf_joints::pulled_apart` lays it out: the rule
+//! `kerf-cli joint-library` draws by too.
 //! The two parts are in two shades of wood. Each is drawn once, on the
 //! shapes worker ([`crate::shaper`]), and kept for as long as the app runs.
 //! A kind with no case, or whose case does not fit, has no picture, and the
@@ -15,9 +16,9 @@
 
 use std::sync::Arc;
 
-use kerf_core::{Axis, Document, Length, PartId, Point3};
-use kerf_geom::{Extent, Stance, point_mm, rigid_mm, solid_mesh};
-use kerf_joints::{Derived, JointKind, JointState};
+use kerf_core::{Document, PartId, Placement};
+use kerf_geom::{point_mm, rigid_mm, solid_mesh};
+use kerf_joints::{Derived, JointKind, NotLaid, Pull, pulled_apart};
 use kerf_render::{
     Camera, Ground, ImageSize, Item, Look, Mark, Scene, accessory_colour, render_scene_offscreen,
 };
@@ -99,7 +100,10 @@ pub fn ask_all(shaper: &mut Shaper, session: &Session) {
     }
 }
 
-/// Draws the one joint of `document`, pulled apart.
+/// Draws the one joint of `document`, pulled apart to be seen as
+/// [`kerf_joints::pulled_apart`] lays it out: each part, and each thing the
+/// joint brings that has a solid, in its shade, moved as it says, framed
+/// on the box it gives.
 ///
 /// # Errors
 ///
@@ -107,154 +111,54 @@ pub fn ask_all(shaper: &mut Shaper, session: &Session) {
 /// not be made.
 pub fn draw(document: &Document, derived: &Derived) -> Result<kerf_render::Image, String> {
     let joint = document.joints().first().ok_or("the case holds no joint")?;
-    let worked = derived
+    let laid = pulled_apart(document, derived, joint.id, Pull::ToSee).map_err(|why| match why {
+        NotLaid::DoesNotFit(_) => "the case's joint does not fit".to_owned(),
+        other => other.to_string(),
+    })?;
+    // It fits, so it has a result: `pulled_apart` says so.
+    let accessories = derived
         .joints
         .get(&joint.id)
-        .ok_or("the joint is not worked out")?;
-    let result = match (&worked.state, &worked.result) {
-        (JointState::Fits, Some(result)) => result,
-        _ => return Err("the case's joint does not fit".to_owned()),
-    };
+        .and_then(|worked| worked.result.as_ref())
+        .map_or(&[][..], |result| &result.accessories);
     let parts = joint.meeting.parts();
-
-    // Pulled apart past each step's travel by half the largest size
-    // across either part: enough to see between them.
-    let mut across = 0_i64;
-    for part in parts {
-        if let Some(size) = document.size_of(part) {
-            across = across.max(size.width.nm()).max(size.thickness.nm());
-        }
-    }
-    let apart = across / 2;
-    let mut moved = [Point3::default(); 2];
-    for step in &result.steps {
-        let part = parts[step.moves & 1];
-        let Some(stance) = stance(document, part) else {
-            continue;
-        };
-        let way = stance.direction(step.along);
-        let by = step.travel.nm().saturating_add(apart);
-        let offset = Point3::default().with(
-            way.axis,
-            Length::from_nm(if way.positive { by } else { -by }),
-        );
-        moved[step.moves & 1] = moved[step.moves & 1]
-            .checked_add(offset)
-            .ok_or("the parts would be pulled too far")?;
-    }
-
-    // Framed on the joint, not on the whole of two long parts: on the box
-    // where the two parts meet as they stand together, grown on every side
-    // by its middle size (the thicker part's thickness at the least) and by
-    // how far the parts are pulled apart.
-    let pulled = moved
-        .iter()
-        .map(|by| by.x.nm().abs() + by.y.nm().abs() + by.z.nm().abs())
-        .max()
-        .unwrap_or(0);
-    let meet = meeting_box(document, derived, parts).ok_or("the parts have no shape")?;
-    let mut sides = Axis::ALL.map(|axis| {
-        meet.max
-            .along(axis)
-            .nm()
-            .saturating_sub(meet.min.along(axis).nm())
-    });
-    sides.sort_unstable();
-    let thickest = parts
-        .iter()
-        .filter_map(|part| document.size_of(*part))
-        .map(|size| size.thickness.nm())
-        .max()
-        .unwrap_or(0);
-    let reach = sides[1].max(thickest).saturating_add(pulled);
-    let mut framed: Option<Extent> = None;
+    let too_far = || NotLaid::TooFar.to_string();
     let mut items = Vec::new();
-    for (place, part) in parts.into_iter().enumerate() {
+    for ((place, part), by) in parts.into_iter().enumerate().zip(laid.parts) {
         let (Some(shaped), Some(stored)) = (derived.parts.get(&part), document.part(part)) else {
             continue;
         };
-        let mesh = solid_mesh(&shaped.solid).map_err(|error| error.to_string())?;
         let mut placement = stored.placement.clone();
-        placement.origin = placement
-            .origin
-            .checked_add(moved[place])
-            .ok_or("the parts would be pulled too far")?;
-        if let (Some(own), Some(stance)) = (shaped.solid.bounds(), Stance::of(&placement))
-            && let Some(world) = stance.extent(own)
-        {
-            framed = Some(framed.map_or(world, |so_far| hull(so_far, world)));
-        }
-        items.push(Item {
-            id: part.get(),
-            mesh: Arc::new(mesh),
-            placement: rigid_mm(&placement),
-            colour: SHADES[place],
-            look: Look::Solid,
-            mark: Mark::None,
-            pickable: false,
-            troubled: false,
-        });
+        placement.origin = placement.origin.checked_add(by).ok_or_else(too_far)?;
+        items.push(item(
+            part,
+            solid_mesh(&shaped.solid).map_err(|error| error.to_string())?,
+            &placement,
+            SHADES[place],
+        ));
     }
-    // What the joint brings with it rides with the part it sits in, as it
-    // does when the joint is taken apart; one that locks the joint is drawn
-    // half out of its part, so that it is seen both as a piece of its own
-    // and where it goes.
-    for accessory in &result.accessories {
+    for (accessory, carried) in accessories.iter().zip(&laid.accessories) {
         let Some(solid) = &accessory.solid else {
             continue;
         };
-        let place = accessory.within & 1;
-        let Some(stored) = document.part(parts[place]) else {
+        let (Some(part), Some(shade)) = (parts.get(carried.within), SHADES.get(carried.within))
+        else {
+            continue;
+        };
+        let Some(stored) = document.part(*part) else {
             continue;
         };
         let mut placement = stored.placement.clone();
-        let mut by = moved[place];
-        if accessory.locks
-            && let Some(stance) = Stance::of(&placement)
-        {
-            let way = stance.direction(accessory.out);
-            let far = accessory.travel.nm() / 2;
-            by = by
-                .checked_add(Point3::default().with(
-                    way.axis,
-                    Length::from_nm(if way.positive { far } else { -far }),
-                ))
-                .ok_or("the parts would be pulled too far")?;
-        }
         placement.origin = placement
             .origin
-            .checked_add(by)
-            .ok_or("the parts would be pulled too far")?;
-        let mesh = solid_mesh(solid).map_err(|error| error.to_string())?;
-        if let (Some(own), Some(stance)) = (solid.bounds(), Stance::of(&placement))
-            && let Some(world) = stance.extent(own)
-        {
-            framed = Some(framed.map_or(world, |so_far| hull(so_far, world)));
-        }
-        items.push(Item {
-            id: parts[place].get(),
-            mesh: Arc::new(mesh),
-            placement: rigid_mm(&placement),
-            colour: accessory_colour(SHADES[place]),
-            look: Look::Solid,
-            mark: Mark::None,
-            pickable: false,
-            troubled: false,
-        });
-    }
-    let framed = framed.ok_or("nothing to draw")?;
-    let (mut lowest, mut highest) = (framed.min, framed.max);
-    for axis in Axis::ALL {
-        let low = lowest
-            .along(axis)
-            .nm()
-            .max(meet.min.along(axis).nm().saturating_sub(reach));
-        let high = highest
-            .along(axis)
-            .nm()
-            .min(meet.max.along(axis).nm().saturating_add(reach));
-        lowest = lowest.with(axis, Length::from_nm(low.min(high)));
-        highest = highest.with(axis, Length::from_nm(high.max(low)));
+            .checked_add(carried.by)
+            .ok_or_else(too_far)?;
+        items.push(item(
+            *part,
+            solid_mesh(solid).map_err(|error| error.to_string())?,
+            &placement,
+            accessory_colour(*shade),
+        ));
     }
     let scene = Scene {
         items,
@@ -262,48 +166,24 @@ pub fn draw(document: &Document, derived: &Derived) -> Result<kerf_render::Image
     };
     render_scene_offscreen(
         &scene,
-        &Camera::home(point_mm(lowest), point_mm(highest)),
+        &Camera::home(point_mm(laid.frame.min), point_mm(laid.frame.max)),
         SIZE,
     )
     .map(|rendered| rendered.image)
     .map_err(|error| error.to_string())
 }
 
-/// The box round two boxes.
-fn hull(one: Extent, other: Extent) -> Extent {
-    let mut found = one;
-    for axis in Axis::ALL {
-        found.min = found
-            .min
-            .with(axis, one.min.along(axis).min(other.min.along(axis)));
-        found.max = found
-            .max
-            .with(axis, one.max.along(axis).max(other.max.along(axis)));
+/// One thing drawn: `mesh`, of `part` or of what sits in it, standing at
+/// `placement`, in `colour`.
+fn item(part: PartId, mesh: kerf_geom::Mesh, placement: &Placement, colour: [u8; 3]) -> Item {
+    Item {
+        id: part.get(),
+        mesh: Arc::new(mesh),
+        placement: rigid_mm(placement),
+        colour,
+        look: Look::Solid,
+        mark: Mark::None,
+        pickable: false,
+        troubled: false,
     }
-    found
-}
-
-/// The box where the two parts of a joint meet as they stand together,
-/// before they are pulled apart: the box common to the two parts' boxes.
-/// Where the two only touch, or stand a little apart, it is the box
-/// between them, flat or thin on that side.
-fn meeting_box(document: &Document, derived: &Derived, parts: [PartId; 2]) -> Option<Extent> {
-    let mut boxes = parts.into_iter().map(|part| {
-        let own = derived.parts.get(&part)?.solid.bounds()?;
-        Stance::of(&document.part(part)?.placement)?.extent(own)
-    });
-    let (one, other) = (boxes.next()??, boxes.next()??);
-    let mut found = one;
-    for axis in Axis::ALL {
-        let low = one.min.along(axis).max(other.min.along(axis));
-        let high = one.max.along(axis).min(other.max.along(axis));
-        found.min = found.min.with(axis, low.min(high));
-        found.max = found.max.with(axis, high.max(low));
-    }
-    Some(found)
-}
-
-/// How a part's frame stands in the world, if it stands square.
-fn stance(document: &Document, part: PartId) -> Option<Stance> {
-    Stance::of(&document.part(part)?.placement)
 }

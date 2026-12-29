@@ -1278,37 +1278,62 @@ fn mirror_failures(registry: &Registry) -> (Vec<String>, usize) {
 }
 
 /// The named entries (ADR 0021, held by ADR 0014): every entry of a kind
-/// names one of its cases as its picture, that case's joint holds every
-/// setting of the entry, and no two entries or kinds in the registry have
-/// the same name.
+/// names one of its cases as its picture, sets only the kind's own
+/// parameters, each once, and that case's joint has exactly the entry's
+/// settings, no more and no fewer, so that the picture is of the entry
+/// and nothing else; and no two entries or kinds in the registry have the
+/// same name.
 fn entry_failures(registry: &Registry) -> Vec<String> {
     let mut failures = Vec::new();
     let mut names: Vec<&'static str> = Vec::new();
     for kind in registry.kinds() {
         names.push(kind.name());
         let cases = kind.cases();
+        let params: Vec<&str> = kind.params().iter().map(|param| param.key).collect();
         for variant in kind.variants() {
             names.push(variant.name);
+            let mut fail = |what: String| {
+                failures.push(format!("{} / {}: {what}", kind.key(), variant.name));
+            };
+            for (place, setting) in variant.settings.iter().enumerate() {
+                if !params.contains(&setting.key.as_str()) {
+                    fail(format!(
+                        "it sets {}, which is not one of the kind's parameters",
+                        setting.key
+                    ));
+                }
+                if variant.settings[..place]
+                    .iter()
+                    .any(|earlier| earlier.key == setting.key)
+                {
+                    fail(format!("it sets {} twice", setting.key));
+                }
+            }
             let Some(case) = cases.get(variant.case) else {
-                failures.push(format!(
-                    "{} / {}: its picture is case {}, and the kind has {}",
-                    kind.key(),
-                    variant.name,
+                fail(format!(
+                    "its picture is case {}, and the kind has {}",
                     variant.case,
                     cases.len()
                 ));
                 continue;
             };
-            let joint = &case.document.joints()[0];
+            let Some(joint) = case.document.joints().first() else {
+                fail(format!("its picture, \"{}\", holds no joint", case.name));
+                continue;
+            };
             for setting in &variant.settings {
                 if joint.setting(&setting.key) != Some(&setting.value) {
-                    failures.push(format!(
-                        "{} / {}: its picture, \"{}\", does not hold {} = {:?}",
-                        kind.key(),
-                        variant.name,
-                        case.name,
-                        setting.key,
-                        setting.value
+                    fail(format!(
+                        "its picture, \"{}\", does not hold {} = {:?}",
+                        case.name, setting.key, setting.value
+                    ));
+                }
+            }
+            for setting in &joint.settings {
+                if !variant.settings.iter().any(|own| own.key == setting.key) {
+                    fail(format!(
+                        "its picture, \"{}\", also sets {} = {:?}, which the entry does not",
+                        case.name, setting.key, setting.value
                     ));
                 }
             }
@@ -1354,6 +1379,88 @@ fn a_made_up_kind_with_a_peg_and_a_dowel_keeps_the_widened_contract() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// The pegged stub under its own key, with its peg said to sit in a third
+/// part, `within` 2 where a joint has parts 0 and 1 only; or, `void`, with
+/// a void there instead (its post's mortise again). Made up to show that
+/// the suite reports such a kind rather than failing on it.
+struct InAThirdPart {
+    void: bool,
+}
+
+impl JointKind for InAThirdPart {
+    fn key(&self) -> &'static str {
+        pegged::PeggedStub.key()
+    }
+    fn rules(&self) -> u32 {
+        pegged::PeggedStub.rules()
+    }
+    fn name(&self) -> &'static str {
+        "In a third part"
+    }
+    fn about(&self) -> &'static str {
+        "The pegged stub with its peg, or a void, in a part the joint does not have."
+    }
+    fn params(&self) -> &'static [kerf_joints::Param] {
+        pegged::PeggedStub.params()
+    }
+    fn accepts(&self, site: &kerf_joints::Site) -> Result<(), kerf_joints::Says> {
+        pegged::PeggedStub.accepts(site)
+    }
+    fn resolve(&self, site: &kerf_joints::Site, joint: &kerf_core::Joint) -> kerf_joints::Values {
+        pegged::PeggedStub.resolve(site, joint)
+    }
+    fn check(
+        &self,
+        site: &kerf_joints::Site,
+        values: &kerf_joints::Values,
+    ) -> Vec<kerf_joints::Finding> {
+        pegged::PeggedStub.check(site, values)
+    }
+    fn cut(
+        &self,
+        site: &kerf_joints::Site,
+        values: &kerf_joints::Values,
+    ) -> Result<JointResult, kerf_joints::Says> {
+        let mut result = pegged::PeggedStub.cut(site, values)?;
+        if self.void {
+            let solid = result.cuts[1].removes[0].solid.clone();
+            result.voids.push(kerf_joints::Void { within: 2, solid });
+        } else {
+            result.accessories[0].within = 2;
+        }
+        Ok(result)
+    }
+    fn cases(&self) -> Vec<Case> {
+        pegged::PeggedStub.cases()
+    }
+    fn refusals(&self) -> Vec<kerf_joints::Refusal> {
+        Vec::new()
+    }
+}
+
+/// An accessory or a void in a third part is refused by `derive`, as a
+/// step that moves one is, and the suite reports each case of such a kind
+/// as one that does not fit, in those words, rather than looking for the
+/// part. Before `derive` refused them the suite failed on the index.
+#[test]
+fn a_kind_with_an_accessory_or_a_void_in_a_third_part_is_reported() {
+    for (void, words) in [
+        (false, "an accessory sits in a third part"),
+        (true, "a void is in a third part"),
+    ] {
+        let registry = Registry::of(vec![Box::new(InAThirdPart { void })]);
+        let (failures, cases) = case_failures(&registry);
+        assert_eq!(cases, 2);
+        assert_eq!(failures.len(), 2, "{}", failures.join("\n"));
+        for failure in &failures {
+            assert!(
+                failure.contains("/ fits: ") && failure.contains(words),
+                "{failure}"
+            );
+        }
+    }
 }
 
 /// The mirror clause by hand, so that it is not only the code agreeing

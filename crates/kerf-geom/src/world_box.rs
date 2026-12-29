@@ -43,6 +43,22 @@ impl Extent {
             max: self.max.checked_add(by)?,
         })
     }
+
+    /// The box round this box and `other`: along each axis, from the lower
+    /// of their low sides to the higher of their high ones.
+    #[must_use]
+    pub fn hull(self, other: Self) -> Self {
+        let mut found = self;
+        for axis in Axis::ALL {
+            found.min = found
+                .min
+                .with(axis, self.min.along(axis).min(other.min.along(axis)));
+            found.max = found
+                .max
+                .with(axis, self.max.along(axis).max(other.max.along(axis)));
+        }
+        found
+    }
 }
 
 /// The exact box, in the world, of a part that stands square to it.
@@ -245,6 +261,22 @@ mod tests {
             extent(board(), &placement),
             Some(box_mm([955, 1985, 0], [1045, 2015, 600]))
         );
+    }
+
+    /// The hull of (0, 5, -3)..(10, 6, 2) and (-4, 5, 0)..(3, 9, 2) takes
+    /// the lower low side and the higher high side along each axis: x from
+    /// -4 to 10, y from 5 to 9, z from -3 to 2. It is the same either way
+    /// round, and a box's hull with itself is the box. Two boxes that only
+    /// touch, flush at x = 10, run on through the face they share.
+    #[test]
+    fn the_hull_of_two_boxes_takes_the_outer_side_on_each_axis() {
+        let one = box_nm([0, 5, -3], [10, 6, 2]);
+        let other = box_nm([-4, 5, 0], [3, 9, 2]);
+        assert_eq!(one.hull(other), box_nm([-4, 5, -3], [10, 9, 2]));
+        assert_eq!(other.hull(one), one.hull(other));
+        assert_eq!(one.hull(one), one);
+        let flush = box_nm([10, 5, -3], [12, 6, 2]);
+        assert_eq!(one.hull(flush), box_nm([0, 5, -3], [12, 6, 2]));
     }
 
     /// 1/64 in is 396,875 nm, an odd number: 396,875 div 2 = 198,437, so the

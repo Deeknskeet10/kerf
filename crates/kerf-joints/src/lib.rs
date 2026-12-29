@@ -23,7 +23,10 @@
 //!   each part's blank and finished solid.
 //! - [`Says`] is a reason or a warning, with its lengths and parts kept as
 //!   values until it is shown.
+//! - [`pulled_apart`] lays a joint out for a picture, its parts pulled
+//!   apart as a [`Pull`] says.
 
+mod apart;
 mod boxes;
 mod clash;
 mod derived;
@@ -39,6 +42,7 @@ mod says;
 mod site;
 mod work;
 
+pub use apart::{Carried, Laid, NotLaid, Pull, pulled_apart};
 pub use boxes::REACH;
 pub use clash::{Clash, Clashes, clashes};
 pub use derived::{Deed, Derived, Feature, Fitted, JointState, Shaped, Worked};
