@@ -948,6 +948,105 @@ fn the_chooser_for_several_parts_says_it_is_working_until_the_answer_comes() {
     bench.press(egui::Key::Escape);
 }
 
+/// The app on a panel in four members, each frame a fiftieth of a second
+/// of the window's own time, so that the 150 ms the chooser waits before
+/// it says it is working are counted out frame by frame. The harness holds
+/// that time still between frames: it passes only as a frame is run.
+fn bench_in_fiftieths(test: &str) -> Bench {
+    let folder = TestFolder::new(test);
+    let (session, _) = session_on(&folder, &panel_in_four_members(), Registry::builtin());
+    let setup = Setup {
+        seconds_a_frame: 0.02,
+        ..Setup::default()
+    };
+    let mut bench = Bench::start(folder, session, setup);
+    bench.harness.run();
+    bench
+}
+
+/// The window's own time, in seconds.
+fn window_time(bench: &Bench) -> f64 {
+    bench.harness.ctx.input(|input| input.time)
+}
+
+/// With the worker held, the chooser opens with its heading and Cancel
+/// and no sentence; the sentence comes in the first frame at least
+/// `SAY_WORKING_AFTER` (150 ms) after the chooser opened, and not in the
+/// one before.
+#[test]
+fn the_chooser_says_it_is_working_only_after_a_moment() {
+    let mut bench = bench_in_fiftieths("breadth-working-late");
+    let release = bench.app().places().hold();
+    bench.press(egui::Key::Escape);
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::A);
+    let before = window_time(&bench);
+    bench.press(egui::Key::J);
+    // The frame the chooser was first drawn in, the one J was pressed in
+    // or the next.
+    let opened = bench.app().working_since().expect("the chooser waits");
+    assert!(
+        opened - before <= 0.04 + 1e-9,
+        "opened at {opened}, J at {before}"
+    );
+    assert!(bench.says(&chooser::several_heading(5)));
+    assert!(bench.mentions(chooser::CANCEL));
+    assert!(!bench.says(chooser::WORKING), "not at once");
+    picture(&mut bench, "19-the-chooser-before-it-says-it-works");
+    let wait = crate::app::SAY_WORKING_AFTER.as_secs_f64();
+    let mut last_without = window_time(&bench);
+    while !bench.says(chooser::WORKING) {
+        last_without = window_time(&bench);
+        assert!(
+            last_without - opened < 1.0,
+            "a second of frames, and no sentence"
+        );
+        bench.harness.step();
+    }
+    let said_at = window_time(&bench);
+    assert!(
+        said_at - opened >= wait - 1e-9,
+        "said at {said_at}, opened {opened}"
+    );
+    assert!(
+        last_without - opened < wait,
+        "not said at {last_without}, opened {opened}"
+    );
+    drop(release);
+    bench.wait_for_the_places();
+    assert!(!bench.says(chooser::WORKING));
+    bench.press(egui::Key::Escape);
+}
+
+/// An answer that comes within the moment is shown with no sentence
+/// before it: in no frame from the chooser's opening to its list does it
+/// say it is working.
+#[test]
+fn a_quick_answer_comes_with_no_sentence() {
+    let mut bench = bench_in_fiftieths("breadth-working-quick");
+    let release = join_all_held(&mut bench);
+    assert!(!bench.says(chooser::WORKING));
+    drop(release);
+    // The answer comes on the worker, with no frame run meanwhile, so no
+    // time passes in the window.
+    wait_for_the_worker(&bench, 1);
+    loop {
+        bench.harness.step();
+        assert!(!bench.says(chooser::WORKING), "said in passing");
+        if matches!(
+            bench.dialog(),
+            Dialog::JoinSeveral {
+                found: crate::places::Found::Ready(_),
+                ..
+            }
+        ) {
+            break;
+        }
+    }
+    bench.harness.run();
+    assert!(bench.says(&chooser::fits_count(4, 4)));
+    bench.press(egui::Key::Escape);
+}
+
 /// The project changes under the chooser after the worker has answered and
 /// before the window has taken the answer: that answer, for a state that
 /// has passed, is dropped, and the chooser works again until the answer

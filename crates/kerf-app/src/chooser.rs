@@ -321,13 +321,15 @@ pub fn show(
 /// Draws the chooser for joining every place where two of `parts` meet,
 /// three parts or more, and says what was chosen, if anything was in this
 /// frame. `found` is what the worker has found for them so far
-/// (`crate::places`): while it works, the chooser says so, and nothing can
-/// be chosen. `unfit_open` is as for [`show`].
+/// (`crate::places`): while it works nothing can be chosen, and once
+/// `say_working`, the chooser says it is working; until then it shows its
+/// heading and Cancel and nothing else. `unfit_open` is as for [`show`].
 pub fn show_several(
     ctx: &egui::Context,
     session: &Session,
     parts: &[PartId],
     found: &Found,
+    say_working: bool,
     pictures: &Pictures,
     unfit_open: &mut Option<bool>,
 ) -> Option<Chosen> {
@@ -336,7 +338,9 @@ pub fn show_several(
         Found::Ready(among) => among,
         Found::Working => {
             return framed(&heading, parts, |ui| {
-                ui.add(egui::Label::new(WORKING).wrap());
+                if say_working {
+                    ui.add(egui::Label::new(WORKING).wrap());
+                }
             })
             .rows(ctx, pictures, unfit_open, |_| {});
         }
