@@ -41,6 +41,7 @@ impl Registry {
             Box::new(crate::Bridle),
             Box::new(crate::RoundTenon),
             Box::new(crate::WedgedHalfDovetail),
+            Box::new(crate::Nuki),
         ])
     }
 
