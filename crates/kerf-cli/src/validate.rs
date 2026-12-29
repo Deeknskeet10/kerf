@@ -1007,6 +1007,42 @@ mod tests {
         );
     }
 
+    /// A kind's parameter label, help and choices' labels may hold
+    /// `{first}` and `{second}`, filled in by `kerf_joints::naming`. The
+    /// report prints none of those texts: it names a joint by its kind's
+    /// key and its parts by name, and says a refusal or a finding in the
+    /// joint's own words, which the kind has already written with the
+    /// parts' names (`Says::show`). This holds that it stays so, over every
+    /// case and every refusal of every kind: a report that came to quote a
+    /// label raw would fail here, and should fill it in through `naming`.
+    #[test]
+    fn no_report_prints_a_word_that_stands_for_a_part() {
+        use kerf_joints::{FIRST_PART, SECOND_PART};
+        let registry = Registry::builtin();
+        let mut looked = 0;
+        for kind in registry.kinds() {
+            let documents = kind
+                .cases()
+                .into_iter()
+                .map(|case| (case.name, case.document))
+                .chain(
+                    kind.refusals()
+                        .into_iter()
+                        .map(|refusal| (refusal.case.name, refusal.case.document)),
+                );
+            for (name, document) in documents {
+                looked += 1;
+                let text = report(&document).text();
+                assert!(
+                    !text.contains(FIRST_PART) && !text.contains(SECOND_PART),
+                    "{}, \"{name}\": {text}",
+                    kind.key()
+                );
+            }
+        }
+        assert!(looked >= 10, "looked at {looked} reports");
+    }
+
     /// Every refusal of every kind in the registry is one warning, which
     /// names the joint, its kind and its two parts, and ends in the words
     /// the kind gives for it.
