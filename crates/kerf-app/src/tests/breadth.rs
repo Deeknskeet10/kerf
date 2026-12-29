@@ -459,6 +459,9 @@ fn a_click_on_a_peg_picks_its_part() {
     wait_for(&mut bench, "the pegs' meshes", |bench| {
         accessories_shown(bench).len() == 2
     });
+    // And every other shape the joint changed, so that the scene the click
+    // is aimed at is the one it lands in.
+    bench.wait_for_the_shaper();
     // Each peg item is its part's item in all but its mesh: the ray to
     // the middle of a peg's mesh, where the view shows it, is picked as
     // the part.
