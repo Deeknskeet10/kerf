@@ -44,7 +44,10 @@
 //! has the sources): a shelf drawn set back from the front is housed whole
 //! and the dado stops with it; a shelf drawn flush, with a stop set, is
 //! notched at the corner to match. The stopped end is drawn square, as a
-//! chisel leaves it.
+//! chisel leaves it. The entry "Stopped dado" sets nothing, because the
+//! stop follows the parts; its words give the shop's figure, a dado
+//! stopped "about an inch back" with the shelf's front corner notched to
+//! pass it (The Wood Whisperer, quoted in `super::housing`).
 
 use kerf_core::{Joint, Length, Value};
 
@@ -98,10 +101,11 @@ impl JointKind for Dado {
     fn variants(&self) -> Vec<Variant> {
         vec![Variant {
             name: "Stopped dado",
-            about: "A dado that stops short of the front edge of the case side, so that it does \
-                    not show: draw the shelf set back from the front and the dado stops with \
-                    it, or set a stop to notch a flush shelf at its front corner. The stopped \
-                    end is drawn square, as a chisel leaves it.",
+            about: "A dado that stops short of the front edge of the case side, about an inch \
+                    back, so that it does not show and the front looks like a butt. Draw the \
+                    shelf set back from the front and the dado stops with it; or draw it flush \
+                    and set the stop, and the shelf's front corner is notched to pass the end \
+                    of the dado. The stopped end is drawn square, as a chisel leaves it.",
             settings: Vec::new(),
             case: STOPPED_CASE,
         }]
