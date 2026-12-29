@@ -17,17 +17,22 @@ mod case_corner;
 mod dado;
 mod dovetail;
 mod dowel;
+mod drop_in_dovetail;
 mod fastened;
 mod groove;
 mod half_lap;
+mod housed;
 mod housing;
 mod loose_tenon;
 mod miter;
 mod mortise_and_tenon;
+mod nuki;
 mod pocket_screw;
 mod rabbet;
+mod round_tenon;
 mod sliding_dovetail;
 mod tongue_and_groove;
+mod wedged_half_dovetail;
 
 /// Every kind by the name of its type. The crate's root re-exports this
 /// module whole.
@@ -39,15 +44,20 @@ pub mod named {
     pub use super::dado::Dado;
     pub use super::dovetail::Dovetail;
     pub use super::dowel::Dowel;
+    pub use super::drop_in_dovetail::DropInDovetail;
     pub use super::groove::Groove;
     pub use super::half_lap::HalfLap;
+    pub use super::housed::Housed;
     pub use super::loose_tenon::LooseTenon;
     pub use super::miter::Miter;
     pub use super::mortise_and_tenon::MortiseAndTenon;
+    pub use super::nuki::Nuki;
     pub use super::pocket_screw::PocketScrew;
     pub use super::rabbet::Rabbet;
+    pub use super::round_tenon::RoundTenon;
     pub use super::sliding_dovetail::SlidingDovetail;
     pub use super::tongue_and_groove::TongueAndGroove;
+    pub use super::wedged_half_dovetail::WedgedHalfDovetail;
 }
 
 use kerf_core::{Joint, Length, Value};

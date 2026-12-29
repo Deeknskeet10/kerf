@@ -92,13 +92,17 @@ use kerf_geom::Extent;
 use crate::boxes::{beyond, face, reach_out, shared, size, solid, step, with_face};
 use crate::made_up::{self, inches_64, lying, part_at, plus, stock};
 use crate::{
-    Case, Finding, Growth, JointKind, JointResult, Level, Limits, Param, ParamKind, PartCut, Piece,
-    Refusal, Resolved, Says, Site, Step, Values, says,
+    Case, Choice, Finding, Growth, JointKind, JointResult, Level, Limits, Param, ParamKind,
+    PartCut, Piece, Refusal, Resolved, Says, Site, Step, Values, Variant, says,
 };
 
 use super::{
     SIXTEENTH, case, down_to_sixteenth, nearest_sixteenth, refusal, set_length, set_toggle,
 };
+
+mod crossing;
+
+use crossing::{Crossing, Notched};
 
 /// The half lap.
 #[derive(Debug, Clone, Copy, Default)]
@@ -136,6 +140,70 @@ const PARAMS: &[Param] = &[
         group: "Splice",
         kind: ParamKind::Length,
         only_where_it_applies: false,
+    },
+    Param {
+        key: NOTCHED,
+        label: "Notch cut in",
+        help: "Where two timbers cross: both notched, each by part of the depth, is a cross \
+               lap; one alone notched is a housing, the other let into it whole and not cut, as \
+               a joist over a beam. The notch is as deep as the two overlap where they stand.",
+        group: "Crossing",
+        kind: ParamKind::Choice(NOTCH_CHOICES),
+        only_where_it_applies: true,
+    },
+    Param {
+        key: SHOULDERS,
+        label: "Shoulders",
+        help: "Where two timbers cross: each notch is cut narrower than the timber it takes, \
+               leaving shoulders, and that timber's sides are cut back to pass between them. \
+               With one part notched, that is a cog: the other is cut back at its sides to a \
+               cog that the narrow notch drops over. Kerf leaves each shoulder an eighth of the \
+               width it spans.",
+        group: "Crossing",
+        kind: ParamKind::Toggle,
+        only_where_it_applies: true,
+    },
+    Param {
+        key: MOUTH_FIRST,
+        label: "Notch in {first}, wide",
+        help: "How wide the notch in {first} is, across {second}, with shoulders: less than \
+               {second} is wide by a shoulder on each side.",
+        group: "Crossing",
+        kind: ParamKind::Length,
+        only_where_it_applies: true,
+    },
+    Param {
+        key: MOUTH_SECOND,
+        label: "Notch in {second}, wide",
+        help: "How wide the notch in {second} is, across {first}, with shoulders: less than \
+               {first} is wide by a shoulder on each side.",
+        group: "Crossing",
+        kind: ParamKind::Length,
+        only_where_it_applies: true,
+    },
+];
+
+/// The keys of the crossing's settings, and the choices of the first.
+const NOTCHED: &str = "notched";
+const SHOULDERS: &str = "shoulders";
+const MOUTH_FIRST: &str = "mouth-first";
+const MOUTH_SECOND: &str = "mouth-second";
+const BOTH: &str = "both";
+const FIRST: &str = "first";
+const SECOND: &str = "second";
+
+const NOTCH_CHOICES: &[Choice] = &[
+    Choice {
+        key: BOTH,
+        label: "Both",
+    },
+    Choice {
+        key: FIRST,
+        label: "{first}",
+    },
+    Choice {
+        key: SECOND,
+        label: "{second}",
     },
 ];
 
@@ -404,13 +472,14 @@ impl JointKind for HalfLap {
             most: most.max(least),
         };
         let less_a_mark = |length: Length| Length::from_nm(length.nm() - least.nm());
-        Values(vec![
+        let crossing = Crossing::of(&layout, joint);
+        let mut values = Values(vec![
             Resolved {
                 key: DEPTH,
                 value: Value::Length(depth),
                 set: set_length(joint, DEPTH).is_some(),
                 limits: limits(less_a_mark(layout.span)),
-                applies: true,
+                applies: crossing.notched == Notched::Both,
             },
             Resolved {
                 key: FLIP,
@@ -426,7 +495,9 @@ impl JointKind for HalfLap {
                 limits: limits(less_a_mark(along)),
                 applies: layout.way == Way::Splice,
             },
-        ])
+        ]);
+        crossing.resolve(&layout, joint, &mut values);
+        values
     }
 
     fn check(&self, site: &Site, values: &Values) -> Vec<Finding> {
@@ -442,6 +513,15 @@ impl JointKind for HalfLap {
                 about,
             }]
         };
+        if layout.way == Way::Cross {
+            let crossing = Crossing::read(values);
+            if let Some((about, says)) = crossing.wrong(&layout, [one, other]) {
+                return wrong(about, says);
+            }
+            if crossing.notched != Notched::Both {
+                return Vec::new();
+            }
+        }
         if !sizes.depth.is_positive() {
             return wrong(DEPTH, says!["The lap's depth must be more than nothing."]);
         }
@@ -507,6 +587,9 @@ impl JointKind for HalfLap {
         let fault = |_| says!["Kerf could not build the shape of the lap. Please report it."];
         let lap = |extent: Extent| solid(extent).map_err(fault);
         let carried = |extent: Extent| site.carry(reach_out(extent, layout.other), 0, 1);
+        if layout.way == Way::Cross && !Crossing::read(values).plain() {
+            return Crossing::read(values).cut(site, &layout, sizes.depth);
+        }
         if layout.way == Way::Cross {
             let u = layout.k;
             // Both are cut from the wood they share; the plane is the
@@ -598,6 +681,101 @@ impl JointKind for HalfLap {
     fn refusals(&self) -> Vec<Refusal> {
         refusals(self)
     }
+
+    fn variants(&self) -> Vec<Variant> {
+        let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
+        vec![
+            Variant {
+                name: "Cross-lap housing",
+                about: "Where two timbers cross, one let whole into a notch in the other, which \
+                        is not cut in return: a joist over a beam. The notch is as deep as the \
+                        two overlap. It locates the joist both ways and leaves it its full \
+                        depth.",
+                settings: vec![set(NOTCHED, Value::Choice(FIRST.to_owned()))],
+                case: HOUSING_CASE,
+            },
+            Variant {
+                name: "Shouldered cross lap",
+                about: "A cross lap whose notches are each narrower than the timber they take, \
+                        so that each timber's sides are cut back to pass between the other's \
+                        shoulders. The corners between are divided on the diagonals. Kerf \
+                        leaves each shoulder an eighth of the width it spans.",
+                settings: vec![set(SHOULDERS, Value::Toggle(true))],
+                case: SHOULDERED_CASE,
+            },
+            Variant {
+                name: "Cog",
+                about: "Where a beam crosses over another, a narrow notch in the upper one drops \
+                        over a cog left standing in the lower, whose sides are let in by shallow \
+                        notches, so that most of the depth of both is kept and each is located \
+                        on the other. Kerf leaves each side notch an eighth of the cog's timber \
+                        wide. In Japanese work, watari ago.",
+                settings: vec![
+                    set(NOTCHED, Value::Choice(FIRST.to_owned())),
+                    set(SHOULDERS, Value::Toggle(true)),
+                ],
+                case: COG_CASE,
+            },
+        ]
+    }
+}
+
+/// The cases that are the pictures of the half lap's entries, counted from
+/// nothing.
+const HOUSING_CASE: usize = 19;
+const SHOULDERED_CASE: usize = 20;
+const COG_CASE: usize = 21;
+
+/// Two timbers crossing in the middle of each other, `length`
+/// sixty-fourths long each: the first, named `names[0]`, along the world's
+/// X, the second along Y, each on edge with its width up Z from `z`, or
+/// lying flat with its thickness up Z from `z`.
+fn timbers_crossing(
+    kind: &HalfLap,
+    stocks: [&kerf_core::Stock; 2],
+    names: [&str; 2],
+    z: [i64; 2],
+    length: i64,
+    on_edge: bool,
+    settings: Vec<kerf_core::Setting>,
+) -> Result<kerf_core::Document, String> {
+    let [one, other] = stocks;
+    let (up, across) = if on_edge {
+        (plus(Axis::Z), plus(Axis::Z))
+    } else {
+        (plus(Axis::Y), plus(Axis::X))
+    };
+    let along_x = lying(up, plus(Axis::X)).ok_or("no facing")?;
+    let along_y = lying(across, plus(Axis::Y)).ok_or("no facing")?;
+    let wide = |stock: &kerf_core::Stock| {
+        if on_edge {
+            stock.thickness.starting()
+        } else {
+            stock.width.starting()
+        }
+    };
+    let middle = |stock: &kerf_core::Stock| {
+        Length::from_nm(inches_64(length).nm() / 2 - wide(stock).nm() / 2)
+    };
+    let parts = vec![
+        part_at(
+            1,
+            names[0],
+            one,
+            inches_64(length),
+            along_x,
+            kerf_core::Point3::new(Length::ZERO, middle(one), inches_64(z[0])),
+        ),
+        part_at(
+            2,
+            names[1],
+            other,
+            inches_64(length),
+            along_y,
+            kerf_core::Point3::new(middle(other), Length::ZERO, inches_64(z[1])),
+        ),
+    ];
+    made_up::joined(kind, stocks_of(one, other), parts, settings)
 }
 
 /// A rail lying flat with its bottom end on the right edge of a stile that
@@ -780,7 +958,7 @@ fn cases(kind: &HalfLap) -> Vec<Case> {
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
     let same = [&frame_stock, &frame_stock];
-    vec![
+    let mut found = vec![
         case(
             "corner lap, a frame standing up",
             frame_upright(kind, same, [1152, 1536], 1344, Vec::new()),
@@ -890,6 +1068,178 @@ fn cases(kind: &HalfLap) -> Vec<Case> {
             "splice lap, heavy timbers",
             spliced(kind, [&timber, &timber], [6000, 6000], Vec::new()),
         ),
+    ];
+    found.extend(crossings(kind));
+    found
+}
+
+/// The crossings with one part notched or with shoulders, after the first
+/// nineteen cases: the entries' pictures first, short timbers on edge or
+/// flat, the lap's axis upright, so that the lower part comes away down
+/// and the camera above sees its notch and the cut-back sides.
+fn crossings(kind: &HalfLap) -> Vec<Case> {
+    let beam = stock("beam", inches_64(384), inches_64(256));
+    let joist = stock("joist", inches_64(384), inches_64(128));
+    let upper = stock("upper-beam", inches_64(384), inches_64(192));
+    let square = stock("square", inches_64(256), inches_64(256));
+    let small = stock("small-square", inches_64(192), inches_64(192));
+    let odd = stock("odd-beam", inches_64(383), inches_64(255));
+    let odd_joist = stock("odd-joist", inches_64(381), inches_64(127));
+    let heavy = stock("heavy-beam", inches_64(640), inches_64(512));
+    let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
+    let notched = |key: &str| set(NOTCHED, Value::Choice(key.to_owned()));
+    let shoulders = || set(SHOULDERS, Value::Toggle(true));
+    let names = ["Beam", "Joist"];
+    let upper_first = ["Upper", "Lower"];
+    vec![
+        case(
+            "cross-lap housing, a joist let 1 1/2 in into a beam",
+            timbers_crossing(
+                kind,
+                [&beam, &joist],
+                names,
+                [0, 288],
+                768,
+                true,
+                vec![notched(FIRST)],
+            ),
+        ),
+        case(
+            "shouldered cross lap, two 4 in squares flush",
+            timbers_crossing(
+                kind,
+                [&square, &square],
+                ["Rail", "Stile"],
+                [0, 0],
+                768,
+                false,
+                vec![shoulders()],
+            ),
+        ),
+        case(
+            "cog, an upper beam notched over a cog in the lower, 1 in deep",
+            timbers_crossing(
+                kind,
+                [&upper, &beam],
+                upper_first,
+                [320, 0],
+                768,
+                true,
+                vec![notched(FIRST), shoulders()],
+            ),
+        ),
+        case(
+            "cross-lap housing in the second part, the joist above it first",
+            timbers_crossing(
+                kind,
+                [&joist, &beam],
+                ["Joist", "Beam"],
+                [288, 0],
+                768,
+                true,
+                vec![notched(SECOND)],
+            ),
+        ),
+        case(
+            "cross-lap housing, odd sizes",
+            timbers_crossing(
+                kind,
+                [&odd, &odd_joist],
+                names,
+                [0, 287],
+                767,
+                true,
+                vec![notched(FIRST)],
+            ),
+        ),
+        case(
+            "cross-lap housing, heavy timbers",
+            timbers_crossing(
+                kind,
+                [&heavy, &beam],
+                names,
+                [0, 512],
+                1536,
+                true,
+                vec![notched(FIRST)],
+            ),
+        ),
+        case(
+            "shouldered cross lap, odd sizes",
+            timbers_crossing(
+                kind,
+                [&odd, &odd],
+                ["Rail", "Stile"],
+                [0, 0],
+                767,
+                false,
+                vec![shoulders()],
+            ),
+        ),
+        case(
+            "shouldered cross lap, one notch full width and one 1 in",
+            timbers_crossing(
+                kind,
+                [&square, &square],
+                ["Rail", "Stile"],
+                [0, 0],
+                768,
+                false,
+                vec![
+                    shoulders(),
+                    set(MOUTH_FIRST, Value::Length(inches_64(256))),
+                    set(MOUTH_SECOND, Value::Length(inches_64(64))),
+                ],
+            ),
+        ),
+        case(
+            "shouldered cross lap, a smaller square level on top",
+            timbers_crossing(
+                kind,
+                [&square, &small],
+                ["Rail", "Stile"],
+                [0, 64],
+                768,
+                false,
+                vec![shoulders()],
+            ),
+        ),
+        case(
+            "shouldered cross lap, heavy timbers",
+            timbers_crossing(
+                kind,
+                [&heavy, &heavy],
+                ["Rail", "Stile"],
+                [0, 0],
+                1536,
+                true,
+                vec![shoulders()],
+            ),
+        ),
+        case(
+            "cog, odd sizes",
+            timbers_crossing(
+                kind,
+                [&odd_joist, &odd],
+                upper_first,
+                [319, 0],
+                767,
+                true,
+                vec![notched(FIRST), shoulders()],
+            ),
+        ),
+        case(
+            "cog, heavy timbers, the cog's notch in the second part",
+            timbers_crossing(
+                kind,
+                [&beam, &heavy],
+                upper_first,
+                [576, 0],
+                1536,
+                true,
+                vec![notched(SECOND), shoulders()],
+            ),
+        ),
     ]
 }
 
@@ -898,6 +1248,7 @@ fn refusals(kind: &HalfLap) -> Vec<Refusal> {
     let frame_stock = stock("frame", inches_64(192), inches_64(48));
     let wide = stock("wide", inches_64(208), inches_64(48));
     let thin_rail = stock("thin-rail", inches_64(192), inches_64(32));
+    let square = stock("square", inches_64(256), inches_64(256));
     let same = [&frame_stock, &frame_stock];
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     let side_by_side = {
@@ -1005,6 +1356,66 @@ fn refusals(kind: &HalfLap) -> Vec<Refusal> {
                 vec![set(LENGTH, Value::Length(inches_64(1152)))],
             ),
             "The lap is as long as Right, and would leave it no shoulder.",
+        ),
+        refusal(
+            "a housing for a joist that passes right through the beam",
+            timbers_crossing(
+                kind,
+                [&square, &square],
+                ["Beam", "Joist"],
+                [0, 0],
+                768,
+                false,
+                vec![set(NOTCHED, Value::Choice(FIRST.to_owned()))],
+            ),
+            "Joist passes right through Beam, so a notch to take it whole would cut Beam in \
+             two: notch both, or move Joist so that it overlaps Beam by part of its depth.",
+        ),
+        refusal(
+            "a housing in the second part, the first right through it",
+            timbers_crossing(
+                kind,
+                [&square, &square],
+                ["Joist", "Beam"],
+                [0, 0],
+                768,
+                false,
+                vec![set(NOTCHED, Value::Choice(SECOND.to_owned()))],
+            ),
+            "Joist passes right through Beam, so a notch to take it whole would cut Beam in \
+             two: notch both, or move Joist so that it overlaps Beam by part of its depth.",
+        ),
+        refusal(
+            "a shouldered notch wider than the timber it takes",
+            timbers_crossing(
+                kind,
+                [&square, &square],
+                ["Rail", "Stile"],
+                [0, 0],
+                768,
+                false,
+                vec![
+                    set(SHOULDERS, Value::Toggle(true)),
+                    set(MOUTH_FIRST, Value::Length(inches_64(320))),
+                ],
+            ),
+            "The notch in Rail is 1\" wider than Stile: make it no wider than Stile is.",
+        ),
+        refusal(
+            "a shouldered notch of nothing",
+            timbers_crossing(
+                kind,
+                [&square, &square],
+                ["Rail", "Stile"],
+                [0, 0],
+                768,
+                false,
+                vec![
+                    set(SHOULDERS, Value::Toggle(true)),
+                    set(MOUTH_SECOND, Value::Length(Length::ZERO)),
+                ],
+            ),
+            "The notch in Stile must be more than nothing wide.",
         ),
     ]
 }

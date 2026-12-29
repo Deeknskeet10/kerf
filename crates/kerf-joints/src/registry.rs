@@ -39,6 +39,11 @@ impl Registry {
             Box::new(crate::TongueAndGroove),
             Box::new(crate::SlidingDovetail),
             Box::new(crate::Bridle),
+            Box::new(crate::RoundTenon),
+            Box::new(crate::WedgedHalfDovetail),
+            Box::new(crate::Nuki),
+            Box::new(crate::Housed),
+            Box::new(crate::DropInDovetail),
         ])
     }
 
