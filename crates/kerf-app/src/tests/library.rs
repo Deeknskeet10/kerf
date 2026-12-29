@@ -23,7 +23,7 @@ use kerf_joints::{JointKind, Registry};
 use super::{Bench, Setup, TestFolder, keep, session_in};
 use crate::app::Dialog;
 use crate::chooser::{self, DOES_NOT_FIT};
-use crate::joint_pictures::{SIZE, ask_all, pictures_of};
+use crate::joint_pictures::{SIZE, ask_all_afresh, pictures_of};
 use crate::shaper::{Shaper, no_wake};
 use crate::test_kinds::{panel_in_four_members, session_on, unjoined_case_where};
 
@@ -251,7 +251,7 @@ fn every_real_kind_and_entry_has_a_picture() {
     let folder = TestFolder::new("library-pictures");
     let session = session_in(&folder);
     let mut shaper = Shaper::new(no_wake());
-    ask_all(&mut shaper, &session);
+    ask_all_afresh(&mut shaper, &session);
 
     let wanted: Vec<(&dyn JointKind, Option<usize>, String)> = session
         .registry()
