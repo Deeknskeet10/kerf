@@ -19,8 +19,8 @@ use kerf_core::{Axis, Direction, Length, Point3};
 use kerf_geom::{Extent, Prism, Solid, SolidError};
 
 use super::Layout;
-use crate::boxes::face;
-use crate::{Accessory, REACH, Site, Size, Source};
+use crate::boxes::{face, solid};
+use crate::{Accessory, REACH, Site, Size, Source, Void};
 
 /// The pegs through a tenon, as set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,4 +326,144 @@ pub(super) fn wood_past_flare(
         )
     };
     (wood(low), wood(high))
+}
+
+/// A tusk through the tenon past the far side, as set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Tusk {
+    /// How fast its sloped edge closes: a rise across over a run along
+    /// its length.
+    pub taper: (u32, u32),
+    /// Across the tenon's thickness.
+    pub thickness: Length,
+    /// Along the rail, where it leaves the tenon's far edge.
+    pub width: Length,
+    /// How far inside the far face of the post its mortise starts.
+    pub inset: Length,
+    /// Driven from the tenon's edge on the low side of its width axis,
+    /// towards the high side; otherwise from the high side.
+    pub from_low_edge: bool,
+}
+
+/// How a tusk lies, worked out from its settings and the tenon's width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TuskLay {
+    /// How far it stands past the tenon's far edge, and back past the edge
+    /// it is driven from.
+    pub tip: Length,
+    pub back: Length,
+    /// Along the rail at its tip and at its back.
+    pub at_tip: Length,
+    pub at_back: Length,
+    /// Along the rail where it enters the tenon: how far its mortise
+    /// reaches past the far face there.
+    pub at_entry: Length,
+}
+
+/// Two thirds of `width`, to the nearest 1/16 in: how far a tusk stands
+/// past each edge of the tenon, after Kumiki.
+pub(super) fn stand_past(width: Length) -> Length {
+    super::super::nearest_sixteenth(Length::from_nm(width.nm() * 2 / 3))
+}
+
+/// The tusk's lay through a tenon `width` wide.
+pub(super) fn tusk_lay(width: Length, tusk: &Tusk) -> TuskLay {
+    let past = stand_past(width);
+    let widening = |by: Length| across(by, tusk.taper);
+    TuskLay {
+        tip: past,
+        back: past,
+        at_tip: Length::from_nm(tusk.width.nm() - widening(past).nm()),
+        at_back: Length::from_nm(
+            tusk.width.nm() + widening(Length::from_nm(width.nm() + past.nm())).nm(),
+        ),
+        at_entry: Length::from_nm(tusk.width.nm() + widening(width).nm()),
+    }
+}
+
+/// What a tusk adds: the mortise through the tenon (taken from the tenon),
+/// the room inside the post's far face, and the tusk, which sits in the
+/// rail.
+pub(super) struct Tusked {
+    pub hole: Solid,
+    pub room: Void,
+    pub tusk: Accessory,
+}
+
+/// The tusk through a tenon over `foot`.
+pub(super) fn tusked(layout: &Layout, foot: Extent, tusk: &Tusk) -> Result<Tusked, SolidError> {
+    let on = layout.width_axis;
+    let (low, high) = span(foot, on);
+    let width = Length::from_nm(high - low);
+    let lay = tusk_lay(width, tusk);
+    // Measured back from the far edge, against the way it is driven.
+    let (far, back_sign) = if tusk.from_low_edge {
+        (high, -1)
+    } else {
+        (low, 1)
+    };
+    let x = |u: i64| far + back_sign * u;
+    let (tip_x, back_x) = (x(-lay.tip.nm()), x(width.nm() + lay.back.nm()));
+    let f = layout.depth.nm();
+    let inside = f - tusk.inset.nm();
+    let (t_low, t_high) = span(foot, layout.thickness_axis);
+    let thick_low = t_low + (t_high - t_low - tusk.thickness.nm()).div_euclid(2);
+    let through = (thick_low, thick_low + tusk.thickness.nm());
+    let tusk_solid = prism(
+        layout,
+        on,
+        &[
+            (f, tip_x),
+            (f + lay.at_tip.nm(), tip_x),
+            (f + lay.at_back.nm(), back_x),
+            (f, back_x),
+        ],
+        through,
+    )?;
+    let hole = prism(
+        layout,
+        on,
+        &[
+            (inside, tip_x),
+            (f + lay.at_tip.nm(), tip_x),
+            (f + lay.at_back.nm(), back_x),
+            (inside, back_x),
+        ],
+        through,
+    )?;
+    let mut room = Extent {
+        min: at(layout, inside, low, through.0),
+        max: at(layout, f, high, through.1),
+    };
+    let (one, other) = (room.min, room.max);
+    for axis in Axis::ALL {
+        let (a, b) = (one.along(axis), other.along(axis));
+        room.min = room.min.with(axis, a.min(b));
+        room.max = room.max.with(axis, a.max(b));
+    }
+    let long = Length::from_nm(lay.tip.nm() + width.nm() + lay.back.nm());
+    Ok(Tusked {
+        hole,
+        room: Void {
+            within: 0,
+            solid: solid(room)?,
+        },
+        tusk: Accessory {
+            label: "tusk",
+            source: Source::Made,
+            size: Size::Flat {
+                width: lay.at_back,
+                thickness: tusk.thickness,
+                length: long,
+            },
+            within: 0,
+            solid: Some(tusk_solid),
+            out: Direction {
+                axis: on,
+                positive: !tusk.from_low_edge,
+            },
+            travel: long,
+            locks: true,
+        },
+    })
 }

@@ -248,6 +248,53 @@
 //! sawn into the tenon's end; the lists give the room it fills. A flare
 //! too steep for the tenon, or one that would break out of the post, is
 //! refused, as are wedges in a blind tenon.
+//!
+//! # Tusked
+//!
+//! A through tenon set to be tusked stands proud of the far face, and a
+//! tapered tusk (a key) is driven across it there, along the tenon's
+//! width, its flat face hard on the post's far face and its sloped face in
+//! a hole through the tenon that matches it. The hole starts a little
+//! inside the far face, so the tusk bears on the post and draws the joint
+//! tight; the room that leaves inside the post is a void. The tusk is a
+//! made accessory that rides with the rail and locks it, knocked out the
+//! way it widens. It is an entry, "Tusked tenon", and not a kind of its
+//! own: ADR 0021 makes a named entry of the same joint with its settings
+//! changed, and a tusked tenon is the mortise and tenon's through tenon
+//! with one more setting, cut by the same layout, sizes and mortise. Not
+//! tusked is the default, so a joint saved before is cut as it always was.
+//!
+//! - **Taper**: 1 in 12. The Timber Frame Engineering Council's "Keyed
+//!   Through Tenon Joints - Structural Design Guide" (Technical Bulletin
+//!   2018-08A, Shields and Hindman, read on 28 December 2026 at
+//!   <https://www.tfguild.org/publications/tfec/view/2018-08a/download>):
+//!   "Key Taper should be 1:12 or shallower". Woodworker's Journal's "Tusk
+//!   Tenon Table" (2007) finds "a slope of 12˚ works well", and Woodsmith
+//!   (Ted Raife, 21 June 2019) "a matching shallow bevel of about 5°".
+//! - **Thickness**: a third of the tenon's, rounded down to 1/16 in.
+//!   Thomas Rettie, "Making a Tusk Tenon for Knockdown Furniture" (2002,
+//!   read on 28 December 2026 at <https://www.his.com/~tom/sca/tusktenons.pdf>):
+//!   the key "no more than one-third the thickness of the tenon"; thicker
+//!   is warned about.
+//! - **Width**, along the rail where it leaves the tenon's far edge: 1.1
+//!   times the tenon's thickness, rounded up to 1/16 in, Kerf's reading of
+//!   the same bulletin's key depth to tenon thickness of "1.1:1" or more.
+//! - **Inset**: 1/16 in, Kerf's own for the sources' "slightly": Rettie's
+//!   key mortise is "slightly closer to the shoulder ... than the depth of
+//!   the mortise", and Woodsmith's "inside face of the wedge mortise
+//!   extends slightly into the main mortise".
+//! - **Standing past**: two thirds of the tenon's width past each of its
+//!   edges, to the nearest 1/16 in, after Kumiki's tusk
+//!   (`kumiki/joints/workshop/shavings/build_a_butt.py`).
+//! - **Proud**: what the hole reaches past the far face at the edge the
+//!   tusk is driven from, rounded up to 1/16 in, and 1/2 in more: "Leave at
+//!   least 1/2" of solid wood beyond the wedge mortise" (Woodsmith). Less
+//!   is warned about; a tenon too short to take the hole is refused.
+//!
+//! It is driven from the tenon's high edge along its width axis by the
+//! rail's own axes, so it needs nothing turned over in a mirror. A tenon
+//! both wedged and tusked is refused: the wedges go into the end the tusk
+//! goes through.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Setting, Value};
 use kerf_geom::{Extent, Solid};
@@ -293,6 +340,27 @@ const WEDGED_CASE: usize = 30;
 /// 1 in 19, the flare worked out: Caspar's "The taper leans 3 degrees from
 /// square" (the tangent of 3 degrees is one in 19.08).
 const FLARE_USUAL: (u32, u32) = (1, 19);
+const TUSKED: &str = "tusked";
+const TUSK_TAPER: &str = "tusk-taper";
+const TUSK_THICKNESS: &str = "tusk-thickness";
+const TUSK_WIDTH: &str = "tusk-width";
+const TUSK_INSET: &str = "tusk-inset";
+const TUSK_OTHER_EDGE: &str = "tusk-from-other-edge";
+
+/// The index of the tusked tenon's case, its entry's picture.
+const TUSKED_CASE: usize = 33;
+
+/// 1 in 12, the tusk's taper worked out: the Timber Frame Engineering
+/// Council's "Key Taper should be 1:12 or shallower".
+const TUSK_TAPER_USUAL: (u32, u32) = (1, 12);
+
+/// 1/16 in, how far inside the far face the tusk's hole starts: Kerf's
+/// own, for the sources' "slightly".
+const TUSK_INSET_USUAL: Length = SIXTEENTH;
+
+/// 1/2 in, the wood left past the tusk's hole: "Leave at least 1/2" of
+/// solid wood beyond the wedge mortise" (Woodsmith).
+const PAST_TUSK: Length = Length::from_nm(32 * Length::SIXTY_FOURTH_INCH.nm());
 
 /// The index of the haunched tenon's case, its entry's picture.
 const HAUNCHED_CASE: usize = 23;
@@ -488,6 +556,59 @@ const PARAMS: &[Param] = &[
                quarters of the way through.",
         group: "Wedges",
         kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: TUSKED,
+        label: "Tusked",
+        help: "Leave the tenon standing well proud of the far side of {second}, and drive a \
+               tapered tusk across it there, hard against {second}, so that the joint is held \
+               without glue and knocks apart.",
+        group: "Tusk",
+        kind: ParamKind::Toggle,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: TUSK_TAPER,
+        label: "Tusk taper",
+        help: "How fast the tusk narrows towards its tip, a rise over a run along it. Kerf \
+               makes it 1 in 12; steeper, it can work loose.",
+        group: "Tusk",
+        kind: ParamKind::Slope,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: TUSK_THICKNESS,
+        label: "Tusk thickness",
+        help: "Across the tenon's thickness. Kerf makes it a third of the tenon's thickness.",
+        group: "Tusk",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: TUSK_WIDTH,
+        label: "Tusk width",
+        help: "How wide the tusk is, along the tenon, where it comes out of the tenon's far \
+               edge. Kerf makes it 1.1 times the tenon's thickness.",
+        group: "Tusk",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: TUSK_INSET,
+        label: "Tusk hole inset",
+        help: "How far inside the far face of {second} the tusk's hole through the tenon \
+               starts, so that the tusk bears on {second} and draws the joint tight.",
+        group: "Tusk",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: TUSK_OTHER_EDGE,
+        label: "Tusk from the other edge",
+        help: "Drive the tusk in from the tenon's other edge.",
+        group: "Tusk",
+        kind: ParamKind::Toggle,
         only_where_it_applies: false,
     },
 ];
@@ -703,6 +824,9 @@ struct Sizes {
     /// The flare of a wedged tenon's mortise, or nothing where it is not
     /// wedged.
     flare: Option<locks::Flare>,
+    /// The tusk through what stands past the far face, or nothing where
+    /// there is none.
+    tusk: Option<locks::Tusk>,
 }
 
 /// Reads the sizes back from `values`.
@@ -744,6 +868,13 @@ fn sizes(layout: &Layout, values: &Values) -> Sizes {
         flare: (values.toggle(WEDGED) == Some(true)).then(|| locks::Flare {
             slope: values.slope(FLARE).unwrap_or(FLARE_USUAL),
             depth: length(FLARE_DEPTH),
+        }),
+        tusk: (values.toggle(TUSKED) == Some(true)).then(|| locks::Tusk {
+            taper: values.slope(TUSK_TAPER).unwrap_or(TUSK_TAPER_USUAL),
+            thickness: length(TUSK_THICKNESS),
+            width: length(TUSK_WIDTH),
+            inset: length(TUSK_INSET),
+            from_low_edge: values.toggle(TUSK_OTHER_EDGE) == Some(true),
         }),
     }
 }
@@ -899,7 +1030,38 @@ impl JointKind for MortiseAndTenon {
         let set_back_default = Length::from_nm((rail_width.nm() - width.nm()).div_euclid(2).max(0));
         let set_back = set_length(joint, SET_BACK).unwrap_or(set_back_default);
         let other_edge_set = set_toggle(joint, OTHER_EDGE);
-        let proud = set_length(joint, PROUD).unwrap_or(Length::ZERO);
+        // The tusk: TFEC's 1 in 12 and 1.1 times the tenon's thickness
+        // along the rail, rounded up to 1/16 in; Rettie's third of the
+        // tenon's thickness across, rounded down. Tusked, the tenon stands
+        // proud by what its hole reaches past the far face at the edge it
+        // is driven from, rounded up to 1/16 in, and Woodsmith's 1/2 in.
+        let tusked_set = set_toggle(joint, TUSKED);
+        let tusked = tusked_set.unwrap_or(false);
+        let tusk_taper = match joint.setting(TUSK_TAPER) {
+            Some(Value::Slope { rise, run }) => (*rise, *run),
+            _ => TUSK_TAPER_USUAL,
+        };
+        let tusk_thickness = set_length(joint, TUSK_THICKNESS).unwrap_or_else(|| {
+            down_to_sixteenth(Length::from_nm(thickness.nm() / 3)).max(SIXTEENTH)
+        });
+        let tusk_width = set_length(joint, TUSK_WIDTH)
+            .unwrap_or_else(|| up_to_sixteenth(Length::from_nm(thickness.nm() * 11 / 10)));
+        let tusk_inset = set_length(joint, TUSK_INSET).unwrap_or(TUSK_INSET_USUAL);
+        let tusk_other = set_toggle(joint, TUSK_OTHER_EDGE);
+        let tusk = locks::Tusk {
+            taper: tusk_taper,
+            thickness: tusk_thickness,
+            width: tusk_width,
+            inset: tusk_inset,
+            from_low_edge: tusk_other.unwrap_or(false),
+        };
+        let proud_default = if tusked {
+            let reach = locks::tusk_lay(width, &tusk).at_entry;
+            Length::from_nm(up_to_sixteenth(reach).nm() + PAST_TUSK.nm())
+        } else {
+            Length::ZERO
+        };
+        let proud = set_length(joint, PROUD).unwrap_or(proud_default);
         let deeper = set_length(joint, DEEPER).unwrap_or(Length::ZERO);
         // Woodsmith: the haunch 1/64 in shorter than the groove it fills.
         // The groove is the one the groove kind works out in the post at
@@ -1052,6 +1214,38 @@ impl JointKind for MortiseAndTenon {
                 applies: wedged,
             },
             length_param(FLARE_DEPTH, flare_depth, limits(SIXTEENTH, depth), wedged),
+            Resolved {
+                key: TUSKED,
+                value: Value::Toggle(tusked),
+                set: tusked_set.is_some(),
+                limits: Limits::None,
+                applies: true,
+            },
+            Resolved {
+                key: TUSK_TAPER,
+                value: Value::Slope {
+                    rise: tusk_taper.0,
+                    run: tusk_taper.1,
+                },
+                set: joint.setting(TUSK_TAPER).is_some(),
+                limits: Limits::None,
+                applies: tusked,
+            },
+            length_param(
+                TUSK_THICKNESS,
+                tusk_thickness,
+                limits(SIXTEENTH, thickness),
+                tusked,
+            ),
+            length_param(TUSK_WIDTH, tusk_width, limits(SIXTEENTH, proud), tusked),
+            length_param(TUSK_INSET, tusk_inset, limits(Length::ZERO, depth), tusked),
+            Resolved {
+                key: TUSK_OTHER_EDGE,
+                value: Value::Toggle(tusk_other.unwrap_or(false)),
+                set: tusk_other.is_some(),
+                limits: Limits::None,
+                applies: tusked,
+            },
         ])
     }
 
@@ -1122,6 +1316,14 @@ impl JointKind for MortiseAndTenon {
                 solid: flared.flare,
             });
             accessories.extend(flared.wedges);
+        }
+        // A tusk through what stands past the far face: its hole taken from
+        // the tenon, the room it leaves inside the far face, and the tusk.
+        if let (Some(tusk), true) = (&sizes.tusk, sizes.through) {
+            let tusked = locks::tusked(&layout, foot, tusk).map_err(fault)?;
+            tenon_holes.push(tusked.hole);
+            voids.push(tusked.room);
+            accessories.push(tusked.tusk);
         }
         let mut tenon_solid = solid(tenon).map_err(fault)?;
         if !tenon_holes.is_empty() {
@@ -1211,6 +1413,17 @@ impl JointKind for MortiseAndTenon {
                     Setting::new(WEDGED, Value::Toggle(true)),
                 ],
                 case: WEDGED_CASE,
+            },
+            Variant {
+                name: "Tusked tenon",
+                about: "A through tenon standing well proud of the far side, held by a tapered \
+                        tusk driven across it there, hard against the mortised part: no glue, \
+                        and it knocks apart. Kerf lists the tusk to make.",
+                settings: vec![
+                    Setting::new(THROUGH, Value::Toggle(true)),
+                    Setting::new(TUSKED, Value::Toggle(true)),
+                ],
+                case: TUSKED_CASE,
             },
         ]
     }
@@ -1680,7 +1893,146 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
     if let Some(flare) = &sizes.flare {
         check_flare(site, &foot, layout, sizes, flare, &mut findings);
     }
+    if let Some(tusk) = &sizes.tusk {
+        check_tusk(site, &foot, layout, sizes, tusk, &mut findings);
+    }
     findings
+}
+
+/// What is wrong with a tusk, and what is worth a warning.
+fn check_tusk(
+    site: &Site,
+    foot: &Extent,
+    layout: &Layout,
+    sizes: &Sizes,
+    tusk: &locks::Tusk,
+    findings: &mut Vec<Finding>,
+) {
+    let post = site.parts[1].part;
+    let mut say = |level: Level, about: &'static str, says: Says| {
+        findings.push(Finding { level, says, about });
+    };
+    if !sizes.through {
+        say(
+            Level::Wrong,
+            TUSKED,
+            says![
+                "A tusk is driven through the tenon where it stands past the far side of ",
+                post,
+                ", so a tusked tenon must go through: turn on Through, or leave the tusk off."
+            ],
+        );
+        return;
+    }
+    if sizes.flare.is_some() {
+        say(
+            Level::Wrong,
+            TUSKED,
+            says![
+                "A tenon is wedged or tusked, not both: the wedges are driven into the end the \
+                 tusk goes through. Leave one off."
+            ],
+        );
+        return;
+    }
+    let (rise, run) = tusk.taper;
+    if rise == 0 || run == 0 || rise >= run {
+        say(
+            Level::Wrong,
+            TUSK_TAPER,
+            says![format!(
+                "A taper of {rise} in {run} is not one a tusk can have: make it a gentle slope, \
+                 less than one in one and more than none."
+            )],
+        );
+        return;
+    }
+    if !tusk.thickness.is_positive() || tusk.thickness >= sizes.thickness {
+        say(
+            Level::Wrong,
+            TUSK_THICKNESS,
+            says![
+                "A tusk ",
+                tusk.thickness,
+                " thick leaves nothing of the tenon, which is ",
+                sizes.thickness,
+                " thick, on either side of its hole: make it thinner."
+            ],
+        );
+        return;
+    }
+    if tusk.inset < Length::ZERO || tusk.inset >= layout.depth {
+        say(
+            Level::Wrong,
+            TUSK_INSET,
+            says![
+                "The tusk's hole must start inside the far face of ",
+                post,
+                ", which is ",
+                layout.depth,
+                " deep: set its inset between nothing and that."
+            ],
+        );
+        return;
+    }
+    let width = crate::boxes::size(*foot, layout.width_axis);
+    let lay = locks::tusk_lay(width, tusk);
+    if !lay.at_tip.is_positive() {
+        say(
+            Level::Wrong,
+            TUSK_WIDTH,
+            says![
+                "A tusk ",
+                tusk.width,
+                " wide where it leaves the tenon tapers to nothing before its tip: make it \
+                 wider, or its taper gentler."
+            ],
+        );
+        return;
+    }
+    if sizes.proud <= lay.at_entry {
+        say(
+            Level::Wrong,
+            PROUD,
+            says![
+                "The tenon stands ",
+                sizes.proud,
+                " proud of ",
+                post,
+                ", but the tusk's hole reaches ",
+                lay.at_entry,
+                " past it: let the tenon stand further proud, or make the tusk narrower."
+            ],
+        );
+        return;
+    }
+    let left = Length::from_nm(sizes.proud.nm() - lay.at_entry.nm());
+    if left < PAST_TUSK {
+        say(
+            Level::Warning,
+            PROUD,
+            says![
+                "Only ",
+                left,
+                " of the tenon is left past the tusk's hole. Leave at least 1/2\" of solid wood \
+                 beyond it, so that driving the tusk does not split the end off."
+            ],
+        );
+    }
+    if tusk.thickness.nm() * 3 > sizes.thickness.nm() {
+        say(
+            Level::Warning,
+            TUSK_THICKNESS,
+            says![
+                "The tusk is ",
+                tusk.thickness,
+                " thick, more than a third of the tenon's ",
+                sizes.thickness,
+                ": its hole weakens the tenon where the tusk bears on it. Make it no more than \
+                 a third."
+            ],
+        );
+    }
 }
 
 /// What is wrong with a wedged tenon's flare.
@@ -2323,6 +2675,55 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
                 ],
             ),
         ),
+        case(
+            "a tusked tenon, rail into a post",
+            short(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(TUSKED, Value::Toggle(true)),
+            ]),
+        ),
+        case(
+            "a tusked tenon laid flat, in odd sizes, driven from the other edge",
+            made_up::joined(
+                kind,
+                vec![odd_rail.clone(), odd_post.clone()],
+                rail_and_post(
+                    &odd_rail,
+                    &odd_post,
+                    inches_64(1279),
+                    inches_64(1921),
+                    inches_64(1601),
+                    true,
+                ),
+                vec![
+                    set(THROUGH, Value::Toggle(true)),
+                    set(TUSKED, Value::Toggle(true)),
+                    set(TUSK_OTHER_EDGE, Value::Toggle(true)),
+                ],
+            ),
+        ),
+        case(
+            "a tusked and pegged tenon in a heavy timber, a steep taper",
+            made_up::joined(
+                kind,
+                vec![beam.clone(), timber.clone()],
+                rail_and_post(
+                    &beam,
+                    &timber,
+                    inches_64(5000),
+                    inches_64(6000),
+                    inches_64(5500),
+                    false,
+                ),
+                vec![
+                    set(THROUGH, Value::Toggle(true)),
+                    set(TUSKED, Value::Toggle(true)),
+                    set(TUSK_TAPER, Value::Slope { rise: 1, run: 6 }),
+                    set(TUSK_INSET, Value::Length(inches_64(3))),
+                    set(PEGS, Value::Count(2)),
+                ],
+            ),
+        ),
     ]
 }
 
@@ -2637,6 +3038,73 @@ fn refusals(kind: &MortiseAndTenon) -> Vec<Refusal> {
             ]),
             "The flare must start inside Post, which is 3 1/2\" deep, and run some way: set \
              its depth between nothing and that.",
+        ),
+        refusal(
+            "a tusk through a blind tenon",
+            schwarz(vec![set(TUSKED, Value::Toggle(true))]),
+            "A tusk is driven through the tenon where it stands past the far side of Post, so \
+             a tusked tenon must go through: turn on Through, or leave the tusk off.",
+        ),
+        refusal(
+            "a tenon both wedged and tusked",
+            schwarz(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(WEDGED, Value::Toggle(true)),
+                set(TUSKED, Value::Toggle(true)),
+            ]),
+            "A tenon is wedged or tusked, not both: the wedges are driven into the end the \
+             tusk goes through. Leave one off.",
+        ),
+        refusal(
+            "a tusk as thick as the tenon",
+            schwarz(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(TUSKED, Value::Toggle(true)),
+                set(TUSK_THICKNESS, length(32)),
+            ]),
+            "A tusk 1/2\" thick leaves nothing of the tenon, which is 1/2\" thick, on either \
+             side of its hole: make it thinner.",
+        ),
+        refusal(
+            "a tusk that tapers to nothing",
+            schwarz(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(TUSKED, Value::Toggle(true)),
+                set(TUSK_WIDTH, length(4)),
+                set(TUSK_TAPER, Value::Slope { rise: 1, run: 4 }),
+            ]),
+            "A tusk 1/16\" wide where it leaves the tenon tapers to nothing before its tip: \
+             make it wider, or its taper gentler.",
+        ),
+        refusal(
+            "a tenon too short for its tusk",
+            schwarz(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(TUSKED, Value::Toggle(true)),
+                set(PROUD, length(32)),
+            ]),
+            "The tenon stands 1/2\" proud of Post, but the tusk's hole reaches ~45/64\" past \
+             it: let the tenon stand further proud, or make the tusk narrower.",
+        ),
+        refusal(
+            "a tusk taper as steep as one in one",
+            schwarz(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(TUSKED, Value::Toggle(true)),
+                set(TUSK_TAPER, Value::Slope { rise: 2, run: 1 }),
+            ]),
+            "A taper of 2 in 1 is not one a tusk can have: make it a gentle slope, less than \
+             one in one and more than none.",
+        ),
+        refusal(
+            "a tusk hole that starts outside the post",
+            schwarz(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(TUSKED, Value::Toggle(true)),
+                set(TUSK_INSET, length(224)),
+            ]),
+            "The tusk's hole must start inside the far face of Post, which is 3 1/2\" deep: \
+             set its inset between nothing and that.",
         ),
     ]
 }
