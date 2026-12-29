@@ -811,6 +811,44 @@ fn parts_where_no_two_meet_offer_nothing_to_join() {
     assert_eq!(bench.dialog(), &Dialog::None);
 }
 
+/// The legs and aprons with the first leg and the first short apron each
+/// on a locked layer of its own: the sentence over the chooser names each
+/// layer once, and the status line after joining says layers.
+#[test]
+fn parts_on_two_locked_layers_are_said_with_both_layers() {
+    let folder = TestFolder::new("breadth-two-locks");
+    let (mut session, _) = session_on(&folder, &legs_and_aprons(), Registry::builtin());
+    // The first leg and the first short apron, each on a locked layer of
+    // its own.
+    let [leg, apron] = [PartId::new(1), PartId::new(7)];
+    for (part, name) in [(leg, "Front legs"), (apron, "End aprons")] {
+        let layer = session.add_layer().expect("a layer");
+        session.rename_layer(layer, name).expect("named");
+        session.select_only(part);
+        session.move_selected_to_layer(layer).expect("moved");
+        session.set_locked(layer, true).expect("locked");
+    }
+    let mut bench = Bench::start(folder, session, Setup::default());
+    bench.harness.run();
+    join_all(&mut bench);
+    let among = bench.wait_for_the_places();
+    let left = among.locked.as_ref().expect("places left").places;
+    // By hand: each layer once, the leg's first, as part 1 is the lowest.
+    let lock = "Leg is on the layer Front legs and Short apron on the layer End aprons, which \
+                are locked: unlock them to join these parts.";
+    assert!(bench.mentions(lock), "the two layers are named");
+    picture(&mut bench, "17-two-locked-layers");
+    bench.click_in_list(&chooser::kind_button("Mortise and tenon"));
+    assert_eq!(bench.dialog(), &Dialog::None);
+    assert!(
+        bench.status().contains(&format!(
+            "{left} places were left for locked layers: unlock them to join them."
+        )),
+        "{}",
+        bench.status()
+    );
+}
+
 /// The workbench's legs and aprons with one leg on a locked layer, every
 /// part selected. The chooser says once, over its list, that the two places
 /// at that leg are left out and why, in shop words, and counts each kind

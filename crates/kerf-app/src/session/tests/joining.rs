@@ -720,6 +720,47 @@ fn a_part_on_a_locked_layer_is_left_and_the_rest_joined() {
     assert!(session.document().joints().is_empty());
 }
 
+/// Parts left out on two locked layers: each layer is named once, with
+/// the first part on it, and the sentence is in the plural.
+///
+/// By hand: the first leg (part 1) is put on a locked layer "Front legs"
+/// and the first short apron (part 7) on a locked layer "End aprons". The
+/// places come in the order of their lower part's number, and part 1 is
+/// the lowest, so its layer is named first. The words: "Leg is on the
+/// layer Front legs and Short apron on the layer End aprons, which are
+/// locked: unlock them to join these parts."
+#[test]
+fn parts_on_two_locked_layers_name_each_layer_once() {
+    let (_folder, mut session) = all_selected("joining-two-locks", &legs_and_aprons());
+    let everything = session.selection().clone();
+    let [leg, apron] = [PartId::new(1), PartId::new(7)];
+    assert_eq!(session.part_name(leg), "Leg");
+    assert_eq!(session.part_name(apron), "Short apron");
+    for (part, name) in [(leg, "Front legs"), (apron, "End aprons")] {
+        let layer = session.add_layer().expect("a layer");
+        session.rename_layer(layer, name).expect("named");
+        session.select_only(part);
+        session.move_selected_to_layer(layer).expect("moved");
+        session.set_locked(layer, true).expect("locked");
+    }
+    let parts: Vec<PartId> = everything.iter().copied().collect();
+    let among = session.meetings_among(&parts);
+    let left = among
+        .open
+        .iter()
+        .filter(|open| open.pair.contains(&leg) || open.pair.contains(&apron))
+        .count();
+    assert_eq!(
+        among.locked,
+        Some(LockedOut {
+            places: left,
+            words: "Leg is on the layer Front legs and Short apron on the layer End aprons, \
+                    which are locked: unlock them to join these parts."
+                .to_owned()
+        })
+    );
+}
+
 /// What the chooser worked out is used to join only while the project is
 /// as it was: after a change under it, it is worked out again, and what
 /// joining does follows the project as it now is, not as it was shown.

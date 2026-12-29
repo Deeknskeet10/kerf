@@ -589,11 +589,32 @@ impl KerfApp {
                 // A place the kind fits and that was left all the same is
                 // left for a locked layer, and unlocking it is the way on.
                 // It is said first, where a narrow status line still shows it.
-                let lock = match joined.locked {
-                    0 => String::new(),
-                    1 => " 1 place was left for a locked layer: unlock it to join it.".to_owned(),
-                    locked => format!(
+                // Where the places left are on more than one locked layer,
+                // it says layers.
+                let document = session.document();
+                let mut layers: Vec<kerf_core::LayerId> = joined
+                    .left
+                    .iter()
+                    .flatten()
+                    .filter_map(|part| document.layer_of(*part))
+                    .filter(|layer| layer.locked)
+                    .map(|layer| layer.id)
+                    .collect();
+                layers.sort_unstable();
+                layers.dedup();
+                let lock = match (joined.locked, layers.len() > 1) {
+                    (0, _) => String::new(),
+                    (1, false) => {
+                        " 1 place was left for a locked layer: unlock it to join it.".to_owned()
+                    }
+                    (1, true) => {
+                        " 1 place was left for locked layers: unlock them to join it.".to_owned()
+                    }
+                    (locked, false) => format!(
                         " {locked} places were left for a locked layer: unlock it to join them."
+                    ),
+                    (locked, true) => format!(
+                        " {locked} places were left for locked layers: unlock them to join them."
                     ),
                 };
                 let made = format!("{}{lock}", chooser::made_said(joined.made, &name));

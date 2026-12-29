@@ -542,19 +542,27 @@ pub fn work_out_among(
             }
         }
     }
-    // The places left out for a locked layer are said once, over the list,
-    // with the words of the first of them.
+    // The places left out for a locked layer are said once, over the list:
+    // with the words of the first of them where their parts are on one
+    // locked layer, and naming each layer once where they are on more.
     among.locked = among
         .open
         .iter()
         .find_map(|open| open.locked.as_ref())
-        .map(|first| LockedOut {
-            places: among
-                .open
-                .iter()
-                .filter(|open| open.locked.is_some())
-                .count(),
-            words: first.show(document),
+        .map(|first| {
+            let layers = locked_layers(document, &among.open);
+            LockedOut {
+                places: among
+                    .open
+                    .iter()
+                    .filter(|open| open.locked.is_some())
+                    .count(),
+                words: if layers.len() > 1 {
+                    on_locked_layers(&layers).show(document)
+                } else {
+                    first.show(document)
+                },
+            }
         });
     // Counted once, here, and not in every frame the chooser is drawn.
     among.tallies = registry
@@ -568,6 +576,49 @@ pub fn work_out_among(
         })
         .collect();
     Some(among)
+}
+
+/// Each locked layer that a part of one of `open` is on, once, in the
+/// order the places come, with the first such part on it and its name.
+fn locked_layers(
+    document: &kerf_core::Document,
+    open: &[Open],
+) -> Vec<(kerf_core::LayerId, PartId, String)> {
+    let mut layers: Vec<(kerf_core::LayerId, PartId, String)> = Vec::new();
+    for part in open.iter().flat_map(|open| open.pair) {
+        if let Some(layer) = document.layer_of(part).filter(|layer| layer.locked)
+            && !layers.iter().any(|(id, _, _)| *id == layer.id)
+        {
+            layers.push((layer.id, part, layer.name.clone()));
+        }
+    }
+    layers
+}
+
+/// Why parts on several locked layers cannot be joined, each layer named
+/// once with the first part on it: "Leg is on the layer Front legs and
+/// Shelf on the layer Shelves, which are locked: unlock them to join
+/// these parts." Three or more are listed with commas: "A is on the layer
+/// X, B on the layer Y and C on the layer Z".
+fn on_locked_layers(layers: &[(kerf_core::LayerId, PartId, String)]) -> Says {
+    let mut bits = Vec::new();
+    for (place, (_, part, name)) in layers.iter().enumerate() {
+        let before = match place {
+            0 => "",
+            _ if place + 1 == layers.len() => " and ",
+            _ => ", ",
+        };
+        if !before.is_empty() {
+            bits.push(kerf_joints::Bit::from(before));
+        }
+        bits.push(kerf_joints::Bit::from(*part));
+        let on = if place == 0 { " is on" } else { " on" };
+        bits.push(kerf_joints::Bit::from(format!("{on} the layer {name}")));
+    }
+    bits.push(kerf_joints::Bit::from(
+        ", which are locked: unlock them to join these parts.",
+    ));
+    Says::of(bits)
 }
 
 /// Why `part` cannot be joined, if it is on a locked layer: "Leg 2 is on
