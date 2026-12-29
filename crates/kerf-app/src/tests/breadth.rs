@@ -232,7 +232,7 @@ fn the_lists_say_what_the_joints_bring() {
     for heading in ["Quantity", "What", "Size", "Sits in"] {
         assert!(bench.reads(heading), "{heading}");
     }
-    assert!(bench.reads("Peg"));
+    assert!(bench.reads(&words::named("peg", 2)));
     assert!(bench.reads(&size), "the cut list gives the panel's size");
     assert!(bench.reads(words::FROM_OFFCUTS));
     assert!(bench.reads(words::FLAT_SIZE));
@@ -297,7 +297,7 @@ fn also_make_fits_a_narrow_window() {
         .query_all(egui_kittest::kittest::By::new().predicate(move |node| {
             read(node).is_some_and(|words| {
                 let plain = words.replace('\u{a0}', " ");
-                ["Quantity", "Size", "Sits in", "Peg"].contains(&plain.as_str())
+                ["Quantity", "Size", "Sits in", "Pegs"].contains(&plain.as_str())
                     || plain == size
                     || plain.starts_with("Rail (")
                     || plain == words::FROM_OFFCUTS
@@ -426,10 +426,10 @@ fn two_pocket_screws_are_named_as_the_shopping_list_names_them() {
     bench.show_page(Page::ShoppingList);
     assert!(bench.says(words::HARDWARE));
     // The window's table counts in a column of its own and names the label
-    // once, as the cut list names a part: "2", "Pocket screw, #7 fine
-    // thread, Maxi-Loc head". The words after the name are the panel's.
+    // beside it as every list does, plural for two: "2", "Pocket screws, #7
+    // fine thread, Maxi-Loc head". The words after the name are the panel's.
     assert!(
-        bench.reads(&words::accessory(label)),
+        bench.reads(&words::named(label, 2)),
         "the shopping list's row"
     );
     picture(&mut bench, "16-two-pocket-screws-on-the-shopping-list");

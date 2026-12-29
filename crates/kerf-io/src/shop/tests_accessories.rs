@@ -172,8 +172,9 @@ fn a_list_of_one_layer_takes_what_sits_in_its_parts() {
 }
 
 /// The cut list's text from "Also make" to its end. Columns: Quantity is
-/// 8 wide (its heading), What 11 ("Loose tenon"), Size 26 (`1/4"
-/// diameter, 1 3/4" long`: 4 + 10 + 7 + 5), each followed by two spaces;
+/// 8 wide (its heading), What 12 ("Loose tenons", two of them), Size 26
+/// (`1/4" diameter, 1 3/4" long`: 4 + 10 + 7 + 5), each followed by two
+/// spaces;
 /// Sits in is last and not padded.
 #[test]
 fn the_cut_list_says_what_to_make_in_words() {
@@ -185,9 +186,9 @@ fn the_cut_list_says_what_to_make_in_words() {
         also,
         concat!(
             "\n",
-            "  Quantity  What         Size                        Sits in\n",
-            "         2  Loose tenon  1/4\" x 1 1/2\" x 2\"          Rail (part 1), Rail (part 3)\n",
-            "         2  Peg          1/4\" diameter, 1 3/4\" long  Post (part 2), Post (part 4)\n",
+            "  Quantity  What          Size                        Sits in\n",
+            "         2  Loose tenons  1/4\" x 1 1/2\" x 2\"          Rail (part 1), Rail (part 3)\n",
+            "         2  Pegs          1/4\" diameter, 1 3/4\" long  Post (part 2), Post (part 4)\n",
             "  Make these from offcuts. They are not on the cutting layout, and the wood to buy \
              does not count them.\n",
             "  A flat piece's size is its thickness x width x length, the grain along its length.",
@@ -208,8 +209,9 @@ fn the_cut_list_says_what_to_make_in_words() {
     );
 }
 
-/// The shopping list's "Hardware". Columns: Quantity 8, What 7
-/// ("Biscuit"), Size 22 (`3/8" diameter, 2" long`: 4 + 10 + 3 + 5).
+/// The shopping list's "Hardware". Columns: Quantity 8, What 8
+/// ("Biscuits", two of them), Size 22 (`3/8" diameter, 2" long`: 4 + 10 +
+/// 3 + 5).
 #[test]
 fn the_shopping_list_says_what_hardware_to_buy_in_words() {
     let document = project();
@@ -218,10 +220,10 @@ fn the_shopping_list_says_what_hardware_to_buy_in_words() {
     assert!(
         text.contains(concat!(
             "\n\nHardware\n\n",
-            "  Quantity  What     Size                    Sits in\n",
-            "         2  Biscuit  #20                     Post (part 2), Post (part 4)\n",
-            "         4  Dowel    3/8\" diameter, 2\" long  Rail (part 1), Rail (part 3)\n",
-            "         2  Screw    1 1/4\" long             Post (part 2), Post (part 4)\n",
+            "  Quantity  What      Size                    Sits in\n",
+            "         2  Biscuits  #20                     Post (part 2), Post (part 4)\n",
+            "         4  Dowels    3/8\" diameter, 2\" long  Rail (part 1), Rail (part 3)\n",
+            "         2  Screws    1 1/4\" long             Post (part 2), Post (part 4)\n",
             "\n",
         )),
         "{text}"
@@ -376,6 +378,27 @@ fn a_label_of_several_words_takes_the_plural_on_its_name() {
     );
 }
 
+/// What a list writes beside a count, in the table, the PDF and both
+/// CSVs alike: the label as it is for one, its plural for any other count,
+/// none included, the plural on the name before the first comma, and a
+/// capital first letter.
+#[test]
+fn a_name_beside_a_count_agrees_with_it() {
+    let coarse = "pocket screw, #8 coarse thread, Maxi-Loc head";
+    assert_eq!(words::named("loose tenon", 1), "Loose tenon");
+    assert_eq!(words::named("loose tenon", 2), "Loose tenons");
+    assert_eq!(words::named("box", 3), "Boxes");
+    assert_eq!(words::named("dowel", 0), "Dowels");
+    assert_eq!(
+        words::named(coarse, 1),
+        "Pocket screw, #8 coarse thread, Maxi-Loc head"
+    );
+    assert_eq!(
+        words::named(coarse, 2),
+        "Pocket screws, #8 coarse thread, Maxi-Loc head"
+    );
+}
+
 /// In millimetres: 1/4 in is 6.35 mm, 1 1/2 is 38.1, 2 is 50.8, 3/8 is
 /// 9.525, 1 1/4 is 31.75 and 1 3/4 is 44.45, all exact.
 #[test]
@@ -405,8 +428,9 @@ fn sizes_follow_the_units() {
 /// The CSV rows after the parts, in each setting.
 ///
 /// Cut list: no species, "Also make" for the stock, the count, what it is
-/// for the names, no layers; thickness, width and length to cut (a peg's
-/// diameter both ways, its blank being square); nothing between
+/// for the names, named beside its count ("Loose tenons", "Pegs"), no
+/// layers; thickness, width and length to cut (a peg's diameter both
+/// ways, its blank being square); nothing between
 /// shoulders; the notes; and in fractional inches the four again in
 /// decimal inches.
 #[test]
@@ -418,10 +442,10 @@ fn the_cut_list_csv_ends_with_what_to_make() {
         text.ends_with(&format!(
             "{}{}",
             concat!(
-            ",Also make,2,Loose tenon,\"Parts, Back\",\"1/4\"\"\",\"1 1/2\"\"\",\"2\"\"\",,",
+            ",Also make,2,Loose tenons,\"Parts, Back\",\"1/4\"\"\",\"1 1/2\"\"\",\"2\"\"\",,",
             "\"1/4\"\" x 1 1/2\"\" x 2\"\"; made from offcuts; sits in Rail (part 1), Rail (part 3)\",",
             "0.25,1.5,2,\r\n",
-            ",Also make,2,Peg,Parts,\"1/4\"\"\",\"1/4\"\"\",\"1 3/4\"\"\",,",
+            ",Also make,2,Pegs,Parts,\"1/4\"\"\",\"1/4\"\"\",\"1 3/4\"\"\",,",
             "\"1/4\"\" diameter, 1 3/4\"\" long; made from offcuts; sits in Post (part 2), Post (part 4)\",",
             "0.25,0.25,1.75,\r\n",
             ),
@@ -436,9 +460,9 @@ fn the_cut_list_csv_ends_with_what_to_make() {
         text.ends_with(&format!(
             "{}{}",
             concat!(
-            ",Also make,2,Loose tenon,\"Parts, Back\",6.35,38.1,50.8,,",
+            ",Also make,2,Loose tenons,\"Parts, Back\",6.35,38.1,50.8,,",
             "\"6.35 mm x 38.1 mm x 50.8 mm; made from offcuts; sits in Rail (part 1), Rail (part 3)\"\r\n",
-            ",Also make,2,Peg,Parts,6.35,6.35,44.45,,",
+            ",Also make,2,Pegs,Parts,6.35,6.35,44.45,,",
             "\"6.35 mm diameter, 44.45 mm long; made from offcuts; sits in Post (part 2), Post (part 4)\"\r\n",
             ),
             last_row(9, 0, MADE),
@@ -447,9 +471,9 @@ fn the_cut_list_csv_ends_with_what_to_make() {
     );
 }
 
-/// Shopping list: no species, "Hardware" for the stock, the count, the
-/// plural for the unit; the size in words in fractional inches and as
-/// bare numbers joined by " x " in the others and in the last column; a
+/// Shopping list: no species, "Hardware" for the stock, the count, what it
+/// is named beside it for the unit ("Biscuits", "Dowels", "Screws"); the
+/// size in words in fractional inches and as bare numbers joined by " x " in the others and in the last column; a
 /// trade name has no numbers, so in millimetres it is in the notes.
 #[test]
 fn the_shopping_list_csv_ends_with_the_hardware() {
@@ -460,9 +484,9 @@ fn the_shopping_list_csv_ends_with_the_hardware() {
         text.ends_with(&format!(
             "{}{}",
             concat!(
-            ",Hardware,2,biscuits,#20,\"sits in Post (part 2), Post (part 4)\",\r\n",
-            ",Hardware,4,dowels,\"3/8\"\" diameter, 2\"\" long\",\"sits in Rail (part 1), Rail (part 3)\",0.375 x 2\r\n",
-            ",Hardware,2,screws,\"1 1/4\"\" long\",\"sits in Post (part 2), Post (part 4)\",1.25\r\n",
+            ",Hardware,2,Biscuits,#20,\"sits in Post (part 2), Post (part 4)\",\r\n",
+            ",Hardware,4,Dowels,\"3/8\"\" diameter, 2\"\" long\",\"sits in Rail (part 1), Rail (part 3)\",0.375 x 2\r\n",
+            ",Hardware,2,Screws,\"1 1/4\"\" long\",\"sits in Post (part 2), Post (part 4)\",1.25\r\n",
             ),
             last_row(5, 1, BOUGHT),
         )),
@@ -475,9 +499,9 @@ fn the_shopping_list_csv_ends_with_the_hardware() {
         text.ends_with(&format!(
             "{}{}",
             concat!(
-            ",Hardware,2,biscuits,,\"#20; sits in Post (part 2), Post (part 4)\"\r\n",
-            ",Hardware,4,dowels,9.525 x 50.8,\"9.525 mm diameter, 50.8 mm long; sits in Rail (part 1), Rail (part 3)\"\r\n",
-            ",Hardware,2,screws,31.75,\"31.75 mm long; sits in Post (part 2), Post (part 4)\"\r\n",
+            ",Hardware,2,Biscuits,,\"#20; sits in Post (part 2), Post (part 4)\"\r\n",
+            ",Hardware,4,Dowels,9.525 x 50.8,\"9.525 mm diameter, 50.8 mm long; sits in Rail (part 1), Rail (part 3)\"\r\n",
+            ",Hardware,2,Screws,31.75,\"31.75 mm long; sits in Post (part 2), Post (part 4)\"\r\n",
             ),
             last_row(5, 0, BOUGHT),
         )),
@@ -490,8 +514,8 @@ fn the_shopping_list_csv_ends_with_the_hardware() {
         text.ends_with(&format!(
             "{}{}",
             concat!(
-            ",Hardware,4,dowels,0.375 x 2,\"0.375\"\" diameter, 2\"\" long; sits in Rail (part 1), Rail (part 3)\"\r\n",
-            ",Hardware,2,screws,1.25,\"1.25\"\" long; sits in Post (part 2), Post (part 4)\"\r\n",
+            ",Hardware,4,Dowels,0.375 x 2,\"0.375\"\" diameter, 2\"\" long; sits in Rail (part 1), Rail (part 3)\"\r\n",
+            ",Hardware,2,Screws,1.25,\"1.25\"\" long; sits in Post (part 2), Post (part 4)\"\r\n",
             ),
             last_row(5, 0, BOUGHT),
         )),

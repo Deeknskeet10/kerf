@@ -262,9 +262,10 @@ fn the_cut_list_says_what_to_make_in_millimetres() {
     assert!(text.contains(&expected), "{text}");
 }
 
-/// "Hardware", by label: biscuit, dowel, loose tenon, pocket screw. What:
-/// "Pocket screw, #7 fine thread, Maxi-Loc head", 43. Size in fractional
-/// inches: `1/4" diameter, 1 1/2" long`, 4 + 11 + 6 + 5 = 26; in
+/// "Hardware", by label, each named beside its count, singular for one and
+/// plural otherwise: 3 Biscuits, 2 Dowels, 1 Loose tenon, 1 Pocket screw.
+/// What: the widest, "Pocket screw, #7 fine thread, Maxi-Loc head", 43.
+/// Size in fractional inches: `1/4" diameter, 1 1/2" long`, 4 + 11 + 6 + 5 = 26; in
 /// millimetres `6.35 mm diameter, 38.1 mm long`, 7 + 11 + 7 + 5 = 30.
 #[test]
 fn the_shopping_list_says_what_to_buy() {
@@ -289,8 +290,8 @@ fn the_shopping_list_says_what_to_buy() {
         let expected = [
             "\n\nHardware\n\n".to_owned(),
             row(widths, ["Quantity", "What", "Size", "Sits in"]),
-            row(widths, ["3", "Biscuit", "#20", "Biscuited board (part 3)"]),
-            row(widths, ["2", "Dowel", dowel, "Dowelled apron (part 1)"]),
+            row(widths, ["3", "Biscuits", "#20", "Biscuited board (part 3)"]),
+            row(widths, ["2", "Dowels", dowel, "Dowelled apron (part 1)"]),
             row(
                 widths,
                 [
@@ -345,10 +346,12 @@ fn the_cut_list_csv_ends_with_what_to_make() {
     assert!(!text.contains("brings nothing"));
 }
 
-/// The shopping list's CSV ends with the hardware: the plural of the name
-/// for the unit, and only of the name ("pocket screws, #7 fine thread,
-/// Maxi-Loc head"); the size in words in fractional inches and bare
-/// numbers in millimetres; a trade name has no numbers.
+/// The shopping list's CSV ends with the hardware, each named beside its
+/// count as the table names it ("words::named"): singular for one, plural
+/// otherwise, the plural on the name before the first comma, with a
+/// capital: 3 "Biscuits", 2 "Dowels", 1 "Loose tenon", 1 "Pocket screw, #7
+/// fine thread, Maxi-Loc head". The size in words in fractional inches and
+/// bare numbers in millimetres; a trade name has no numbers.
 #[test]
 fn the_shopping_list_csv_ends_with_the_hardware() {
     let document = project(Units::FractionalInches);
@@ -356,10 +359,10 @@ fn the_shopping_list_csv_ends_with_the_hardware() {
     let text = csv::shopping_list_csv(&document, &shopping);
     assert!(
         text.ends_with(concat!(
-            ",Hardware,3,biscuits,#20,sits in Biscuited board (part 3),\r\n",
-            ",Hardware,2,dowels,\"1/4\"\" diameter, 1 1/2\"\" long\",sits in Dowelled apron (part 1),0.25 x 1.5\r\n",
-            ",Hardware,1,loose tenons,Domino 6 x 20 x 40 mm,sits in Domino apron (part 9),\r\n",
-            ",Hardware,1,\"pocket screws, #7 fine thread, Maxi-Loc head\",\"1 1/4\"\" long\",",
+            ",Hardware,3,Biscuits,#20,sits in Biscuited board (part 3),\r\n",
+            ",Hardware,2,Dowels,\"1/4\"\" diameter, 1 1/2\"\" long\",sits in Dowelled apron (part 1),0.25 x 1.5\r\n",
+            ",Hardware,1,Loose tenon,Domino 6 x 20 x 40 mm,sits in Domino apron (part 9),\r\n",
+            ",Hardware,1,\"Pocket screw, #7 fine thread, Maxi-Loc head\",\"1 1/4\"\" long\",",
             "sits in Face-frame rail (part 5),1.25\r\n",
         )),
         "{text}"
@@ -369,10 +372,10 @@ fn the_shopping_list_csv_ends_with_the_hardware() {
     let text = csv::shopping_list_csv(&document, &shopping);
     assert!(
         text.ends_with(concat!(
-            ",Hardware,3,biscuits,,#20; sits in Biscuited board (part 3)\r\n",
-            ",Hardware,2,dowels,6.35 x 38.1,\"6.35 mm diameter, 38.1 mm long; sits in Dowelled apron (part 1)\"\r\n",
-            ",Hardware,1,loose tenons,,Domino 6 x 20 x 40 mm; sits in Domino apron (part 9)\r\n",
-            ",Hardware,1,\"pocket screws, #7 fine thread, Maxi-Loc head\",31.75,",
+            ",Hardware,3,Biscuits,,#20; sits in Biscuited board (part 3)\r\n",
+            ",Hardware,2,Dowels,6.35 x 38.1,\"6.35 mm diameter, 38.1 mm long; sits in Dowelled apron (part 1)\"\r\n",
+            ",Hardware,1,Loose tenon,,Domino 6 x 20 x 40 mm; sits in Domino apron (part 9)\r\n",
+            ",Hardware,1,\"Pocket screw, #7 fine thread, Maxi-Loc head\",31.75,",
             "31.75 mm long; sits in Face-frame rail (part 5)\r\n",
         )),
         "{text}"

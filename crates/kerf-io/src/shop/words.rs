@@ -889,7 +889,7 @@ pub fn accessory_layers(document: &Document, accessories: &Accessories) -> Strin
 /// tenons`. A label of several parts puts the thing's name first and what
 /// describes it after a comma (ADR 0020: the word says which box to buy),
 /// so only the name is made plural: `pocket screws, #8 coarse thread,
-/// Maxi-Loc head`. The shopping list's CSV gives it as the unit.
+/// Maxi-Loc head`. A list beside a count names it by [`named`].
 #[must_use]
 pub fn plural(label: &str) -> String {
     match label.split_once(", ") {
@@ -913,12 +913,32 @@ fn plural_word(label: &str) -> String {
 /// `1 loose tenon, 1/4" x 1 1/2" x 2"`. The size is [`accessory_size`]'s.
 #[must_use]
 pub fn counted(units: Units, label: &str, count: usize, size: Size) -> String {
-    let what = if count == 1 {
+    format!(
+        "{count} {}, {}",
+        agreeing(label, count),
+        accessory_size(units, size)
+    )
+}
+
+/// What `count` accessories of `label` are called, with nothing else: the
+/// label as it is for one, [`plural`] for any other count, none too.
+fn agreeing(label: &str, count: usize) -> String {
+    if count == 1 {
         label.to_owned()
     } else {
         plural(label)
-    };
-    format!("{count} {what}, {}", accessory_size(units, size))
+    }
+}
+
+/// What a list names `count` accessories of one `label` in the cell beside
+/// their count: one rule for the window's tables, the PDF and both CSVs.
+/// Singular for one and plural otherwise, the plural on the name before
+/// the first comma as [`plural`] makes it, with a capital letter as
+/// [`accessory`] gives it: `Loose tenon` beside 1, `Dowels` beside 4,
+/// `Pocket screws, #7 fine thread, Maxi-Loc head` beside 2.
+#[must_use]
+pub fn named(label: &str, count: usize) -> String {
+    accessory(&agreeing(label, count))
 }
 
 /// The parts some accessories sit in, by name and number: `Rail (part 1),

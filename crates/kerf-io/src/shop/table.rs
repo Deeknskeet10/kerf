@@ -379,7 +379,7 @@ fn extra(document: &Document, heading: &'static str, counted: &[Accessories]) ->
         .map(|each| {
             vec![
                 each.count.to_string(),
-                words::accessory(each.label),
+                words::named(each.label, each.count),
                 words::accessory_size(units, each.size),
                 words::sits_in(document, each),
             ]

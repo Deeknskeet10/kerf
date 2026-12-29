@@ -495,9 +495,9 @@ fn what_the_joints_bring_is_on_its_lists_pages() {
     for said in [
         "Also make",
         "Sits in",
-        "Loose tenon",
+        "Loose tenons",
         "1/4\" x 1 1/2\" x 2\"",
-        "Peg",
+        "Pegs",
         "1/4\" diameter, 1 3/4\" long",
     ] {
         assert!(cut.contains(&said), "{said} not on the cut list: {cut:?}");
@@ -505,11 +505,11 @@ fn what_the_joints_bring_is_on_its_lists_pages() {
     let bought = on(words::SHOPPING_LIST);
     for said in [
         "Hardware",
-        "Biscuit",
+        "Biscuits",
         "#20",
-        "Dowel",
+        "Dowels",
         "3/8\" diameter, 2\" long",
-        "Screw",
+        "Screws",
         "1 1/4\" long",
     ] {
         assert!(

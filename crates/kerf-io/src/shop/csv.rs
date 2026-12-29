@@ -425,7 +425,7 @@ fn also_make_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<Strin
                 String::new(),
                 words::ALSO_MAKE.to_owned(),
                 each.count.to_string(),
-                words::accessory(each.label),
+                words::named(each.label, each.count),
                 words::accessory_layers(document, each),
             ];
             row.extend(main);
@@ -439,8 +439,9 @@ fn also_make_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<Strin
 }
 
 /// The shopping list's rows for the hardware, after the wood: no species,
-/// `Hardware` for the stock, the count, and what it is, plural, for the
-/// unit. The size is its words in fractional inches (`3/8" diameter, 2"
+/// `Hardware` for the stock, the count, and what it is for the unit, as
+/// [`words::named`] names it beside its count. The size is its words in
+/// fractional inches (`3/8" diameter, 2"
 /// long`, `#20`), and its lengths as bare numbers joined by ` x `, in the
 /// order the words give them, in the other settings and in the last
 /// column. In those settings the notes say the size in words, since bare
@@ -478,7 +479,7 @@ fn hardware_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<String
                 String::new(),
                 words::HARDWARE.to_owned(),
                 each.count.to_string(),
-                words::plural(each.label),
+                words::named(each.label, each.count),
                 size,
                 words::join_notes(&notes),
             ];
