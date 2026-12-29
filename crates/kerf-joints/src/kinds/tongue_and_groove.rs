@@ -48,16 +48,46 @@
 //!   other shoulder takes the rest.
 //! - The tongue's length: Rockler gives "1/4- to 1/2-in.-deep grooves are
 //!   typical". Kerf works it out as a third of the thickness, as the
-//!   tongue's thickness is, rounded down to 1/16 in: 1/4 in in 3/4 in
-//!   stock, the shallow end of Rockler's range. That reading is Kerf's own.
+//!   tongue's thickness is, rounded down to 1/16 in, and never less than
+//!   1/4 in, the shallow end of Rockler's range, where the grooved board
+//!   is wider than that tongue's groove is deep: 1/4 in in 3/4 in stock,
+//!   and 1/4 in, not 1/8 in, in 3/8 in back boards. The length runs across
+//!   the boards' width, which their thickness does not limit, and in a back
+//!   the tongue is what hides the gap when the boards shrink. Both readings
+//!   are Kerf's own.
 //! - The groove's extra depth: "You may even want to cut your tongues about
 //!   1/32-in. shorter than necessary. That way, there will be a little
 //!   clear space in the bottom of the groove for excess glue to escape"
-//!   (Rockler, as above). Worked out as 1/32 in, off the 1/16 in grid
-//!   because that is what the source gives.
+//!   (Rockler, as above), and, glued or not, "To ensure tight shoulders,
+//!   look for a hairline gap between the end of the tongue and the bottom
+//!   of the groove" (Andy Rae, as above). Worked out as 1/32 in, off the
+//!   1/16 in grid because that is what the source gives.
+//!
+//! # Glued or not
+//!
+//! "The shorter tongue is a good choice for registering parts, such as
+//! when fitting wood panels or boards for cabinet backs and flooring, in
+//! which case the joint is typically assembled without glue" (Andy Rae, as
+//! above). So the kind's words say both: glued where the boards are to be
+//! one piece, a top or a panel glued up edge to edge; dry in a back or a
+//! floor, each board fixed on its own and free to move, a small gap left
+//! between boards that the tongue hides (the gap is the maker's, and is
+//! not modelled). Rockler (as above) writes of the joint's "lots of surface
+//! area for glue".
+//!
+//! # The grain
+//!
+//! An edge-to-edge meeting holds that the two boards' grain runs the same
+//! way: `crate::Site` refuses one whose boards' grain has been turned apart,
+//! and `crate::detect` names two touching sides with their grain crossed a
+//! butt, never edge to edge. A board's end on the edge of another with the
+//! grain crossed, as a breadboard end lies across a top, is a butt or a
+//! corner, and this kind refuses it in those words: Kerf does not make a
+//! breadboard end yet.
 //!
 //! Which board carries the tongue is a setting: the first of the two the
-//! joint was made between, by default, or the other. The joint keeps the
+//! joint was made between, by default, or the other; its choices name the
+//! boards, "On {first}" and "On {second}" (`crate::naming`). The joint keeps the
 //! two in the order it was made with, and so does its mirrored copy
 //! (`docs/adr/0017-a-mirrored-copy.md`), so the copy's tongue is on the
 //! image of the original's board with nothing turned over; the shoulder's
@@ -105,17 +135,21 @@ const SECOND: &str = "second";
 /// 3/4 in, the most the tongue is worked out at.
 const MOST: Length = Length::from_nm(12 * SIXTEENTH.nm());
 
+/// 1/4 in, the shortest tongue worked out where the grooved board can take
+/// it: the bottom of Rockler's range.
+const QUARTER: Length = Length::from_nm(4 * SIXTEENTH.nm());
+
 /// 1/32 in, the room left past the tongue (Rockler).
 const THIRTY_SECOND: Length = Length::from_nm(2 * Length::SIXTY_FOURTH_INCH.nm());
 
 const TONGUE_ON_CHOICES: &[Choice] = &[
     Choice {
         key: FIRST,
-        label: "On the first board joined",
+        label: "On {first}",
     },
     Choice {
         key: SECOND,
-        label: "On the second board joined",
+        label: "On {second}",
     },
 ];
 
@@ -123,9 +157,8 @@ const PARAMS: &[Param] = &[
     Param {
         key: TONGUE_ON,
         label: "Tongue on",
-        help: "Which board carries the tongue: the first of the two the joint was made between, \
-               or the second. The other is grooved. The board with the tongue is cut wider by \
-               the tongue's length.",
+        help: "Which board carries the tongue, {first} or {second}. The other is grooved. The \
+               board with the tongue is cut wider by the tongue's length.",
         group: "",
         kind: ParamKind::Choice(TONGUE_ON_CHOICES),
         only_where_it_applies: false,
@@ -143,7 +176,9 @@ const PARAMS: &[Param] = &[
         key: LENGTH,
         label: "Tongue length",
         help: "How far the tongue stands out of its board's edge. Grooves 1/4 in to 1/2 in deep \
-               are typical.",
+               are typical. Kerf makes it a third of the boards' thickness, and never less than \
+               1/4 in where the other board is wide enough: in a back, the tongue is what hides \
+               the gap when the boards shrink.",
         group: "Tongue",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -160,8 +195,9 @@ const PARAMS: &[Param] = &[
     Param {
         key: EXTRA,
         label: "Groove deeper by",
-        help: "Room left in the bottom of the groove past the tongue, for glue to escape: 1/32 in \
-               is usual.",
+        help: "Room left in the bottom of the groove past the tongue: 1/32 in is usual. Glued, it \
+               lets the glue escape; glued or dry, it keeps the tongue's end off the bottom so \
+               that the shoulders close tight, the hairline gap to look for.",
         group: "Groove",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -209,6 +245,19 @@ fn layout(site: &Site, on: usize) -> Result<Layout, Says> {
     let joins = "A tongue and groove joins two boards edge to edge, their grain the same way.";
     match site.meeting {
         Meeting::EdgeToEdge { .. } => {}
+        Meeting::Butt { .. } | Meeting::Corner { .. }
+            if site.parts[0].face.is_end() && site.parts[1].face.axis() == Axis::X =>
+        {
+            return Err(says![
+                "The end of ",
+                one,
+                " meets the edge of ",
+                other,
+                ", their grain crossed. A board across the ends of others is a breadboard end, \
+                 which Kerf does not make yet. ",
+                joins
+            ]);
+        }
         Meeting::Butt { .. } | Meeting::Corner { .. } => {
             return Err(says![
                 one,
@@ -315,10 +364,12 @@ impl JointKind for TongueAndGroove {
     }
 
     fn about(&self) -> &'static str {
-        "Two boards edge to edge, a tongue along one let into a groove along the other: for \
-         backs, panels and tops, which stay flush where they meet. The board with the tongue \
-         is cut wider by it. Laid out for a router bit or a dado set, the tongue a third of the \
-         boards' thickness."
+        "Two boards edge to edge, a tongue along one let into a groove along the other, which \
+         keeps them flush where they meet. Glued where the boards are to be one piece, a top or \
+         a panel glued up; left dry in a back or a floor, each board free to move and fixed on \
+         its own, with a small gap left between them that the tongue hides. The board with the \
+         tongue is cut wider by it. Laid out for a router bit or a dado set, the tongue a third \
+         of the boards' thickness and at least 1/4 in long."
     }
 
     fn params(&self) -> &'static [Param] {
@@ -342,11 +393,19 @@ impl JointKind for TongueAndGroove {
             .max(SIXTEENTH)
             .min(MOST);
         let thickness = set_length(joint, THICKNESS).unwrap_or(third);
-        let length = set_length(joint, LENGTH).unwrap_or(third);
+        let extra = set_length(joint, EXTRA).unwrap_or(THIRTY_SECOND);
+        // A third, and at least 1/4 in where the grooved board is wider
+        // than that tongue's groove would be deep.
+        let fits_quarter = QUARTER.nm() + extra.max(Length::ZERO).nm() < layout.depth().nm();
+        let length_default = if fits_quarter {
+            third.max(QUARTER)
+        } else {
+            third
+        };
+        let length = set_length(joint, LENGTH).unwrap_or(length_default);
         // Centred: the odd nanometre goes to the shoulder on the far face.
         let shoulder_default = Length::from_nm((thick.nm() - thickness.nm()).div_euclid(2).max(0));
         let shoulder = set_length(joint, SHOULDER).unwrap_or(shoulder_default);
-        let extra = set_length(joint, EXTRA).unwrap_or(THIRTY_SECOND);
         let below = |length: Length| Length::from_nm(length.nm() - Length::SIXTY_FOURTH_INCH.nm());
         let limits = |least: Length, most: Length| Limits::Length {
             least,
@@ -618,6 +677,16 @@ fn cases(kind: &TongueAndGroove) -> Vec<Case> {
             boards(kind, &board, [320, 320], 384, vec![set(LENGTH, length(32))]),
         ),
         case(
+            "narrow strips, the tongue a third",
+            boards(
+                kind,
+                &stock("narrow-strip", inches_64(64), inches_64(12)),
+                [18, 18],
+                384,
+                Vec::new(),
+            ),
+        ),
+        case(
             "the thinnest tongue, 1/16 in",
             boards(
                 kind,
@@ -660,7 +729,49 @@ fn refusals(kind: &TongueAndGroove) -> Vec<Refusal> {
             Vec::new(),
         )
     };
+    let breadboard = {
+        let along_y = lying(plus(Axis::X), plus(Axis::Y)).unwrap_or_default();
+        let along_x = lying(plus(Axis::Y), plus(Axis::X)).unwrap_or_default();
+        let mut field = part(
+            1,
+            "Board",
+            &board,
+            inches_64(384),
+            along_y,
+            kerf_core::Point3::default(),
+        );
+        field.width = kerf_core::Sizing::Own(inches_64(320));
+        let mut end = part(
+            2,
+            "Breadboard end",
+            &board,
+            inches_64(320),
+            along_x,
+            kerf_core::Point3::default(),
+        );
+        end.width = kerf_core::Sizing::Own(inches_64(128));
+        made_up::joined(
+            kind,
+            vec![board.clone()],
+            vec![
+                put_at(field, &board, kerf_core::Point3::default()),
+                put_at(
+                    end,
+                    &board,
+                    kerf_core::Point3::new(Length::ZERO, inches_64(384), Length::ZERO),
+                ),
+            ],
+            Vec::new(),
+        )
+    };
     vec![
+        refusal(
+            "a board across the end of another, a breadboard end",
+            breadboard,
+            "The end of Board meets the edge of Breadboard end, their grain crossed. A board \
+             across the ends of others is a breadboard end, which Kerf does not make yet. A \
+             tongue and groove joins two boards edge to edge, their grain the same way.",
+        ),
         refusal(
             "a board standing proud of the other",
             proud,

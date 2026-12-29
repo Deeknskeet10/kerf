@@ -163,3 +163,81 @@ fn a_thin_wall_beside_the_groove_is_warned_about() {
         ]
     );
 }
+
+/// The tongue runs along the boards' width, which their thickness does
+/// not limit, and in a back it is there to hide the gap when the boards
+/// shrink: so it is never shorter than 1/4 in, the bottom of Rockler's
+/// range, where the grooved board is wide enough to take it. Back boards
+/// 3/8 in thick, each 3 1/2 in wide: a third of 3/8 in is 1/8 in, the
+/// tongue's thickness; its length is 1/4 in, not 1/8 in. Heavy planks 2 in
+/// thick: a third is 5/8 in, rounded down to 1/16 in, which is more than
+/// 1/4 in and stays.
+#[test]
+fn a_tongue_is_at_least_a_quarter_inch_long() {
+    for (name, thickness, length) in [
+        ("thin boards, a back", 8, 16),
+        ("heavy planks, a floor", 40, 40),
+        ("two 3/4 in boards, defaults", 16, 16),
+    ] {
+        let document = TongueAndGroove
+            .cases()
+            .into_iter()
+            .find(|case| case.name == name)
+            .unwrap()
+            .document;
+        let derived = derive(&document, &Registry::builtin());
+        let values = derived.joints[&document.joints()[0].id]
+            .values
+            .clone()
+            .unwrap();
+        assert_eq!(
+            values.length("tongue-thickness"),
+            Some(inches_64(thickness)),
+            "{name}"
+        );
+        assert_eq!(
+            values.length("tongue-length"),
+            Some(inches_64(length)),
+            "{name}"
+        );
+    }
+}
+
+/// Where the grooved board is not wider than a 1/4 in tongue and its
+/// 1/32 in of room, the third stands: strips 3/16 in thick and 9/32 in wide,
+/// exactly 1/4 + 1/32 in, would have the groove cut right through, so they
+/// take a third of 3/16 in rounded down to 1/16 in, a tongue 1/16 in long,
+/// in a groove 1/16 + 1/32 = 3/32 in deep.
+#[test]
+fn a_narrow_board_keeps_the_third() {
+    let document = TongueAndGroove
+        .cases()
+        .into_iter()
+        .find(|case| case.name == "narrow strips, the tongue a third")
+        .unwrap()
+        .document;
+    let derived = derive(&document, &Registry::builtin());
+    let values = derived.joints[&document.joints()[0].id]
+        .values
+        .clone()
+        .unwrap();
+    assert_eq!(values.length("tongue-length"), Some(inches_64(4)));
+}
+
+/// "Tongue on" names the boards: its choices read as the parts' names.
+#[test]
+fn the_tongue_s_choices_name_the_boards() {
+    let param = TongueAndGroove
+        .params()
+        .iter()
+        .find(|param| param.key == "tongue-on")
+        .unwrap();
+    let kerf_joints::ParamKind::Choice(choices) = param.kind else {
+        panic!("a choice");
+    };
+    let named: Vec<String> = choices
+        .iter()
+        .map(|choice| kerf_joints::naming(choice.label, ["Left board", "Right board"]).into_owned())
+        .collect();
+    assert_eq!(named, ["On Left board", "On Right board"]);
+}
