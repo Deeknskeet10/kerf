@@ -8,19 +8,21 @@
 //! from nothing another joint did. Then each part grows at each face by
 //! the most any of its joints asks there, where its stock can give it, and
 //! its finished solid is its stored box less everything its joints
-//! remove, with everything they keep joined on after. All of it is exact:
-//! no kernel and no float.
+//! remove, with everything they keep joined on after, and the corner
+//! between any two growths over whole faces that share an edge
+//! ([`corners`]). All of it is exact: no kernel and no float.
 
 use std::collections::BTreeMap;
 
 use kerf_core::{
-    Document, Face, Joint, JointId, Length, Part, PartId, PartSize, Side, Sizing, Value, size_notes,
+    Axis, Document, Face, Joint, JointId, Length, Part, PartId, PartSize, Side, Sizing, Value,
+    size_notes,
 };
-use kerf_geom::{Solid, Stance, middle, part_blank};
+use kerf_geom::{Extent, Solid, Stance, middle, part_blank};
 
-use crate::boxes::{halfway, middle as box_middle};
+use crate::boxes::{beyond, face, halfway, middle as box_middle, step, with_face};
 use crate::{
-    Deed, Derived, Feature, Finding, JointKind, JointResult, JointState, Level, ParamKind,
+    Deed, Derived, Feature, Finding, JointKind, JointResult, JointState, Level, ParamKind, Piece,
     Registry, Says, Shaped, Site, Worked, says,
 };
 
@@ -423,6 +425,12 @@ fn shape(document: &Document, part: &Part, joints: &BTreeMap<JointId, Worked>) -
         }
     }
 
+    let own = Extent {
+        min: stored.min(),
+        max: stored.max(),
+    };
+    let corners = corners(own, &faces_of(part.id, document, joints));
+    features.extend(corners);
     let solid = finished(Solid::Cuboid(stored), &features);
     let mut grown_part = part.clone();
     grown_part.length = blank.length;
@@ -440,6 +448,121 @@ fn shape(document: &Document, part: &Part, joints: &BTreeMap<JointId, Worked>) -
         notes: size_notes(&grown_part, stock),
         unsure,
     })
+}
+
+/// The face each piece a part keeps is kept past, by joint: for each joint
+/// of `part` that fits, the face of each growth and the pieces it keeps.
+fn faces_of(
+    part: PartId,
+    document: &Document,
+    joints: &BTreeMap<JointId, Worked>,
+) -> Vec<(JointId, Face, Vec<Solid>)> {
+    let mut found = Vec::new();
+    for joint in document.joints_of(part) {
+        let Some(result) = joints
+            .get(&joint.id)
+            .and_then(|worked| worked.result.as_ref())
+        else {
+            continue;
+        };
+        for (place, id) in joint.meeting.parts().into_iter().enumerate() {
+            if id != part {
+                continue;
+            }
+            for growth in &result.cuts[place].grows {
+                found.push((
+                    joint.id,
+                    growth.face,
+                    growth
+                        .keeps
+                        .iter()
+                        .map(|piece| piece.solid.clone())
+                        .collect(),
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// The corners a part keeps between two of its growths.
+///
+/// The rule: where two growths of one part, at two faces that share an
+/// edge, each keep a piece that covers the whole of its face (a box that
+/// spans the part's stored box across both of the face's own directions),
+/// the block between them is part of the part: as far out past the one
+/// face as the furthest such piece there reaches, as far past the other as
+/// the furthest such piece there reaches, and the part's whole stored size
+/// along the edge the two faces share. A growth that keeps less than its
+/// whole face, a tenon at an end or a tongue along an edge, gets no
+/// corner. So a panel grown into a rail at its end and into a stile at its
+/// edge is one block, as its blank is, and as the cut list gives it.
+///
+/// The corner is counted as kept by the joint of the first of the two
+/// faces, in the order of [`Face`].
+fn corners(stored: Extent, growths: &[(JointId, Face, Vec<Solid>)]) -> Vec<Feature> {
+    // The furthest whole-face piece past each face, and its joint.
+    let mut whole: BTreeMap<Face, (Length, JointId)> = BTreeMap::new();
+    for (joint, grown, pieces) in growths {
+        let outward = grown.outward();
+        for piece in pieces {
+            let Solid::Cuboid(cuboid) = piece else {
+                continue;
+            };
+            let spans = Axis::ALL
+                .into_iter()
+                .filter(|axis| *axis != outward.axis)
+                .all(|axis| {
+                    cuboid.min().along(axis) <= stored.min.along(axis)
+                        && stored.max.along(axis) <= cuboid.max().along(axis)
+                });
+            if !spans {
+                continue;
+            }
+            let piece_box = Extent {
+                min: cuboid.min(),
+                max: cuboid.max(),
+            };
+            let reach = beyond(face(piece_box, outward), face(stored, outward), outward);
+            if !reach.is_positive() {
+                continue;
+            }
+            let entry = whole.entry(*grown).or_insert((Length::ZERO, *joint));
+            if reach > entry.0 {
+                *entry = (reach, *joint);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    let faces: Vec<(Face, (Length, JointId))> = whole.into_iter().collect();
+    for (place, (one, (one_reach, joint))) in faces.iter().enumerate() {
+        for (other, (other_reach, _)) in &faces[place + 1..] {
+            let (a, b) = (one.outward(), other.outward());
+            if a.axis == b.axis {
+                continue;
+            }
+            let mut block = stored;
+            for (way, reach) in [(a, *one_reach), (b, *other_reach)] {
+                let at = face(stored, way);
+                block = with_face(
+                    with_face(block, way.reversed(), at),
+                    way,
+                    step(at, reach, way),
+                );
+            }
+            if let Ok(solid) = crate::boxes::solid(block) {
+                found.push(Feature {
+                    joint: *joint,
+                    deed: Deed::Kept,
+                    piece: Piece {
+                        label: "corner",
+                        solid,
+                    },
+                });
+            }
+        }
+    }
+    found
 }
 
 /// The finished solid: `Union[Difference(stored box, [everything

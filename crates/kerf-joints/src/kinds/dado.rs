@@ -53,7 +53,7 @@ use crate::{
     Case, Finding, JointKind, JointResult, Param, ParamKind, Refusal, Says, Site, Values, Variant,
 };
 
-use super::housing::{self, DEPTH, Lies};
+use super::housing::{self, DEPTH, Lies, Stops};
 use super::{case, refusal};
 
 /// The dado.
@@ -118,7 +118,7 @@ impl JointKind for Dado {
     fn resolve(&self, site: &Site, joint: &Joint) -> Values {
         housing::layout(site, Lies::Dado).map_or_else(
             |_| Values::default(),
-            |layout| housing::resolve(&layout, joint, (1, 3), true, false),
+            |layout| housing::resolve(&layout, joint, (1, 3), Stops::WithThePart, false),
         )
     }
 

@@ -82,7 +82,7 @@ use crate::{
 };
 
 use super::dovetail::{default_slope, nearest_up};
-use super::housing::{self, Housing, Lies};
+use super::housing::{self, Housing, Lies, Stops};
 use super::{SIXTEENTH, WHOLE, case, down_to_sixteenth, nearest_sixteenth, refusal, set_length};
 
 /// The sliding dovetail.
@@ -302,7 +302,7 @@ impl JointKind for SlidingDovetail {
         let Ok(housing) = housing::layout(site, Lies::Slide) else {
             return Values::default();
         };
-        let mut values = housing::resolve(&housing, joint, (1, 3), true, false);
+        let mut values = housing::resolve(&housing, joint, (1, 3), Stops::WithThePart, false);
         // The depth is the dado's, but never past the bit's height; there
         // is no room at the bottom.
         values.0.retain(|resolved| resolved.key != housing::ROOM);

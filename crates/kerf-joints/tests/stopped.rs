@@ -220,15 +220,22 @@ fn stops_that_leave_nothing_are_refused() {
 // (y from -1/8 to 1/8 in in the stile's frame), 8 in tall from 2 in up.
 
 /// Between a door's rails the panel stops 2 in short of each end of the
-/// stile, and the groove stops with it at both ends. In an edge the depth
-/// is half the 3/4 in edge, 3/8 in; a solid panel 7 in wide is left 1/8
-/// in a foot of its width, rounded up to 1/16 in, and never less than
-/// 1/8 in: 1/8 in. The groove runs from x = 1 1/4 - 3/8 = 7/8 in
-/// (22,225,000) to the edge and past it, y from -1/8 to 1/8 in, z from 2
-/// in (50,800,000) to 10 in (254,000,000). The stile loses 8 x 1/4 x 3/8 =
-/// 0.75 in3, and the panel grows 3/8 - 1/8 = 1/4 in at its left edge.
+/// stile, and the groove runs on past it at both ends by its own depth,
+/// to meet the rails' grooves behind the rails' ends. In an edge the depth
+/// is half the 3/4 in edge, 3/8 in, so each stop is 2 - 3/8 = 1 5/8 in
+/// (104/64); a solid panel 7 in wide is left 1/8 in a foot of its width,
+/// rounded up to 1/16 in, and never less than 1/8 in: 1/8 in. The groove
+/// runs from x = 1 1/4 - 3/8 = 7/8 in (22,225,000) to the edge and past
+/// it, y from -1/8 to 1/8 in, z from 1 5/8 in (41,275,000) to 10 3/8 in
+/// (263,525,000). The stile loses 8 3/4 x 1/4 x 3/8 = 0.8203125 in3, and
+/// the panel grows 3/8 - 1/8 = 1/4 in at its left edge.
+///
+/// The voids: the room under the panel's edge, x from 7/8 to 1 in
+/// (25,400,000), z from 2 in (50,800,000) to 10 in (254,000,000), and the
+/// groove run on past the panel at each end, the full depth, z from 1 5/8
+/// to 2 in and from 10 to 10 3/8 in.
 #[test]
-fn a_panel_between_rails_gets_a_groove_stopped_at_both_ends() {
+fn a_panel_between_rails_gets_a_groove_run_on_past_it_at_both_ends() {
     let document = case(
         &Groove,
         "a panel between a door's rails, its groove stopped at both ends of the stile",
@@ -238,24 +245,84 @@ fn a_panel_between_rails_gets_a_groove_stopped_at_both_ends() {
     assert_eq!(length(&derived, &document, "room"), Some(inches_64(8)));
     assert_eq!(
         length(&derived, &document, "stop-low"),
-        Some(inches_64(128))
+        Some(inches_64(104))
     );
     assert_eq!(
         length(&derived, &document, "stop-high"),
-        Some(inches_64(128))
+        Some(inches_64(104))
     );
     let stile = &derived.parts[&RECEIVES];
     assert_eq!(stile.features[0].piece.label, "groove");
     assert_eq!(
         stile.features[0].piece.solid,
         cuboid(
-            [22_225_000, -3_175_000, 50_800_000],
-            [31_750_000 + REACH, 3_175_000, 254_000_000]
+            [22_225_000, -3_175_000, 41_275_000],
+            [31_750_000 + REACH, 3_175_000, 263_525_000]
         )
     );
-    assert_eq!(removed(&derived, RECEIVES) * 100, 75 * CUBIC_INCH);
-    assert!(removed_on_the_mesh(&derived, RECEIVES).equals(in3(0.75)));
+    assert_eq!(
+        removed(&derived, RECEIVES) * 10_000_000,
+        8_203_125 * CUBIC_INCH
+    );
+    assert!(removed_on_the_mesh(&derived, RECEIVES).equals(in3(0.820_312_5)));
     assert_eq!(derived.parts[&MEETS].growth, [(Face::Left, inches_64(16))]);
+    let joint = &derived.joints[&document.joints()[0].id];
+    let voids: Vec<Solid> = joint
+        .result
+        .as_ref()
+        .unwrap()
+        .voids
+        .iter()
+        .map(|void| void.solid.clone())
+        .collect();
+    assert_eq!(
+        voids,
+        [
+            cuboid(
+                [22_225_000, -3_175_000, 50_800_000],
+                [25_400_000, 3_175_000, 254_000_000]
+            ),
+            cuboid(
+                [22_225_000, -3_175_000, 41_275_000],
+                [31_750_000, 3_175_000, 50_800_000]
+            ),
+            cuboid(
+                [22_225_000, -3_175_000, 254_000_000],
+                [31_750_000, 3_175_000, 263_525_000]
+            ),
+        ]
+    );
+}
+
+/// The run-on stops at the stile's end where that is nearer than the
+/// groove's depth: a panel 3/8 in short of the top of the stile, exactly
+/// the depth, and one 1/8 in short, each get a groove run out through the
+/// top (a stop of nothing). The panel 3/8 in short, 11 5/8 in tall from
+/// the bottom, is grooved its whole 12 in: 12 x 1/4 x 3/8 = 1.125 in3.
+#[test]
+fn a_groove_runs_out_through_an_end_nearer_than_its_depth() {
+    for name in [
+        "a panel 3/8 in short of the top of the stile, the groove run out through it",
+        "a panel 1/8 in short of the top of the stile, the groove run out through it",
+    ] {
+        let document = case(&Groove, name);
+        let derived = worked(&document);
+        assert_eq!(
+            length(&derived, &document, "stop-high"),
+            Some(Length::ZERO),
+            "{name}"
+        );
+        assert_eq!(
+            length(&derived, &document, "stop-low"),
+            Some(Length::ZERO),
+            "{name}"
+        );
+        assert_eq!(
+            removed(&derived, RECEIVES) * 1000,
+            1125 * CUBIC_INCH,
+            "{name}"
+        );
+    }
 }
 
 /// The room by the panel's width (the groove's second rules), in a stile

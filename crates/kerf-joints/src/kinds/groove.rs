@@ -55,11 +55,14 @@
 //!
 //! A groove may stop short of either end of the part it is cut in, a
 //! stopped groove: a panel between a door's rails, in a stile that runs
-//! past them, is grooved only as long as the panel is, and the groove
-//! stops with it, worked out from the parts (`super::housing`). The
-//! stopped end is drawn square. A stile grooved from end to end, its ends
-//! filled by the rails' haunches, is the other way a shop works: set both
-//! stops to nothing, and give the rails' tenons a haunch.
+//! past them, is grooved as long as the panel is and on past each of its
+//! ends by the groove's own depth, or out through the stile's end where
+//! that is nearer, worked out from the parts (`super::housing`, which says
+//! why). There the stile's groove meets the rail's, and the panel's corner,
+//! grown into both, sits in it behind the rail's end. The stopped end is
+//! drawn square. A stile grooved from end to end, its ends filled by the
+//! rails' haunches, is the other way a shop works: set both stops to
+//! nothing, and give the rails' tenons a haunch.
 
 use kerf_core::{Joint, Length, Value};
 
@@ -69,7 +72,7 @@ use crate::{
 };
 
 use super::case_corner::of_wood;
-use super::housing::{self, DEPTH, Lies};
+use super::housing::{self, DEPTH, Lies, Stops};
 use super::{case, refusal};
 
 /// The groove.
@@ -88,8 +91,8 @@ const PARAMS: &[Param] = &[
         only_where_it_applies: false,
     },
     housing::ROOM_PARAM,
-    housing::STOP_PARAMS[0],
-    housing::STOP_PARAMS[1],
+    housing::GROOVE_STOP_PARAMS[0],
+    housing::GROOVE_STOP_PARAMS[1],
 ];
 
 impl JointKind for Groove {
@@ -107,8 +110,9 @@ impl JointKind for Groove {
 
     fn about(&self) -> &'static str {
         "An edge let into a trench cut along the grain of the other part. For panels in \
-         frames and drawer bottoms. Where the part stops short of an end the groove stops \
-         with it, drawn with a square end; a solid panel is left room to move by its width."
+         frames and drawer bottoms. Where the part stops short of an end the groove runs on \
+         past it by its own depth, into the member across the corner, and stops with a \
+         square end; a solid panel is left room to move by its width."
     }
 
     fn mirrored(&self, joint: &Joint) -> Vec<kerf_core::Setting> {
@@ -121,8 +125,9 @@ impl JointKind for Groove {
                 name: "Stopped groove",
                 about: "A groove that stops short of the ends of the part it is cut in, as in \
                         a door's stile that runs past its rails: drawn with the panel \
-                        between the rails, it stops where the panel does. The stopped ends \
-                        are drawn square, as a chisel leaves them.",
+                        between the rails, it runs on past each end of the panel by its own \
+                        depth, to meet the rail's groove behind the rail's end. The stopped \
+                        ends are drawn square, as a chisel leaves them.",
                 settings: Vec::new(),
                 case: STOPPED_CASE,
             },
@@ -149,7 +154,7 @@ impl JointKind for Groove {
     fn resolve(&self, site: &Site, joint: &Joint) -> Values {
         housing::layout(site, Lies::Groove).map_or_else(
             |_| Values::default(),
-            |layout| housing::resolve(&layout, joint, (1, 3), true, joint.rules >= 2),
+            |layout| housing::resolve(&layout, joint, (1, 3), Stops::RunOn, joint.rules >= 2),
         )
     }
 
@@ -452,6 +457,14 @@ fn stopped_and_panels(kind: &Groove) -> Vec<Case> {
                 panel(&stile, &quarter, [448, 512, 512], [16, 0], Vec::new()),
                 kerf_core::SpeciesKind::Panel,
             ),
+        ),
+        case(
+            "a panel 3/8 in short of the top of the stile, the groove run out through it",
+            panel(&stile, &quarter, [448, 744, 768], [16, 0], Vec::new()),
+        ),
+        case(
+            "a panel 1/8 in short of the top of the stile, the groove run out through it",
+            panel(&stile, &quarter, [448, 760, 768], [16, 0], Vec::new()),
         ),
         case(
             "a wide solid panel saved with the first rules, 1/8 in of room",

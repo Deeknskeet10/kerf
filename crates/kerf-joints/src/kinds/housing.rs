@@ -47,11 +47,22 @@
 //! At each end of a dado or a groove the trench runs out through the edge
 //! of the receiving part or stops short of it, by a length that is a
 //! setting of the joint. Worked out, it follows the parts: where the part
-//! that meets reaches that edge the trench runs through, and where the part
-//! stops short the trench stops with it. So a shelf drawn set back from the
+//! that meets reaches that edge the trench runs through. Where the part
+//! stops short, a dado stops with it, which is the point of stopping it; a
+//! groove runs on past the part by its own depth, or out through the edge
+//! where that is nearer ([`Stops`]). So a shelf drawn set back from the
 //! front of a case side gets a dado stopped at the front, and a panel
-//! between a door's rails gets a groove stopped at both ends in each stile,
-//! with nothing set.
+//! between a door's rails gets a groove in each stile that runs on into
+//! the corner joint, as far as the rail's groove is deep, with nothing
+//! set. The panel grows into the rail's groove at its end, and its corner
+//! (kept by `crate::derive`, which keeps the corner between two growths
+//! over whole faces) lies in that run-on, hidden behind the rail's end.
+//! What a maker does there: the stile's groove runs on past the opening
+//! into the corner joint, or right through with a haunch filling its end,
+//! "rails with haunched tenons allow you to mill a continuous groove in
+//! the mating stile" (Chris Hedges, Woodcraft, quoted in
+//! `super::mortise_and_tenon`). A part housed with nothing across its end
+//! shows the run-on as a gap; its stop is the setting that closes it.
 //!
 //! A stop set further in than the part reaches leaves the part notched:
 //! its housed end or edge is not grown over that length, so its corner
@@ -75,8 +86,19 @@
 //! woodworker would set one: "because the dovetail trench will have a
 //! rounded end, the trench must extend a little further so the
 //! square-shouldered tail on the divider will fit." Kerf draws the stopped
-//! end square, as a chisel leaves it, and says so in the kinds' words. A
-//! rabbet has no stops.
+//! end square, as a chisel leaves it, and says so in the kinds' words: "Chisel
+//! the stopped end square — the router leaves a curved end that needs to be
+//! squared with a chisel", and "To make the shelf fit, you cut a small square
+//! notch at the shelf's front corner" (Ahmed Hamade, "Dado Cut: What It Is
+//! and How to Cut One", Woodwiki, last changed 12 May 2026, read on 28
+//! December 2026 at <https://www.woodwiki.org/guides/dado-cut>). That a dado
+//! stack leaves an arc in the depth instead, rising to the face where the
+//! board was lifted off the blade, is said from the shape of the stack; no
+//! source fetched for this work says it. A rabbet has no stops.
+//!
+//! The stops' labels say "one end" and "the other end", not the receiving
+//! part's own left, back or bottom, which a user cannot see; the help says
+//! that the view shows which as the number changes.
 //!
 //! The stops are measured from the receiving part's own faces: one at the
 //! end of the trench towards the low end of that part's own axis along the
@@ -168,16 +190,30 @@ const EIGHTH: Length = Length::from_nm(2 * SIXTEENTH.nm());
 /// A foot, 12 in: the width Paul Anthony's 1/8 in at each edge is for.
 const FOOT: Length = Length::from_nm(192 * SIXTEENTH.nm());
 
-/// The two stops of a dado or a groove, the same for both kinds.
+/// What the help of a stop says of the stopped end's shape, for every
+/// kind with stops.
+macro_rules! stopped_end {
+    () => {
+        " Kerf draws the stopped end square. A router leaves it round as seen from above: \
+         square it with a chisel, or cut the notch in the housed part a little further back \
+         so that it clears the round. A dado stack on a table saw leaves an arc in the depth \
+         instead, rising to the face; square that with a chisel too."
+    };
+}
+
+/// The two stops of a dado, and of a sliding dovetail's trench, which
+/// stops as a dado does.
 pub(crate) const STOP_PARAMS: [Param; 2] = [
     Param {
         key: STOP_LOW,
         label: "Stop short at one end",
-        help: "How far short of the edge of the part it is cut in the trench stops, at its end \
-               towards that part's left, back or bottom. Nothing runs it out through the edge. \
-               Worked out, it stops where the housed part stops; set further in, the housed \
-               part is notched to run flush. Kerf draws the stopped end square, as a chisel \
-               leaves it: a router leaves it round.",
+        help: concat!(
+            "How far short of the edge of the part it is cut in the trench stops at one end; \
+             nothing runs it out through the edge. The view shows which end as the number \
+             changes. Worked out, it stops where the housed part stops; set further in, the \
+             housed part is notched at its corner to run flush.",
+            stopped_end!()
+        ),
         group: "Stops",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -185,11 +221,56 @@ pub(crate) const STOP_PARAMS: [Param; 2] = [
     Param {
         key: STOP_HIGH,
         label: "Stop short at the other end",
-        help: "How far short of the edge of the part it is cut in the trench stops, at its end \
-               towards that part's right, front or top. Nothing runs it out through the edge. \
-               Worked out, it stops where the housed part stops; set further in, the housed \
-               part is notched to run flush. Kerf draws the stopped end square, as a chisel \
-               leaves it: a router leaves it round.",
+        help: concat!(
+            "How far short of the edge of the part it is cut in the trench stops at its other \
+             end; nothing runs it out through the edge. The view shows which end as the number \
+             changes. Worked out, it stops where the housed part stops; set further in, the \
+             housed part is notched at its corner to run flush.",
+            stopped_end!()
+        ),
+        group: "Stops",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+];
+
+/// What the help of a groove's stop says of where it is worked out.
+macro_rules! groove_runs_on {
+    () => {
+        " Worked out, the groove runs on past the housed part by its own depth, or out \
+         through the edge where that is nearer: there it meets the groove in the member across \
+         the corner, and the end of that member hides it. A part housed with nothing across \
+         its end shows a gap there: set the stop to where the part stops to close it. Set \
+         further in than the part reaches, the part is notched to run flush."
+    };
+}
+
+/// The two stops of a groove.
+pub(crate) const GROOVE_STOP_PARAMS: [Param; 2] = [
+    Param {
+        key: STOP_LOW,
+        label: "Stop short at one end",
+        help: concat!(
+            "How far short of the end of the part it is cut in the groove stops at one end; \
+             nothing runs it out through the end. The view shows which end as the number \
+             changes.",
+            groove_runs_on!(),
+            stopped_end!()
+        ),
+        group: "Stops",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: STOP_HIGH,
+        label: "Stop short at the other end",
+        help: concat!(
+            "How far short of the end of the part it is cut in the groove stops at its other \
+             end; nothing runs it out through the end. The view shows which end as the number \
+             changes.",
+            groove_runs_on!(),
+            stopped_end!()
+        ),
         group: "Stops",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -207,6 +288,22 @@ pub(crate) const ROOM_PARAM: Param = Param {
     kind: ParamKind::Length,
     only_where_it_applies: false,
 };
+
+/// How a housing's two stops are worked out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stops {
+    /// It has none: a rabbet.
+    None,
+    /// Each where the part that meets stops short of the receiving part's
+    /// face at that end of the trench: a dado's, which stops with its
+    /// shelf, the point of stopping it.
+    WithThePart,
+    /// Each that far less the trench's own depth, and nothing where that
+    /// is less than nothing: a groove's, which runs on past its panel to
+    /// meet the groove of the member across the corner, its end hidden
+    /// behind that member's end.
+    RunOn,
+}
 
 /// Where on the receiving part a housing lies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -647,21 +744,26 @@ pub(crate) fn layout(site: &Site, wanted: Lies) -> Result<Housing, Says> {
 /// along `n`, rounded up to a whole sixteenth and never less than 1/8 in,
 /// and nothing for a part of a panel's wood.
 ///
-/// With `stops`, a dado's or a groove's, the two stops follow: each worked
-/// out as how far the part that meets stops short of the receiving part's
-/// face at that end of the trench.
+/// With `stops`, a dado's or a groove's, the two stops follow, as
+/// [`Stops`] says.
 pub(crate) fn resolve(
     housing: &Housing,
     joint: &kerf_core::Joint,
     share: (i64, i64),
-    stops: bool,
+    stops: Stops,
     by_width: bool,
 ) -> Values {
     let mut values = resolve_depth(housing, joint, share, by_width);
-    if stops {
+    let depth = values.length(DEPTH).unwrap_or(Length::ZERO);
+    if stops != Stops::None {
         let run = size(housing.receiver, housing.run);
         let most = Length::from_nm(run.nm() - Length::SIXTY_FOURTH_INCH.nm()).max(Length::ZERO);
         for (key, short) in [STOP_LOW, STOP_HIGH].into_iter().zip(housing.shortfalls()) {
+            let short = if stops == Stops::RunOn {
+                Length::from_nm(short.nm() - depth.nm()).max(Length::ZERO)
+            } else {
+                short
+            };
             values.0.push(Resolved {
                 key,
                 value: kerf_core::Value::Length(set_length(joint, key).unwrap_or(short)),

@@ -51,7 +51,7 @@ use kerf_core::{Joint, Length, Value};
 use crate::made_up::{inches_64, stock};
 use crate::{Case, Finding, JointKind, JointResult, Param, ParamKind, Refusal, Says, Site, Values};
 
-use super::housing::{self, DEPTH, Lies};
+use super::housing::{self, DEPTH, Lies, Stops};
 use super::{case, refusal};
 
 /// The rabbet.
@@ -103,7 +103,7 @@ impl JointKind for Rabbet {
     fn resolve(&self, site: &Site, joint: &Joint) -> Values {
         housing::layout(site, WANTED).map_or_else(
             |_| Values::default(),
-            |layout| housing::resolve(&layout, joint, (1, 2), false, false),
+            |layout| housing::resolve(&layout, joint, (1, 2), Stops::None, false),
         )
     }
 
