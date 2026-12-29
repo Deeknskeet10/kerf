@@ -8,8 +8,10 @@
 //! by 1 1/2 in and 10 in long, on edge, its bottom end against the right
 //! face of a post 3 1/2 in square and 20 in tall, at x = 1 3/4 in, the
 //! rail from 12 1/2 to 16 in up. The tenon goes through: 1/2 in thick, 1
-//! 3/4 in wide, from 13 3/8 to 15 1/8 in up (as in `pegged.rs`), 3 1/2 in
-//! long, flush with the post's far (left) face at x = -1 3/4 in.
+//! 3/4 in wide, from 13 3/8 to 15 1/8 in up (as in `pegged.rs`). Wedged,
+//! it stands 1/8 in proud of the post's far (left) face at x = -1 3/4 in,
+//! to be sawn flush (Burton's "1/8 in – 1/4 in longer", the least of it):
+//! 3 1/2 + 1/8 = 3 5/8 in long.
 //!
 //! The wedges spread the tenon along the post's grain, which is the
 //! tenon's width, upright. The mortise flares at its upper and lower ends
@@ -20,9 +22,9 @@
 //! flare is a triangle, 2 5/8 in long and w across, 1/2 in thick:
 //! 1/2 x 2 5/8 x w x 1/2 = 0.65625 w in3.
 //!
-//! The rail grows 3 1/2 in, 3 1/2 x 3 1/2 x 1 1/2 = 18.375 in3, and keeps
-//! the tenon, 3 1/2 x 1 3/4 x 1/2 = 3.0625 in3: it loses 15.3125 in3. The
-//! post loses the straight mortise, 3.0625 in3, and the two flares,
+//! The rail grows 3 5/8 in, 3 5/8 x 3 1/2 x 1 1/2 = 19.03125 in3, and keeps
+//! the tenon, 3 5/8 x 1 3/4 x 1/2 = 3.171875 in3: it loses 15.859375 in3.
+//! The post loses the straight mortise, 3 1/2 x 1 3/4 x 1/2 = 3.0625 in3, and the two flares,
 //! 1.3125 w in3. Each wedge fills one flare: 0.65625 w in3, 2 5/8 in long,
 //! w thick and 1/2 in wide at its head.
 
@@ -75,11 +77,12 @@ fn two_wedges_fill_the_flares_at_the_ends_of_the_mortise() {
     assert_eq!(values.toggle("wedged"), Some(true));
     assert_eq!(values.slope("flare"), Some((1, 19)));
     assert_eq!(values.length("flare-depth"), Some(inches_64(168)));
+    assert_eq!(values.length("proud"), Some(inches_64(8)));
 
     // 2 5/8 in is 66,675,000 nm; over 19 is 3,509,210.53 nm, which Kerf
     // rounds to the nearest whole nanometre, as every corner is.
     let w: Inches = 3_509_211.0 / 25_400_000.0;
-    assert!(removed(&derived, RAIL).equals(in3(15.3125)));
+    assert!(removed(&derived, RAIL).equals(in3(15.859_375)));
     assert!(
         removed(&derived, POST).equals(in3(3.0625 + 1.3125 * w)),
         "{:?}",
@@ -178,4 +181,32 @@ fn the_wedged_through_tenon_is_an_entry() {
         ]
     );
     assert_eq!(MortiseAndTenon.cases()[entry.case].name, WEDGED);
+}
+
+/// The note on sawing: Caspar's 1/4 in hole, 1/4 in in from the tenon's
+/// edge, at the flare's start, 2 5/8 in in from the far face, which the
+/// tenon's end stands 1/8 in past: 2 3/4 in from the end.
+#[test]
+fn a_note_says_where_to_saw_the_kerfs() {
+    let document = case(WEDGED);
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    let notes: Vec<String> = joint
+        .findings
+        .iter()
+        .map(|finding| format!("{:?}: {}", finding.level, finding.says.show(&document)))
+        .collect();
+    assert!(
+        notes.iter().any(|note| note
+            == "Note: Before glue-up, drill a 1/4\" hole through the tenon for each wedge, \
+                centred 1/4\" in from its edge and 2 3/4\" from its end, where the flare starts, \
+                and saw a kerf from the end to the hole's inside edge, so that the strip beside \
+                it bends into the flare and does not split. Make the wedges of straight-grained \
+                wood. Kerf draws neither the holes nor the kerfs."),
+        "{notes:?}"
+    );
+    assert!(
+        notes.iter().all(|note| note.starts_with("Note: ")),
+        "{notes:?}"
+    );
 }

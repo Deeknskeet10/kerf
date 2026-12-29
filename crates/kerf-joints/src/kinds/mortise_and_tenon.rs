@@ -233,9 +233,9 @@
 //! the default, so a joint saved before is cut as it always was.
 //!
 //! - **Which ends**: the ends along the post's grain. Ken Burton,
-//!   "Avoiding Splits with Wedged Tenons" (Woodcraft, 10 August 2019, read
-//!   on 28 December 2026 at
-//!   <https://www.woodcraft.com/blogs/tips-and-techniques/avoiding-splits-with-wedged-tenons>):
+//!   "Expert Answers: Avoiding Splits with Wedged Tenons" (Woodcraft, 10
+//!   August 2019, updated 18 May 2026, read on 29 December 2026 at
+//!   <https://www.woodcraft.com/blogs/shop-knowledge-guides/expert-answers-avoiding-splits-with-wedged-tenons>):
 //!   "wedging slots in through tenons should always be oriented
 //!   perpendicular to the grain" of the mortised part, so the wedges press
 //!   on its end grain and do not split it.
@@ -266,7 +266,21 @@
 //! wedge also fills the flare, so it takes Caspar's length and the kerf
 //! added to the flare, and not Burton's doubling. A flare
 //! too steep for the tenon, or one that would break out of the post, is
-//! refused, as are wedges in a blind tenon.
+//! refused. So are wedges in a blind tenon: a blind, fox-wedged tenon is a
+//! real joint, but Kerf does not offer it.
+//!
+//! The joint is glued and wedged for good. The tenon stands 1/8 in proud by
+//! default, to be sawn flush with the wedges, Burton's "make your tenons
+//! 1⁄8" – 1⁄4" longer than the seat thickness", so the cut list carries it.
+//! A note says where to saw the kerfs: Caspar's relief holes, "1/4" dia.
+//! holes centered 1/4" from the edge", the kerfs drawn from "the holes to
+//! the tenon's end", aimed at "the hole's inside edge", and the wedges of
+//! "straight-grained wood". Caspar gives no depth for the holes; Burton
+//! drills his "where the slot will end", near the shoulder, in a tenon
+//! that spreads its whole length. Kerf's tenon spreads only over the flare,
+//! so the note puts the holes where the flare starts, its own reading.
+//! Neither source gives a tenon too thin to take two kerfs, so Kerf says
+//! nothing of one.
 //!
 //! # Tusked
 //!
@@ -284,20 +298,45 @@
 //! tusked is the default, so a joint saved before is cut as it always was.
 //!
 //! - **Taper**: 1 in 12. The Timber Frame Engineering Council's "Keyed
-//!   Through Tenon Joints - Structural Design Guide" (Technical Bulletin
-//!   2018-08A, Shields and Hindman, read on 28 December 2026 at
-//!   <https://www.tfguild.org/publications/tfec/view/2018-08a/download>):
-//!   "Key Taper should be 1:12 or shallower". Woodworker's Journal's "Tusk
-//!   Tenon Table" (2007) finds "a slope of 12˚ works well", and Woodsmith
-//!   (Ted Raife, 21 June 2019) "a matching shallow bevel of about 5°".
+//!   Through Tenon Joints – Structural Design Guide" (Bulletin No.
+//!   2018-08A, Lance Shields and Daniel Hindman, first released May 2017,
+//!   revised December 2018, read on 29 December 2026 at
+//!   <https://tfguild.org/timber-frame-engineering-council/publications/view/118/download>),
+//!   among its "Basic KTT Joint Specifications": "9) Key Taper should be
+//!   1:12 or shallower". Woodworker's Journal's "Tusk Tenon Table" (2007)
+//!   finds "a slope of 12˚ works well", and Woodsmith (Ted Raife, "Tusk
+//!   Tenon & Loose-Wedge Mortise and Tenon Joints", 21 June 2019, read on
+//!   29 December 2026 at
+//!   <https://www.woodsmith.com/article/loose-wedge-mortise-tenon-joints-basic-tusk-tenon/>)
+//!   "a matching shallow bevel of about 5°".
+//! - **Wood**: the bulletin's "2) Keys (wedges) shall be fabricated from
+//!   clear hardwood stock" and "3) Key slope of grain shall not exceed 1:6
+//!   on any face", which Kerf's help reads as clear, straight-grained
+//!   hardwood.
 //! - **Thickness**: a third of the tenon's, rounded down to 1/16 in.
 //!   Thomas Rettie, "Making a Tusk Tenon for Knockdown Furniture" (2002,
-//!   read on 28 December 2026 at <https://www.his.com/~tom/sca/tusktenons.pdf>):
-//!   the key "no more than one-third the thickness of the tenon"; thicker
-//!   is warned about.
+//!   read on 29 December 2026 at <https://www.his.com/~tom/sca/tusktenons.pdf>):
+//!   "The key should be no more than one-third the thickness of the tenon
+//!   it will pass through", and "If the key is too thick, it may split the
+//!   cheeks of the tenon": thicker is warned about in those words. Thinner
+//!   than 1/4 in, Kerf's own figure, a tusk is too frail to drive and knock
+//!   out, and is warned about; at a third of the tenon, that is a tenon
+//!   under 3/4 in. Neither Rettie nor Woodsmith gives a tenon's thickness
+//!   for a tusk; Rettie keeps "pegs or horizontal wedges" for "when the
+//!   tenon is too thin to accommodate a vertical key", which the warning
+//!   quotes.
 //! - **Width**, along the rail where it leaves the tenon's far edge: 1.1
-//!   times the tenon's thickness, rounded up to 1/16 in, Kerf's reading of
-//!   the same bulletin's key depth to tenon thickness of "1.1:1" or more.
+//!   times the tenon's thickness, rounded up to 1/16 in. The figure is
+//!   Kerf's own. The bulletin's "Key depth (at center tenon thickness) to
+//!   tenon thickness ratio of 1.1:1 or greater" is for a key through a
+//!   timber tenon's cheeks; Kerf's tusk goes through the tenon's edges, as
+//!   Rettie's does.
+//! - **Which way it goes**: through the tenon's edges, along its width.
+//!   The key through the cheeks, the bulletin's, is not offered. A tenon
+//!   laid flat, its width across the post's grain, takes its tusk lying
+//!   flat, which is warned about: Rettie's "horizontal wedges" are "usually
+//!   a less secure configuration", and he would "use two key-mortises per
+//!   joint to prevent 'racking'", which Kerf does not cut.
 //! - **Inset**: 1/16 in, Kerf's own for the sources' "slightly": Rettie's
 //!   key mortise is "slightly closer to the shoulder ... than the depth of
 //!   the mortise", and Woodsmith's "inside face of the wedge mortise
@@ -306,9 +345,20 @@
 //!   edges, to the nearest 1/16 in, after Kumiki's tusk
 //!   (`kumiki/joints/workshop/shavings/build_a_butt.py`).
 //! - **Proud**: what the hole reaches past the far face at the edge the
-//!   tusk is driven from, rounded up to 1/16 in, and 1/2 in more: "Leave at
-//!   least 1/2" of solid wood beyond the wedge mortise" (Woodsmith). Less
-//!   is warned about; a tenon too short to take the hole is refused.
+//!   tusk is driven from, rounded up to 1/16 in, and the wood to leave past
+//!   it, by the scale of the work. In furniture, a tenon under 2 in thick,
+//!   1/2 in: "Leave at least 1⁄2" of solid wood beyond the wedge mortise to
+//!   reduce the chance of splitting the tenon" (Woodsmith). In a timber
+//!   frame, a tenon 2 in thick or more (the bulletin's "8) Tenon thickness
+//!   should not be less than 2.0 inches"), 10 in: "it is recommended that
+//!   KTT joint tenons have at least two keyholes and that tenon end
+//!   distance be at least 10.0 inches beyond the keys ... to prevent
+//!   brittle splitting failure" (the bulletin). Less than the figure for
+//!   its scale is warned about, naming the scale and the source; a tenon
+//!   too short to take the hole is refused. Rettie's "at least 4 or 5
+//!   inches to spare on the outside" is a tenon cut long and cut down later
+//!   ("You can always cut it down later if you find it too long"), not wood
+//!   left past the key, so Kerf does not use it.
 //!
 //! It is driven from the tenon's high edge along its width axis by the
 //! rail's own axes, so it needs nothing turned over in a mirror. A tenon
@@ -366,6 +416,14 @@ const WEDGED_CASE: usize = 30;
 /// 1 in 19, the flare worked out: Caspar's "The taper leans 3 degrees from
 /// square" (the tangent of 3 degrees is one in 19.08).
 const FLARE_USUAL: (u32, u32) = (1, 19);
+
+/// 1/8 in, how far a wedged tenon stands proud to be sawn flush: Burton's
+/// "make your tenons 1/8" – 1/4" longer than the seat thickness", the
+/// least of it.
+const WEDGED_PROUD: Length = Length::from_nm(8 * Length::SIXTY_FOURTH_INCH.nm());
+
+/// Caspar's relief hole, "1/4" dia. holes centered 1/4" from the edge".
+const RELIEF_HOLE: Length = Length::from_nm(16 * Length::SIXTY_FOURTH_INCH.nm());
 const TUSKED: &str = "tusked";
 const TUSK_TAPER: &str = "tusk-taper";
 const TUSK_THICKNESS: &str = "tusk-thickness";
@@ -374,7 +432,7 @@ const TUSK_INSET: &str = "tusk-inset";
 const TUSK_OTHER_EDGE: &str = "tusk-from-other-edge";
 
 /// The index of the tusked tenon's case, its entry's picture.
-const TUSKED_CASE: usize = 33;
+const TUSKED_CASE: usize = 34;
 
 /// 1 in 12, the tusk's taper worked out: the Timber Frame Engineering
 /// Council's "Key Taper should be 1:12 or shallower".
@@ -384,9 +442,31 @@ const TUSK_TAPER_USUAL: (u32, u32) = (1, 12);
 /// own, for the sources' "slightly".
 const TUSK_INSET_USUAL: Length = SIXTEENTH;
 
-/// 1/2 in, the wood left past the tusk's hole: "Leave at least 1/2" of
-/// solid wood beyond the wedge mortise" (Woodsmith).
+/// 1/2 in, the wood left past the tusk's hole in furniture: "Leave at least
+/// 1/2" of solid wood beyond the wedge mortise" (Woodsmith).
 const PAST_TUSK: Length = Length::from_nm(32 * Length::SIXTY_FOURTH_INCH.nm());
+
+/// 10 in, the tenon past the keys of a timber frame: "tenon end distance
+/// be at least 10.0 inches beyond the keys" (TFEC 2018-08A).
+const PAST_TUSK_TIMBER: Length = Length::from_nm(10 * Length::NM_PER_INCH);
+
+/// 2 in, the thickness from which a tenon is a timber frame's: "Tenon
+/// thickness should not be less than 2.0 inches" (TFEC 2018-08A).
+const TIMBER_TENON: Length = Length::from_nm(2 * Length::NM_PER_INCH);
+
+/// 1/4 in, the thinnest tusk Kerf leaves without a word: its own figure.
+const TUSK_LEAST: Length = Length::from_nm(16 * Length::SIXTY_FOURTH_INCH.nm());
+
+/// The wood a tusked tenon leaves past the tusk's hole by default, by its
+/// scale: Woodsmith's 1/2 in in furniture, the TFEC's 10 in in a timber
+/// frame.
+const fn past_tusk(thickness: Length) -> Length {
+    if thickness.nm() >= TIMBER_TENON.nm() {
+        PAST_TUSK_TIMBER
+    } else {
+        PAST_TUSK
+    }
+}
 
 /// The index of the haunched tenon's case, its entry's picture.
 const HAUNCHED_CASE: usize = 23;
@@ -485,7 +565,10 @@ const PARAMS: &[Param] = &[
     Param {
         key: PROUD,
         label: "Stands proud",
-        help: "How far a through tenon stands out of the far side, to be trimmed or shaped.",
+        help: "How far a through tenon stands out of the far side, to be trimmed or shaped. \
+               Wedged, by default 1/8 in, to be sawn flush. Tusked, by default far enough for \
+               the tusk's hole and the wood past it: 1/2 in for a tenon under 2 in thick, 10 in \
+               for a timber frame's.",
         group: "Through",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -589,7 +672,8 @@ const PARAMS: &[Param] = &[
         label: "Tusked",
         help: "Leave the tenon standing well proud of the far side of {second}, and drive a \
                tapered tusk across it there, hard against {second}, so that the joint is held \
-               without glue and knocks apart.",
+               without glue and knocks apart. The tusk goes through the tenon's edges; a key \
+               through its cheeks is not offered. Make it of clear, straight-grained hardwood.",
         group: "Tusk",
         kind: ParamKind::Toggle,
         only_where_it_applies: false,
@@ -606,7 +690,8 @@ const PARAMS: &[Param] = &[
     Param {
         key: TUSK_THICKNESS,
         label: "Tusk thickness",
-        help: "Across the tenon's thickness. Kerf makes it a third of the tenon's thickness.",
+        help: "Across the tenon's thickness. Kerf makes it a third of the tenon's thickness, \
+               the most it should be; thinner than 1/4 in it is too frail to drive.",
         group: "Tusk",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -615,7 +700,7 @@ const PARAMS: &[Param] = &[
         key: TUSK_WIDTH,
         label: "Tusk width",
         help: "How wide the tusk is, along the tenon, where it comes out of the tenon's far \
-               edge. Kerf makes it 1.1 times the tenon's thickness.",
+               edge. Kerf makes it 1.1 times the tenon's thickness, a figure of its own.",
         group: "Tusk",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -1057,10 +1142,11 @@ impl JointKind for MortiseAndTenon {
         let set_back = set_length(joint, SET_BACK).unwrap_or(set_back_default);
         let other_edge_set = set_toggle(joint, OTHER_EDGE);
         // The tusk: TFEC's 1 in 12 and 1.1 times the tenon's thickness
-        // along the rail, rounded up to 1/16 in; Rettie's third of the
+        // along the rail (Kerf's own), rounded up to 1/16 in; Rettie's third of the
         // tenon's thickness across, rounded down. Tusked, the tenon stands
         // proud by what its hole reaches past the far face at the edge it
-        // is driven from, rounded up to 1/16 in, and Woodsmith's 1/2 in.
+        // is driven from, rounded up to 1/16 in, and the wood to leave past it
+        // for its scale (`past_tusk`).
         let tusked_set = set_toggle(joint, TUSKED);
         let tusked = tusked_set.unwrap_or(false);
         let tusk_taper = match joint.setting(TUSK_TAPER) {
@@ -1081,9 +1167,13 @@ impl JointKind for MortiseAndTenon {
             inset: tusk_inset,
             from_low_edge: tusk_other.unwrap_or(false),
         };
+        let wedged_set = set_toggle(joint, WEDGED);
+        let wedged = wedged_set.unwrap_or(false);
         let proud_default = if tusked {
             let reach = locks::tusk_lay(width, &tusk).at_entry;
-            Length::from_nm(up_to_sixteenth(reach).nm() + PAST_TUSK.nm())
+            Length::from_nm(up_to_sixteenth(reach).nm() + past_tusk(thickness).nm())
+        } else if wedged {
+            WEDGED_PROUD
         } else {
             Length::ZERO
         };
@@ -1116,8 +1206,6 @@ impl JointKind for MortiseAndTenon {
         let drawbore = set_length(joint, DRAWBORE).unwrap_or(DRAWBORE_USUAL);
         // The wedges: Caspar's 3 degrees, as 1 in 19, and his three quarters
         // of the mortise's depth, rounded down to 1/16 in.
-        let wedged_set = set_toggle(joint, WEDGED);
-        let wedged = wedged_set.unwrap_or(false);
         let flare = match joint.setting(FLARE) {
             Some(Value::Slope { rise, run }) => (*rise, *run),
             _ => FLARE_USUAL,
@@ -1430,10 +1518,11 @@ impl JointKind for MortiseAndTenon {
             },
             Variant {
                 name: "Wedged through tenon",
-                about: "A tenon through the mortised part, its end spread by two wedges driven \
-                        from the far side into a mortise flared there, so that it cannot pull \
-                        back out. Kerf draws the wedges in the flares beside the tenon and lists \
-                        them to make; cut each kerf in the tenon's end for its wedge.",
+                about: "A tenon through the mortised part, glued, its end spread by two wedges \
+                        driven from the far side into a mortise flared there: it is put together \
+                        for good and cannot pull back out. Kerf draws the wedges in the flares \
+                        beside the tenon and lists them to make; saw a kerf in the tenon's end \
+                        for each.",
                 settings: vec![
                     Setting::new(THROUGH, Value::Toggle(true)),
                     Setting::new(WEDGED, Value::Toggle(true)),
@@ -1444,7 +1533,9 @@ impl JointKind for MortiseAndTenon {
                 name: "Tusked tenon",
                 about: "A through tenon standing well proud of the far side, held by a tapered \
                         tusk driven across it there, hard against the mortised part: no glue, \
-                        and it knocks apart. Kerf lists the tusk to make.",
+                        and it knocks apart. Kerf lists the tusk to make, of clear \
+                        straight-grained hardwood; it offers the tusk through the tenon's edges \
+                        only, not a key through its cheeks.",
                 settings: vec![
                     Setting::new(THROUGH, Value::Toggle(true)),
                     Setting::new(TUSKED, Value::Toggle(true)),
@@ -2026,22 +2117,42 @@ fn check_tusk(
                 " proud of ",
                 post,
                 ", but the tusk's hole reaches ",
-                lay.at_entry,
+                super::up_to_sixty_fourth(lay.at_entry),
                 " past it: let the tenon stand further proud, or make the tusk narrower."
             ],
         );
         return;
     }
     let left = Length::from_nm(sizes.proud.nm() - lay.at_entry.nm());
-    if left < PAST_TUSK {
+    // The wood left, rounded down to 1/64 in so that it is printed exactly
+    // and never claims more than there is.
+    let left_shown =
+        Length::from_nm(left.nm() - left.nm().rem_euclid(Length::SIXTY_FOURTH_INCH.nm()));
+    if sizes.thickness >= TIMBER_TENON {
+        if left < PAST_TUSK_TIMBER {
+            say(
+                Level::Warning,
+                PROUD,
+                says![
+                    "Only ",
+                    left_shown,
+                    " of the tenon is left past the tusk's hole. In a timber frame, with a tenon \
+                     2\" thick or more, the Timber Frame Engineering Council asks for at least \
+                     10\" of tenon beyond the keys, to prevent it splitting: let the tenon stand \
+                     further proud."
+                ],
+            );
+        }
+    } else if left < PAST_TUSK {
         say(
             Level::Warning,
             PROUD,
             says![
                 "Only ",
-                left,
-                " of the tenon is left past the tusk's hole. Leave at least 1/2\" of solid wood \
-                 beyond it, so that driving the tusk does not split the end off."
+                left_shown,
+                " of the tenon is left past the tusk's hole. In furniture, with a tenon under \
+                 2\" thick, Woodsmith leaves at least 1/2\" of solid wood beyond it, so that \
+                 driving the tusk does not split the end off: let the tenon stand further proud."
             ],
         );
     }
@@ -2054,8 +2165,36 @@ fn check_tusk(
                 tusk.thickness,
                 " thick, more than a third of the tenon's ",
                 sizes.thickness,
-                ": its hole weakens the tenon where the tusk bears on it. Make it no more than \
-                 a third."
+                ": \"If the key is too thick, it may split the cheeks of the tenon\" (Rettie). \
+                 Make it no more than a third."
+            ],
+        );
+    } else if tusk.thickness < TUSK_LEAST {
+        say(
+            Level::Warning,
+            TUSK_THICKNESS,
+            says![
+                "The tusk is ",
+                tusk.thickness,
+                " thick, too thin to drive home and knock out again without breaking it: make \
+                 it at least ",
+                TUSK_LEAST,
+                ". A tusk is no more than a third of the tenon, so that takes a tenon ",
+                Length::from_nm(3 * TUSK_LEAST.nm()),
+                " thick or more: cut the tenon thicker, from thicker stock, or lock it with pegs \
+                 instead, as Rettie does \"when the tenon is too thin to accommodate a vertical \
+                 key\"."
+            ],
+        );
+    }
+    if !layout.along_grain {
+        say(
+            Level::Warning,
+            TUSKED,
+            says![
+                "The tenon lies flat, so the tusk through its edges lies flat too. Rettie keeps \
+                 a horizontal wedge for a tenon too thin for an upright one, \"although this is \
+                 usually a less secure configuration\": turn the rail on edge if you can."
             ],
         );
     }
@@ -2082,9 +2221,8 @@ fn check_flare(
         wrong(
             WEDGED,
             says![
-                "Wedges are driven into the end of a tenon from the far side of ",
-                post,
-                ", so a wedged tenon must go through: turn on Through, or leave the wedges off."
+                "Kerf wedges only a through tenon; a blind, fox-wedged tenon is not offered. Turn \
+                 on Through, or leave the wedges off."
             ],
         );
         return;
@@ -2154,6 +2292,22 @@ fn check_flare(
             locks::WEDGE_KERF,
             " thicker at its head than the flare is wide there, for the saw kerf it is driven \
              into. Once the glue is dry, saw off what stands past the tenon and plane it flush."
+        ],
+        about: WEDGED,
+    });
+    findings.push(Finding {
+        level: Level::Note,
+        says: says![
+            "Before glue-up, drill a ",
+            RELIEF_HOLE,
+            " hole through the tenon for each wedge, centred ",
+            RELIEF_HOLE,
+            " in from its edge and ",
+            Length::from_nm(flare.depth.nm() + sizes.proud.nm()),
+            " from its end, where the flare starts, and saw a kerf from the end to the hole's \
+             inside edge, so that the strip beside it bends into the flare and does not split. \
+             Make the wedges of straight-grained wood. Kerf draws neither the holes nor the \
+             kerfs."
         ],
         about: WEDGED,
     });
@@ -2733,6 +2887,15 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
                 set(TUSKED, Value::Toggle(true)),
             ]),
         ),
+        // The tusked tenon's picture: a rail thick enough that a third of
+        // its tenon is a 1/4 in tusk.
+        case(
+            "a tusked tenon, a thick rail into a post",
+            thick_short(vec![
+                set(THROUGH, Value::Toggle(true)),
+                set(TUSKED, Value::Toggle(true)),
+            ]),
+        ),
         case(
             "a tusked tenon laid flat, in odd sizes, driven from the other edge",
             made_up::joined(
@@ -2782,6 +2945,25 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
 /// square and 20 in tall, its upper edge 16 in up: short, for a picture.
 fn short(settings: Vec<kerf_core::Setting>) -> Result<kerf_core::Document, String> {
     let rail = stock("rail", inches_64(224), inches_64(96));
+    let post = stock("post", inches_64(224), inches_64(224));
+    made_up::joined(
+        &MortiseAndTenon,
+        vec![rail.clone(), post.clone()],
+        rail_and_post(
+            &rail,
+            &post,
+            inches_64(640),
+            inches_64(1280),
+            inches_64(1024),
+            false,
+        ),
+        settings,
+    )
+}
+
+/// As [`short`], with a rail 3 1/2 by 2 1/4 in: its tenon 3/4 in thick.
+fn thick_short(settings: Vec<kerf_core::Setting>) -> Result<kerf_core::Document, String> {
+    let rail = stock("thick-rail", inches_64(224), inches_64(144));
     let post = stock("post", inches_64(224), inches_64(224));
     made_up::joined(
         &MortiseAndTenon,
@@ -3032,8 +3214,8 @@ fn refusals(kind: &MortiseAndTenon) -> Vec<Refusal> {
         refusal(
             "wedges in a blind tenon",
             schwarz(vec![set(WEDGED, Value::Toggle(true))]),
-            "Wedges are driven into the end of a tenon from the far side of Post, so a wedged \
-             tenon must go through: turn on Through, or leave the wedges off.",
+            "Kerf wedges only a through tenon; a blind, fox-wedged tenon is not offered. Turn on \
+             Through, or leave the wedges off.",
         ),
         refusal(
             "a flare that breaks out of the post",
@@ -3134,7 +3316,7 @@ fn refusals(kind: &MortiseAndTenon) -> Vec<Refusal> {
                 set(TUSKED, Value::Toggle(true)),
                 set(PROUD, length(32)),
             ]),
-            "The tenon stands 1/2\" proud of Post, but the tusk's hole reaches ~45/64\" past \
+            "The tenon stands 1/2\" proud of Post, but the tusk's hole reaches 23/32\" past \
              it: let the tenon stand further proud, or make the tusk narrower.",
         ),
         refusal(
