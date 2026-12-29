@@ -92,7 +92,10 @@
 //!   in 1/2 in stock, "5” to 10” inches apart" in 3/4 in stock and "8” to
 //!   10” inches apart" in stock 1 in and thicker: dowels further apart than
 //!   8 in in a joint up to 1/2 in thick, or than 10 in in a thicker one,
-//!   are warned about.
+//!   are warned about. The count worked out is never fewer than keeps them
+//!   within that, so that a default never warns about its own spacing: a
+//!   joint of 3/4 in boards 11 41/64 in long, 10 9/64 in between the first
+//!   and last, takes three dowels, not the two one per 6 in would give.
 //! - **Across the grain** of a solid board met on its face, the rule of
 //!   `super::fastened` ([`fastened::across_grain`]).
 //!
@@ -336,12 +339,15 @@ impl JointKind for Dowel {
             nearest_sixteenth(thick).max(Length::from_nm(diameter.nm() / 2 + QUARTER.nm()))
         });
         let span = faces.length().nm() - 2 * margin.nm();
+        // One dowel each 6 in, and one more; but never so few that they
+        // stand further apart than the widest spacing the warning holds
+        // them to, so that a default never warns about its own spacing.
+        let widest = widest_spacing(thick).nm();
         let worked_count = if span < diameter.nm() + QUARTER.nm() {
             1
         } else {
-            u32::try_from(span / SIX_INCHES.nm() + 1)
-                .unwrap_or(u32::MAX)
-                .max(2)
+            let gaps = (span / SIX_INCHES.nm()).max((span + widest - 1) / widest);
+            u32::try_from(gaps + 1).unwrap_or(u32::MAX).max(2)
         };
         let count = match joint.setting(COUNT) {
             Some(Value::Count(count)) => Some(*count),
@@ -613,11 +619,7 @@ impl JointKind for Dowel {
                 });
             }
         }
-        let widest = if thick <= HALF_INCH {
-            EIGHT_INCHES
-        } else {
-            TEN_INCHES
-        };
+        let widest = widest_spacing(thick);
         let widest_words = if thick <= HALF_INCH {
             " apart, more than the 8\" Kreg's guide gives as the widest spacing in 1/2\" stock: \
              add more."
@@ -773,6 +775,16 @@ impl JointKind for Dowel {
     }
 }
 
+/// The widest Kreg's guide spaces dowels: 8 in in stock 1/2 in thick or
+/// less, 10 in in thicker.
+const fn widest_spacing(thick: Length) -> Length {
+    if thick.nm() <= HALF_INCH.nm() {
+        EIGHT_INCHES
+    } else {
+        TEN_INCHES
+    }
+}
+
 /// The made-up joints of this kind.
 fn cases(kind: &Dowel) -> Vec<Case> {
     // Made-up stock on the 1/64 in grid; the odd ones are an odd number
@@ -849,8 +861,12 @@ fn cases(kind: &Dowel) -> Vec<Case> {
             ),
         ),
         case(
-            "thin boards edge to edge, 10 in",
-            scenes::edge_to_edge(kind, &thin, 640, Vec::new()),
+            "thin boards edge to edge, 10 in, two dowels set by hand",
+            scenes::edge_to_edge(kind, &thin, 640, set(COUNT, Value::Count(2))),
+        ),
+        case(
+            "boards edge to edge, 11 41/64 in",
+            scenes::edge_to_edge(kind, &board, 745, Vec::new()),
         ),
         case(
             "3/8 in dowels in 1/2 in boards, 1/16 in walls",

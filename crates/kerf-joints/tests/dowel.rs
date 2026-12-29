@@ -34,6 +34,7 @@
 
 use kerf_core::{Axis, Document, PartId};
 use kerf_geom::{Solid, Volume, measure, part_blank, round_area};
+use kerf_joints::made_up::inches_64;
 use kerf_joints::{Derived, Dowel, JointKind, JointState, Level, Registry, Size, Source, derive};
 
 const ONE: PartId = PartId::new(1);
@@ -310,16 +311,19 @@ fn the_note_gives_the_diameter_and_the_centres_from_one_end() {
 /// 1/2 in is under every diameter sold, so the smallest, 1/4 in, which
 /// leaves (1/2 - 1/4) / 2 = 1/8 in each side and is no more than half the
 /// thickness. The ends stand in by the thickness, 1/2 in (more than 1/8 +
-/// 1/4 in); 10 - 2 x 1/2 = 9 in between holds one whole 6 in: two dowels,
-/// 9 in apart. Kreg spaces dowels in 1/2 in stock 5 in to 8 in apart, so
-/// 9 in is warned about, though it is under the 10 in of thicker stock.
+/// 1/4 in); 10 - 2 x 1/2 = 9 in between. Set to two dowels by hand, they
+/// are 9 in apart. Kreg spaces dowels in 1/2 in stock 5 in to 8 in apart,
+/// so 9 in is warned about, though it is under the 10 in of thicker stock.
+/// (Left to itself Kerf puts three there, 4 1/2 in apart.)
 #[test]
 fn dowels_in_half_inch_stock_are_held_to_eight_inches_apart() {
-    let warnings: Vec<String> = said(&case("thin boards edge to edge, 10 in"))
-        .into_iter()
-        .filter(|(level, _)| *level == Level::Warning)
-        .map(|(_, words)| words)
-        .collect();
+    let warnings: Vec<String> = said(&case(
+        "thin boards edge to edge, 10 in, two dowels set by hand",
+    ))
+    .into_iter()
+    .filter(|(level, _)| *level == Level::Warning)
+    .map(|(_, words)| words)
+    .collect();
     assert_eq!(
         warnings,
         vec![
@@ -376,4 +380,30 @@ fn a_batten_across_a_solid_top_is_warned_about() {
     );
     assert!(across(&said(&case("a batten across a top 4 in wide"))).is_empty());
     assert!(across(&said(&case("a batten across a plywood top"))).is_empty());
+}
+
+/// Boards of the kind's 4 by 3/4 in stock,
+/// edge to edge over 745/64 = 11 41/64 in, the length the cabinet's joint
+/// had. A third of 3/4 in is 1/4 in, a size sold: 1/4 in dowels. The ends
+/// stand in by the thickness, 3/4 in, so 745/64 - 2 x 48/64 = 649/64 =
+/// 10 9/64 in is left between the outer dowels. One dowel each 6 in gives
+/// 649/64 / 6 = 1, and one more: 2. But two would be 10 9/64 in apart, more
+/// than the 10 in Kreg gives as the widest in stock over 1/2 in, so the
+/// count is the least that keeps them within it: 10 9/64 / 10 = 1.0140625,
+/// up to 2 gaps, 3 dowels, 649/128 = 5 9/128 in apart. Nothing is warned
+/// about.
+#[test]
+fn the_worked_count_keeps_the_spacing_it_warns_about() {
+    let document = case("boards edge to edge, 11 41/64 in");
+    let derived = derive(&document, &Registry::builtin());
+    let worked = derived.joints.values().next().unwrap();
+    let values = worked.values.as_ref().unwrap();
+    assert_eq!(values.length("diameter"), Some(inches_64(16)));
+    assert_eq!(values.length("margin"), Some(inches_64(48)));
+    assert_eq!(values.count("count"), Some(3));
+    let warnings: Vec<_> = said(&document)
+        .into_iter()
+        .filter(|(level, _)| *level == Level::Warning)
+        .collect();
+    assert_eq!(warnings, Vec::new());
 }
