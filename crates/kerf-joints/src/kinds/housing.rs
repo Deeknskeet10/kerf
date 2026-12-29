@@ -34,11 +34,56 @@
 //! - a **rabbet** is open along an end or a side as well: across the
 //!   grain and out at one end, or along the grain and out at one side.
 //!
-//! Every other mouth is a housing that stops short of a side or an end, a
-//! stopped dado or a stopped groove, and those are not in milestone 2:
-//! each kind refuses it, says so, and offers what can be done now, the
-//! part made to reach the side or a butt. A trench that would take the whole
-//! face is refused too.
+//! A dado may stop short of either side, and a groove of either end: a
+//! stopped dado or a stopped groove (milestone 4). Which way such a trench
+//! runs is the way the mouth is longer, a shelf's width or a panel's
+//! length. A housing open at an end or a side that stops short at the
+//! other way, a stopped rabbet, is not in Kerf: the rabbet refuses it and
+//! says so. A trench that would take the whole face is refused too, and so
+//! is a square end set in a face, which is a mortise's work.
+//!
+//! # Stops
+//!
+//! At each end of a dado or a groove the trench runs out through the edge
+//! of the receiving part or stops short of it, by a length that is a
+//! setting of the joint. Worked out, it follows the parts: where the part
+//! that meets reaches that edge the trench runs through, and where the part
+//! stops short the trench stops with it. So a shelf drawn set back from the
+//! front of a case side gets a dado stopped at the front, and a panel
+//! between a door's rails gets a groove stopped at both ends in each stile,
+//! with nothing set.
+//!
+//! A stop set further in than the part reaches leaves the part notched:
+//! its housed end or edge is not grown over that length, so its corner
+//! stands outside the trench and its face runs flush with the receiving
+//! part's edge. That is the shop's stopped dado: "So instead of running
+//! that dado all the way through to the end of the case side, you can stop
+//! it about an inch back", "And your shelf simply receives a little notch
+//! at the front corner" (The Wood Whisperer, "Hiding Dados in a Solid Wood
+//! Bookcase", 21 September 2009, read on 28 December 2026 at
+//! <https://thewoodwhisperer.com/articles/hiding-dados-in-a-solid-wood-bookcase/>).
+//! Kerf draws both ways a shelf can stand and does not move a part to
+//! choose: a shelf drawn flush is notched where a stop is set; a shelf
+//! drawn set back is housed whole, and the dado stops with it. Glen Huey
+//! cuts the housing for a case divider so that it "doesn't need to extend
+//! all the way across the side" (Glen Huey, "Techniques to Master
+//! Dovetail Joints: Beyond the Basics with a Router", Popular Woodworking,
+//! August 2004, read as a PDF on 28 December 2026 at
+//! <https://popularwoodworking.com/app/uploads/MasterDovetails.pdf>). A
+//! stop set short of where the part reaches leaves the trench running on
+//! past the part's edge, which is a void, declared. Huey also says why a
+//! woodworker would set one: "because the dovetail trench will have a
+//! rounded end, the trench must extend a little further so the
+//! square-shouldered tail on the divider will fit." Kerf draws the stopped
+//! end square, as a chisel leaves it, and says so in the kinds' words. A
+//! rabbet has no stops.
+//!
+//! The stops are measured from the receiving part's own faces: one at the
+//! end of the trench towards the low end of that part's own axis along the
+//! trench, the other towards the high end. A groove runs along the
+//! receiving part's grain, its own Z, which a mirrored copy turns over
+//! (`docs/adr/0017-a-mirrored-copy.md`), so the groove swaps its two stops
+//! on a copy; a dado runs along the part's own X or Y, which the copy keeps.
 //!
 //! Stock with no grain, such as MDF, is taken to run along its length, as
 //! its parts are drawn.
@@ -84,6 +129,20 @@
 //! rounded down to 1/16 in, so that a shallow groove still takes its panel;
 //! and a solid edge with no room, set or worked out, is a warning. Room as
 //! much as the depth, or more, is wrong.
+//!
+//! The groove's second rules (milestone 4) work the room out by the
+//! panel's width. Paul Anthony, as above, writes that "most seasoned
+//! plainsawn domestic woods move between 1⁄8" and 1⁄4" per foot of width",
+//! and his 1/8 in at each edge is for a panel a foot wide: two edges of
+//! 1/8 in are the 1/4 in a foot moves at most. So the room at each edge is
+//! 1/8 in for each foot of the panel's width as drawn (the opening between
+//! the grooves), rounded up to a whole 1/16 in, and never less than his
+//! 1/8 in: 1/8 in up to 12 in wide, 3/16 in up to 18 in, 1/4 in up to 24
+//! in. Taking his foot as a rate for every width is Kerf's own reading. And
+//! a panel whose wood is a panel's, plywood or MDF (`crate::Seen::wood`),
+//! is left none, whatever its stock is sold as. A groove with the first
+//! rules, as milestones 2 and 3 saved it, keeps 1/8 in, so an old project
+//! works out as it did.
 
 use kerf_core::{Axis, Category, Direction, Face, Grain, Length, Meeting};
 use kerf_geom::Extent;
@@ -100,9 +159,42 @@ use super::{SIXTEENTH, WHOLE, down_to_sixteenth, set_length};
 /// has written them.
 pub(crate) const DEPTH: &str = "depth";
 pub(crate) const ROOM: &str = "room";
+pub(crate) const STOP_LOW: &str = "stop-low";
+pub(crate) const STOP_HIGH: &str = "stop-high";
 
 /// The room left for a solid panel to move, 1/8 in (Paul Anthony).
 const EIGHTH: Length = Length::from_nm(2 * SIXTEENTH.nm());
+
+/// A foot, 12 in: the width Paul Anthony's 1/8 in at each edge is for.
+const FOOT: Length = Length::from_nm(192 * SIXTEENTH.nm());
+
+/// The two stops of a dado or a groove, the same for both kinds.
+pub(crate) const STOP_PARAMS: [Param; 2] = [
+    Param {
+        key: STOP_LOW,
+        label: "Stop short at one end",
+        help: "How far short of the edge of the part it is cut in the trench stops, at its end \
+               towards that part's left, back or bottom. Nothing runs it out through the edge. \
+               Worked out, it stops where the housed part stops; set further in, the housed \
+               part is notched to run flush. Kerf draws the stopped end square, as a chisel \
+               leaves it: a router leaves it round.",
+        group: "Stops",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: STOP_HIGH,
+        label: "Stop short at the other end",
+        help: "How far short of the edge of the part it is cut in the trench stops, at its end \
+               towards that part's right, front or top. Nothing runs it out through the edge. \
+               Worked out, it stops where the housed part stops; set further in, the housed \
+               part is notched to run flush. Kerf draws the stopped end square, as a chisel \
+               leaves it: a router leaves it round.",
+        group: "Stops",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+];
 
 /// The room parameter, the same for the three kinds.
 pub(crate) const ROOM_PARAM: Param = Param {
@@ -160,9 +252,79 @@ pub(crate) struct Housing {
     /// an edge: the part is deeper along `n` than it is thick across the
     /// trench.
     edge: bool,
-    /// Whether the housed side is a long-grain edge of solid wood, which
-    /// moves across its grain and wants room at the bottom of the trench.
+    /// Whether the housed side is a long-grain edge of a part whose stock
+    /// is not a sheet, which moves across its grain and wants room at the
+    /// bottom of the trench: the first rules' reading.
     moves: bool,
+    /// Whether the part that meets is of a panel's wood, plywood or MDF,
+    /// which does not move whatever its stock is sold as.
+    panel_wood: bool,
+    /// How wide the part that meets is along `n`: a panel's width as drawn,
+    /// between its grooves.
+    across_n: Length,
+    /// The axis the trench runs along, in the mouth.
+    pub(crate) run: Axis,
+    /// The way, in the first part's frame, towards the receiving part's
+    /// own low face along the trench: the end [`STOP_LOW`] is measured at.
+    pub(crate) low: Direction,
+}
+
+/// Where a dado's or a groove's trench ends, and where the housed part
+/// does in it, along the trench: at the low end ([`Housing::low`]) and at
+/// the high end.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ends {
+    /// Where the trench ends, low and high.
+    pub(crate) trench: [Length; 2],
+    /// Where the part housed in it ends, low and high: the mouth's own
+    /// ends, or the trench's where a stop is set further in.
+    pub(crate) housed: [Length; 2],
+}
+
+impl Housing {
+    /// The two ways along the trench: towards the receiving part's own low
+    /// face, and towards its high face.
+    pub(crate) const fn ways(&self) -> [Direction; 2] {
+        [self.low, self.low.reversed()]
+    }
+
+    /// How far the mouth stops short of the receiving part's face at each
+    /// end of the trench, low and high: what the stops are worked out as.
+    pub(crate) fn shortfalls(&self) -> [Length; 2] {
+        self.ways().map(|outward| {
+            beyond(
+                face(self.receiver, outward),
+                face(self.mouth, outward),
+                outward,
+            )
+        })
+    }
+
+    /// Where the trench and the housed part end, for stops `stops`, low and
+    /// high, each measured in from the receiving part's face at that end.
+    pub(crate) fn ends(&self, stops: [Length; 2]) -> Ends {
+        let mut trench = [Length::ZERO; 2];
+        let mut housed = [Length::ZERO; 2];
+        for (end, outward) in self.ways().into_iter().enumerate() {
+            let at = step(face(self.receiver, outward), stops[end], outward.reversed());
+            let mouth = face(self.mouth, outward);
+            trench[end] = at;
+            // The housed part ends at the mouth, or where the trench stops
+            // further in than that.
+            housed[end] = if beyond(mouth, at, outward).is_positive() {
+                at
+            } else {
+                mouth
+            };
+        }
+        Ends { trench, housed }
+    }
+
+    /// `extent` with its two faces along the trench at `at`, low and high.
+    pub(crate) fn along(&self, extent: Extent, at: [Length; 2]) -> Extent {
+        let [low, high] = self.ways();
+        with_face(with_face(extent, low, at[0]), high, at[1])
+    }
 }
 
 /// How a housing of the kind `wanted` joins the parts of `site`, or why
@@ -257,26 +419,67 @@ pub(crate) fn layout(site: &Site, wanted: Lies) -> Result<Housing, Says> {
         usize::from(reaches(Direction::plus(axis))) + usize::from(reaches(Direction::minus(axis)))
     };
     let (sides, ends) = (count(across), count(grain));
-    let lies = match (sides, ends) {
-        (2, 2) => {
-            return Err(says![
-                one,
-                " covers the whole face of ",
-                other,
-                ": a housing would take a slice off all of it. Glue them face to face, or \
-                 make ",
-                one,
-                " smaller."
-            ]);
+    if (sides, ends) == (2, 2) {
+        return Err(says![
+            one,
+            " covers the whole face of ",
+            other,
+            ": a housing would take a slice off all of it. Glue them face to face, or make ",
+            one,
+            " smaller."
+        ]);
+    }
+    // The way the trench runs: across the grain where the mouth reaches
+    // both sides, along it where it reaches both ends, and otherwise the
+    // way the mouth is longer.
+    let run = if sides == 2 {
+        across
+    } else if ends == 2 {
+        grain
+    } else {
+        match size(mouth, across).cmp(&size(mouth, grain)) {
+            std::cmp::Ordering::Greater => across,
+            std::cmp::Ordering::Less => grain,
+            std::cmp::Ordering::Equal => {
+                return Err(says![
+                    one,
+                    " meets ",
+                    other,
+                    " with an end as wide as it is thick, away from the edges of ",
+                    other,
+                    ". A ",
+                    word,
+                    " houses a long end or edge: for a square end choose a mortise and tenon."
+                ]);
+            }
         }
-        (2, 0) => Lies::Dado,
-        (2, 1) => Lies::Rabbet { at_end: true },
-        (0, 2) => Lies::Groove,
-        (1, 2) => Lies::Rabbet { at_end: false },
-        _ => {
-            // The trench would stop short of a side: say by how much, the
-            // nearer side first.
-            let short = [Direction::plus(across), Direction::minus(across)]
+    };
+    // Open at an end or a side the trench does not run along, it is a
+    // rabbet; one that is open there and stops short along the trench is a
+    // stopped rabbet, which Kerf does not cut.
+    let (open, through, along_word, reach_word) = if run == across {
+        (
+            ends,
+            sides,
+            "the side of ",
+            " reach the side, or choose a butt.",
+        )
+    } else {
+        (
+            sides,
+            ends,
+            "the end of ",
+            " reach the end, or choose a butt.",
+        )
+    };
+    let lies = match (run == across, open, through) {
+        (true, 0, _) => Lies::Dado,
+        (false, 0, _) => Lies::Groove,
+        (at_end, _, 2) => Lies::Rabbet { at_end },
+        _ if matches!(wanted, Lies::Rabbet { .. }) => {
+            // Say how far short it stops along the trench, the nearer end
+            // first.
+            let short = [Direction::plus(run), Direction::minus(run)]
                 .into_iter()
                 .filter(|outward| !reaches(*outward))
                 .map(|outward| beyond(face(receiver, outward), face(mouth, outward), outward))
@@ -286,17 +489,17 @@ pub(crate) fn layout(site: &Site, wanted: Lies) -> Result<Housing, Says> {
                 one,
                 " stops ",
                 short,
-                " short of the side of ",
+                " short of ",
+                along_word,
                 other,
-                ", so the ",
-                word,
-                " would stop inside ",
+                ", so the rabbet would stop inside ",
                 other,
-                ". Stopped housings are not in Kerf yet: make ",
+                ". Stopped rabbets are not in Kerf yet: make ",
                 one,
-                " reach the side, or choose a butt."
+                reach_word
             ]);
         }
+        (at_end, _, _) => Lies::Rabbet { at_end },
     };
     // How far the mouth stops short of the nearer face of the receiving
     // part along `axis`: what is off where a rabbet was wanted.
@@ -353,14 +556,16 @@ pub(crate) fn layout(site: &Site, wanted: Lies) -> Result<Housing, Says> {
     }
     // Across the trench: along the receiving part's grain for a trench
     // that runs across it, across its grain for one that runs along it.
-    let wide = if matches!(lies, Lies::Dado | Lies::Rabbet { at_end: true }) {
-        grain
-    } else {
-        across
-    };
+    let wide = if run == across { grain } else { across };
     let deep = size(receiver, n.axis);
     let thick = size(receiver, wide);
     let seen = site.parts[0];
+    // The receiving part's own axis along the trench, and its low end
+    // seen from the first part.
+    let own = Axis::ALL
+        .into_iter()
+        .find(|axis| site.direction_in(1, Direction::plus(*axis), 0).axis == run)
+        .unwrap_or(Axis::Z);
     Ok(Housing {
         n,
         mouth,
@@ -372,6 +577,10 @@ pub(crate) fn layout(site: &Site, wanted: Lies) -> Result<Housing, Says> {
         moves: !seen.face.is_end()
             && seen.category != Category::Sheet
             && seen.grain == Grain::AlongLength,
+        panel_wood: seen.wood == kerf_core::SpeciesKind::Panel,
+        across_n: size(mine, n.axis),
+        run,
+        low: site.direction_in(1, Direction::minus(own), 0),
     })
 }
 
@@ -385,8 +594,68 @@ pub(crate) fn layout(site: &Site, wanted: Lies) -> Result<Housing, Says> {
 ///
 /// The room as it is worked out: 1/8 in where the housed side is a
 /// long-grain edge of solid wood, never more than half the depth rounded
-/// down to a whole sixteenth, and nothing otherwise.
-pub(crate) fn resolve(housing: &Housing, joint: &kerf_core::Joint, share: (i64, i64)) -> Values {
+/// down to a whole sixteenth, and nothing otherwise. With `by_width`, the
+/// groove's second rules, it is 1/8 in for each foot of the part's width
+/// along `n`, rounded up to a whole sixteenth and never less than 1/8 in,
+/// and nothing for a part of a panel's wood.
+///
+/// With `stops`, a dado's or a groove's, the two stops follow: each worked
+/// out as how far the part that meets stops short of the receiving part's
+/// face at that end of the trench.
+pub(crate) fn resolve(
+    housing: &Housing,
+    joint: &kerf_core::Joint,
+    share: (i64, i64),
+    stops: bool,
+    by_width: bool,
+) -> Values {
+    let mut values = resolve_depth(housing, joint, share, by_width);
+    if stops {
+        let run = size(housing.receiver, housing.run);
+        let most = Length::from_nm(run.nm() - Length::SIXTY_FOURTH_INCH.nm()).max(Length::ZERO);
+        for (key, short) in [STOP_LOW, STOP_HIGH].into_iter().zip(housing.shortfalls()) {
+            values.0.push(Resolved {
+                key,
+                value: kerf_core::Value::Length(set_length(joint, key).unwrap_or(short)),
+                set: set_length(joint, key).is_some(),
+                limits: Limits::Length {
+                    least: Length::ZERO,
+                    most,
+                },
+                applies: true,
+            });
+        }
+    }
+    values
+}
+
+/// The stops of `values`, low and high: nothing where there are none.
+pub(crate) fn stops(values: &Values) -> [Length; 2] {
+    [STOP_LOW, STOP_HIGH].map(|key| values.length(key).unwrap_or(Length::ZERO))
+}
+
+/// The settings of a groove's mirrored copy: its two stops swap, because
+/// the copy's own Z, along which a groove runs, is turned over (this
+/// module's notes). Every other setting is kept.
+pub(crate) fn mirrored_along_grain(joint: &kerf_core::Joint) -> Vec<kerf_core::Setting> {
+    let mut settings = joint.settings.clone();
+    for setting in &mut settings {
+        if setting.key == STOP_LOW {
+            STOP_HIGH.clone_into(&mut setting.key);
+        } else if setting.key == STOP_HIGH {
+            STOP_LOW.clone_into(&mut setting.key);
+        }
+    }
+    settings
+}
+
+/// The depth and the room, as [`resolve`] works them out.
+fn resolve_depth(
+    housing: &Housing,
+    joint: &kerf_core::Joint,
+    share: (i64, i64),
+    by_width: bool,
+) -> Values {
     let deep = housing.deep.nm();
     // A depth is at most 2^41 nm, so twice it fits in 64 bits.
     let default = if housing.edge {
@@ -397,10 +666,21 @@ pub(crate) fn resolve(housing: &Housing, joint: &kerf_core::Joint, share: (i64, 
     .max(SIXTEENTH);
     let depth = set_length(joint, DEPTH).unwrap_or(default);
     let most = Length::from_nm(deep - Length::SIXTY_FOURTH_INCH.nm());
-    let room_default = if housing.moves {
-        EIGHTH
-            .min(down_to_sixteenth(Length::from_nm(depth.nm().div_euclid(2))))
-            .max(Length::ZERO)
+    let half = down_to_sixteenth(Length::from_nm(depth.nm().div_euclid(2)));
+    let room_default = if by_width {
+        if housing.moves && !housing.panel_wood {
+            // 1/8 in a foot is two sixteenths for each 192 of them: a width
+            // at most 2^41 nm, so twice it fits in 64 bits.
+            let sixteenths = (2 * housing.across_n.nm() + FOOT.nm() - 1).div_euclid(FOOT.nm());
+            Length::from_nm(sixteenths * SIXTEENTH.nm())
+                .max(EIGHTH)
+                .min(half)
+                .max(Length::ZERO)
+        } else {
+            Length::ZERO
+        }
+    } else if housing.moves {
+        EIGHTH.min(half).max(Length::ZERO)
     } else {
         Length::ZERO
     };
@@ -520,6 +800,35 @@ pub(crate) fn check(
         );
     }
 
+    for (key, stop) in [STOP_LOW, STOP_HIGH].into_iter().zip(stops(values)) {
+        if stop < Length::ZERO {
+            return wrong(
+                key,
+                says![
+                    "A stop of the ",
+                    word.to_owned(),
+                    " cannot be less than nothing."
+                ],
+            );
+        }
+    }
+    let ends = housing.ends(stops(values));
+    let [_, high] = housing.ways();
+    if !beyond(ends.housed[1], ends.housed[0], high).is_positive() {
+        return wrong(
+            STOP_LOW,
+            says![
+                "The stops leave none of the ",
+                word.to_owned(),
+                " where ",
+                one,
+                " meets ",
+                other,
+                ": set them nearer the edges."
+            ],
+        );
+    }
+
     let mut findings = Vec::new();
     let mut warn = |about, says| {
         findings.push(Finding {
@@ -602,7 +911,7 @@ pub(crate) fn check(
             ],
         );
     }
-    if housing.moves && room == Length::ZERO {
+    if housing.moves && !housing.panel_wood && room == Length::ZERO {
         warn(
             ROOM,
             says![
@@ -641,9 +950,15 @@ pub(crate) fn cut(
     // The mouth has no size along `n`: its face that looks along `n` is
     // taken to where the housed end or edge stops, and to the bottom of
     // the trench.
-    let housed = with_face(housing.mouth, n, tip);
-    let full = with_face(housing.mouth, n, bottom);
+    // Along the trench, the stops: the trench ends where they say, and the
+    // housed end or edge where the trench and the mouth both are. A rabbet
+    // has none, and the two are the mouth's own ends.
+    let ends = housing.ends(stops(values));
+    let housed = housing.along(with_face(housing.mouth, n, tip), ends.housed);
+    let full = housing.along(with_face(housing.mouth, n, bottom), ends.trench);
     let trench = reach_out(full, housing.receiver);
+    // The room is under the housed end or edge only.
+    let under = housing.along(full, ends.housed);
     let fault = |_| {
         says![
             "Kerf could not build the shape of the ",
@@ -660,8 +975,24 @@ pub(crate) fn cut(
     if room.is_positive() {
         voids.push(Void {
             within: 1,
-            solid: solid(site.carry(with_face(full, n.reversed(), tip), 0, 1)).map_err(fault)?,
+            solid: solid(site.carry(with_face(under, n.reversed(), tip), 0, 1)).map_err(fault)?,
         });
+    }
+    // Where a stop is set short of where the housed part reaches, the
+    // trench runs on past it, empty.
+    for (end, outward) in housing.ways().into_iter().enumerate() {
+        let past = beyond(ends.trench[end], ends.housed[end], outward);
+        if past.is_positive() {
+            let empty = with_face(
+                with_face(full, outward.reversed(), ends.housed[end]),
+                outward,
+                ends.trench[end],
+            );
+            voids.push(Void {
+                within: 1,
+                solid: solid(site.carry(empty, 0, 1)).map_err(fault)?,
+            });
+        }
     }
     Ok(JointResult {
         cuts: [
@@ -708,6 +1039,19 @@ pub(crate) fn shelf(
     top: Length,
     settings: Vec<kerf_core::Setting>,
 ) -> Result<kerf_core::Document, String> {
+    shelf_at(kind, side, shelf, lengths, [Length::ZERO, top], settings)
+}
+
+/// A shelf as [`shelf`] stands it, with its low edge `at[0]` along the
+/// world's X from the side's, and its upper face `at[1]` up.
+pub(crate) fn shelf_at(
+    kind: &dyn crate::JointKind,
+    side: &kerf_core::Stock,
+    shelf: &kerf_core::Stock,
+    lengths: [Length; 2],
+    [x, top]: [Length; 2],
+    settings: Vec<kerf_core::Setting>,
+) -> Result<kerf_core::Document, String> {
     use crate::made_up::{STANDING, joined, lying, part_at, plus};
     use kerf_core::Point3;
     let [side_length, shelf_length] = lengths;
@@ -721,7 +1065,7 @@ pub(crate) fn shelf(
             shelf_length,
             flat,
             Point3::new(
-                Length::ZERO,
+                x,
                 side.thickness.starting(),
                 Length::from_nm(top.nm() - thickness.nm()),
             ),
@@ -827,4 +1171,33 @@ fn both(one: &kerf_core::Stock, other: &kerf_core::Stock) -> Vec<kerf_core::Stoc
     } else {
         vec![one.clone(), other.clone()]
     }
+}
+
+/// A panel with its edge on the edge of a stile, as [`in_edge`] stands
+/// them, the panel shorter than the stile and lifted: the stile
+/// `sizes[2]` tall from the world's origin, the panel `sizes[0]` wide and
+/// `sizes[1]` tall, its thickness across the world's Y from `at[0]`, its
+/// bottom end `at[1]` above the stile's.
+pub(crate) fn in_stile(
+    kind: &dyn crate::JointKind,
+    stile: &kerf_core::Stock,
+    panel: &kerf_core::Stock,
+    sizes: [Length; 3],
+    at: [Length; 2],
+    settings: Vec<kerf_core::Setting>,
+) -> Result<kerf_core::Document, String> {
+    use crate::made_up::{STANDING, joined, part, part_at, put_at};
+    use kerf_core::Point3;
+    let [panel_width, panel_length, stile_length] = sizes;
+    let mut board = part(1, "Panel", panel, panel_length, STANDING, Point3::default());
+    board.width = kerf_core::Sizing::Own(panel_width);
+    let parts = vec![
+        put_at(
+            board,
+            panel,
+            Point3::new(stile.width.starting(), at[0], at[1]),
+        ),
+        part_at(2, "Stile", stile, stile_length, STANDING, Point3::default()),
+    ];
+    joined(kind, both(panel, stile), parts, settings)
 }

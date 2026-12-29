@@ -36,13 +36,22 @@
 //! a part housed by its long-grain edge is left room to move
 //! (`super::housing`). A shelf's end needs none.
 //!
-//! A dado that stops short of an edge, a stopped dado, is not in this
-//! milestone: it is refused and says so.
+//! # Stopped
+//!
+//! A dado may stop short of either edge of the part it is cut in, a
+//! stopped dado, so that it does not show at the front of a case. The stop
+//! is worked out from the parts and can be set (`super::housing`, which
+//! has the sources): a shelf drawn set back from the front is housed whole
+//! and the dado stops with it; a shelf drawn flush, with a stop set, is
+//! notched at the corner to match. The stopped end is drawn square, as a
+//! chisel leaves it.
 
 use kerf_core::{Joint, Length, Value};
 
 use crate::made_up::{inches_64, stock};
-use crate::{Case, Finding, JointKind, JointResult, Param, ParamKind, Refusal, Says, Site, Values};
+use crate::{
+    Case, Finding, JointKind, JointResult, Param, ParamKind, Refusal, Says, Site, Values, Variant,
+};
 
 use super::housing::{self, DEPTH, Lies};
 use super::{case, refusal};
@@ -63,6 +72,8 @@ const PARAMS: &[Param] = &[
         only_where_it_applies: false,
     },
     housing::ROOM_PARAM,
+    housing::STOP_PARAMS[0],
+    housing::STOP_PARAMS[1],
 ];
 
 impl JointKind for Dado {
@@ -80,7 +91,20 @@ impl JointKind for Dado {
 
     fn about(&self) -> &'static str {
         "An end let into a trench cut across the grain of the other part. The joint for \
-         shelves and dividers in a case."
+         shelves and dividers in a case. Where the shelf stops short of an edge the dado \
+         stops with it, drawn with a square end."
+    }
+
+    fn variants(&self) -> Vec<Variant> {
+        vec![Variant {
+            name: "Stopped dado",
+            about: "A dado that stops short of the front edge of the case side, so that it does \
+                    not show: draw the shelf set back from the front and the dado stops with \
+                    it, or set a stop to notch a flush shelf at its front corner. The stopped \
+                    end is drawn square, as a chisel leaves it.",
+            settings: Vec::new(),
+            case: STOPPED_CASE,
+        }]
     }
 
     fn params(&self) -> &'static [Param] {
@@ -94,7 +118,7 @@ impl JointKind for Dado {
     fn resolve(&self, site: &Site, joint: &Joint) -> Values {
         housing::layout(site, Lies::Dado).map_or_else(
             |_| Values::default(),
-            |layout| housing::resolve(&layout, joint, (1, 3)),
+            |layout| housing::resolve(&layout, joint, (1, 3), true, false),
         )
     }
 
@@ -136,7 +160,7 @@ impl JointKind for Dado {
                 settings,
             )
         };
-        vec![
+        let mut found = vec![
             case(
                 "a shelf in a case side, defaults",
                 shelf(&side, &side, 1536, Vec::new()),
@@ -169,12 +193,15 @@ impl JointKind for Dado {
                 "a shelf one sixty-fourth below the top of the side",
                 shelf(&side, &side, 2303, Vec::new()),
             ),
-        ]
+        ];
+        found.extend(stopped(self));
+        found
     }
 
     fn refusals(&self) -> Vec<Refusal> {
         let side = stock("side", inches_64(720), inches_64(48));
         let narrow = stock("narrow", inches_64(704), inches_64(48));
+        let square = stock("square", inches_64(48), inches_64(48));
         let wide = stock("wide", inches_64(736), inches_64(48));
         let rail = stock("rail", inches_64(224), inches_64(96));
         let panel = stock("panel", inches_64(768), inches_64(32));
@@ -208,11 +235,43 @@ impl JointKind for Dado {
                 "This housing is open at the end of Side: that is a rabbet.",
             ),
             refusal(
-                "a shelf narrower than the side, a stopped dado",
-                shelf(&narrow, 1536, Vec::new()),
-                "Shelf stops 1/4\" short of the side of Side, so the dado would stop inside \
-                 Side. Stopped housings are not in Kerf yet: make Shelf reach the side, or \
-                 choose a butt.",
+                "stops that leave the dado none of the shelf",
+                shelf(
+                    &side,
+                    1536,
+                    vec![
+                        kerf_core::Setting::new(housing::STOP_LOW, Value::Length(inches_64(360))),
+                        kerf_core::Setting::new(housing::STOP_HIGH, Value::Length(inches_64(360))),
+                    ],
+                ),
+                "The stops leave none of the dado where Shelf meets Side: set them nearer the \
+                 edges.",
+            ),
+            refusal(
+                "a stop of less than nothing",
+                shelf(
+                    &narrow,
+                    1536,
+                    vec![kerf_core::Setting::new(
+                        housing::STOP_HIGH,
+                        Value::Length(Length::from_nm(-1)),
+                    )],
+                ),
+                "A stop of the dado cannot be less than nothing.",
+            ),
+            refusal(
+                "a square post end away from the edges",
+                housing::shelf_at(
+                    self,
+                    &side,
+                    &square,
+                    [inches_64(2304), inches_64(1280)],
+                    [inches_64(320), inches_64(1536)],
+                    Vec::new(),
+                ),
+                "Shelf meets Side with an end as wide as it is thick, away from the edges of \
+                 Side. A dado houses a long end or edge: for a square end choose a mortise and \
+                 tenon.",
             ),
             refusal(
                 "a shelf wider than the side",
@@ -240,4 +299,67 @@ impl JointKind for Dado {
             ),
         ]
     }
+}
+
+/// The case that is the stopped dado's picture, counted from nothing.
+const STOPPED_CASE: usize = 8;
+
+/// The stopped dados among the kind's cases, after the first eight: short
+/// parts, so that the stop is a good share of the picture. The side is 12
+/// in tall and the shelf 8 in long, its upper face 8 in up. The side's own
+/// X runs along the world's, so the stop at the shelf's high edge, towards
+/// the camera, is the one at the side's own right: `stop-high`.
+fn stopped(kind: &Dado) -> Vec<Case> {
+    let side = stock("side", inches_64(720), inches_64(48));
+    let shelf = stock("set-back-shelf", inches_64(656), inches_64(48));
+    let odd = stock("odd-side", inches_64(719), inches_64(47));
+    let odd_shelf = stock("odd-set-back-shelf", inches_64(655), inches_64(47));
+    let thin = stock("thin", inches_64(224), inches_64(16));
+    let thin_shelf = stock("thin-set-back-shelf", inches_64(200), inches_64(16));
+    let stop = |value: i64| {
+        vec![kerf_core::Setting::new(
+            housing::STOP_HIGH,
+            Value::Length(inches_64(value)),
+        )]
+    };
+    let at = |side: &kerf_core::Stock, shelf: &kerf_core::Stock, x: i64, settings| {
+        housing::shelf_at(
+            kind,
+            side,
+            shelf,
+            [inches_64(768), inches_64(512)],
+            [inches_64(x), inches_64(512)],
+            settings,
+        )
+    };
+    vec![
+        case(
+            "a shelf set back 1 in from the front, a stopped dado",
+            at(&side, &shelf, 0, Vec::new()),
+        ),
+        case(
+            "a shelf set back 1/2 in from both edges, stopped at both",
+            at(&side, &shelf, 32, Vec::new()),
+        ),
+        case(
+            "odd sizes, a shelf set back from both edges",
+            at(&odd, &odd_shelf, 1, Vec::new()),
+        ),
+        case(
+            "a flush shelf notched for a dado stopped 3/4 in short",
+            at(&side, &side, 0, stop(48)),
+        ),
+        case(
+            "a set-back shelf in a dado run out through the front",
+            at(&side, &shelf, 0, stop(0)),
+        ),
+        case(
+            "a set-back shelf, the dado run on 1/4 in past it",
+            at(&side, &shelf, 0, stop(48)),
+        ),
+        case(
+            "thin boards, a divider set back from the front",
+            at(&thin, &thin_shelf, 0, Vec::new()),
+        ),
+    ]
 }

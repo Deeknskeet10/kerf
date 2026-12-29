@@ -103,7 +103,7 @@ impl JointKind for Rabbet {
     fn resolve(&self, site: &Site, joint: &Joint) -> Values {
         housing::layout(site, WANTED).map_or_else(
             |_| Values::default(),
-            |layout| housing::resolve(&layout, joint, (1, 2)),
+            |layout| housing::resolve(&layout, joint, (1, 2), false, false),
         )
     }
 
@@ -252,7 +252,7 @@ impl JointKind for Rabbet {
                 "a top narrower than the side",
                 shelf_at(&narrow, 2304, Vec::new()),
                 "Shelf stops 1/4\" short of the side of Side, so the rabbet would stop inside \
-                 Side. Stopped housings are not in Kerf yet: make Shelf reach the side, or \
+                 Side. Stopped rabbets are not in Kerf yet: make Shelf reach the side, or \
                  choose a butt.",
             ),
             refusal(
