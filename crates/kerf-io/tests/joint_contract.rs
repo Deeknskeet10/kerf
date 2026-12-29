@@ -26,9 +26,11 @@
 //!   (`docs/adr/0020-what-a-joint-brings-with-it.md`), are the same;
 //! - and a refusal still refuses, in the words the kind expects.
 //!
-//! No kind in the registry brings anything with it or gives a named entry
-//! yet, so the same check also runs over a made-up kind that does both: a
-//! mortise and tenon with a peg, and an entry that sets it through.
+//! Kinds in the registry bring things with them and give named entries
+//! now, and the check above holds them. It also runs over a made-up kind
+//! that does both in one, a mortise and tenon with a peg and an entry
+//! that sets it through, so that the contract stays held to both however
+//! the real kinds change.
 
 use kerf_core::{Document, Joint, Setting, Value};
 use kerf_io::{from_text, to_text};

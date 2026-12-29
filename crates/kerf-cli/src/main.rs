@@ -238,9 +238,11 @@ enum Command {
     /// the largest width or thickness of either part, 240 by 180.
     ///
     /// The files are named so that they sort as the chooser lists them:
-    /// "03-dovetail-00-dovetail.png" for a kind and
-    /// "03-dovetail-01-half-blind-dovetail.png" for its first entry. Says
-    /// a line for each picture written.
+    /// "NN-KEY-00-NAME.png" for a kind and "NN-KEY-EE-NAME.png" for its
+    /// entries, where NN is the kind's place in the chooser and EE the
+    /// entry's, each in two figures from 01, KEY is the kind's key, and
+    /// NAME the kind's or the entry's name in small letters with "-"
+    /// between its words. Says a line for each picture written.
     JointLibrary {
         /// The folder to write the pictures into. It must be there.
         folder: PathBuf,

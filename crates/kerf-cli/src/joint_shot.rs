@@ -650,6 +650,45 @@ mod tests {
         }
     }
 
+    /// The help of `joint-library` gives the files' names as a pattern, and
+    /// every name the command would write for the built-in registry is
+    /// that pattern filled in: the kind's place and the entry's in two
+    /// figures, the kind's key, the name as a file's.
+    #[test]
+    fn the_help_names_the_files_the_library_writes() {
+        use clap::CommandFactory as _;
+        let cli = crate::Cli::command();
+        let help = cli
+            .find_subcommand("joint-library")
+            .and_then(clap::Command::get_long_about)
+            .map(ToString::to_string)
+            .unwrap();
+        let (kind_pattern, entry_pattern) = ("NN-KEY-00-NAME.png", "NN-KEY-EE-NAME.png");
+        assert!(help.contains(kind_pattern), "{help}");
+        assert!(help.contains(entry_pattern), "{help}");
+        let registry = Registry::builtin();
+        let mut expected = Vec::new();
+        for (place, kind) in registry.kinds().enumerate() {
+            let filled = |pattern: &str, entry: usize, name: &str| {
+                pattern
+                    .replace("NN", &format!("{:02}", place + 1))
+                    .replace("EE", &format!("{entry:02}"))
+                    .replace("KEY", kind.key())
+                    .replace("NAME", &slug(name))
+            };
+            expected.push(filled(kind_pattern, 0, kind.name()));
+            for (entry, variant) in kind.variants().iter().enumerate() {
+                expected.push(filled(entry_pattern, entry + 1, variant.name));
+            }
+        }
+        let named: Vec<String> = pictures(&registry)
+            .into_iter()
+            .map(|picture| picture.file)
+            .collect();
+        assert_eq!(named, expected);
+        assert!(named.len() > registry.kinds().count(), "no entry is named");
+    }
+
     #[test]
     fn a_name_becomes_a_file_name() {
         assert_eq!(slug("Half-blind dovetail"), "half-blind-dovetail");

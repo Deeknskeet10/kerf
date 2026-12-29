@@ -6,11 +6,12 @@
 //! the lists' "Also make" and "Hardware"
 //! (`docs/adr/0020-what-a-joint-brings-with-it.md`).
 //!
-//! No kind in the registry brings anything yet, so two made-up kinds stand
-//! in: one that fits wherever two parts meet and brings a bought round, a
-//! made flat, a named one, a long one and a made round; and one that never
-//! fits and would bring a dowel. Every size is made up; none is one a
-//! maker sells by.
+//! Kinds in the registry bring things with them now, but each brings its
+//! own few, at sizes from its own defaults, so the lists' tests use two
+//! made-up kinds whose every accessory is fixed here: one that fits
+//! wherever two parts meet and brings a bought round, a made flat, a
+//! named one, a long one and a made round; and one that never fits and would bring a dowel. Every size is
+//! made up; none is one a maker sells by.
 
 use kerf_core::{Document, Joint, JointId, Layer, LayerId, Length, Part, PartId, Point3, Setting};
 use kerf_joints::made_up::{self, inches_64};
