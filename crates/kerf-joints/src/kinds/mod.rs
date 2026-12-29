@@ -20,6 +20,7 @@ mod dowel;
 mod fastened;
 mod groove;
 mod half_lap;
+mod housed;
 mod housing;
 mod loose_tenon;
 mod miter;
@@ -44,6 +45,7 @@ pub mod named {
     pub use super::dowel::Dowel;
     pub use super::groove::Groove;
     pub use super::half_lap::HalfLap;
+    pub use super::housed::Housed;
     pub use super::loose_tenon::LooseTenon;
     pub use super::miter::Miter;
     pub use super::mortise_and_tenon::MortiseAndTenon;

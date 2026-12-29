@@ -42,6 +42,7 @@ impl Registry {
             Box::new(crate::RoundTenon),
             Box::new(crate::WedgedHalfDovetail),
             Box::new(crate::Nuki),
+            Box::new(crate::Housed),
         ])
     }
 
