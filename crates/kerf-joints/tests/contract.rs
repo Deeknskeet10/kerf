@@ -1349,6 +1349,41 @@ fn entry_failures(registry: &Registry) -> Vec<String> {
     failures
 }
 
+/// Every text that can name the joint's parts (a parameter's label, its
+/// help, and its choices' labels) holds a brace only in `{first}` or
+/// `{second}`, spelled so, which `kerf_joints::naming` fills in.
+fn naming_failures(registry: &Registry) -> Vec<String> {
+    let mut failures = Vec::new();
+    for kind in registry.kinds() {
+        for param in kind.params() {
+            let mut texts = vec![("label", param.label), ("help", param.help)];
+            if let kerf_joints::ParamKind::Choice(choices) = param.kind {
+                texts.extend(
+                    choices
+                        .iter()
+                        .map(|choice| ("a choice's label", choice.label)),
+                );
+            }
+            for (what, text) in texts {
+                if kerf_joints::stray_brace(text) {
+                    failures.push(format!(
+                        "{} / {}: {what} has a brace that is not {{first}} or {{second}}: {text}",
+                        kind.key(),
+                        param.key
+                    ));
+                }
+            }
+        }
+    }
+    failures
+}
+
+#[test]
+fn every_text_that_names_the_parts_spells_the_words_so() {
+    let failures = naming_failures(&Registry::builtin());
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 #[test]
 fn every_named_entry_has_its_picture_and_a_name_of_its_own() {
     let failures = entry_failures(&Registry::builtin());
@@ -1372,6 +1407,7 @@ fn a_made_up_kind_with_a_peg_and_a_dowel_keeps_the_widened_contract() {
     failures.extend(mirrored);
     failures.extend(refusal_failures(&registry));
     failures.extend(entry_failures(&registry));
+    failures.extend(naming_failures(&registry));
     assert!(
         failures.is_empty(),
         "{} failures over {cases} cases, {turned_count} turned and {mirrored_count} \

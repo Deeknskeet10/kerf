@@ -35,6 +35,7 @@ mod kind;
 mod kinds;
 pub mod made_up;
 mod mirror;
+mod naming;
 mod param;
 mod registry;
 mod result;
@@ -50,6 +51,7 @@ pub use detect::{Entry, Offer, Offers, detect, new_joint, new_joint_as, offers, 
 pub use kind::{Case, Finding, JointKind, Level, Refusal, Variant};
 pub use kinds::named::*;
 pub use mirror::mirrored;
+pub use naming::{FIRST_PART, SECOND_PART, naming, stray_brace};
 pub use param::{Choice, Limits, Param, ParamKind, Resolved, Values};
 pub use registry::Registry;
 pub use result::{Accessory, Growth, JointResult, PartCut, Piece, Size, Source, Step, Void};
