@@ -225,34 +225,11 @@ fn pull(bench: &mut Bench, part: PartId, to: Point3) -> String {
     said
 }
 
-/// Where the widget `name` is once it has stopped moving: a list glides
-/// after the wheel, and a dialog grows as it opens, over several frames
-/// while something else may be asking for frames; a click aimed at where a
-/// widget was a frame ago misses it.
-fn still(bench: &mut Bench, name: &str) -> egui::Rect {
-    let mut was = bench.harness.get_by_label(name).rect();
-    let mut still = 0;
-    for _ in 0..200 {
-        if still == 3 {
-            break;
-        }
-        bench.harness.step();
-        let now = bench.harness.get_by_label(name).rect();
-        if now == was {
-            still += 1;
-        } else {
-            still = 0;
-            was = now;
-        }
-    }
-    was
-}
-
 /// Turns the wheel with the pointer at `over` until the widget `name` lies
 /// between `top` and `bottom`, as a hand scrolls a list to what it wants.
 fn wheel_to(bench: &mut Bench, name: &str, over: egui::Pos2, top: f32, bottom: f32) {
     for _ in 0..60 {
-        let at = still(bench, name);
+        let at = bench.at_rest(name);
         if at.top() >= top && at.bottom() <= bottom {
             return;
         }
@@ -295,7 +272,7 @@ fn join(bench: &mut Bench, one: PartId, other: PartId, kind: &str) {
     // spacing between: a button that starts no higher than that is at most
     // a few points under the list's edge, and its middle, where the click
     // lands, is in sight.
-    let cancel = still(bench, chooser::CANCEL);
+    let cancel = bench.at_rest(chooser::CANCEL);
     let tall = bench.harness.ctx.content_rect().height() - 220.0;
     let over = egui::pos2(cancel.left() + 300.0, cancel.top() - 120.0);
     let button = chooser::kind_button(kind);

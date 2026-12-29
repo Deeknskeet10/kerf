@@ -396,7 +396,9 @@ fn the_app_shows_what_shot_draws_on_a_screen_of_another_scale() {
 #[test]
 fn the_scene_is_drawn_again_only_when_the_view_changes() {
     let mut bench = one_part("view-draws");
-    bench.harness.run();
+    // The check for clashes comes from the worker when it comes, and wakes
+    // the window: at rest is after it.
+    bench.wait_for_the_shaper();
     assert_eq!(bench.draws(), 1, "opening the window draws the scene once");
     assert_eq!(bench.app().view().scenes(), 1, "and builds it once");
 
