@@ -33,7 +33,7 @@ A joint is in if the SPEC names it, or if all three of these hold: it joins exac
 | 2. Fasteners and loose pieces | Dowel; biscuit; pocket screw; loose tenon; splined miter | Four new kinds; the spline is an entry of the miter |
 | 3. Boards, panels and frames | Tongue and groove; sliding dovetail; stopped dado and stopped groove; panel in groove; bridle (at a corner and as a tee); haunched tenon | Three new kinds; the stops are entries of the dado and the groove, the haunch of the mortise and tenon; the panel is joined to its whole frame in one go |
 | 4. Timber tenons | Pegged (drawbored) tenon; wedged tenon; tusked tenon; round tenon; wedged half dovetail (the nuki's end, sage kama); nuki | Entries of the mortise and tenon where the tenon is the same tenon; new kinds where it is not |
-| 5. Housings and laps in timber | Housed joint (oire); cross-lap housing; shouldered cross lap; cog (watari ago); drop-in dovetail (ari otoshi); mitered and keyed lap (hako aikaki shachi-sen) | New kinds, and entries of the half lap where the cut is a lap's |
+| 5. Housings and laps in timber | Housed joint (oire); cross-lap housing; shouldered cross lap; cog (watari ago); drop-in dovetail (ari otoshi) | New kinds, and entries of the half lap where the cut is a lap's |
 | 6. Splices | Scarf, plain and nibbed; kanawa tsugi; dovetail splice (koshikake ari tsugi); gooseneck splice (koshikake kama tsugi); stub tenon splice (mechigai tsugi); finger splice | New kinds |
 
 Which of these is a kind of its own and which is a named entry of another is settled group by group, by the rule in ADR 0021: one kind where the cut is the same cut with a setting changed.
@@ -45,6 +45,7 @@ Which of these is a kind of its own and which is a named entry of another is set
 | Miyajima tsugi, okkake daisen tsugi, sumikiri isuka tsugi | Kumiki has no code for them: "Not in kumiki yet." |
 | Arched cutout, profiled corner end, rafter tail scallop, rounded end, roundover, angled end cut | Decorations on one part, not joints, and five of the six are curved. Section 7 of the SPEC leaves curved modelling out of version 1. |
 | Free dovetail | It is placed at a free angle. Only parts that stand square can be joined (ADR 0013). |
+| Mitered and keyed lap (hako aikaki shachi-sen) | It was on the list for group 5 and came off when the group was built (2026-12-29). Kumiki's key lies along the miter's diagonal and is turned about that diagonal, so its faces slant two ways, which Kerf's solids cannot hold (ADR 0022); and a key that leaves along a diagonal has no place in a joint's steps, which move along a part's axes. A key with square faces would be a joint of Kerf's own and not this one. |
 | Splined opposing double butt, rice dumpling (zongjiao sun) | Three parts to one joint. The loose tenon is the two-part form of the first. |
 | Kakushi kanawa, hakosen, daimochi, diagonal keyed splice, isuka, shiho isuka, shiho ari, shiho kama, sumi niho kama, yose ari, kama hozo kumi, kiguchi ari, corner mortise and tenon | In practice in Kumiki, and not named by the SPEC. Four of them (isuka, shiho isuka, shiho ari, shiho kama, with sumi niho kama a fifth) are cut on planes or sweeps that slant two ways, which Kerf's solids cannot hold (ADR 0022). A mortise and tenon at a corner is already what Kerf's own gives there. |
 
