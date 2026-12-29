@@ -636,6 +636,42 @@ fn frame(
     made_up::joined(kind, stocks_of(rail, stile), parts, settings)
 }
 
+/// The frame of [`frame`] stood up, as its picture shows it: the stile
+/// standing from the world's origin, the rail running along the world's +X
+/// from its right edge with its width upright from `z`, both with their
+/// thickness along the world's Y, so that the laps stand upright and the
+/// parts come apart sideways.
+fn frame_upright(
+    kind: &HalfLap,
+    stocks: [&kerf_core::Stock; 2],
+    lengths: [i64; 2],
+    z: i64,
+    settings: Vec<kerf_core::Setting>,
+) -> Result<kerf_core::Document, String> {
+    let [rail, stile] = stocks;
+    let along_x = lying(plus(Axis::Z), plus(Axis::X)).ok_or("no facing")?;
+    let upright = lying(plus(Axis::X), plus(Axis::Z)).ok_or("no facing")?;
+    let parts = vec![
+        part_at(
+            1,
+            "Rail",
+            rail,
+            inches_64(lengths[0]),
+            along_x,
+            kerf_core::Point3::new(stile.width.starting(), Length::ZERO, inches_64(z)),
+        ),
+        part_at(
+            2,
+            "Stile",
+            stile,
+            inches_64(lengths[1]),
+            upright,
+            kerf_core::Point3::default(),
+        ),
+    ];
+    made_up::joined(kind, stocks_of(rail, stile), parts, settings)
+}
+
 /// Two parts crossing in the middle, 24 in long each: the first along the
 /// world's X, the second along Y, each lying flat with its thickness up Z
 /// from `z`, or standing on edge with its width up Z from `z`.
@@ -745,6 +781,10 @@ fn cases(kind: &HalfLap) -> Vec<Case> {
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
     let same = [&frame_stock, &frame_stock];
     vec![
+        case(
+            "corner lap, a frame standing up",
+            frame_upright(kind, same, [1152, 1536], 1344, Vec::new()),
+        ),
         case(
             "corner lap, a frame laid flat",
             frame(kind, same, [1152, 1536], 1344, 0, Vec::new()),
