@@ -3,8 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A made-up kind of joint that brings a peg, for the tests of the
-//! pictures (`docs/adr/0020-what-a-joint-brings-with-it.md`). No kind in
-//! the registry brings anything with it yet.
+//! pictures (`docs/adr/0020-what-a-joint-brings-with-it.md`). Kinds in
+//! the registry bring things with them now, but their sizes follow their
+//! own defaults; this one keeps the pictures' tests to one peg of a size
+//! they set, with a solid and without, whatever the real kinds become.
 //!
 //! It is the butt under another key, with a round peg through the second
 //! part at the middle of its length, across its width, standing out a

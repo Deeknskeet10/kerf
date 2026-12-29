@@ -50,22 +50,18 @@ fn in_units(units: Units) -> Document {
 }
 
 /// The cut list's sentence on joint 3, which does not fit.
-const MADE: &str = "A joint that does not fit brings nothing to this list: whatever it would \
-                    need made, such as a loose tenon or a spline, is left out until it fits.";
+const MADE: &str = "A joint that does not fit brings nothing to this list: anything it would \
+                    need made is left out until it fits.";
 
 /// The shopping list's.
-const BOUGHT: &str = "A joint that does not fit brings nothing to this list: whatever it would \
-                      need bought, such as dowels, biscuits or screws, is left out until it \
-                      fits.";
+const BOUGHT: &str = "A joint that does not fit brings nothing to this list: anything it would \
+                      need bought is left out until it fits.";
 
 /// The CSV's last row: `before` empty cells, the sentence in the Notes
-/// cell (quoted, for its commas), `after` empty cells.
+/// cell (not quoted: it holds no comma, quote or line break), `after`
+/// empty cells.
 fn last_row(before: usize, after: usize, sentence: &str) -> String {
-    format!(
-        "{}\"{sentence}\"{}\r\n",
-        ",".repeat(before),
-        ",".repeat(after)
-    )
+    format!("{}{sentence}{}\r\n", ",".repeat(before), ",".repeat(after))
 }
 
 fn counted(
@@ -195,8 +191,8 @@ fn the_cut_list_says_what_to_make_in_words() {
             "  Make these from offcuts. They are not on the cutting layout, and the wood to buy \
              does not count them.\n",
             "  A flat piece's size is its thickness x width x length, the grain along its length.",
-            "\n\nA joint that does not fit brings nothing to this list: whatever it would need \
-             made, such as a loose tenon or a spline, is left out until it fits."
+            "\n\nA joint that does not fit brings nothing to this list: anything it would need \
+             made is left out until it fits."
         )
     );
     // Before it, the parts and their total: six parts, two of them flagged
@@ -206,8 +202,7 @@ fn the_cut_list_says_what_to_make_in_words() {
     assert!(
         text.ends_with(
             "the grain along its length.\n\nA joint that does not fit brings nothing to this \
-             list: whatever it would need made, such as a loose tenon or a spline, is left out \
-             until it fits."
+             list: anything it would need made is left out until it fits."
         ),
         "{text}"
     );
@@ -234,8 +229,8 @@ fn the_shopping_list_says_what_hardware_to_buy_in_words() {
     // And at the foot, that the joint that does not fit brings nothing.
     assert!(
         text.contains(
-            "\nA joint that does not fit brings nothing to this list: whatever it would need \
-             bought, such as dowels, biscuits or screws, is left out until it fits."
+            "\nA joint that does not fit brings nothing to this list: anything it would need \
+             bought is left out until it fits."
         ),
         "{text}"
     );
@@ -303,9 +298,8 @@ fn the_csv_says_the_sentence_once_on_a_row_of_its_own() {
     assert_eq!(cut.matches("brings nothing").count(), 1, "{cut}");
     assert!(
         cut.ends_with(
-            "\r\n,,,,,,,,,\"A joint that does not fit brings nothing to this list: whatever it \
-             would need made, such as a loose tenon or a spline, is left out until it \
-             fits.\",,,,\r\n"
+            "\r\n,,,,,,,,,A joint that does not fit brings nothing to this list: anything it \
+             would need made is left out until it fits.,,,,\r\n"
         ),
         "{cut}"
     );
@@ -315,8 +309,8 @@ fn the_csv_says_the_sentence_once_on_a_row_of_its_own() {
     assert_eq!(bought.matches("brings nothing").count(), 1, "{bought}");
     assert!(
         bought.ends_with(
-            "\r\n,,,,,\"A joint that does not fit brings nothing to this list: whatever it would \
-             need bought, such as dowels, biscuits or screws, is left out until it fits.\",\r\n"
+            "\r\n,,,,,A joint that does not fit brings nothing to this list: anything it would \
+             need bought is left out until it fits.,\r\n"
         ),
         "{bought}"
     );
