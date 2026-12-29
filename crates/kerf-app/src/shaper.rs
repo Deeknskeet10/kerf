@@ -370,6 +370,16 @@ fn work(
     }
 }
 
+/// Where an accessory is brought: by which joint, at which place in its
+/// list, sitting in which part. What was last drawn there is drawn until
+/// its new mesh comes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Brought {
+    joint: kerf_core::JointId,
+    place: usize,
+    part: PartId,
+}
+
 /// The meshes of joined parts, the check for clashes, and the pictures of
 /// the kinds of joint, with the worker that works them out.
 pub struct Shaper {
@@ -381,6 +391,9 @@ pub struct Shaper {
     asked: HashSet<Solid>,
     /// The mesh each part was last drawn with.
     last_drawn: HashMap<PartId, Arc<Mesh>>,
+    /// The mesh each accessory was last drawn with, by where it is brought:
+    /// its joint, its place in the joint's list, and the part it sits in.
+    last_brought: HashMap<Brought, Arc<Mesh>>,
     /// How many answers have been kept. A scene is built again when it
     /// changes.
     kept: u64,
@@ -438,6 +451,7 @@ impl Shaper {
             meshes: Meshes::new(),
             asked: HashSet::new(),
             last_drawn: HashMap::new(),
+            last_brought: HashMap::new(),
             kept: 0,
             round: 0,
             asked_for: None,
@@ -600,25 +614,52 @@ impl Shaper {
             }
         }
         // What the joints bring with them, meshed as a part's solid is and
-        // kept under its solid with the rest. One whose mesh has not come
-        // yet, or that has none, is not drawn: it sits inside its part, and
-        // its part is drawn all the same.
+        // kept under its solid with the rest. One whose new mesh has not
+        // come yet is drawn with its last, as a part is, so that a dowel
+        // changed in size does not blink out while the worker shapes it.
+        // One that has no mesh, or that a joint no longer brings, is not
+        // drawn: it sits inside its part, and its part is drawn all the
+        // same.
+        let mut brought = HashMap::new();
+        let mut place = 0;
+        let mut joint = None;
         for fitted in derived.accessories(document) {
+            // Its place in its joint's list, counted afresh for each joint.
+            if joint != Some(fitted.joint) {
+                joint = Some(fitted.joint);
+                place = 0;
+            }
+            let key = Brought {
+                joint: fitted.joint,
+                place,
+                part: fitted.part,
+            };
+            place += 1;
             let Some(solid) = &fitted.accessory.solid else {
                 continue;
             };
             if self.faulted.contains_key(solid) {
                 continue;
             }
-            match self.meshes.get(solid) {
-                Some(Ok(mesh)) => shapes.accessories.push(AccessoryShape {
+            let mesh = match self.meshes.get(solid) {
+                Some(Ok(mesh)) => Some(Arc::clone(mesh)),
+                Some(Err(_)) => None,
+                None => {
+                    self.ask_mesh(solid);
+                    self.last_brought.get(&key).cloned()
+                }
+            };
+            if let Some(mesh) = mesh {
+                brought.insert(key, Arc::clone(&mesh));
+                shapes.accessories.push(AccessoryShape {
                     part: fitted.part,
-                    mesh: Arc::clone(mesh),
-                }),
-                Some(Err(_)) => {}
-                None => self.ask_mesh(solid),
+                    mesh,
+                });
             }
         }
+        // Only what is brought now is kept for next time: an accessory its
+        // joint no longer brings is let go with its mesh.
+        self.last_brought = brought;
         shapes
     }
 
@@ -1049,6 +1090,72 @@ mod tests {
                 "the answer for the new state woke the window"
             );
         }
+    }
+
+    /// The made-up pegged joint's pegs are drawn with their last meshes
+    /// while their new ones are worked out, and one the joint no longer
+    /// brings is drawn no more.
+    ///
+    /// Two pegs, then three: the pegs all move (an inch apart about the
+    /// part's middle), so none of the three new meshes has come, and the two
+    /// old meshes are drawn at the first two places until they do; the
+    /// third place has had no mesh, so nothing is drawn there yet. Then one:
+    /// the second and third places are no longer brought and go at once.
+    /// Without the joint, none is drawn.
+    #[test]
+    fn an_accessory_keeps_its_last_mesh_until_its_new_one_comes() {
+        let folder = crate::test_folder::TestFolder::new("shaper-accessories-kept");
+        let (mut session, [one, other]) = crate::test_kinds::session_on(
+            &folder,
+            &crate::test_kinds::unjoined_case("butt"),
+            crate::test_kinds::pegged_registry(),
+        );
+        session.clear_selection();
+        session.toggle(one);
+        session.toggle(other);
+        let joint = session.join("made-up-pegged").expect("joined");
+        let mut shaper = Shaper::new(no_wake());
+        let drawn = |shaper: &mut Shaper, session: &crate::session::Session| {
+            shaper
+                .shapes(session.document(), session.derived())
+                .accessories
+                .into_iter()
+                .map(|shape| shape.mesh)
+                .collect::<Vec<_>>()
+        };
+        // Asked for, then waited for.
+        assert!(drawn(&mut shaper, &session).is_empty());
+        wait_until(&mut shaper, |shaper| shaper.waiting() == 0);
+        let two = drawn(&mut shaper, &session);
+        assert_eq!(two.len(), 2);
+
+        let pins = |session: &mut crate::session::Session, pins: u32| {
+            session
+                .set_joint_value(joint, "pins", Some(kerf_core::Value::Count(pins)))
+                .expect("set");
+        };
+        pins(&mut session, 3);
+        // No answer is taken in between, so none of the new meshes is kept.
+        let kept = drawn(&mut shaper, &session);
+        assert_eq!(kept.len(), 2, "the two old pegs stay on show");
+        assert!(Arc::ptr_eq(&kept[0], &two[0]) && Arc::ptr_eq(&kept[1], &two[1]));
+        wait_until(&mut shaper, |shaper| shaper.waiting() == 0);
+        let three = drawn(&mut shaper, &session);
+        assert_eq!(three.len(), 3);
+        assert!(
+            three
+                .iter()
+                .all(|mesh| !two.iter().any(|old| Arc::ptr_eq(mesh, old)))
+        );
+
+        pins(&mut session, 1);
+        assert_eq!(
+            drawn(&mut shaper, &session).len(),
+            1,
+            "the pegs the joint no longer brings are gone at once"
+        );
+        session.remove_joint(joint).expect("removed");
+        assert!(drawn(&mut shaper, &session).is_empty());
     }
 
     /// A mesh that panics is answered as a fault of that job: its part is
