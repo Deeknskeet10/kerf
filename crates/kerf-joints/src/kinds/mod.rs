@@ -87,6 +87,13 @@ pub(crate) const fn up_to_sixty_fourth(length: Length) -> Length {
     }
 }
 
+/// `length` rounded down to a whole sixty-fourth of an inch, for wood a
+/// warning says is left: down, so that it never claims more than there
+/// is, and printed with no "~".
+pub(crate) const fn down_to_sixty_fourth(length: Length) -> Length {
+    Length::from_nm(length.nm() - length.nm().rem_euclid(Length::SIXTY_FOURTH_INCH.nm()))
+}
+
 /// `length` rounded up to a whole sixteenth of an inch. Up, so that a
 /// default worked out to be at least something stays at least that.
 pub(crate) const fn up_to_sixteenth(length: Length) -> Length {

@@ -200,3 +200,136 @@ fn the_pegged_tenon_is_an_entry_with_two_pegs() {
     assert_eq!(MortiseAndTenon.cases()[entry.case].name, PEGGED);
     assert_eq!(MortiseAndTenon.rules(), 1);
 }
+
+/// Every warning a case gives, with `settings` added, in its own words.
+fn warnings_with(name: &str, settings: &[(&str, Value)]) -> Vec<String> {
+    let mut contents = case(name).contents().clone();
+    for (key, value) in settings {
+        contents.joints[0]
+            .settings
+            .retain(|setting| setting.key != *key);
+        contents.joints[0]
+            .settings
+            .push(kerf_core::Setting::new(*key, value.clone()));
+    }
+    let document = Document::new(contents).unwrap();
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    joint
+        .findings
+        .iter()
+        .filter(|finding| finding.level == kerf_joints::Level::Warning)
+        .map(|finding| finding.says.show(&document))
+        .collect()
+}
+
+const HEAVY: &str = "a through tenon with four pegs, in a heavy timber";
+
+/// The heavy timber: a beam 9 29/64 by 7 11/64 in into a timber 9 41/64 in
+/// square. Its tenon is a third of 7 11/64 in, 2.390625 in, down to 2 3/8
+/// in thick, and half of 9 29/64 in, 4.7265625 in, down to 4 11/16 in wide;
+/// its pegs half of 2 3/8 in, held to 1 in. Four pegs, each in the middle
+/// of its quarter of the width, are 4 11/16 / 8 = 0.5859375 in from the
+/// edges, 37/64 in rounded down; Nichols's 1 in peg wants about 2.6
+/// diameters, 2.6 in. One peg in the middle is 4 11/16 / 2 = 2.34375 in
+/// from either edge, still short, so the warning does not offer it.
+#[test]
+fn pegs_too_near_the_tenons_edges_are_warned_about() {
+    let said = warnings_with(HEAVY, &[]);
+    assert!(
+        said.iter().any(|words| words
+            == "The pegs' centres are only 37/64\" from the tenon's edges, less than 2.6 times \
+                their diameter. In tests of oak pegs in tenons, a 3/4\" peg needed about 3 \
+                diameters to the edge, and a 1\" peg about 2.6, to develop its full strength: \
+                use fewer or thinner pegs, or make the tenon wider."),
+        "{said:?}"
+    );
+}
+
+/// Two 3/4 in pegs set by hand in the same tenon: 4 11/16 / 4 = 1 11/64 in
+/// from the edges, under Nichols's 3 diameters, 2 1/4 in; one peg in the
+/// middle, 2.34375 in from either edge, keeps them, so the warning says to
+/// use one.
+#[test]
+fn two_pegs_that_one_would_better_are_told_to_be_one() {
+    let said = warnings_with(
+        HEAVY,
+        &[
+            ("pegs", Value::Count(2)),
+            ("peg-diameter", Value::Length(inches_64(48))),
+        ],
+    );
+    assert!(
+        said.iter().any(|words| words
+            == "The pegs' centres are only 1 11/64\" from the tenon's edges, less than 3 times \
+                their diameter. In tests of oak pegs in tenons, a 3/4\" peg needed about 3 \
+                diameters to the edge, and a 1\" peg about 2.6, to develop its full strength: \
+                use one peg, in the middle of the tenon."),
+        "{said:?}"
+    );
+    // The same pegs as one: 2.34375 in from the edges, no word.
+    let said = warnings_with(
+        HEAVY,
+        &[
+            ("pegs", Value::Count(1)),
+            ("peg-diameter", Value::Length(inches_64(48))),
+        ],
+    );
+    assert!(
+        said.iter().all(|words| !words.contains("edges")),
+        "{said:?}"
+    );
+}
+
+/// The picture's 1/4 in pegs are thinner than any Nichols tested: no word
+/// on their edges, though they are 7/16 in from them, under 3 diameters.
+#[test]
+fn pegs_thinner_than_any_tested_are_not_held_to_the_tests() {
+    assert_eq!(warnings_with(PEGGED, &[]), Vec::<String>::new());
+}
+
+/// One 1 in peg through the heavy timber's through tenon, 9 41/64 in long,
+/// set 6 57/64 in from the shoulder: 2 3/4 in of tenon past it, more than
+/// two and a half diameters but less than the 2.8 Nichols gives a 1 in peg.
+#[test]
+fn a_one_inch_peg_wants_2_8_diameters_past_it() {
+    let said = warnings_with(
+        HEAVY,
+        &[
+            ("pegs", Value::Count(1)),
+            ("peg-from-shoulder", Value::Length(inches_64(441))),
+        ],
+    );
+    assert!(
+        said.iter().any(|words| words
+            == "Only 2 3/4\" of the tenon is left past the pegs' centres, less than 2.8 times \
+                their diameter. In tests of oak pegs in tenons, a 3/4\" peg needed about two and \
+                a half diameters there, and a 1\" peg about 2.8, to develop its full strength \
+                before the end of the tenon split out: set the pegs nearer the shoulder, or make \
+                the tenon longer."),
+        "{said:?}"
+    );
+}
+
+/// The picture's tenon cut 1 in long and drawbored, as it is by default:
+/// shorter than Schwarz's 1 1/4 in. Its pegs, 3/8 in in, leave 5/8 in past
+/// them, two and a half of their 1/4 in diameters exactly: no word on that.
+/// The tenon is also warned about for being under five times its
+/// thickness, as any tenon is.
+#[test]
+fn a_short_drawbored_tenon_is_warned_about() {
+    assert_eq!(
+        warnings_with(PEGGED, &[("length", Value::Length(inches_64(64)))]),
+        vec![
+            "The tenon goes 1\" into Post, less than five times its thickness: a tenon up to 2 \
+             1/2\" fits here and holds better."
+                .to_owned(),
+            "The tenon is only 1\" long to drawbore. Schwarz: \"if your tenon is any shorter \
+             than 1-1/4″, then you risk blowing out the grain in the tenon, ruining your \
+             mechanical fit.\" Make the tenon longer, or set the drawbore to nothing and glue \
+             the joint."
+                .to_owned()
+        ]
+    );
+}

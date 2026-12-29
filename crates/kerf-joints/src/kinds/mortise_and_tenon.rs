@@ -188,7 +188,10 @@
 //!   edge of the mortise. I like 3/8″. Any closer and you risk cracking
 //!   your stile when you drive in your wooden peg." The one and a half
 //!   diameters, which keeps a timber frame's 1 in peg 1 1/2 in in, is
-//!   Kerf's own; set nearer than 3/8 in, it is warned about.
+//!   Kerf's own; set nearer than 3/8 in, it is warned about. On the same
+//!   page: "And if your tenon is any shorter than 1-1/4″, then you risk
+//!   blowing out the grain in the tenon, ruining your mechanical fit", so a
+//!   drawbored tenon shorter than 1 1/4 in is warned about in his words.
 //! - **Past the pegs**: Sally Nichols, "Determining End & Edge Distance
 //!   Criteria for Tenon Joints in Timber Structures" (master's thesis,
 //!   University of Tennessee, 2004, abstract read on 28 December 2026 at
@@ -196,14 +199,30 @@
 //!   "in order to develop the full shear strength of the peg": "For 1 inch
 //!   diameter pegs loaded in the end direction, the recommended end
 //!   distance is approximately 2.8 diameters from the end", and for 3/4 in
-//!   pegs "approximately 2.5 diameters". Less than two and a half
-//!   diameters of tenon past the pegs' centres is warned about. A peg hole
+//!   pegs "approximately 2.5 diameters". Less than 2.8 diameters of tenon
+//!   past the centres of pegs of 1 in and up is warned about, and less than
+//!   two and a half past thinner ones. To the edge: "For 1 inch diameter
+//!   pegs, the recommended edge distance is approximately 2.6 diameters
+//!   from the edge", and "For ¾ inch diameter pegs, the recommended edge
+//!   distance is approximately 3 diameters". Only the abstract could be
+//!   read, and it gives these for the sizes tested, so the edge is held
+//!   to them only for pegs of 3/4 in and up: 3 diameters under 1 in, 2.6
+//!   from 1 in. The pegs sit each in the middle of its share of the
+//!   tenon's width, so they are twice as far from each other as from the
+//!   edges; the abstract says nothing of the spacing between pegs, and
+//!   Kerf warns of none. Where one peg in the middle would keep the edge
+//!   distance and the row does not, the warning says to use one. Pegs are
+//!   cut from dowel rod or riven stock, Spagnuolo's "use a dowel plate to
+//!   create my own" and Maguire's "I normally use riven wood for this". A peg hole
 //!   that would break out of the tenon's end, or out through the post's
 //!   face at the shoulder, is refused, as are pegs that do not fit side by
 //!   side across the tenon.
 //! - **Drawbore**: "you drill the hole in the tenon so it's slightly
 //!   offset toward the shoulder", and "on average, 1/16″ offset is probably
-//!   a safe bet" (Spagnuolo, as above). The model is the joint driven home,
+//!   a safe bet" (Spagnuolo, as above), who also gives the range: "A softer
+//!   wood and a more demanding application might require a 1/8″ offset",
+//!   and "A small door frame made from a dense exotic hardwood might
+//!   require only 1/32″". The model is the joint driven home,
 //!   at zero clearance (ADR 0013), where the peg is straight and the holes
 //!   in line, so the offset is not drawn: it is a setting, 1/16 in by
 //!   default, whose only effect is a step in the joint's notes. Kumiki's
@@ -375,7 +394,10 @@ use crate::{
     Refusal, Resolved, Says, Site, Step, Values, Variant, Void, says,
 };
 
-use super::{SIXTEENTH, case, down_to_sixteenth, refusal, set_length, set_toggle, up_to_sixteenth};
+use super::{
+    SIXTEENTH, case, down_to_sixteenth, down_to_sixty_fourth, refusal, set_length, set_toggle,
+    up_to_sixteenth,
+};
 
 mod locks;
 
@@ -484,6 +506,17 @@ const PEG_LEAST: Length = Length::from_nm(12 * Length::SIXTY_FOURTH_INCH.nm());
 /// Guild's worked examples, inside the 3/4 to 1 1/4 in its equations were
 /// developed for.
 const PEG_MOST: Length = Length::from_nm(64 * Length::SIXTY_FOURTH_INCH.nm());
+
+/// 1 in, from which a peg is held to Nichols's figures for a 1 in peg.
+const PEG_INCH: Length = Length::from_nm(Length::NM_PER_INCH);
+
+/// 3/4 in, the thinnest peg Nichols tested: his edge distances are claimed
+/// for pegs of this size and up only.
+const PEG_TESTED_LEAST: Length = Length::from_nm(48 * Length::SIXTY_FOURTH_INCH.nm());
+
+/// 1 1/4 in, the shortest tenon to drawbore: Schwarz's "if your tenon is
+/// any shorter than 1-1/4″, then you risk blowing out the grain".
+const DRAWBORE_TENON_LEAST: Length = Length::from_nm(80 * Length::SIXTY_FOURTH_INCH.nm());
 
 /// 3/8 in, how far in from the edge of the mortise Schwarz bores a
 /// drawbore hole ("I like 3/8″").
@@ -614,7 +647,9 @@ const PARAMS: &[Param] = &[
     Param {
         key: PEG_DIAMETER,
         label: "Peg diameter",
-        help: "Across each peg. Kerf makes it half the tenon's thickness, from 3/16 in to 1 in.",
+        help: "Across each peg. Kerf makes it half the tenon's thickness, from 3/16 in to 1 in. \
+               Cut the pegs from dowel rod, or rive them from straight-grained stock and drive \
+               them through a dowel plate.",
         group: "Pegs",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -623,7 +658,7 @@ const PARAMS: &[Param] = &[
         key: PEG_FROM_SHOULDER,
         label: "Pegs from the shoulder",
         help: "From the shoulder to the pegs' centres. At least 3/8 in, so that a peg does not \
-               crack the wood beside the mortise, and one and a half pegs across.",
+               crack the wood beside the mortise, and one and a half diameters.",
         group: "Pegs",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -633,8 +668,10 @@ const PARAMS: &[Param] = &[
         label: "Drawbore",
         help: "How much nearer the shoulder the hole through the tenon is bored than the holes \
                through {second}, so that the peg pulls the joint tight. Kerf draws the holes in \
-               line, as the joint is once driven home; this is a step in the notes. Nothing for \
-               a plain pegged joint.",
+               line, as the joint is once driven home; this is a step in the notes. Kerf makes it \
+               1/16 in; Spagnuolo goes to 1/8 in for a softer wood and a demanding joint, and \
+               to 1/32 in for a small door frame in a dense hardwood. Nothing for a plain \
+               pegged joint.",
         group: "Pegs",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -2418,26 +2455,67 @@ fn check_pegs(
         return;
     }
     // Nichols, "Determining End & Edge Distance Criteria for Tenon Joints
-    // in Timber Structures" (2004): about 2.5 diameters of tenon past a
-    // 3/4 in peg, and 2.8 past a 1 in peg, to develop its full strength.
+    // in Timber Structures" (2004), abstract: about 2.5 diameters of tenon
+    // past a 3/4 in peg's centre, and 2.8 past a 1 in peg's, to develop its
+    // full strength. Kerf holds pegs under 1 in to the first, as it always
+    // has, and pegs of 1 in and up to the second.
     let left = Length::from_nm(sizes.reach.nm() - from.nm());
-    let enough = Length::from_nm(diameter.nm() * 5 / 2);
+    let (enough, times) = if diameter >= PEG_INCH {
+        (Length::from_nm(diameter.nm() * 28 / 10), "2.8")
+    } else {
+        (Length::from_nm(diameter.nm() * 5 / 2), "two and a half")
+    };
     if left < enough {
         say(
             Level::Warning,
             PEG_FROM_SHOULDER,
             says![
                 "Only ",
-                left,
-                " of the tenon is left past the pegs' centres, less than two and a half times \
-                 their diameter (",
-                enough,
-                "). In tests of oak pegs in tenons, a 3/4 in peg needed about two and a half \
-                 diameters there, and a 1 in peg about 2.8, to develop its full strength before \
-                 the end of the tenon split out: set the pegs nearer the shoulder, or make the \
-                 tenon longer."
+                down_to_sixty_fourth(left),
+                format!(
+                    " of the tenon is left past the pegs' centres, less than {times} times their \
+                     diameter. In tests of oak pegs in tenons, a 3/4\" peg needed about two and a \
+                     half diameters there, and a 1\" peg about 2.8, to develop its full strength \
+                     before the end of the tenon split out: set the pegs nearer the shoulder, or \
+                     make the tenon longer."
+                ),
             ],
         );
+    }
+    // The same abstract: about 3 diameters from a 3/4 in peg's centre to
+    // the tenon's edge, and 2.6 from a 1 in peg's. Only for the sizes it
+    // tested, 3/4 in and up; pegs of 1 in and up are held to the second.
+    // Each peg is in the middle of its share of the width, so the pegs are
+    // twice as far from each other as from the edges, and the edges are
+    // what hold them; the abstract gives nothing on the spacing itself.
+    if diameter >= PEG_TESTED_LEAST {
+        let (edge_most, edge_times) = if diameter >= PEG_INCH {
+            (diameter.nm() * 26 / 10, "2.6")
+        } else {
+            (diameter.nm() * 3, "3")
+        };
+        let edge = Length::from_nm(width.nm() / (2 * count));
+        if edge.nm() < edge_most {
+            let one_does = count > 1 && width.nm() / 2 >= edge_most;
+            let change = if one_does {
+                "use one peg, in the middle of the tenon"
+            } else {
+                "use fewer or thinner pegs, or make the tenon wider"
+            };
+            say(
+                Level::Warning,
+                PEGS,
+                says![
+                    "The pegs' centres are only ",
+                    down_to_sixty_fourth(edge),
+                    format!(
+                        " from the tenon's edges, less than {edge_times} times their diameter. In \
+                         tests of oak pegs in tenons, a 3/4\" peg needed about 3 diameters to the \
+                         edge, and a 1\" peg about 2.6, to develop its full strength: {change}."
+                    ),
+                ],
+            );
+        }
     }
     if from < PEG_IN_LEAST {
         say(
@@ -2454,6 +2532,19 @@ fn check_pegs(
         );
     }
     if pegs.drawbore.is_positive() {
+        if sizes.reach < DRAWBORE_TENON_LEAST {
+            say(
+                Level::Warning,
+                DRAWBORE,
+                says![
+                    "The tenon is only ",
+                    sizes.reach,
+                    " long to drawbore. Schwarz: \"if your tenon is any shorter than 1-1/4″, then \
+                     you risk blowing out the grain in the tenon, ruining your mechanical fit.\" \
+                     Make the tenon longer, or set the drawbore to nothing and glue the joint."
+                ],
+            );
+        }
         say(
             Level::Note,
             DRAWBORE,
