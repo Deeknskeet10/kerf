@@ -39,12 +39,12 @@ use std::collections::HashMap;
 
 use eframe::egui;
 use kerf_core::{Axis, Document, Face, Meeting, PartId, PartSize};
-use kerf_joints::JointKind;
+use kerf_joints::{JointKind, Offers};
 
 use crate::fields::problem_text;
 use crate::joint_pictures::picture_key;
-use crate::session::Session;
 use crate::session::joints::{Among, Reason, Tally, count_of};
+use crate::session::{Revision, Session};
 
 /// What the user chose.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,19 +144,42 @@ struct Row {
     entry: bool,
 }
 
+/// What can join two parts, as it was for one state of the project: worked
+/// out when the chooser opens, and again only when that state has passed,
+/// since each kind's offer works out its values and checks them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairOffers {
+    /// The state of the project it was worked out for.
+    pub revision: Revision,
+    /// What can join the two parts.
+    pub offers: Offers,
+}
+
+impl PairOffers {
+    /// What can join `parts` in the project as it now is.
+    #[must_use]
+    pub fn work_out(session: &Session, parts: [PartId; 2]) -> Self {
+        Self {
+            revision: session.revision(),
+            offers: kerf_joints::offers(session.document(), session.registry(), parts[0], parts[1]),
+        }
+    }
+}
+
 /// Draws the chooser for `parts` and says what was chosen, if anything was
-/// in this frame. `pictures` holds the picture of each kind and entry that
-/// has one, by its [`picture_key`]. `unfit_open` is whether the fold of
-/// what does not fit is open, `None` until the user opens or closes it.
+/// in this frame. `found` is what [`PairOffers::work_out`] found for them.
+/// `pictures` holds the picture of each kind and entry that has one, by
+/// its [`picture_key`]. `unfit_open` is whether the fold of what does not
+/// fit is open, `None` until the user opens or closes it.
 pub fn show(
     ctx: &egui::Context,
     session: &Session,
     parts: [PartId; 2],
+    found: &Offers,
     pictures: &Pictures,
     unfit_open: &mut Option<bool>,
 ) -> Option<Chosen> {
     let document = session.document();
-    let found = kerf_joints::offers(document, session.registry(), parts[0], parts[1]);
     let joined = document.joint_between(parts[0], parts[1]);
     let can_join = found.meeting.is_ok() && joined.is_none();
     framed(&heading(session, parts), &parts, |ui| {

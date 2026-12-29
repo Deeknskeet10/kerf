@@ -502,7 +502,7 @@ fn the_places_where_several_parts_meet_are_found_once_each() {
     let pairs: Vec<[u64; 2]> = among
         .open
         .iter()
-        .map(|(pair, _)| pair.map(PartId::get))
+        .map(|open| open.pair.map(PartId::get))
         .collect();
     // The panel, 1, meets all four; each rail, 4 and 5, meets each stile,
     // 2 and 3.
@@ -579,7 +579,8 @@ fn several_parts_are_joined_in_one_step() {
         joined,
         Joined {
             made: 8,
-            left: Vec::new()
+            left: Vec::new(),
+            locked: 0
         }
     );
     assert_eq!(session.document().joints().len(), 8);
@@ -622,4 +623,133 @@ fn several_parts_are_joined_in_one_step() {
         Err(SessionError::TooFewToJoin)
     ));
     assert!(session.document().joints().is_empty());
+}
+
+/// The workbench's legs and aprons with one leg on a locked layer, every
+/// part selected. A locked part can be selected, but not changed, so the
+/// two places at that leg are left, counted with the places the kind does
+/// not fit, with the lock as their reason; the rest are joined in one
+/// step, which one Undo takes away whole.
+///
+/// By hand: each of the four aprons' two ends meets a leg, eight places,
+/// two at each leg. The mortise and tenon fits all eight (see
+/// `several_parts_are_joined_in_one_step`). With one leg locked: it fits
+/// 8 - 2 = 6, and 2 do not, both for the lock.
+#[test]
+fn a_part_on_a_locked_layer_is_left_and_the_rest_joined() {
+    let (_folder, mut session) = all_selected("joining-locked", &legs_and_aprons());
+    let everything = session.selection().clone();
+    let leg = session
+        .document()
+        .parts()
+        .iter()
+        .find(|part| part.name == "Leg")
+        .map(|part| part.id)
+        .expect("a leg");
+    let layer = session.add_layer().expect("a layer");
+    session.rename_layer(layer, "Front legs").expect("named");
+    session.select_only(leg);
+    session.move_selected_to_layer(layer).expect("moved");
+    session.set_locked(layer, true).expect("locked");
+    session.clear_selection();
+    for part in &everything {
+        session.toggle(*part);
+    }
+    assert_eq!(
+        session.selection(),
+        &everything,
+        "a locked part is selected"
+    );
+
+    let parts: Vec<PartId> = everything.iter().copied().collect();
+    let among = session.meetings_among(&parts);
+    assert_eq!(among.open.len(), 8);
+    let at_the_leg: Vec<[PartId; 2]> = among
+        .open
+        .iter()
+        .filter(|open| open.pair.contains(&leg))
+        .map(|open| open.pair)
+        .collect();
+    assert_eq!(at_the_leg.len(), 2);
+    assert!(
+        among
+            .open
+            .iter()
+            .all(|open| open.locked.is_some() == open.pair.contains(&leg))
+    );
+    let tally = among.tally(session.document(), MORTISE, None);
+    assert_eq!((tally.fits, tally.fails), (6, 2));
+    let reason = tally.why_not.expect("why two are left");
+    assert_eq!(reason.given, 2);
+    assert_eq!(reason.at, at_the_leg[0]);
+    assert_eq!(
+        reason.words,
+        "Leg is on the layer Front legs, which is locked: unlock it to join this part."
+    );
+
+    // What the chooser counted is what joining does.
+    let joined = session
+        .join_among(MORTISE, None, &among)
+        .expect("six tenons");
+    assert_eq!(
+        joined,
+        Joined {
+            made: 6,
+            left: at_the_leg.clone(),
+            locked: 2
+        }
+    );
+    assert_eq!(session.document().joints().len(), 6);
+    assert!(
+        session
+            .document()
+            .joints()
+            .iter()
+            .all(|joint| !joint.meeting.parts().contains(&leg))
+    );
+    assert_eq!(
+        session.undo().expect("undone").as_deref(),
+        Some("Join 8 parts: mortise and tenon at 6 meetings")
+    );
+    assert!(session.document().joints().is_empty());
+}
+
+/// What the chooser worked out is used to join only while the project is
+/// as it was: after a change under it, it is worked out again, and what
+/// joining does follows the project as it now is, not as it was shown.
+///
+/// By hand: the legs and aprons meet in eight places, and the mortise and
+/// tenon fits all eight. Worked out then, one place joined by hand, and
+/// joining with what was worked out makes the other 7, not a second joint
+/// at the place already joined.
+#[test]
+fn what_was_worked_out_for_a_state_that_has_passed_is_worked_out_again() {
+    let (_folder, mut session) = all_selected("joining-stale", &legs_and_aprons());
+    let everything = session.selection().clone();
+    let parts: Vec<PartId> = everything.iter().copied().collect();
+    let among = session.meetings_among(&parts);
+    assert_eq!(among.tally(session.document(), MORTISE, None).fits, 8);
+    let [one, other] = among.open[0].pair;
+    session.clear_selection();
+    session.toggle(one);
+    session.toggle(other);
+    session.join(MORTISE).expect("one tenon by hand");
+    let joined = session
+        .join_among(MORTISE, None, &among)
+        .expect("the other tenons");
+    assert_eq!(joined.made, 7);
+    assert_eq!(session.document().joints().len(), 8);
+    let mut pairs: Vec<[PartId; 2]> = session
+        .document()
+        .joints()
+        .iter()
+        .map(|joint| {
+            let mut pair = joint.meeting.parts();
+            pair.sort_unstable();
+            pair
+        })
+        .collect();
+    pairs.sort_unstable();
+    pairs.dedup();
+    assert_eq!(pairs.len(), 8, "no place is joined twice");
 }

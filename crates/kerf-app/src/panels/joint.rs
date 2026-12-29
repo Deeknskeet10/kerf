@@ -251,34 +251,19 @@ pub fn brought_lines(accessories: &[Accessory], units: Units) -> Vec<String> {
     sorts
         .into_iter()
         .map(|(accessory, count)| {
-            let what = if count == 1 {
-                format!("1 {}", accessory.label)
-            } else {
-                format!("{count} {}", plural(accessory.label))
-            };
-            // The size as the lists say it, so that the panel and the lists
-            // never differ.
-            let size = kerf_io::shop::words::accessory_size(units, accessory.size);
+            // The count, the name and the size as the lists say them, so
+            // that the panel and the lists never differ: the plural goes on
+            // the name before the first comma, "2 pocket screws, #8 coarse
+            // thread, Maxi-Loc head".
+            let counted =
+                kerf_io::shop::words::counted(units, accessory.label, count, accessory.size);
             let source = match accessory.source {
                 Source::Bought => "bought",
                 Source::Made => "made from offcuts",
             };
-            format!("{what}, {size}, {source}")
+            format!("{counted}, {source}")
         })
         .collect()
-}
-
-/// The plural of a thing's name in plain English: `dowels`, `loose
-/// tenons`, `boxes`.
-fn plural(name: &str) -> String {
-    if ["s", "x", "z", "ch", "sh"]
-        .iter()
-        .any(|ending| name.ends_with(ending))
-    {
-        format!("{name}es")
-    } else {
-        format!("{name}s")
-    }
 }
 
 /// Whether the joint fits, and what its kind says of it as a whole.
@@ -726,8 +711,44 @@ mod tests {
             ["1 dowel, 9.525 mm diameter, 50.8 mm long, bought"]
         );
         assert!(brought_lines(&[], Units::Millimetres).is_empty());
-        assert_eq!(plural("loose tenon"), "loose tenons");
-        assert_eq!(plural("box"), "boxes");
+    }
+
+    /// A label with a comma in it, as a screw's that says its thread and
+    /// head: more than one is made plural on the name before the comma,
+    /// as the shopping list says it, and not at the end of the whole
+    /// label. The panel's words are the lists' own, `words::counted`, and
+    /// the name in them is the one the shopping list's row gives.
+    ///
+    /// By hand: 1 1/4 in is 80 x 396,875 = 31,750,000 nm.
+    #[test]
+    fn a_label_with_a_comma_is_made_plural_on_its_name() {
+        use kerf_io::shop::words;
+
+        let label = "made-up screw, #8 coarse thread, round head";
+        let long = Size::Long {
+            length: Length::from_nm(31_750_000),
+        };
+        let accessories = [
+            brought(label, Source::Bought, long),
+            brought(label, Source::Bought, long),
+        ];
+        let lines = brought_lines(&accessories, Units::FractionalInches);
+        assert_eq!(
+            lines,
+            ["2 made-up screws, #8 coarse thread, round head, 1 1/4\" long, bought"]
+        );
+        assert_eq!(
+            lines[0],
+            format!(
+                "{}, bought",
+                words::counted(Units::FractionalInches, label, 2, long)
+            )
+        );
+        assert!(lines[0].starts_with(&format!("2 {}, ", words::plural(label))));
+        assert_eq!(
+            brought_lines(&accessories[..1], Units::FractionalInches),
+            ["1 made-up screw, #8 coarse thread, round head, 1 1/4\" long, bought"]
+        );
     }
 
     #[test]

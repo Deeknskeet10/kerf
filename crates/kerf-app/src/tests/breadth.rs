@@ -353,6 +353,32 @@ fn the_panels_of_kinds_with_many_settings() {
         let held = bench.session().document().joint(joint).expect("it").clone();
         assert_eq!(held.kind, key);
         picture(&mut bench, &format!("14-the-panel-of-{key}"));
+        // What it brings is said in the panel as the shopping list says
+        // it: where more than one of a label comes, its name, before any
+        // comma, is made plural by the lists' own rule.
+        let accessories = bench
+            .session()
+            .worked(joint)
+            .and_then(|worked| worked.result.as_ref())
+            .map(|result| result.accessories.clone())
+            .unwrap_or_default();
+        let units = bench.session().document().units();
+        for line in crate::panels::joint::brought_lines(&accessories, units) {
+            assert!(bench.says(&line), "{name}: {line}");
+        }
+        for accessory in &accessories {
+            let count = accessories
+                .iter()
+                .filter(|other| other.label == accessory.label)
+                .count();
+            if count > 1 {
+                let named = format!(
+                    "{count} {}, ",
+                    kerf_io::shop::words::plural(accessory.label)
+                );
+                assert!(bench.mentions(&named), "{name}: {named}");
+            }
+        }
         for param in kind.params() {
             if param.only_where_it_applies {
                 continue;
@@ -360,6 +386,53 @@ fn the_panels_of_kinds_with_many_settings() {
             assert!(bench.says(param.label), "{name}: {}", param.label);
         }
     }
+}
+
+/// Two pocket screws, typed into "How many": the panel names them by the
+/// lists' rule, plural on the name before the first comma ("2 pocket
+/// screws, #7 fine thread, Maxi-Loc head"), and not at the end of the
+/// whole label, as the CSV's hardware row does; the window's shopping list
+/// names the same label in its "What" column.
+#[test]
+fn two_pocket_screws_are_named_as_the_shopping_list_names_them() {
+    use kerf_io::shop::words;
+
+    use crate::shop::Page;
+
+    let mut bench = bench_on(
+        "breadth-two-screws",
+        &unjoined_case("pocket-screw"),
+        Registry::builtin(),
+    );
+    select_both(&mut bench);
+    bench.press(egui::Key::J);
+    bench.click_in_list(&chooser::kind_button("Pocket screws"));
+    let joint = bench.session().current_joint().expect("a joint");
+    bench.enter("How many", "2");
+    let accessories = bench
+        .session()
+        .worked(joint)
+        .and_then(|worked| worked.result.as_ref())
+        .map(|result| result.accessories.clone())
+        .unwrap_or_default();
+    assert_eq!(accessories.len(), 2);
+    let label = accessories[0].label;
+    assert!(label.contains(", "), "a label with a comma: {label}");
+    let line = label_starting(&bench, &format!("2 {}, ", words::plural(label)));
+    assert!(line.starts_with("2 pocket screws, "), "{line}");
+    assert!(!line.contains("heads,"), "{line}");
+    picture(&mut bench, "15-two-pocket-screws-in-the-panel");
+
+    bench.show_page(Page::ShoppingList);
+    assert!(bench.says(words::HARDWARE));
+    // The window's table counts in a column of its own and names the label
+    // once, as the cut list names a part: "2", "Pocket screw, #7 fine
+    // thread, Maxi-Loc head". The words after the name are the panel's.
+    assert!(
+        bench.reads(&words::accessory(label)),
+        "the shopping list's row"
+    );
+    picture(&mut bench, "16-two-pocket-screws-on-the-shopping-list");
 }
 
 /// A click on a peg's end, where it stands proud of its part's face, is a
@@ -731,4 +804,59 @@ fn parts_where_no_two_meet_offer_nothing_to_join() {
     picture(&mut bench, "8-no-two-parts-meet");
     bench.press(egui::Key::Escape);
     assert_eq!(bench.dialog(), &Dialog::None);
+}
+
+/// The workbench's legs and aprons with one leg on a locked layer, every
+/// part selected. The chooser counts the two places at that leg with those
+/// the kind does not fit, and says why in shop words; choosing joins the
+/// other six as one step, says why two were left, and one Undo takes all
+/// six away.
+///
+/// By hand: eight places, two at each leg (see
+/// `four_legs_and_four_aprons_are_tenoned_by_one_choice`); the mortise and
+/// tenon fits all eight, so with one leg locked it fits 6 of 8.
+#[test]
+fn a_leg_on_a_locked_layer_is_counted_as_left_and_the_rest_are_joined() {
+    let folder = TestFolder::new("breadth-locked-leg");
+    let (mut session, _) = session_on(&folder, &legs_and_aprons(), Registry::builtin());
+    let leg = session
+        .document()
+        .parts()
+        .iter()
+        .find(|part| part.name == "Leg")
+        .map(|part| part.id)
+        .expect("a leg");
+    let layer = session.add_layer().expect("a layer");
+    session.rename_layer(layer, "Front legs").expect("named");
+    session.select_only(leg);
+    session.move_selected_to_layer(layer).expect("moved");
+    session.set_locked(layer, true).expect("locked");
+    let mut bench = Bench::start(folder, session, Setup::default());
+    bench.harness.run();
+    join_all(&mut bench);
+    assert!(bench.mentions("These parts meet in 8 places with no joint yet."));
+    assert!(bench.says(&chooser::fits_count(6, 8)));
+    assert!(
+        bench.mentions(
+            "Leg is on the layer Front legs, which is locked: unlock it to join this part."
+        )
+    );
+    assert!(bench.mentions("At the other 2, as at Leg and "));
+    wait_for_the_kinds_pictures(&mut bench);
+    picture(&mut bench, "17-a-leg-on-a-locked-layer");
+
+    bench.click_in_list(&chooser::kind_button("Mortise and tenon"));
+    assert_eq!(bench.dialog(), &Dialog::None);
+    assert_eq!(bench.session().document().joints().len(), 6);
+    assert!(
+        bench.status().starts_with(
+            "Made 6 joints with a mortise and tenon. 2 places were left for a locked layer: \
+             unlock it to join them. Undo takes them all away. Left without a joint: Leg and "
+        ),
+        "{}",
+        bench.status()
+    );
+    picture(&mut bench, "18-six-tenons-and-the-locked-leg-left");
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert!(bench.session().document().joints().is_empty());
 }
