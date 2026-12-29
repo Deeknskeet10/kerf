@@ -138,13 +138,20 @@
 //! Make a Haunched Mortise and Tenon Joint", Woodsmith, 18 February 2026,
 //! read on 28 December 2026 at
 //! <https://www.woodsmith.com/article/making-haunched-mortise-and-tenons/>).
-//! So it is worked out as the groove a groove in the post's edge would be
-//! (`super::housing`: half the edge's thickness, rounded down to 1/16 in)
-//! less 1/64 in, off the 1/16 in grid because that is what the source
-//! gives: 23/64 in in a stile 3/4 in thick, whose groove is 3/8 in. The
-//! haunch that fills a groove exactly is the groove's own depth. A joint
-//! that does not turn the setting on is cut as it always was, so the rules
-//! number stays 1. The haunched tenon is the kind's named entry.
+//! So it is worked out as the groove the groove kind works out in the post
+//! at that face (`super::groove::default_depth`: half the thickness in an
+//! edge, a third of the post in a broad face, rounded down to 1/16 in),
+//! held to 3/8 in, less 1/64 in, off the 1/16 in grid because that is what
+//! the source gives: 23/64 in in a stile 3/4 in thick, whose groove is
+//! 3/8 in, and 23/64 in in a leg 1 3/4 in square, whose broad face would
+//! take a groove of 9/16 in. The cap is Kerf's own reading: the door
+//! article's groove is "1/4" wide and 3/8" deep" (`super::housing`), and no
+//! source fetched gives a haunch for a leg. Woodcraft's "Kitchen Table"
+//! sets the blade 1/2 in high for the haunch's shoulder, but does not say
+//! how long the haunch is. The haunch that fills a groove exactly is the
+//! groove's own depth. A joint that does not turn the setting on is cut as
+//! it always was, so the rules number stays 1. The haunched tenon is the
+//! kind's named entry.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Setting, Value};
 use kerf_geom::Extent;
@@ -182,6 +189,11 @@ const HAUNCHED_CASE: usize = 23;
 /// cut in, whatever the tenon: 3/8 in (Fine Woodworking, as quoted in the
 /// module's notes).
 const END_WOOD: Length = Length::from_nm(6 * SIXTEENTH.nm());
+
+/// 3/8 in, the deepest groove a haunch is worked out to fill: the door
+/// article's groove for a panel (`super::housing`), and the groove in a
+/// 3/4 in stile. The cap is Kerf's own reading.
+const HAUNCH_GROOVE_MOST: Length = Length::from_nm(6 * SIXTEENTH.nm());
 
 const PARAMS: &[Param] = &[
     Param {
@@ -273,7 +285,8 @@ const PARAMS: &[Param] = &[
         key: HAUNCH,
         label: "Haunch length",
         help: "How far the haunch reaches past the shoulder. To fill a panel's groove, 1/64 in \
-               shorter than the groove is deep.",
+               shorter than the groove is deep. Kerf makes it 1/64 in short of the groove it \
+               would cut in {second} there, a groove held to 3/8 in: 23/64 in in a 3/4 in stile.",
         group: "Haunch",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -671,11 +684,13 @@ impl JointKind for MortiseAndTenon {
         let other_edge_set = set_toggle(joint, OTHER_EDGE);
         let proud = set_length(joint, PROUD).unwrap_or(Length::ZERO);
         let deeper = set_length(joint, DEEPER).unwrap_or(Length::ZERO);
-        // Woodsmith: the haunch 1/64 in shorter than the groove it fills,
-        // and the groove in the post's edge is half that edge's thickness,
-        // as a groove in an edge is worked out (`super::housing`).
+        // Woodsmith: the haunch 1/64 in shorter than the groove it fills.
+        // The groove is the one the groove kind works out in the post at
+        // that face, held to 3/8 in, the deepest groove the sources give
+        // for a frame (Kerf's own reading).
         let haunched = set_toggle(joint, HAUNCHED).unwrap_or(false);
-        let groove = down_to_sixteenth(Length::from_nm(post_thickness.nm() / 2));
+        let groove = super::groove::default_depth(layout.post_size(layout.n.axis), post_thickness)
+            .min(HAUNCH_GROOVE_MOST);
         let haunch_default = Length::from_nm(groove.nm() - Length::SIXTY_FOURTH_INCH.nm())
             .max(Length::SIXTY_FOURTH_INCH);
         let haunch = set_length(joint, HAUNCH).unwrap_or(haunch_default);
@@ -856,7 +871,8 @@ impl JointKind for MortiseAndTenon {
             name: "Haunched tenon",
             about: "A tenon with a short stub, the haunch, beside it towards the end of the \
                     other part, in a notch in the mortise: for a frame's corner, where the \
-                    haunch fills the end of the panel's groove.",
+                    haunch fills the end of the panel's groove. By default it fits Kerf's own \
+                    groove in that part, held to 3/8 in, 1/64 in short of its depth.",
             settings: vec![Setting::new(HAUNCHED, Value::Toggle(true))],
             case: HAUNCHED_CASE,
         }]
@@ -1340,6 +1356,8 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
     let timber = stock("timber", inches_64(617), inches_64(617));
     let one_by = stock("one-by", inches_64(224), inches_64(48));
     let narrow = stock("narrow-board", inches_64(160), inches_64(48));
+    let apron = stock("apron", inches_64(256), inches_64(48));
+    let leg = stock("leg", inches_64(112), inches_64(112));
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
     let door = |settings: Vec<kerf_core::Setting>| door(kind, settings);
@@ -1603,6 +1621,25 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
                 set(HAUNCHED, Value::Toggle(true)),
                 set(HAUNCH, length(16)),
             ]),
+        ),
+        // An apron 4 by 3/4 in into a leg 1 3/4 in square, level with its
+        // top: the groove a leg takes in a broad face is a third of it, held
+        // to 3/8 in for the haunch.
+        case(
+            "an apron into a leg at its top, a haunched tenon",
+            made_up::joined(
+                kind,
+                vec![apron.clone(), leg.clone()],
+                rail_and_post(
+                    &apron,
+                    &leg,
+                    inches_64(768),
+                    inches_64(1792),
+                    inches_64(1792),
+                    false,
+                ),
+                vec![set(HAUNCHED, Value::Toggle(true))],
+            ),
         ),
     ]
 }

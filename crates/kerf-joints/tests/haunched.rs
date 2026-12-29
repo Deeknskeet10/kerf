@@ -102,3 +102,19 @@ fn the_haunched_tenon_is_an_entry_and_old_joints_are_cut_as_before() {
         }
     }
 }
+
+/// An apron 4 by 3/4 in into a leg 1 3/4 in square, level with its top.
+/// The rail meets a broad face of the leg, as wide as it is thick, so the
+/// groove the groove kind works out there is a third of the leg, 1 3/4 / 3
+/// = 0.583 in, rounded down to 1/16 in, 9/16 in. The haunch is held to a
+/// groove of 3/8 in, Kerf's own cap, and is 3/8 - 1/64 = 23/64 in long, as
+/// in the door's stile, not 9/16 - 1/64 = 35/64 in.
+#[test]
+fn a_haunch_in_a_leg_fills_a_groove_of_at_most_three_eighths() {
+    let document = case("an apron into a leg at its top, a haunched tenon");
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits);
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.length("haunch-length"), Some(inches_64(23)));
+}
