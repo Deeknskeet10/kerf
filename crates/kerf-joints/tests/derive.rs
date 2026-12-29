@@ -468,15 +468,17 @@ fn finished_volume(derived: &kerf_joints::Derived, part: PartId) -> (i128, kerf_
 /// from the rail's upper edge: z from 26 - 1 3/4 = 24 1/4 in to 26 in, y
 /// from -1/4 to 1/4 in, 2 1/2 in long past the rail's end.
 ///
-/// The groove's cut past the end lies where the tenon's root is, over
-/// 1/4 in (y) by 1/2 in (z). Kept before the removals were taken, the
-/// tenon lost a notch 1/4 x 1/2 x 1/64 in there. Now the rail is its
-/// stored box, 3 1/2 x 1 1/2 x 20 = 105 in3, less the groove inside it,
-/// 1/4 x 1/2 x 20 = 2.5 in3, with the tenon, 1/2 x 1 3/4 x 2 1/2 =
-/// 2.1875 in3, joined on after: 104.6875 in3 exactly, 1,715,527.3... mm3
-/// at 16,387.064 mm3 to the inch.
+/// The groove runs out through the rail's end where the tenon is, over
+/// 1/4 in (y) by 1/2 in (z), and a housing that runs out through an end
+/// runs on through what the part is grown by there (ADR 0013), as the saw
+/// that ploughs the groove before the tenon is cut does: the tenon loses
+/// the groove along its whole 2 1/2 in, 1/4 x 1/2 x 2 1/2 = 0.3125 in3.
+/// The rail is its stored box, 3 1/2 x 1 1/2 x 20 = 105 in3, less the
+/// groove inside it, 1/4 x 1/2 x 20 = 2.5 in3, with the tenon, 1/2 x 1 3/4
+/// x 2 1/2 = 2.1875 in3, less the groove through it: 104.375 in3 exactly.
+/// (Before that rule the tenon was left whole, 104.6875 in3.)
 #[test]
-fn a_groove_out_through_an_end_leaves_the_tenon_there_whole() {
+fn a_groove_out_through_an_end_runs_on_through_the_tenon_there() {
     let panel = stock("panel", inches_64(512), inches_64(16));
     let mut parts = rail_and_post(
         &rail(),
@@ -524,8 +526,8 @@ fn a_groove_out_through_an_end_leaves_the_tenon_there_whole() {
         assert_eq!(state_words(&document, &worked.state), "fits");
     }
     let (exact, mesh) = finished_volume(&derived, RAIL);
-    assert_eq!(exact * 10_000, 1_046_875 * CUBIC_INCH);
-    assert!(mesh.equals(kerf_geom::Volume::from_mm3(104.6875 * 16_387.064)));
+    assert_eq!(exact * 1_000, 104_375 * CUBIC_INCH);
+    assert!(mesh.equals(kerf_geom::Volume::from_mm3(104.375 * 16_387.064)));
 }
 
 /// A leg with a mortise open at its top and a tenon on that same end. The
@@ -540,11 +542,14 @@ fn a_groove_out_through_an_end_leaves_the_tenon_there_whole() {
 /// along the beam's grain, x from -7/8 to 7/8 in, y from -1/4 to 1/4 in.
 ///
 /// The mortise's cut past the top lies over the tenon's root for
-/// 1 5/8 in (x from -3/4 to 7/8 in) by 1/2 in. The post is now its box,
-/// 3 1/2 x 3 1/2 x 30 = 367.5 in3, less the mortise, with the tenon,
-/// 1/2 x 1 3/4 x 2 = 1.75 in3: 367.0625 in3 exactly.
+/// 1 5/8 in (x from -3/4 to 7/8 in) by 1/2 in, and runs on through the
+/// tenon the post is grown by there (ADR 0013), as the chisel that chops
+/// the open mortise does: 1 5/8 x 1/2 x 2 = 1.625 in3 of the tenon goes.
+/// The post is its box, 3 1/2 x 3 1/2 x 30 = 367.5 in3, less the mortise,
+/// with the tenon, 1/2 x 1 3/4 x 2 = 1.75 in3, less that: 365.4375 in3
+/// exactly. (Before that rule the tenon was left whole, 367.0625 in3.)
 #[test]
-fn a_mortise_open_at_an_end_leaves_the_tenon_there_whole() {
+fn a_mortise_open_at_an_end_runs_on_through_the_tenon_there() {
     let mut parts = rail_and_post(
         &rail(),
         &post(),
@@ -591,8 +596,8 @@ fn a_mortise_open_at_an_end_leaves_the_tenon_there_whole() {
     }
     assert_eq!(derived.parts[&POST].growth, [(Face::Top, inches_64(128))]);
     let (exact, mesh) = finished_volume(&derived, POST);
-    assert_eq!(exact * 10_000, 3_670_625 * CUBIC_INCH);
-    assert!(mesh.equals(kerf_geom::Volume::from_mm3(367.0625 * 16_387.064)));
+    assert_eq!(exact * 10_000, 3_654_375 * CUBIC_INCH);
+    assert!(mesh.equals(kerf_geom::Volume::from_mm3(365.4375 * 16_387.064)));
 }
 
 /// Two hundred and one parts and three hundred and twenty joints: 41

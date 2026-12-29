@@ -75,7 +75,7 @@
 //!   miters**, which show no end grain; its back corners, against the wall,
 //!   are **doweled**.
 //!
-//! Every joint takes the kind's own values, with three exceptions, each
+//! Every joint takes the kind's own values, with two exceptions, each
 //! set where the joint is planned ([`planned`]) and said why there:
 //!
 //! - The door stiles' grooves: both stops set to nothing, so that the
@@ -87,11 +87,6 @@
 //!   cut into. The kind's own face for these parts puts the rail's lap
 //!   where the end biscuit sits, and Kerf finds the two running into each
 //!   other.
-//! - The drawer's half-blind dovetails: half pins 1/2 in wide, not 1/4,
-//!   so that the bottom's groove falls in the half pin at the foot of each
-//!   corner. With 1/4 in half pins the groove falls in a tail; the side's
-//!   groove is not cut through the tail it carries into the front, and the
-//!   bottom's corner and the side's tail run into each other.
 //!
 //! # Where the sizes come from
 //!
@@ -879,21 +874,13 @@ fn planned() -> Vec<Planned> {
         }
         all.push(groove);
     }
-    // The drawer. Its corners' half pins are set 1/2 in wide, against the
-    // kind's 1/4 in, so that the bottom's groove, 1/4 in up from the foot
-    // of the side and 5.95 mm wide, falls in the half pin at the foot of
-    // the corner, in the front's wood, and the front's stopped groove is
-    // cut there. With 1/4 in half pins the groove falls in the lowest
-    // tail; the side's groove does not run on through the tail it carries
-    // into the front, and Kerf finds the bottom's corner and the side
-    // running into each other there.
+    // The drawer.
     for side in ["Left drawer side", "Right drawer side"] {
-        let mut corner = entry([side, "Drawer front"], "dovetail", "Half-blind dovetail");
-        corner.set = vec![Setting::new(
-            "half-pin-width",
-            Value::Length(Length::from_nm(inch("1/2 in"))),
-        )];
-        all.push(corner);
+        all.push(entry(
+            [side, "Drawer front"],
+            "dovetail",
+            "Half-blind dovetail",
+        ));
         all.push(joint(["Drawer back", side], "box-joint"));
         all.push(joint(["Drawer bottom", side], "groove"));
     }

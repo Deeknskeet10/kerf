@@ -792,7 +792,6 @@ end = "top"
 
 [joint.set]
 half-blind = true
-half-pin-width = "1/2 in"
 
 [[joint]]
 id = 37
@@ -822,7 +821,6 @@ end = "bottom"
 
 [joint.set]
 half-blind = true
-half-pin-width = "1/2 in"
 
 [[joint]]
 id = 40

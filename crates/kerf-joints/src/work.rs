@@ -15,10 +15,10 @@
 use std::collections::BTreeMap;
 
 use kerf_core::{
-    Axis, Document, Face, Joint, JointId, Length, Part, PartId, PartSize, Side, Sizing, Value,
-    size_notes,
+    Axis, Direction, Document, Face, Joint, JointId, Length, Part, PartId, PartSize, Side, Sizing,
+    Value, size_notes,
 };
-use kerf_geom::{Extent, Solid, Stance, middle, part_blank};
+use kerf_geom::{Extent, Prism, Solid, Stance, middle, part_blank};
 
 use crate::boxes::{beyond, face, halfway, middle as box_middle, step, with_face};
 use crate::{
@@ -431,6 +431,7 @@ fn shape(document: &Document, part: &Part, joints: &BTreeMap<JointId, Worked>) -
     };
     let corners = corners(own, &faces_of(part.id, document, joints));
     features.extend(corners);
+    carried_on(own, &growth, &mut features);
     let solid = finished(Solid::Cuboid(stored), &features);
     let mut grown_part = part.clone();
     grown_part.length = blank.length;
@@ -565,6 +566,90 @@ fn corners(stored: Extent, growths: &[(JointId, Face, Vec<Solid>)]) -> Vec<Featu
     found
 }
 
+/// Carries each housing that runs out through an end of a part on through
+/// whatever the part is grown by at that end.
+///
+/// The rule (ADR 0013): a housing that runs out through an end of a part
+/// runs on through whatever the part is grown by at that end, as the saw
+/// or the router does. A piece one joint removes that crosses the face of
+/// an end of the stored part, starting inside it and passing out through
+/// it, is carried on past that face to as far as the part grows there,
+/// and [`crate::REACH`] more; and what it is carried on through is taken
+/// from every piece another joint keeps past that end. So a drawer side's
+/// groove for the bottom runs on through the tail a half-blind dovetail
+/// grows past the side's end, and the bottom's corner sits in it. A
+/// removal that stops short of the end is left as it is, as is one that is
+/// neither a box nor a prism along the part's length; a joint's own pieces
+/// are never cut by its own removals.
+fn carried_on(stored: Extent, growth: &BTreeMap<Face, Length>, features: &mut [Feature]) {
+    for end in [Face::Top, Face::Bottom] {
+        let by = growth.get(&end).copied().unwrap_or(Length::ZERO);
+        if !by.is_positive() {
+            continue;
+        }
+        let outward = end.outward();
+        let at = face(stored, outward);
+        let reach_to = step(at, Length::from_nm(by.nm() + crate::REACH.nm()), outward);
+        let housings: Vec<(JointId, Solid)> = features
+            .iter()
+            .filter(|feature| feature.deed == Deed::Removed)
+            .filter_map(|feature| {
+                let bounds = feature.piece.solid.bounds()?;
+                let out_past = beyond(face(bounds, outward), at, outward).is_positive();
+                let starts_inside = beyond(face(bounds, outward.reversed()), at, outward).nm() < 0;
+                if !(out_past && starts_inside) {
+                    return None;
+                }
+                run_on(&feature.piece.solid, bounds, outward, reach_to)
+                    .map(|solid| (feature.joint, solid))
+            })
+            .collect();
+        if housings.is_empty() {
+            continue;
+        }
+        for feature in features
+            .iter_mut()
+            .filter(|feature| feature.deed == Deed::Kept)
+        {
+            let Some(bounds) = feature.piece.solid.bounds() else {
+                continue;
+            };
+            if !beyond(face(bounds, outward), at, outward).is_positive() {
+                continue;
+            }
+            let through: Vec<Solid> = housings
+                .iter()
+                .filter(|(joint, _)| *joint != feature.joint)
+                .map(|(_, solid)| solid.clone())
+                .collect();
+            if through.is_empty() {
+                continue;
+            }
+            feature.piece.solid = Solid::Difference(Box::new(feature.piece.solid.clone()), through);
+        }
+    }
+}
+
+/// `solid`, a removal whose box is `bounds`, carried on along `outward` to
+/// `to`: a box made longer, or a prism along that axis pushed further.
+/// `None` for any other shape, which is left as it is.
+fn run_on(solid: &Solid, bounds: Extent, outward: Direction, to: Length) -> Option<Solid> {
+    match solid {
+        Solid::Cuboid(_) => crate::boxes::solid(with_face(bounds, outward, to)).ok(),
+        Solid::Prism(prism) if prism.axis() == outward.axis => {
+            let (from, until) = if outward.positive {
+                (prism.from(), prism.to().max(to))
+            } else {
+                (prism.from().min(to), prism.to())
+            };
+            Prism::new(prism.axis(), prism.outline().to_vec(), from, until)
+                .ok()
+                .map(Solid::Prism)
+        }
+        _ => None,
+    }
+}
+
 /// The finished solid: `Union[Difference(stored box, [everything
 /// removed]), everything kept]`, with no union or difference where there
 /// is nothing to add or take away, so the tree stays shallow.
@@ -573,7 +658,10 @@ fn corners(stored: Extent, growths: &[(JointId, Face, Vec<Solid>)]) -> Vec<Featu
 /// joined on after (`docs/adr/0013-what-a-joint-does-to-a-part.md`). A
 /// removal that runs out through a face is cut [`crate::REACH`] past it,
 /// and past an end that may be where another joint keeps a tenon: taken
-/// after the kept wood, a groove so notched the tenon's root.
+/// after the kept wood, a groove so notched the tenon's root. A housing
+/// that runs out through an end is carried on through what is kept past
+/// that end before this, by [`carried_on`], so the kept pieces come here
+/// with it already cut through them.
 pub(crate) fn finished(stored: Solid, features: &[Feature]) -> Solid {
     let kept: Vec<Solid> = features
         .iter()
