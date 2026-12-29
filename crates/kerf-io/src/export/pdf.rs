@@ -239,59 +239,13 @@ impl Pager<'_> {
     }
 }
 
-/// The words `text` may be broken between: at its spaces, except that a
-/// length is never broken from its unit nor a whole number of inches from
-/// its fraction. A word `mm` stays with the number before it (`22.225 mm`),
-/// and a fraction such as `7/16"` with a whole number before it (`2 7/16"`),
-/// either marked `~` as rounded and either after an opening bracket.
-fn words(text: &str) -> Vec<&str> {
-    let number = |word: &str| {
-        let bare = word.trim_start_matches('(').trim_start_matches('~');
-        !bare.is_empty() && bare.chars().all(|c| c.is_ascii_digit() || c == '.')
-    };
-    let fraction = |word: &str| {
-        word.trim_end_matches('"')
-            .split_once('/')
-            .is_some_and(|(top, bottom)| {
-                !top.is_empty()
-                    && !bottom.is_empty()
-                    && top
-                        .chars()
-                        .chain(bottom.chars())
-                        .all(|c| c.is_ascii_digit())
-            })
-    };
-    // Each found word as where it starts and ends in `text`, and where its
-    // own last space-free piece starts.
-    let mut found: Vec<(usize, usize, usize)> = Vec::new();
-    let mut start = 0;
-    let ends = text.match_indices(' ').map(|(at, _)| at);
-    for end in ends.chain(std::iter::once(text.len())) {
-        let word = &text[start..end];
-        match found.last_mut() {
-            Some((_, until, last))
-                if number(&text[*last..*until]) && (word == "mm" || fraction(word)) =>
-            {
-                *until = end;
-                *last = start;
-            }
-            _ => found.push((start, end, start)),
-        }
-        start = end + 1;
-    }
-    found
-        .into_iter()
-        .map(|(from, until, _)| &text[from..until])
-        .collect()
-}
-
-/// `text` broken into lines no wider than `width` at `size`: between
-/// [`words`] where it can be, and a word wider than the line between its
-/// characters. Every character is on a line, and there is always one.
+/// `text` broken into lines no wider than `width` at `size`: between the
+/// pieces of [`words::unbroken`] where it can be, and a piece wider than
+/// the line between its characters. Every character is on a line, and there is always one.
 fn wrap(fonts: &Fonts, text: &str, width: Pt, size: Pt) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
-    for word in words(text) {
+    for word in words::unbroken(text) {
         let joined = if line.is_empty() {
             word.to_owned()
         } else {
@@ -349,7 +303,7 @@ fn widths(fonts: &Fonts, table: &Table, wide: Pt) -> Vec<Pt> {
     let mut most = Vec::new();
     for (index, column) in table.columns.iter().enumerate() {
         let widest_word = |text: &str| {
-            words(text)
+            words::unbroken(text)
                 .into_iter()
                 .map(|word| fonts.width(word, TEXT))
                 .fold(0.0, Pt::max)

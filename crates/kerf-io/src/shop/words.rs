@@ -8,6 +8,12 @@
 //!
 //! Every length goes through `kerf_core::units::show` with the project's
 //! units, and keeps its `~` where the units cannot show it exactly.
+//!
+//! Where those words wrap, [`unbroken`] says what stays on one line.
+
+mod lines;
+
+pub use lines::{kept_whole, unbroken};
 
 use kerf_core::units::show;
 use kerf_core::{Document, Length, PartId, PartSize, Saw, SpeciesId, StockId, Units};
