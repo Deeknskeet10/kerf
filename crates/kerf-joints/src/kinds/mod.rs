@@ -26,6 +26,7 @@ mod miter;
 mod mortise_and_tenon;
 mod pocket_screw;
 mod rabbet;
+mod round_tenon;
 mod sliding_dovetail;
 mod tongue_and_groove;
 
@@ -46,6 +47,7 @@ pub mod named {
     pub use super::mortise_and_tenon::MortiseAndTenon;
     pub use super::pocket_screw::PocketScrew;
     pub use super::rabbet::Rabbet;
+    pub use super::round_tenon::RoundTenon;
     pub use super::sliding_dovetail::SlidingDovetail;
     pub use super::tongue_and_groove::TongueAndGroove;
 }
