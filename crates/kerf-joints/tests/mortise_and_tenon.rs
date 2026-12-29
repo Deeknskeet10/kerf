@@ -545,8 +545,9 @@ fn a_flat_rail_level_with_the_top_of_a_post_leaves_too_little_above_its_mortise(
         [
             "The tenon is 1 3/4\" wide and 1/4\" thick, more than six times as wide as it is \
              thick. The rail shrinks and swells across its width and the mortise does not, so \
-             a tenon that wide works loose: make it narrower, or cut it as two tenons with a \
-             gap between them or as a haunched tenon, which Kerf does not draw yet.",
+             a tenon that wide works loose: make it narrower with a haunch beside it, a \
+             haunched tenon, or cut it as two tenons with a gap between them, which Kerf does \
+             not draw yet.",
             "The mortise leaves only 1/4\" of wood at the end of Post, less than 3/8\". That \
              short grain can split out: move Rail away from the end of Post, or use a half lap."
         ]
@@ -655,8 +656,9 @@ fn a_short_or_wide_tenon_is_warned_about() {
              1 1/4\" fits here and holds better.",
             "The tenon is 1 3/4\" wide and 1/4\" thick, more than six times as wide as it is \
              thick. The rail shrinks and swells across its width and the mortise does not, so \
-             a tenon that wide works loose: make it narrower, or cut it as two tenons with a \
-             gap between them or as a haunched tenon, which Kerf does not draw yet."
+             a tenon that wide works loose: make it narrower with a haunch beside it, a \
+             haunched tenon, or cut it as two tenons with a gap between them, which Kerf does \
+             not draw yet."
         ]
     );
 }

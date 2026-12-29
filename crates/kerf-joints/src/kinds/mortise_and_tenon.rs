@@ -120,6 +120,31 @@
 //!   both longer than half the post's width that way and deeper than half
 //!   its thickness: then it cuts through most of the long grain holding
 //!   the post together there.
+//!
+//! # Haunched
+//!
+//! "A haunched tenon loses one shoulder in order to gain a shortened
+//! tenon section (haunch)", and "rails with haunched tenons allow you to
+//! mill a continuous groove in the mating stile" (Chris Hedges, "Expert
+//! Answers: Demystifying Haunched Tenons", Woodcraft, 13 February 2019,
+//! read on 28 December 2026 at
+//! <https://www.woodcraft.com/blogs/magazine/expert-answers-demystifying-haunched-tenons>).
+//! With the haunched setting on, the haunch fills the set-back between the
+//! tenon and the rail's side towards the end of the post, as thick as the
+//! tenon, and the mortise is notched for it, out through that end where
+//! the rail is level with it. Its length is a setting. "Ideally, the
+//! haunch should nearly match the depth of the panel groove", and "Make
+//! the haunch about 1⁄64" shorter than the depth of the groove" ("How to
+//! Make a Haunched Mortise and Tenon Joint", Woodsmith, 18 February 2026,
+//! read on 28 December 2026 at
+//! <https://www.woodsmith.com/article/making-haunched-mortise-and-tenons/>).
+//! So it is worked out as the groove a groove in the post's edge would be
+//! (`super::housing`: half the edge's thickness, rounded down to 1/16 in)
+//! less 1/64 in, off the 1/16 in grid because that is what the source
+//! gives: 23/64 in in a stile 3/4 in thick, whose groove is 3/8 in. The
+//! haunch that fills a groove exactly is the groove's own depth. A joint
+//! that does not turn the setting on is cut as it always was, so the rules
+//! number stays 1. The haunched tenon is the kind's named entry.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Meeting, Setting, Value};
 use kerf_geom::Extent;
@@ -128,7 +153,7 @@ use crate::boxes::{face, reach_out, solid, step, with_face};
 use crate::made_up::{self, inches_64, rail_and_post, stock};
 use crate::{
     Case, Finding, Growth, JointKind, JointResult, Level, Limits, Param, ParamKind, PartCut, Piece,
-    Refusal, Resolved, Says, Site, Step, Values, Void, says,
+    Refusal, Resolved, Says, Site, Step, Values, Variant, Void, says,
 };
 
 use super::{SIXTEENTH, case, down_to_sixteenth, refusal, set_length, set_toggle};
@@ -147,6 +172,11 @@ const SET_BACK: &str = "set-back";
 const PROUD: &str = "proud";
 const DEEPER: &str = "mortise-deeper";
 const OTHER_EDGE: &str = "from-other-edge";
+const HAUNCHED: &str = "haunched";
+const HAUNCH: &str = "haunch-length";
+
+/// The index of the haunched tenon's case, its entry's picture.
+const HAUNCHED_CASE: usize = 23;
 
 /// The least wood left between a mortise and the end of the part it is
 /// cut in, whatever the tenon: 3/8 in (Fine Woodworking, as quoted in the
@@ -226,6 +256,25 @@ const PARAMS: &[Param] = &[
         help: "Room left past the end of a blind tenon, for glue and for a tenon cut a little \
                long.",
         group: "Mortise",
+        kind: ParamKind::Length,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: HAUNCHED,
+        label: "Haunched",
+        help: "A short stub, the haunch, fills the set-back beside the tenon towards the end of \
+               the other part, and the mortise is notched for it: it fills the end of a groove \
+               run the length of a stile, and keeps a wide rail from twisting.",
+        group: "Haunch",
+        kind: ParamKind::Toggle,
+        only_where_it_applies: false,
+    },
+    Param {
+        key: HAUNCH,
+        label: "Haunch length",
+        help: "How far the haunch reaches past the shoulder. To fill a panel's groove, 1/64 in \
+               shorter than the groove is deep.",
+        group: "Haunch",
         kind: ParamKind::Length,
         only_where_it_applies: false,
     },
@@ -434,6 +483,9 @@ struct Sizes {
     deeper: Length,
     /// How deep the mortise is from the side the rail enters.
     mortise: Length,
+    /// How far the haunch reaches past the shoulder, or nothing where the
+    /// tenon has none.
+    haunch: Option<Length>,
 }
 
 /// Reads the sizes back from `values`.
@@ -462,6 +514,7 @@ fn sizes(layout: &Layout, values: &Values) -> Sizes {
         proud,
         deeper,
         mortise,
+        haunch: (values.toggle(HAUNCHED) == Some(true)).then(|| length(HAUNCH)),
     }
 }
 
@@ -506,6 +559,20 @@ fn footprint(layout: &Layout, sizes: &Sizes) -> Extent {
     let far = step(near, sizes.width, towards.reversed());
     found = with_face(found, towards, near);
     with_face(found, towards.reversed(), far)
+}
+
+/// The haunch's footprint: the tenon's across the thickness, and along the
+/// width from the rail's side towards the end to 1/64 in inside the
+/// tenon's `tenon`.
+fn haunch_footprint(layout: &Layout, tenon: Extent) -> Extent {
+    let towards = layout.towards_end;
+    let near = face(tenon, towards);
+    let found = with_face(tenon, towards, face(layout.rail, towards));
+    with_face(
+        found,
+        towards.reversed(),
+        step(near, Length::SIXTY_FOURTH_INCH, towards.reversed()),
+    )
 }
 
 /// The box from the shoulder `from` to `to` past it, over `footprint`.
@@ -604,6 +671,14 @@ impl JointKind for MortiseAndTenon {
         let other_edge_set = set_toggle(joint, OTHER_EDGE);
         let proud = set_length(joint, PROUD).unwrap_or(Length::ZERO);
         let deeper = set_length(joint, DEEPER).unwrap_or(Length::ZERO);
+        // Woodsmith: the haunch 1/64 in shorter than the groove it fills,
+        // and the groove in the post's edge is half that edge's thickness,
+        // as a groove in an edge is worked out (`super::housing`).
+        let haunched = set_toggle(joint, HAUNCHED).unwrap_or(false);
+        let groove = down_to_sixteenth(Length::from_nm(post_thickness.nm() / 2));
+        let haunch_default = Length::from_nm(groove.nm() - Length::SIXTY_FOURTH_INCH.nm())
+            .max(Length::SIXTY_FOURTH_INCH);
+        let haunch = set_length(joint, HAUNCH).unwrap_or(haunch_default);
 
         let limits = |least: Length, most: Length| Limits::Length {
             least,
@@ -666,6 +741,19 @@ impl JointKind for MortiseAndTenon {
                 ),
                 !through,
             ),
+            Resolved {
+                key: HAUNCHED,
+                value: Value::Toggle(haunched),
+                set: set_toggle(joint, HAUNCHED).is_some(),
+                limits: Limits::None,
+                applies: true,
+            },
+            length_param(
+                HAUNCH,
+                haunch,
+                limits(Length::SIXTY_FOURTH_INCH, shown_length),
+                haunched,
+            ),
         ])
     }
 
@@ -689,6 +777,21 @@ impl JointKind for MortiseAndTenon {
         // through it reaches past as well.
         let back = Length::from_nm(-crate::REACH.nm());
         let mortise = reach_out(along(&layout, foot, back, sizes.mortise), layout.post);
+        // The haunch fills the set-back towards the end, and runs on 1/64 in
+        // into the tenon so that the two share no face; the notch is the
+        // haunch carried, cut past every face of the post it is open at.
+        let haunch = match sizes.haunch {
+            Some(length) => {
+                let foot = haunch_footprint(&layout, foot);
+                let kept = along(&layout, foot, Length::ZERO, length);
+                let notch = reach_out(along(&layout, foot, back, length), layout.post);
+                Some((
+                    solid(kept).map_err(fault)?,
+                    solid(site.carry(notch, 0, 1)).map_err(fault)?,
+                ))
+            }
+            None => None,
+        };
         let mut voids = Vec::new();
         if !sizes.through && sizes.deeper.is_positive() {
             let room = along(&layout, foot, sizes.reach, sizes.mortise);
@@ -706,16 +809,28 @@ impl JointKind for MortiseAndTenon {
                         keeps: vec![Piece {
                             label: "tenon",
                             solid: solid(tenon).map_err(fault)?,
-                        }],
+                        }]
+                        .into_iter()
+                        .chain(haunch.as_ref().map(|(kept, _)| Piece {
+                            label: "haunch",
+                            solid: kept.clone(),
+                        }))
+                        .collect(),
                     }],
                     removes: Vec::new(),
                 },
                 PartCut {
                     grows: Vec::new(),
-                    removes: vec![Piece {
+                    removes: [Piece {
                         label: "mortise",
                         solid: solid(site.carry(mortise, 0, 1)).map_err(fault)?,
-                    }],
+                    }]
+                    .into_iter()
+                    .chain(haunch.map(|(_, notch)| Piece {
+                        label: "notch for the haunch",
+                        solid: notch,
+                    }))
+                    .collect(),
                 },
             ],
             voids,
@@ -734,6 +849,17 @@ impl JointKind for MortiseAndTenon {
 
     fn refusals(&self) -> Vec<Refusal> {
         refusals(self)
+    }
+
+    fn variants(&self) -> Vec<Variant> {
+        vec![Variant {
+            name: "Haunched tenon",
+            about: "A tenon with a short stub, the haunch, beside it towards the end of the \
+                    other part, in a notch in the mortise: for a frame's corner, where the \
+                    haunch fills the end of the panel's groove.",
+            settings: vec![Setting::new(HAUNCHED, Value::Toggle(true))],
+            case: HAUNCHED_CASE,
+        }]
     }
 }
 
@@ -770,6 +896,37 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
             wrong(
                 key,
                 says!["The ", label.to_owned(), " cannot be less than nothing."],
+            );
+            sound = false;
+        }
+    }
+    if let Some(haunch) = sizes.haunch {
+        if !haunch.is_positive() {
+            wrong(HAUNCH, nothing("haunch's length"));
+            sound = false;
+        } else if haunch >= sizes.reach {
+            wrong(
+                HAUNCH,
+                says![
+                    "The haunch, ",
+                    haunch,
+                    " long, is no shorter than the tenon (",
+                    sizes.reach,
+                    "): make it shorter, or leave it off."
+                ],
+            );
+            sound = false;
+        } else if !sizes.set_back.is_positive() && !sizes.centred {
+            wrong(
+                HAUNCHED,
+                says![
+                    "The tenon stands level with the edge of ",
+                    rail,
+                    " nearer the end of ",
+                    post,
+                    ", so there is no set-back for a haunch to fill: set the tenon back, or leave \
+                     the haunch off."
+                ],
             );
             sound = false;
         }
@@ -1034,8 +1191,8 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
                 sizes.thickness,
                 " thick, more than six times as wide as it is thick. The rail shrinks and \
                  swells across its width and the mortise does not, so a tenon that wide works \
-                 loose: make it narrower, or cut it as two tenons with a gap between them or as \
-                 a haunched tenon, which Kerf does not draw yet."
+                 loose: make it narrower with a haunch beside it, a haunched tenon, or cut it as \
+                 two tenons with a gap between them, which Kerf does not draw yet."
             ],
         );
     }
@@ -1185,6 +1342,7 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
     let narrow = stock("narrow-board", inches_64(160), inches_64(48));
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
+    let door = |settings: Vec<kerf_core::Setting>| door(kind, settings);
     let schwarz = |settings: Vec<kerf_core::Setting>, top: i64| {
         made_up::joined(
             kind,
@@ -1433,7 +1591,43 @@ fn cases(kind: &MortiseAndTenon) -> Vec<Case> {
                 vec![set(SET_BACK, length(16))],
             ),
         ),
+        // A door's top rail into its stile, the rail level with the
+        // stile's top: the haunch fills the set-back towards the top.
+        case(
+            "a door's rail into its stile at the top, a haunched tenon",
+            door(vec![set(HAUNCHED, Value::Toggle(true))]),
+        ),
+        case(
+            "a haunched tenon, the haunch set 1/4 in long",
+            door(vec![
+                set(HAUNCHED, Value::Toggle(true)),
+                set(HAUNCH, length(16)),
+            ]),
+        ),
     ]
+}
+
+/// A door's top rail, 2 1/2 by 3/4 in and 6 in long, on edge against the
+/// edge of its stile, the same stock and 10 in tall, the rail's upper edge
+/// level with the stile's top and their faces level.
+fn door(
+    kind: &MortiseAndTenon,
+    settings: Vec<kerf_core::Setting>,
+) -> Result<kerf_core::Document, String> {
+    let frame = stock("door-frame", inches_64(160), inches_64(48));
+    made_up::joined(
+        kind,
+        vec![frame.clone()],
+        rail_and_post(
+            &frame,
+            &frame,
+            inches_64(384),
+            inches_64(640),
+            inches_64(640),
+            false,
+        ),
+        settings,
+    )
 }
 
 /// A cross rail on edge with its end on the back face of an apron on
@@ -1561,6 +1755,24 @@ fn refusals(kind: &MortiseAndTenon) -> Vec<Refusal> {
             "a length given as a number",
             schwarz(vec![set(LENGTH, Value::Count(3))]),
             "The setting \"Tenon length\" holds the wrong sort of value: it takes a length.",
+        ),
+        refusal(
+            "a haunch with the tenon level with the rail's edge",
+            door(
+                kind,
+                vec![set(HAUNCHED, Value::Toggle(true)), set(SET_BACK, length(0))],
+            ),
+            "The tenon stands level with the edge of Rail nearer the end of Post, so there is \
+             no set-back for a haunch to fill: set the tenon back, or leave the haunch off.",
+        ),
+        refusal(
+            "a haunch as long as the tenon",
+            door(
+                kind,
+                vec![set(HAUNCHED, Value::Toggle(true)), set(HAUNCH, length(80))],
+            ),
+            "The haunch, 1 1/4\" long, is no shorter than the tenon (1 1/4\"): make it \
+             shorter, or leave it off.",
         ),
     ]
 }
