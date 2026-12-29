@@ -25,7 +25,11 @@
 //! those out; an accessory's size is its solid's; a round's volume is its
 //! outline's area times its length; and every named entry has its picture
 //! among its kind's cases, with its settings, under a name of its own.
-//! Check 6 compares each joint's whole result, accessories and all.
+//! Check 6 compares each joint's whole result, accessories and all. A
+//! step that a later step of the same part follows is a leg of one move:
+//! it may leave the part still held, it is checked for overlap at every
+//! place along its travel but not past it, and the part stops where it
+//! ends; the last leg frees it (milestone 4's wedged half dovetail).
 //!
 //! Every failure is collected, with the kind, the case and the check, and
 //! the test fails once at the end with all of them, so that a fault shows
@@ -34,6 +38,8 @@
 // A test file: its helpers may unwrap, as its tests may (`clippy.toml`).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "contract/dropped.rs"]
+mod dropped;
 #[path = "contract/pegged.rs"]
 mod pegged;
 
@@ -257,13 +263,22 @@ fn comes_apart(
     for (number, (step, way)) in steps.iter().zip(ways).enumerate() {
         let mover = step.moves;
         let travel = step.travel.nm();
+        // A leg of a move: a later step moves the same part, so this one
+        // may leave it still held. It is checked at the eight places along
+        // its travel and not past it, and the part stops where the leg
+        // ends; the last leg frees it.
+        let leg = steps[number + 1..].iter().any(|later| later.moves == mover);
         let moved = |by: i64| -> Vec<Solid> {
             groups[mover]
                 .iter()
                 .map(|solid| shifted(solid, *way, by))
                 .collect()
         };
-        for by in places(travel) {
+        let mut along = places(travel);
+        if leg {
+            along.pop();
+        }
+        for by in along {
             let shared = share(&moved(by), &groups[1 - mover]);
             if !shared.is_nothing() {
                 fail(
@@ -275,6 +290,11 @@ fn comes_apart(
         // Having travelled that far it is held by nothing: across each of
         // the two other axes it can move 1 mm one way or the other and
         // still share nothing. A travel too short leaves it held.
+        if leg {
+            groups[mover] = moved(travel);
+            moved_by[mover].push((*way, travel));
+            continue;
+        }
         let there = moved(travel);
         for axis in kerf_core::Axis::ALL
             .into_iter()
@@ -1413,6 +1433,44 @@ fn a_made_up_kind_with_a_peg_and_a_dowel_keeps_the_widened_contract() {
         "{} failures over {cases} cases, {turned_count} turned and {mirrored_count} \
          mirrored:\n{}",
         failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// A move in two legs (ADR 0014, check 5): a step may leave its part still
+/// held where a later step moves the same part, and every place along each
+/// leg is still checked. The dropped stub rises 1/4 in into the room above
+/// its tenon, still held across its Y, then comes out: it keeps the whole
+/// suite, turned and mirrored. A first leg 1/64 in too long runs the tenon
+/// into the mortise's top, 1/64 x 1/2 x 2 in = 1/64 in3 (about 0.256 mm3)
+/// at the end of the leg; and a move that stops after the first leg leaves
+/// the part held, which the last leg may not.
+#[test]
+fn a_move_in_two_legs_is_checked_along_both() {
+    use dropped::{DroppedStub, Legs};
+    let registry = Registry::of(vec![Box::new(DroppedStub(Legs::Both))]);
+    let (mut failures, _) = case_failures(&registry);
+    failures.extend(turned_failures(&registry).0);
+    failures.extend(mirror_failures(&registry).0);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+
+    let too_long = Registry::of(vec![Box::new(DroppedStub(Legs::FirstTooLong))]);
+    let (failures, _) = case_failures(&too_long);
+    assert!(
+        failures
+            .iter()
+            .any(|failure| failure.contains("step 0: ") && failure.contains("shared")),
+        "{}",
+        failures.join("\n")
+    );
+
+    let first_only = Registry::of(vec![Box::new(DroppedStub(Legs::FirstOnly))]);
+    let (failures, _) = case_failures(&first_only);
+    assert!(
+        failures
+            .iter()
+            .any(|failure| failure.contains("step 0: ") && failure.contains("still held")),
+        "{}",
         failures.join("\n")
     );
 }
