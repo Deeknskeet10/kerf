@@ -805,3 +805,58 @@ fn parts_where_no_two_meet_offer_nothing_to_join() {
     bench.press(egui::Key::Escape);
     assert_eq!(bench.dialog(), &Dialog::None);
 }
+
+/// The workbench's legs and aprons with one leg on a locked layer, every
+/// part selected. The chooser counts the two places at that leg with those
+/// the kind does not fit, and says why in shop words; choosing joins the
+/// other six as one step, says why two were left, and one Undo takes all
+/// six away.
+///
+/// By hand: eight places, two at each leg (see
+/// `four_legs_and_four_aprons_are_tenoned_by_one_choice`); the mortise and
+/// tenon fits all eight, so with one leg locked it fits 6 of 8.
+#[test]
+fn a_leg_on_a_locked_layer_is_counted_as_left_and_the_rest_are_joined() {
+    let folder = TestFolder::new("breadth-locked-leg");
+    let (mut session, _) = session_on(&folder, &legs_and_aprons(), Registry::builtin());
+    let leg = session
+        .document()
+        .parts()
+        .iter()
+        .find(|part| part.name == "Leg")
+        .map(|part| part.id)
+        .expect("a leg");
+    let layer = session.add_layer().expect("a layer");
+    session.rename_layer(layer, "Front legs").expect("named");
+    session.select_only(leg);
+    session.move_selected_to_layer(layer).expect("moved");
+    session.set_locked(layer, true).expect("locked");
+    let mut bench = Bench::start(folder, session, Setup::default());
+    bench.harness.run();
+    join_all(&mut bench);
+    assert!(bench.mentions("These parts meet in 8 places with no joint yet."));
+    assert!(bench.says(&chooser::fits_count(6, 8)));
+    assert!(
+        bench.mentions(
+            "Leg is on the layer Front legs, which is locked: unlock it to join this part."
+        )
+    );
+    assert!(bench.mentions("At the other 2, as at Leg and "));
+    wait_for_the_kinds_pictures(&mut bench);
+    picture(&mut bench, "17-a-leg-on-a-locked-layer");
+
+    bench.click_in_list(&chooser::kind_button("Mortise and tenon"));
+    assert_eq!(bench.dialog(), &Dialog::None);
+    assert_eq!(bench.session().document().joints().len(), 6);
+    assert!(
+        bench.status().starts_with(
+            "Made 6 joints with a mortise and tenon. 2 places were left for a locked layer: \
+             unlock it to join them. Undo takes them all away. Left without a joint: Leg and "
+        ),
+        "{}",
+        bench.status()
+    );
+    picture(&mut bench, "18-six-tenons-and-the-locked-leg-left");
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert!(bench.session().document().joints().is_empty());
+}

@@ -562,8 +562,18 @@ impl KerfApp {
                     .registry()
                     .kind(&kind)
                     .map_or_else(String::new, |found| lower_first(entry_name(found, entry)));
+                // A place the kind fits and that was left all the same is
+                // left for a locked layer, and unlocking it is the way on.
+                // It is said first, where a narrow status line still shows it.
+                let lock = match joined.locked {
+                    0 => String::new(),
+                    1 => " 1 place was left for a locked layer: unlock it to join it.".to_owned(),
+                    locked => format!(
+                        " {locked} places were left for a locked layer: unlock it to join them."
+                    ),
+                };
                 let made = format!(
-                    "Made {} with a {name}.",
+                    "Made {} with a {name}.{lock}",
                     count_of(joined.made, "joint", "joints")
                 );
                 // The places left are named where they are few enough to
