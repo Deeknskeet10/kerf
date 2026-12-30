@@ -309,8 +309,8 @@ fn a_tusk_lying_flat_is_warned_about() {
 /// holds: across the tenon and the two thirds of it the tusk stands past,
 /// 98 + 65 5/16 in, about 4.15 x 10^9 nm, the taper widens the tusk by
 /// some 1.78 x 10^19 nm, past the reach of 64 bits (about 9.22 x 10^18).
-/// Working out the tenon's proud default must not overflow; the taper is
-/// refused, in the words it always was.
+/// Working out the tenon's proud default must not overflow: the taper is
+/// kept out before the kind sees it, a slope's rise above 4096.
 #[test]
 fn a_tusk_too_steep_to_work_out_is_refused() {
     let rail = kerf_joints::made_up::stock("rail", inches_64(6400), inches_64(144));
@@ -348,7 +348,7 @@ fn a_tusk_too_steep_to_work_out_is_refused() {
     };
     assert_eq!(
         why.show(&document),
-        "A taper of 4294967295 in 1 is not one a tusk can have: make it a gentle slope, less \
-         than one in one and more than none."
+        "The setting \"Tusk taper\" is 4294967295 in 1, and Kerf takes a slope's rise and run \
+         up to 4096 each. Set it within that."
     );
 }

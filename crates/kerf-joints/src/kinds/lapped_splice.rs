@@ -106,10 +106,8 @@ use crate::{
 };
 
 use super::dovetail::default_slope;
-use super::splice::{Ends, Plane, end_to_end, end_to_end_of, ends, fault};
-use super::{
-    Rounding, SIXTEENTH, WHOLE, along_slope, case, nearest_sixteenth, refusal, up_to_sixteenth,
-};
+use super::splice::{Ends, Plane, end_to_end, end_to_end_of, ends, fault, share};
+use super::{SIXTEENTH, WHOLE, along_slope, case, refusal, up_to_sixteenth};
 
 /// The dovetail splice.
 #[derive(Debug, Clone, Copy, Default)]
@@ -364,12 +362,6 @@ fn sizes(values: &Values) -> Sizes {
     }
 }
 
-/// `share` of `of`, `top` over `bottom`, to the nearest 1/16 in, and at
-/// least 1/16 in.
-fn share(of: Length, top: i64, bottom: i64) -> Length {
-    nearest_sixteenth(Length::from_nm(of.nm() * top / bottom)).max(SIXTEENTH)
-}
-
 /// Where across the shape a width `wide` starts, centred on the timbers,
 /// in the plane's own measure from the low side: rounded down.
 const fn centred(layout: &Layout, wide: Length) -> i64 {
@@ -458,7 +450,7 @@ fn resolve(shape: Shape, site: &Site, joint: &Joint) -> Values {
 /// How much the dovetail widens each side over its length, if that can be
 /// worked out.
 fn flare(sizes: &Sizes) -> Option<Length> {
-    along_slope(sizes.length, sizes.slope, Rounding::Nearest)
+    along_slope(sizes.length, sizes.slope)
 }
 
 fn check(shape: Shape, site: &Site, values: &Values) -> Vec<Finding> {
@@ -702,9 +694,8 @@ fn cut(shape: Shape, site: &Site, values: &Values) -> Result<JointResult, Says> 
             kept.push(plane.prism(&[(0, a), (g, a - flare), (g, b + flare), (0, b)], from, to)?);
             let bounds = socket_bounds(-reach, g, (a - flare, b + flare));
             socket.push(Solid::Intersection(vec![
-                plane.half((0, a), (g, a - flare), true, bounds)?,
-                plane.half((0, b), (g, b + flare), false, bounds)?,
-                solid(bounds).map_err(|_| fault())?,
+                plane.beside((0, a), (g, a - flare), true, bounds)?,
+                plane.beside((0, b), (g, b + flare), false, bounds)?,
             ]));
         }
         Shape::Gooseneck => {
@@ -717,9 +708,8 @@ fn cut(shape: Shape, site: &Site, values: &Values) -> Result<JointResult, Says> 
             socket.push(solid(socket_bounds(-reach, into_head, (a, b))).map_err(|_| fault())?);
             let bounds = socket_bounds(hook, g, (h, hb));
             socket.push(Solid::Intersection(vec![
-                plane.half((hook, h), (g, a), true, bounds)?,
-                plane.half((hook, hb), (g, b), false, bounds)?,
-                solid(bounds).map_err(|_| fault())?,
+                plane.beside((hook, h), (g, a), true, bounds)?,
+                plane.beside((hook, hb), (g, b), false, bounds)?,
             ]));
         }
     }
@@ -902,7 +892,7 @@ fn cases(kind: &dyn JointKind, shape: Shape) -> Vec<Case> {
     let mut found = vec![
         case(
             "two 12x12 timbers lying flat, the shape toward you",
-            end_to_end(kind, &big, [448, 832], false, Vec::new()),
+            end_to_end(kind, &big, [1536, 1536], false, Vec::new()),
         ),
         case(
             "two 4x6 timbers on edge",

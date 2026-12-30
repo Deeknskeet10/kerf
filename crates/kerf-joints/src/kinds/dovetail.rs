@@ -154,8 +154,7 @@ use crate::{
 
 use super::case_corner::{Board, Corner, corner, even_shares, flat, of_wood, turned};
 use super::{
-    Rounding, SIXTEENTH, case, down_to_sixteenth, nearest_sixteenth, refusal, set_length,
-    set_toggle,
+    SIXTEENTH, case, down_to_sixteenth, nearest_sixteenth, refusal, set_length, set_toggle,
 };
 
 /// What the dovetail is called in its refusals, and what its ends are cut
@@ -367,9 +366,7 @@ fn layout(
     // Not `None`: a slope gentler than one in one, as checked above, flares
     // a tail by less than its length. Refused in the slope's words if it
     // were.
-    let Some(flare) =
-        super::along_slope(Length::from_nm(long), (rise, run), Rounding::Nearest).map(Length::nm)
-    else {
+    let Some(flare) = super::along_slope(Length::from_nm(long), (rise, run)).map(Length::nm) else {
         return Err((
             says![format!(
                 "A slope of {rise} in {run} is as steep as one in one or steeper: the tails \
@@ -1112,8 +1109,7 @@ mod tests {
 
     #[test]
     fn nearest_goes_up_at_a_half() {
-        let at =
-            |nm, slope| super::super::along_slope(Length::from_nm(nm), slope, Rounding::Nearest);
+        let at = |nm, slope| super::super::along_slope(Length::from_nm(nm), slope);
         assert_eq!(at(5, (1, 2)), Some(Length::from_nm(3)));
         assert_eq!(at(7, (1, 3)), Some(Length::from_nm(2)));
         assert_eq!(at(8, (1, 3)), Some(Length::from_nm(3)));

@@ -313,7 +313,7 @@ fn sizes(values: &Values) -> Sizes {
 /// the nearest nanometre, a half going up, a run of nothing taken as one.
 /// `None` past the reach of a length.
 fn rise(width: Length, (rise, run): (u32, u32)) -> Option<i64> {
-    super::along_slope(width, (rise, run.max(1)), super::Rounding::Nearest).map(Length::nm)
+    super::along_slope(width, (rise, run.max(1))).map(Length::nm)
 }
 
 impl JointKind for Nuki {

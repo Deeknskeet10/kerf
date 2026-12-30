@@ -134,7 +134,7 @@
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, SpeciesKind, Value};
 
-use crate::boxes::size;
+use crate::boxes::{reach_out, size};
 use crate::made_up::{inches_64, stock};
 use crate::{
     Case, Choice, Finding, Growth, JointKind, JointResult, Level, Limits, Param, ParamKind,
@@ -142,7 +142,7 @@ use crate::{
 };
 
 use super::case_corner::of_wood;
-use super::splice::{Ends, Plane, bounds, end_to_end, end_to_end_of, ends, fault};
+use super::splice::{Ends, Plane, end_to_end, end_to_end_of, ends, fault, shares};
 use super::{SIXTEENTH, WHOLE, case, refusal, set_length, set_toggle, up_to_sixteenth};
 
 /// The scarf.
@@ -372,13 +372,6 @@ fn heights(layout: &Layout, nib: Length) -> [i64; 3] {
         high - middle
     };
     [layout.deep.nm() - nib.nm(), mid, nib.nm()]
-}
-
-/// The shares of the length: how far the second part's wedge reaches into
-/// the first, then the first's into the second.
-const fn shares(length: Length) -> [i64; 2] {
-    let into_first = length.nm().div_euclid(2);
-    [into_first, length.nm() - into_first]
 }
 
 impl JointKind for Scarf {
@@ -651,8 +644,8 @@ impl JointKind for Scarf {
         // its own past its end, in the first part's frame.
         let mine = plane.across(&[(0, 0), (b, 0), p3, p2], ends.one)?;
         let theirs = plane.across(&[p1, p2, (0, d), (-a, d)], ends.one)?;
-        let first_side = bounds(ends.span(Length::from_nm(-a), Length::ZERO), ends.one);
-        let second_side = bounds(ends.span(Length::ZERO, Length::from_nm(b)), ends.other);
+        let first_side = reach_out(ends.span(Length::from_nm(-a), Length::ZERO), ends.one);
+        let second_side = reach_out(ends.span(Length::ZERO, Length::from_nm(b)), ends.other);
         let from_first = plane.beside(p1, p2, true, first_side)?;
         let from_second = plane.beside(p2, p3, false, second_side)?;
         let carry = |solid: &kerf_geom::Solid| site.stance(0).solid(solid).map_err(|_| fault());
@@ -730,6 +723,7 @@ fn cases(kind: &Scarf) -> Vec<Case> {
     let heavy = stock("heavy", inches_64(768), inches_64(512));
     let board = stock("board", inches_64(256), inches_64(32));
     let thin = stock("thin", inches_64(480), inches_64(48));
+    let deep = stock("deep", inches_64(896), inches_64(256));
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
     let nibbed = || set(NIBS, Value::Toggle(true));
@@ -792,6 +786,33 @@ fn cases(kind: &Scarf) -> Vec<Case> {
                 [1920, 1920],
                 true,
                 vec![set(LENGTH, length(96))],
+            ),
+        ),
+        case(
+            "a scarf 1/64 in long across a timber 14 in deep",
+            end_to_end(
+                kind,
+                &deep,
+                [1536, 1536],
+                true,
+                vec![
+                    set(ACROSS, Value::Choice(WIDTH.to_owned())),
+                    set(LENGTH, length(1)),
+                ],
+            ),
+        ),
+        case(
+            "a nibbed scarf 1/64 in long across a timber 14 in deep",
+            end_to_end(
+                kind,
+                &deep,
+                [1536, 1536],
+                true,
+                vec![
+                    set(ACROSS, Value::Choice(WIDTH.to_owned())),
+                    set(NIBS, Value::Toggle(true)),
+                    set(LENGTH, length(1)),
+                ],
             ),
         ),
         case(

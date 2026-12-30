@@ -130,7 +130,8 @@ const PARAMS: &[Param] = &[
         label: "Finger width",
         help: "How wide each finger is: the width of the cutter. The two fingers at the edges \
                share what the width of the joint leaves over, so they are never narrower. As \
-               wide as the stock is thick is usual, up to 3/4 in.",
+               wide as the stock is thick is usual, up to 3/4 in. At least 1/16 in, Kerf's own \
+               figure for the narrowest finger that can be cut.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -272,6 +273,17 @@ impl JointKind for BoxJoint {
         };
         if !finger.is_positive() {
             return wrong(says!["The fingers must be wider than nothing."]);
+        }
+        if finger < SIXTEENTH {
+            return wrong(says![
+                "The fingers are ",
+                finger,
+                " wide, narrower than ",
+                SIXTEENTH,
+                ": too thin to cut. Make them ",
+                SIXTEENTH,
+                " wide or more."
+            ]);
         }
         let Some(laid) = fingers(width, finger, outer_of(values)) else {
             return wrong(says![
@@ -568,6 +580,12 @@ fn refusals(kind: &BoxJoint) -> Vec<Refusal> {
             turned(kind, [front(1280), side(768)], set_finger(81)),
             "Fingers 1 17/64\" wide leave room for fewer than three across the 3 3/4\" of the \
              joint: make them 1 1/4\" wide or less.",
+        ),
+        refusal(
+            "fingers 1/64 in wide",
+            turned(kind, [front(1280), side(768)], set_finger(1)),
+            "The fingers are 1/64\" wide, narrower than 1/16\": too thin to cut. Make them \
+             1/16\" wide or more.",
         ),
         refusal(
             "fingers of nothing",

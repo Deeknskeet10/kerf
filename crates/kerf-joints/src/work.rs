@@ -100,6 +100,29 @@ fn work_one(document: &Document, registry: &Registry, joint: &Joint) -> Worked {
         return refused(why, None, Vec::new());
     }
     let mut findings = setting_findings(kind, joint);
+    let beyond = beyond_reach(kind, joint);
+    if !beyond.is_empty() {
+        // The kind never sees a value past the door: the joint is worked
+        // out without it, so that its other values still show, and is
+        // refused in the door's words.
+        let within = Joint {
+            settings: joint
+                .settings
+                .iter()
+                .filter(|setting| {
+                    !beyond
+                        .iter()
+                        .any(|finding| finding.about == setting.key.as_str())
+                })
+                .cloned()
+                .collect(),
+            ..joint.clone()
+        };
+        let values = kind.resolve(&site, &within);
+        let says = beyond[0].says.clone();
+        findings.extend(beyond);
+        return refused(says, Some(values), findings);
+    }
     let values = kind.resolve(&site, joint);
     findings.extend(kind.check(&site, &values));
     if let Some(wrong) = findings
@@ -175,6 +198,53 @@ fn setting_findings(kind: &dyn JointKind, joint: &Joint) -> Vec<Finding> {
         }
     }
     findings
+}
+
+/// The most of anything a joint takes, and the most a slope's rise or run
+/// may be: Kerf's own figure, far past any joint (a dovetail of 4096 tails,
+/// a slope of 1 in 4096), and small enough that a set length, at most
+/// `kerf_core::MAX_SIZE` (2^36 nm), times it stays far inside an `i64`.
+pub const MOST_COUNT: u32 = 4096;
+
+/// The settings of `joint` no kind may see, each refused in one sentence
+/// that names it and its value: a count above [`MOST_COUNT`], and a slope
+/// whose rise or run is above it. A length needs no door here: a document
+/// holds none beyond `kerf_core::MAX_SIZE` either way.
+fn beyond_reach(kind: &dyn JointKind, joint: &Joint) -> Vec<Finding> {
+    let mut found = Vec::new();
+    for setting in &joint.settings {
+        let Some(param) = kind.params().iter().find(|param| param.key == setting.key) else {
+            continue;
+        };
+        let what = match (param.kind, &setting.value) {
+            (ParamKind::Count, Value::Count(count)) if *count > MOST_COUNT => {
+                format!(
+                    " is {count}, more than the {MOST_COUNT} of anything Kerf takes in one joint."
+                )
+            }
+            (ParamKind::Slope, Value::Slope { rise, run })
+                if *rise > MOST_COUNT || *run > MOST_COUNT =>
+            {
+                format!(
+                    " is {rise} in {run}, and Kerf takes a slope's rise and run up to \
+                     {MOST_COUNT} each."
+                )
+            }
+            _ => continue,
+        };
+        let bits = [
+            vec![Bit::from("The setting \"")],
+            crate::naming::naming_parts(param.label, joint.meeting.parts()),
+            vec![Bit::from(format!("\"{what} Set it within that."))],
+        ]
+        .concat();
+        found.push(Finding {
+            level: Level::Wrong,
+            says: Says::of(bits),
+            about: param.key,
+        });
+    }
+    found
 }
 
 /// The result of a kind, if it keeps the rules of

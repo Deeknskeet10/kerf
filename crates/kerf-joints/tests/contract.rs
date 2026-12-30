@@ -1541,12 +1541,47 @@ fn entry_failures(registry: &Registry) -> Vec<String> {
     failures
 }
 
+/// Whether `character` is in one of Unicode's private use areas: U+E000
+/// to U+F8FF, and planes 15 and 16.
+fn private_use(character: char) -> bool {
+    matches!(
+        u32::from(character),
+        0xE000..=0xF8FF | 0xF_0000..=0xF_FFFD | 0x10_0000..=0x10_FFFD
+    )
+}
+
 /// Every text that can name the joint's parts (a parameter's label, its
 /// help, and its choices' labels) holds a brace only in `{first}` or
-/// `{second}`, spelled so, which `kerf_joints::naming` fills in.
+/// `{second}`, spelled so, which `kerf_joints::naming` fills in; and no
+/// text a kind declares (those, its name and about, and its variants'
+/// names and abouts) holds a character of a private use area, which
+/// `naming` takes for the marks it splits a message at.
 fn naming_failures(registry: &Registry) -> Vec<String> {
     let mut failures = Vec::new();
     for kind in registry.kinds() {
+        let mut declared = vec![("name", kind.name()), ("about", kind.about())];
+        for variant in kind.variants() {
+            declared.push(("a variant's name", variant.name));
+            declared.push(("a variant's about", variant.about));
+        }
+        for param in kind.params() {
+            declared.extend([("a label", param.label), ("a help", param.help)]);
+            if let kerf_joints::ParamKind::Choice(choices) = param.kind {
+                declared.extend(
+                    choices
+                        .iter()
+                        .map(|choice| ("a choice's label", choice.label)),
+                );
+            }
+        }
+        for (what, text) in declared {
+            if text.chars().any(private_use) {
+                failures.push(format!(
+                    "{}: {what} holds a character of a private use area: {text:?}",
+                    kind.key()
+                ));
+            }
+        }
         for param in kind.params() {
             let mut texts = vec![("label", param.label), ("help", param.help)];
             if let kerf_joints::ParamKind::Choice(choices) = param.kind {

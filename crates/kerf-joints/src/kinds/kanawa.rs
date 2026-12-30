@@ -130,7 +130,7 @@ use crate::{
     ParamKind, PartCut, Piece, Refusal, Resolved, Says, Site, Size, Source, Step, Values, says,
 };
 
-use super::splice::{Ends, Plane, end_to_end, end_to_end_of, ends, fault};
+use super::splice::{Ends, Plane, end_to_end, end_to_end_of, ends, fault, share, shares};
 use super::{SIXTEENTH, WHOLE, case, nearest_sixteenth, refusal, set_length, set_toggle};
 
 /// The keyed oblique scarf.
@@ -456,8 +456,8 @@ pub(crate) fn shapes(ends: &Ends, up: Direction, sizes: &Sizes) -> Result<Shapes
     let mid = deep.nm() / 2;
     let (v_lo, v_hi) = (-mid, deep.nm() - mid);
     let r = REACH.nm();
-    let u1 = sizes.length.nm() / 2;
-    let u2 = sizes.length.nm() - u1;
+    // The part picked first grows by the larger half.
+    let [u2, u1] = shares(sizes.length);
     let dd = sizes.tongue.nm();
     // A point given as u, into the first part from the joint line, and v,
     // up the cut axis from the middle.
@@ -605,12 +605,6 @@ fn sizes(values: &Values) -> Sizes {
         tongue: length(TONGUE),
         stub: values.toggle(STUBS).unwrap_or(true).then(|| length(STUB)),
     }
-}
-
-/// `top` over `bottom` of `of`, to the nearest 1/16 in, and at least 1/16
-/// in.
-fn share(of: Length, top: i64, bottom: i64) -> Length {
-    nearest_sixteenth(Length::from_nm(of.nm() * top / bottom)).max(SIXTEENTH)
 }
 
 impl JointKind for Kanawa {

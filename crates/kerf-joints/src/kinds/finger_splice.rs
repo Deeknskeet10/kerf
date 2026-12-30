@@ -67,7 +67,7 @@ use crate::{
     Refusal, Resolved, Says, Site, Step, Values, says,
 };
 
-use super::splice::{Ends, end_to_end, end_to_end_of, ends, fault};
+use super::splice::{Ends, end_to_end, end_to_end_of, ends, fault, shares};
 use super::{SIXTEENTH, WHOLE, case, nearest_sixteenth, refusal, set_length};
 
 /// The finger splice.
@@ -86,7 +86,9 @@ const PARAMS: &[Param] = &[
         key: COUNT,
         label: "Fingers",
         help: "How many fingers across the width, counting both boards' together. Kumiki's \
-               rule: about as wide as the boards are thick.",
+               rule: about as wide as the boards are thick. No finger may be narrower than \
+               1/16 in, Kerf's own figure, so a board takes at most one finger for each 1/16 in \
+               of its width.",
         group: "",
         kind: ParamKind::Count,
         only_where_it_applies: false,
@@ -124,11 +126,21 @@ fn parting(ends: &Ends, count: u32) -> Vec<i64> {
         .collect()
 }
 
-/// The count worked out for a board `wide` and `thick`.
+/// The count worked out for a board `wide` and `thick`: Kumiki's, a
+/// finger about as wide as the board is thick, but no more than
+/// [`most_fingers`] and at least two.
 fn worked_count(wide: Length, thick: Length) -> u32 {
-    let (wide, thick) = (i128::from(wide.nm()), i128::from(thick.nm()).max(1));
-    let rounded = (2 * wide + thick) / (2 * thick);
-    u32::try_from(rounded.max(2)).unwrap_or(2)
+    let (across, thick) = (i128::from(wide.nm()), i128::from(thick.nm()).max(1));
+    let rounded = (2 * across + thick) / (2 * thick);
+    let rounded = u32::try_from(rounded).unwrap_or(u32::MAX);
+    rounded.min(most_fingers(wide)).max(2)
+}
+
+/// The most fingers a board `wide` takes: one for each whole 1/16 in of
+/// its width, so that no finger is narrower than 1/16 in, Kerf's own
+/// figure for the narrowest finger a saw or a router bit cuts true.
+fn most_fingers(wide: Length) -> u32 {
+    u32::try_from(wide.nm().div_euclid(SIXTEENTH.nm())).unwrap_or(u32::MAX)
 }
 
 /// How many times the boards' section the fingers' glued cheeks are, to
@@ -140,13 +152,6 @@ fn cheeks(count: u32, length: Length, wide: Length) -> String {
     let bottom = 2 * i128::from(wide.nm().max(1));
     let tenths = (top + bottom / 2) / bottom;
     format!("{}.{}", tenths / 10, tenths % 10)
-}
-
-/// The shares of the length: how far the second part's fingers reach into
-/// the first, then the first's into the second.
-const fn shares(length: Length) -> [i64; 2] {
-    let into_first = length.nm().div_euclid(2);
-    [into_first, length.nm() - into_first]
 }
 
 impl JointKind for FingerSplice {
@@ -190,7 +195,7 @@ impl JointKind for FingerSplice {
         let length = set_length(joint, LENGTH)
             .unwrap_or_else(|| nearest_sixteenth(Length::from_nm(2 * each.nm())).max(SIXTEENTH));
         let shortest = ends.lengths()[0].min(ends.lengths()[1]);
-        let most = u32::try_from(wide.nm().min(i64::from(u32::MAX))).unwrap_or(u32::MAX);
+        let most = most_fingers(wide).max(2);
         Values(vec![
             Resolved {
                 key: COUNT,
@@ -233,10 +238,30 @@ impl JointKind for FingerSplice {
                 says!["A finger splice needs at least two fingers, one on each board."],
             );
         }
-        if i64::from(count) > wide.nm() {
+        let most = most_fingers(wide);
+        if most < 2 {
             return wrong(
                 COUNT,
-                says![format!("{count} fingers cannot be laid across "), wide, "."],
+                says![
+                    "Boards ",
+                    wide,
+                    " wide are too narrow for a finger splice: two fingers would each be \
+                     narrower than ",
+                    SIXTEENTH,
+                    ", too thin to cut."
+                ],
+            );
+        }
+        if count > most {
+            return wrong(
+                COUNT,
+                says![
+                    format!("{count} fingers cannot be laid across "),
+                    wide,
+                    ": each would be narrower than ",
+                    SIXTEENTH,
+                    format!(", too thin to cut. Use at most {most}.")
+                ],
             );
         }
         if !length.is_positive() {
@@ -368,6 +393,7 @@ fn cases(kind: &FingerSplice) -> Vec<Case> {
     let odd = stock("odd", inches_64(225), inches_64(47));
     let wide = stock("wide", inches_64(576), inches_64(32));
     let timber = stock("timber", inches_64(384), inches_64(256));
+    let veneer = stock("veneer", inches_64(384), inches_64(2));
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     vec![
         case(
@@ -413,6 +439,20 @@ fn cases(kind: &FingerSplice) -> Vec<Case> {
             end_to_end(kind, &timber, [1536, 1536], true, Vec::new()),
         ),
         case(
+            "the most fingers, each 1/16 in",
+            end_to_end(
+                kind,
+                &board,
+                [768, 768],
+                false,
+                vec![set(COUNT, Value::Count(56))],
+            ),
+        ),
+        case(
+            "a thin veneer, its fingers held to 1/16 in",
+            end_to_end(kind, &veneer, [384, 384], false, Vec::new()),
+        ),
+        case(
             "the shortest fingers, 1/64 in",
             end_to_end(
                 kind,
@@ -439,6 +479,7 @@ fn cases(kind: &FingerSplice) -> Vec<Case> {
 fn refusals(kind: &FingerSplice) -> Vec<Refusal> {
     let board = stock("board", inches_64(224), inches_64(48));
     let narrow = stock("narrow", inches_64(192), inches_64(48));
+    let sliver = stock("sliver", inches_64(7), inches_64(2));
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     vec![
         refusal(
@@ -457,6 +498,24 @@ fn refusals(kind: &FingerSplice) -> Vec<Refusal> {
                 vec![set(COUNT, Value::Count(1))],
             ),
             "A finger splice needs at least two fingers, one on each board.",
+        ),
+        refusal(
+            "a finger narrower than 1/16 in",
+            end_to_end(
+                kind,
+                &board,
+                [768, 768],
+                false,
+                vec![set(COUNT, Value::Count(57))],
+            ),
+            "57 fingers cannot be laid across 3 1/2\": each would be narrower than 1/16\", too \
+             thin to cut. Use at most 56.",
+        ),
+        refusal(
+            "boards too narrow for two fingers",
+            end_to_end(kind, &sliver, [768, 768], false, Vec::new()),
+            "Boards 7/64\" wide are too narrow for a finger splice: two fingers would each be \
+             narrower than 1/16\", too thin to cut.",
         ),
         refusal(
             "fingers longer than twice a board",

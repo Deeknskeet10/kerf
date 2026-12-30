@@ -167,7 +167,7 @@ fn flare(depth: Length, (rise, run): (u32, u32)) -> Option<i64> {
     if run == 0 {
         return Some(0);
     }
-    super::along_slope(depth, (rise, run), super::Rounding::Nearest).map(Length::nm)
+    super::along_slope(depth, (rise, run)).map(Length::nm)
 }
 
 /// The tail and the trench laid out in the first part's frame: `n` into
@@ -675,12 +675,13 @@ fn refusals(kind: &SlidingDovetail) -> Vec<Refusal> {
              thick: make the neck narrower or the trench shallower.",
         ),
         // A side 64 in thick, a trench 60 in deep in it, 1,524,000,000 nm,
-        // at the steepest slope a setting holds, 4294967295 in 1: each side
-        // flares 6,545,530,157,580,000,000 nm (1,524,000,000 x
-        // 4,294,967,295), within 64 bits, but the two flares together are
-        // past them (2^63 is about 9.22 x 10^18).
+        // at the steepest slope a setting holds, 4294967295 in 1: the two
+        // flares together would be past 64 bits. The slope is kept out
+        // before the kind sees it (`work.rs`, a rise or run above 4096), so
+        // no sum is worked; within that door the flares are at most 2^36 x
+        // 4096 = 2^48 nm.
         refusal(
-            "a tail too wide to work out, a trench 60 in deep at the steepest slope",
+            "the steepest slope a setting holds, a trench 60 in deep, kept out at the door",
             housing::shelf_at(
                 kind,
                 &stock("deep-side", inches_64(720), inches_64(4096)),
@@ -698,9 +699,8 @@ fn refusals(kind: &SlidingDovetail) -> Vec<Refusal> {
                     ),
                 ],
             ),
-            "The tail would be wider at the bottom of the trench than Kerf can work out, and \
-             Shelf is only 3/4\" thick: make the neck narrower, the trench shallower or the \
-             slope gentler.",
+            "The setting \"Slope\" is 4294967295 in 1, and Kerf takes a slope's rise and run \
+             up to 4096 each. Set it within that.",
         ),
         refusal(
             "a trench along the grain",
