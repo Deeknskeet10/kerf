@@ -88,8 +88,11 @@ use crate::{
     PartCut, Piece, Refusal, Resolved, Says, Site, Step, Values, says,
 };
 
+use super::dovetail::default_slope;
 use super::splice::{Ends, Plane, end_to_end, end_to_end_of, ends, fault};
-use super::{Rounding, SIXTEENTH, WHOLE, along_slope, case, nearest_sixteenth, refusal};
+use super::{
+    Rounding, SIXTEENTH, WHOLE, along_slope, case, nearest_sixteenth, refusal, up_to_sixteenth,
+};
 
 /// The dovetail splice.
 #[derive(Debug, Clone, Copy, Default)]
@@ -180,8 +183,9 @@ const DOVETAIL_PARAMS: &[Param] = &[
     Param {
         key: NECK,
         label: "Width at the neck",
-        help: "How wide the dovetail is where it leaves the part picked first. Kumiki's rule: \
-               three fifths of the width across it. It widens by the slope each side.",
+        help: "How wide the dovetail is where it leaves the part picked first. Kumiki's rule \
+               for a four-sided dovetail splice: a quarter of the width across it. It widens by \
+               the slope each side.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -190,7 +194,8 @@ const DOVETAIL_PARAMS: &[Param] = &[
         key: SLOPE,
         label: "Slope",
         help: "How fast each side of the dovetail widens: a rise across over a run along it. \
-               Kumiki's: 1 in 4.",
+               As Kerf's other dovetails: 1 in 8 in a hardwood, 1 in 6 in a softwood. One in \
+               one or steeper is refused, Kerf's own limit.",
         group: "",
         kind: ParamKind::Slope,
         only_where_it_applies: false,
@@ -206,7 +211,8 @@ const GOOSENECK_PARAMS: &[Param] = &[
         key: LENGTH,
         label: "Gooseneck length",
         help: "How far the gooseneck, neck and head, reaches past the end of the part picked \
-               first. Kumiki's rule: the width across it.",
+               first. From tests in Hokkaido: the width across it, half of it head and half \
+               neck.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -214,7 +220,8 @@ const GOOSENECK_PARAMS: &[Param] = &[
     Param {
         key: NECK,
         label: "Neck width",
-        help: "How wide the neck is. Kumiki's rule: a quarter of the width across it.",
+        help: "How wide the neck is. From tests in Hokkaido, and Kumiki's rule: a quarter of \
+               the width across it.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -222,8 +229,9 @@ const GOOSENECK_PARAMS: &[Param] = &[
     Param {
         key: HEAD,
         label: "Head width",
-        help: "How wide the head is at the hook, where it leaves the neck. Kumiki's rule: half \
-               the width across it. It narrows to the neck's width at its end.",
+        help: "How wide the head is at the hook, where it leaves the neck. From tests in \
+               Hokkaido: three eighths of the width across it, so that the hook stands out a \
+               sixteenth each side. It narrows to the neck's width at its end.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -231,8 +239,9 @@ const GOOSENECK_PARAMS: &[Param] = &[
     Param {
         key: HEAD_LENGTH,
         label: "Head length",
-        help: "How long the head is, from the hook to its end. Kumiki's rule: three quarters of \
-               the width across it.",
+        help: "How long the head is, from the hook to its end; the rest of the gooseneck is \
+               the neck. From tests in Hokkaido: half the width across it. A head or a neck \
+               shorter than that is warned of.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -332,7 +341,7 @@ fn sizes(values: &Values) -> Sizes {
         length: length(LENGTH),
         neck: length(NECK),
         seat: length(SEAT),
-        slope: values.slope(SLOPE).unwrap_or((1, 4)),
+        slope: values.slope(SLOPE).unwrap_or((1, 8)),
         head: length(HEAD),
         head_length: length(HEAD_LENGTH),
     }
@@ -381,10 +390,10 @@ fn resolve(shape: Shape, site: &Site, joint: &Joint) -> Values {
         Shape::Dovetail => {
             let slope = match joint.setting(SLOPE) {
                 Some(Value::Slope { rise, run }) => (*rise, *run),
-                _ => (1, 4),
+                _ => default_slope(site.parts[0].wood),
             };
             found.push(length_of(LENGTH, share(wide, 1, 2), below(second_long)));
-            found.push(length_of(NECK, share(wide, 3, 5), below(wide)));
+            found.push(length_of(NECK, share(wide, 1, 4), below(wide)));
             found.push(Resolved {
                 key: SLOPE,
                 value: Value::Slope {
@@ -397,14 +406,18 @@ fn resolve(shape: Shape, site: &Site, joint: &Joint) -> Values {
             });
         }
         Shape::Gooseneck => {
-            found.push(length_of(LENGTH, share(wide, 1, 1), below(second_long)));
-            found.push(length_of(NECK, share(wide, 1, 4), below(wide)));
-            found.push(length_of(HEAD, share(wide, 1, 2), below(wide)));
+            // Head and neck each half the width, rounded up so that
+            // neither is shorter than that.
+            let half =
+                up_to_sixteenth(Length::from_nm(wide.nm() / 2 + wide.nm() % 2)).max(SIXTEENTH);
             found.push(length_of(
-                HEAD_LENGTH,
-                share(wide, 3, 4),
+                LENGTH,
+                Length::from_nm(2 * half.nm()),
                 below(second_long),
             ));
+            found.push(length_of(NECK, share(wide, 1, 4), below(wide)));
+            found.push(length_of(HEAD, share(wide, 3, 8), below(wide)));
+            found.push(length_of(HEAD_LENGTH, half, below(second_long)));
         }
     }
     found.push(length_of(SEAT, share(wide, 1, 2), below(first_long)));
@@ -558,14 +571,72 @@ fn check(shape: Shape, site: &Site, values: &Values) -> Vec<Finding> {
             ],
         );
     }
-    vec![Finding {
+    let mut found = Vec::new();
+    // Kerf's own: the wood beside the socket at its widest, a sixth.
+    let wall = (layout.wide.nm() - widest.nm()).div_euclid(2);
+    if 6 * i128::from(wall) < i128::from(layout.wide.nm()) {
+        found.push(Finding {
+            level: Level::Warning,
+            says: says![
+                format!("The wood beside the {word}'s socket is "),
+                Length::from_nm(wall),
+                " at its widest, less than a sixth of the ",
+                layout.wide,
+                format!(
+                    " the timbers are across it: it may split off when the joint is driven \
+                     together. Make the {word} narrower or its slope shallower."
+                )
+            ],
+            about: if shape == Shape::Dovetail { NECK } else { HEAD },
+        });
+    }
+    if shape == Shape::Gooseneck {
+        let neck_long = Length::from_nm(sizes.length.nm() - sizes.head_length.nm());
+        if 2 * i128::from(neck_long.nm()) < i128::from(layout.wide.nm()) {
+            found.push(Finding {
+                level: Level::Warning,
+                says: says![
+                    "The neck is ",
+                    neck_long,
+                    " long, less than half the ",
+                    layout.wide,
+                    " the timbers are across the gooseneck: the short grain beside the socket, \
+                     between the end of ",
+                    other,
+                    " and the hook, may shear off. In the Hokkaido tests (report No. 541) the \
+                     neck was half the joint, and the joint at least as long as the timbers \
+                     were wide."
+                ],
+                about: HEAD_LENGTH,
+            });
+        }
+        if 2 * i128::from(sizes.head_length.nm()) < i128::from(layout.wide.nm()) {
+            found.push(Finding {
+                level: Level::Warning,
+                says: says![
+                    "The head is ",
+                    sizes.head_length,
+                    " long, less than half the ",
+                    layout.wide,
+                    " the timbers are across the gooseneck: it may shear off along the grain, \
+                     as most of the Hokkaido tests (report No. 541) failed, with the head half \
+                     the joint and the joint at least as long as the timbers were wide."
+                ],
+                about: HEAD_LENGTH,
+            });
+        }
+    }
+    found.push(Finding {
         level: Level::Note,
         says: says![format!(
-            "A {word} splice is set over a support: its seat carries the load, and the joint \
-                 is weak across."
+            "A {word} splice is weak in bending: set it over a support, where its seat carries \
+             the load. Of a splice set beyond its support JAANUS says \"This results in a \
+             certain weakness in the jointed member.\" Against pulling apart it holds only as \
+             far as its head and the wood beside its neck do."
         )],
         about: WHOLE,
-    }]
+    });
+    found
 }
 
 fn cut(shape: Shape, site: &Site, values: &Values) -> Result<JointResult, Says> {
@@ -712,7 +783,8 @@ impl JointKind for DovetailSplice {
         "Two timbers of one size joined end to end: the end of one rests on a seat, half the \
          depth, left on the end of the other, and a dovetail above it drops into a socket that \
          holds it from pulling apart. A shorter, simpler splice than the gooseneck, for sills \
-         and small timbers, set over a support. Its sizes are Kumiki's. Each timber is cut \
+         and small timbers, set over a support. Its length is Kumiki's, its neck a quarter of \
+         the timber, and its slope that of Kerf's other dovetails. Each timber is cut \
          longer than it is drawn, one by the dovetail, the other by the seat. The stub tenons \
          sometimes set in the seat are not drawn. In Japanese work, koshikake ari tsugi."
     }
@@ -763,7 +835,9 @@ impl JointKind for GooseneckSplice {
         "Two timbers of one size joined end to end: the end of one rests on a seat, half the \
          depth, left on the end of the other, and a gooseneck above it, a neck with a hooked \
          head, drops into a socket that holds it from pulling apart. The usual splice for \
-         sills and purlins, set over a support. Its sizes are Kumiki's. Each timber is cut \
+         sills and purlins, set over a support. Its sizes are from tensile tests in Hokkaido. \
+         A real head is tapered a little through its depth, so that it draws the joint tight \
+         as it drops in; Kerf does not draw the taper. Each timber is cut \
          longer than it is drawn, one by the gooseneck, the other by the seat. The stub tenons \
          sometimes set in the seat are not drawn. In Japanese work, koshikake kama tsugi."
     }
@@ -988,7 +1062,7 @@ fn refusals(kind: &dyn JointKind, shape: Shape) -> Vec<Refusal> {
                     true,
                     vec![set(NECK, length(240))],
                 ),
-                "The dovetail is 4 3/4\" wide at its widest, and the timbers only 4\" across it: \
+                "The dovetail is 4 1/4\" wide at its widest, and the timbers only 4\" across it: \
                  it would leave no wood beside its socket.",
             ));
             found.push(refusal(
