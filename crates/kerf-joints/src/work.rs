@@ -434,8 +434,10 @@ fn shape(document: &Document, part: &Part, joints: &BTreeMap<JointId, Worked>) -
         max: stored.max(),
     };
     let corners = corners(own, &faces_of(part.id, document, joints));
+    // The corners come last: `carried_on` knows them by their place.
+    let first_corner = features.len();
     features.extend(corners);
-    carried_on(own, &growth, &mut features);
+    carried_on(own, &growth, &mut features, first_corner);
     let solid = finished(Solid::Cuboid(stored), &features);
     let mut grown_part = part.clone();
     grown_part.length = blank.length;
@@ -490,6 +492,9 @@ fn faces_of(
     found
 }
 
+/// What a corner between two growths is called among a part's features.
+const CORNER: &str = "corner";
+
 /// The corners a part keeps between two of its growths.
 ///
 /// The rule: where two growths of one part, at two faces that share an
@@ -504,7 +509,10 @@ fn faces_of(
 /// edge is one block, as its blank is, and as the cut list gives it.
 ///
 /// The corner is counted as kept by the joint of the first of the two
-/// faces, in the order of [`Face`].
+/// faces, in the order of [`Face`], but it is both joints' wood:
+/// [`carried_on`] cuts it with a removal by either. Corners are found two
+/// faces at a time, so with whole-face growths on three axes the block at
+/// the vertex where the three meet, past all three faces, is left empty.
 fn corners(stored: Extent, growths: &[(JointId, Face, Vec<Solid>)]) -> Vec<Feature> {
     // The furthest whole-face piece past each face, and its joint.
     let mut whole: BTreeMap<Face, (Length, JointId)> = BTreeMap::new();
@@ -560,7 +568,7 @@ fn corners(stored: Extent, growths: &[(JointId, Face, Vec<Solid>)]) -> Vec<Featu
                     joint: *joint,
                     deed: Deed::Kept,
                     piece: Piece {
-                        label: "corner",
+                        label: CORNER,
                         solid,
                     },
                 });
@@ -584,8 +592,16 @@ fn corners(stored: Extent, growths: &[(JointId, Face, Vec<Solid>)]) -> Vec<Featu
 /// grows past the side's end, and the bottom's corner sits in it. A
 /// removal that stops short of the end is left as it is, as is one that is
 /// neither a box nor a prism along the part's length; a joint's own pieces
-/// are never cut by its own removals.
-fn carried_on(stored: Extent, growth: &BTreeMap<Face, Length>, features: &mut [Feature]) {
+/// are never cut by its own removals, but for a corner between two
+/// growths, which is the wood of both its joints and is cut by every
+/// removal carried on. The corners are the features from `first_corner`
+/// on.
+fn carried_on(
+    stored: Extent,
+    growth: &BTreeMap<Face, Length>,
+    features: &mut [Feature],
+    first_corner: usize,
+) {
     for end in [Face::Top, Face::Bottom] {
         let by = growth.get(&end).copied().unwrap_or(Length::ZERO);
         if !by.is_positive() {
@@ -611,9 +627,10 @@ fn carried_on(stored: Extent, growth: &BTreeMap<Face, Length>, features: &mut [F
         if housings.is_empty() {
             continue;
         }
-        for feature in features
+        for (place, feature) in features
             .iter_mut()
-            .filter(|feature| feature.deed == Deed::Kept)
+            .enumerate()
+            .filter(|(_, feature)| feature.deed == Deed::Kept)
         {
             let Some(bounds) = feature.piece.solid.bounds() else {
                 continue;
@@ -621,9 +638,10 @@ fn carried_on(stored: Extent, growth: &BTreeMap<Face, Length>, features: &mut [F
             if !beyond(face(bounds, outward), at, outward).is_positive() {
                 continue;
             }
+            let corner = place >= first_corner;
             let through: Vec<Solid> = housings
                 .iter()
-                .filter(|(joint, _)| *joint != feature.joint)
+                .filter(|(joint, _)| corner || *joint != feature.joint)
                 .map(|(_, solid)| solid.clone())
                 .collect();
             if through.is_empty() {

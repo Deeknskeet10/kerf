@@ -48,10 +48,22 @@ const CUBIC_INCH: i128 = 25_400_000 * 25_400_000 * 25_400_000;
 /// A kind for these tests: the part that meets grows past the face it
 /// meets with by `by`, and keeps the whole of that face carried out so far,
 /// or with `half` only the half of it at the low end of its own X or Z.
+/// With `slot`, it also removes [`SLOT`] from that part.
 struct Grows {
     key: &'static str,
     half: bool,
+    slot: bool,
 }
+
+/// A slot through the panel's top end, in its own frame: across its width
+/// from 4 3/4 in to 5 1/4 in (120,650,000 to 133,350,000 nm), past its
+/// right edge at 5 in into the growth there; through its whole thickness;
+/// and up its length from 24 in to 25 1/8 in (609,600,000 to 638,175,000),
+/// out past its top end at 25 in.
+const SLOT: ([i64; 3], [i64; 3]) = (
+    [120_650_000, -3_175_000, 609_600_000],
+    [133_350_000, 3_175_000, 638_175_000],
+);
 
 const BY: &[Param] = &[Param {
     key: "by",
@@ -134,7 +146,14 @@ impl JointKind for Grows {
                             solid: Cuboid::new(slab.min, slab.max).unwrap().into(),
                         }],
                     }],
-                    removes: Vec::new(),
+                    removes: if self.slot {
+                        vec![Piece {
+                            label: "slot",
+                            solid: cuboid(SLOT.0, SLOT.1),
+                        }]
+                    } else {
+                        Vec::new()
+                    },
                 },
                 PartCut::default(),
             ],
@@ -173,15 +192,28 @@ impl FaceOf for Extent {
 const WHOLE: Grows = Grows {
     key: "whole-face",
     half: false,
+    slot: false,
 };
 const HALF: Grows = Grows {
     key: "half-face",
     half: true,
+    slot: false,
+};
+const SLOTTED: Grows = Grows {
+    key: "whole-face-slotted",
+    half: false,
+    slot: true,
 };
 
 /// The panel, its stile and its rail, the panel joined to the stile by
 /// `edge` growing it `by[0]` and to the rail by `end` growing it `by[1]`.
 fn panel(edge: &Grows, end: &Grows, by: [i64; 2]) -> Document {
+    panel_in_order(edge, end, by, false)
+}
+
+/// [`panel`], with the joint to the rail first in the document if
+/// `end_first`.
+fn panel_in_order(edge: &Grows, end: &Grows, by: [i64; 2], end_first: bool) -> Document {
     let board = stock("panel", inches_64(768), inches_64(16));
     let frame = stock("frame", inches_64(160), inches_64(48));
     let mut drawn = part(
@@ -202,10 +234,11 @@ fn panel(edge: &Grows, end: &Grows, by: [i64; 2]) -> Document {
     ];
     let loose = made_up::document(vec![board, frame], parts, Vec::new()).unwrap();
     let mut contents = loose.contents().clone();
-    for (number, (kind, other, grows)) in [(edge, STILE, by[0]), (end, RAIL, by[1])]
-        .into_iter()
-        .enumerate()
-    {
+    let mut joints = [(edge, STILE, by[0]), (end, RAIL, by[1])];
+    if end_first {
+        joints.reverse();
+    }
+    for (number, (kind, other, grows)) in joints.into_iter().enumerate() {
         let meeting = detect(&loose, PANEL, other).unwrap();
         let mut joint = new_joint(&loose, kind, meeting);
         joint.id = kerf_core::JointId::new(number as u64 + 1);
@@ -216,7 +249,7 @@ fn panel(edge: &Grows, end: &Grows, by: [i64; 2]) -> Document {
 }
 
 fn registry() -> Registry {
-    Registry::of(vec![Box::new(WHOLE), Box::new(HALF)])
+    Registry::of(vec![Box::new(WHOLE), Box::new(HALF), Box::new(SLOTTED)])
 }
 
 fn cuboid(min: [i64; 3], max: [i64; 3]) -> Solid {
@@ -309,5 +342,62 @@ fn a_growth_over_part_of_its_face_gets_no_corner() {
             edge.key,
             end.key
         );
+    }
+}
+
+/// The corner is both joints' wood: a removal by either that runs out
+/// through the end cuts it, whichever joint it is filed under and in
+/// whatever order the joints stand. The panel grows 1/4 in past its right
+/// edge and 3/8 in past its top end, each over the whole face, as in the
+/// first test: 62.5 in3 stored, the edge's strip 1/4 x 1/4 x 25 = 1.5625
+/// in3, the end's 10 x 1/4 x 3/8 = 0.9375 in3, and the corner 1/4 x 1/4 x
+/// 3/8 = 0.0234375 in3, 65.0234375 in3 in all. One of the joints also cuts
+/// [`SLOT`], 1/2 in across (4 3/4 to 5 1/4 in), the whole 1/4 in
+/// thickness, from 24 in up and out through the top end, where it is
+/// carried on through what is kept past the end:
+///
+/// - from the stored panel, x 4 3/4 to 5 in, 1 in up to its end: 1/4 x
+///   1/4 x 1 = 0.0625 in3, whichever joint cuts it;
+/// - from the corner, x 5 to 5 1/4 in, wholly within the slot, its whole
+///   0.0234375 in3, whichever joint cuts it;
+/// - from the end's strip, x 4 3/4 to 5 in, 1/4 x 1/4 x 3/8 = 0.0234375
+///   in3, if the stile's joint cuts the slot; the rail's own strip is
+///   never cut by its own slot;
+/// - from the edge's strip nothing: it stops at the end, z = 25 in, and a
+///   removal is taken from the stored box and carried on only past the
+///   end.
+///
+/// Cut by the stile's joint, 65.0234375 - 0.0625 - 0.0234375 - 0.0234375 =
+/// 64.9140625 in3; by the rail's, 65.0234375 - 0.0625 - 0.0234375 =
+/// 64.9375 in3. The corner is filed under the stile's joint, whose face,
+/// the right edge, comes first in the order of faces: before this rule,
+/// the stile's own slot passed over it.
+#[test]
+fn a_removal_by_either_joint_cuts_the_corner_between_them() {
+    for (edge, end, expected) in [
+        (&SLOTTED, &WHOLE, 649_140_625),
+        (&WHOLE, &SLOTTED, 649_375_000),
+    ] {
+        for end_first in [false, true] {
+            let document = panel_in_order(edge, end, [16, 24], end_first);
+            let derived = derive(&document, &registry());
+            for joint in document.joints() {
+                assert_eq!(derived.joints[&joint.id].state, JointState::Fits);
+            }
+            let shaped = &derived.parts[&PANEL];
+            let what = format!("{} then {}, the rail first: {end_first}", edge.key, end.key);
+            let corners: Vec<_> = shaped
+                .features
+                .iter()
+                .filter(|feature| feature.piece.label == "corner")
+                .collect();
+            assert_eq!(corners.len(), 1, "{what}");
+            assert_eq!(box_volume(&corners[0].piece.solid), Some(0), "{what}");
+            assert_eq!(
+                box_volume(&shaped.solid).unwrap() * 10_000_000,
+                expected * CUBIC_INCH,
+                "{what}"
+            );
+        }
     }
 }
