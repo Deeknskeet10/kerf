@@ -52,16 +52,30 @@
 //!
 //! JAANUS, of both: "the mortise occupies about half the thickness of the
 //! timber". So the shape is half the depth deep, to the nearest 1/16 in, a
-//! half going down, and the seat is the other half. The rest are Kumiki's
-//! (`kumiki/joints/workshop/basic_joints.py`, commit `48d8048`), measured
-//! across the shape, the timbers' size along the third axis (its *width*
-//! here): for the gooseneck "length = width, small_width = 1/4×width,
-//! large_width = 1/2×width, head_length = 3/4×width, lap_length =
-//! 1/2×width"; for the dovetail "the dovetail is 1/2 the width long and
-//! 3/5 wide at the lap, its sides sloping 1 in 4 to 17/20 the width at its
-//! tip; the lap is 1/2 the width long". Each is rounded to the nearest 1/16
-//! in, a half going down, and at least 1/16 in. No second source read
-//! gives one, so they are Kumiki's. The dovetail's flare each side is its
+//! half going down, and the seat is the other half. The rest are measured
+//! across the shape, the timbers' size along the third axis, W:
+//!
+//! - The dovetail is W/2 long and its seat W/2, Kumiki's
+//!   (`kumiki/joints/workshop/basic_joints.py`, commit `48d8048`). Its
+//!   neck is W/4 at the shoulder, Kumiki's four-sided dovetail splice
+//!   ("1/4 of that width at the shoulder"), and its sides slope 1 in 8 in
+//!   a hardwood and 1 in 6 in a softwood, Kerf's dovetail rule
+//!   (`super::dovetail::default_slope`). A wall beside the socket thinner
+//!   than W/6 is warned of: Kerf's own figure.
+//! - The gooseneck follows the Hokkaido Forest Products Research
+//!   Institute's koshikake kama tsugi (林産試験場報 No. 541, 2012, Fig. 1,
+//!   read on 30 December 2026): on a timber of width W, the joint is W
+//!   long, its head W/2 long, its neck W/4 wide, and its head 3/8 W wide
+//!   at the hook, narrowing toward its end; its seat is W/2. The head and
+//!   neck lengths are each W/2 rounded up to 1/16 in, so that neither is
+//!   short of half at an odd width. A neck shorter than half the width, or
+//!   a head, is warned of: the report's joints failed by "鎌頭のせん断"
+//!   (the head shearing off) and "鎌あごの圧縮" (the hook crushing). The
+//!   report's head also tapers through the depth (すべり勾配 1/10); Kerf
+//!   does not draw that taper.
+//!
+//! Each is rounded to the nearest 1/16 in, a half going down, and at least
+//! 1/16 in, except as said. The dovetail's flare each side is its
 //! length times the slope, to the nearest nanometre, a half going up
 //! (`super::along_slope`). The gooseneck's head is widest where it leaves
 //! the neck, the hook, and narrows to the neck's width at its end.
@@ -75,8 +89,11 @@
 //!
 //! What is not modelled: the stub tenons Kumiki can stand in the lap
 //! (koshikake mechigai), a shape off the centre, and the pegs or bolts
-//! sometimes driven through the seat. Kerf warns of nothing here: no
-//! source read says how slight a neck is too slight.
+//! sometimes driven through the seat.
+//!
+//! Both are weak in bending: JAANUS (tsugite) says of a joint set beyond
+//! its support that "This results in a certain weakness in the jointed
+//! member", and Kerf's note says to set the joint over a support.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Value};
 use kerf_geom::{Extent, Solid};
@@ -875,6 +892,7 @@ impl JointKind for GooseneckSplice {
 /// timbers on edge end to end, 18 in long each, the shape dropped in from
 /// the top edge.
 fn cases(kind: &dyn JointKind, shape: Shape) -> Vec<Case> {
+    let big = stock("big", inches_64(768), inches_64(768));
     let beam = stock("beam", inches_64(384), inches_64(256));
     let odd = stock("odd", inches_64(383), inches_64(255));
     let heavy = stock("heavy", inches_64(768), inches_64(512));
@@ -882,6 +900,10 @@ fn cases(kind: &dyn JointKind, shape: Shape) -> Vec<Case> {
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
     let mut found = vec![
+        case(
+            "two 12x12 timbers lying flat, the shape toward you",
+            end_to_end(kind, &big, [448, 832], false, Vec::new()),
+        ),
         case(
             "two 4x6 timbers on edge",
             end_to_end(kind, &beam, [1152, 1152], true, Vec::new()),
