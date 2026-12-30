@@ -34,7 +34,7 @@ A joint is in if the SPEC names it, or if all three of these hold: it joins exac
 | 3. Boards, panels and frames | Tongue and groove; sliding dovetail; stopped dado and stopped groove; panel in groove; bridle (at a corner and as a tee); haunched tenon | Three new kinds; the stops are entries of the dado and the groove, the haunch of the mortise and tenon; the panel is joined to its whole frame in one go |
 | 4. Timber tenons | Pegged (drawbored) tenon; wedged tenon; tusked tenon; round tenon; wedged half dovetail (the nuki's end, sage kama); nuki | Entries of the mortise and tenon where the tenon is the same tenon; new kinds where it is not |
 | 5. Housings and laps in timber | Housed joint (oire); cross-lap housing; shouldered cross lap; cog (watari ago); drop-in dovetail (ari otoshi) | New kinds, and entries of the half lap where the cut is a lap's |
-| 6. Splices | Scarf, plain and nibbed; kanawa tsugi; dovetail splice (koshikake ari tsugi); gooseneck splice (koshikake kama tsugi); stub tenon splice (mechigai tsugi); finger splice | New kinds |
+| 6. Splices | Scarf, plain and nibbed; kanawa tsugi (built as "Keyed scarf"); dovetail splice (koshikake ari tsugi); gooseneck splice (koshikake kama tsugi); stub tenon splice (mechigai tsugi); finger splice | New kinds |
 
 Which of these is a kind of its own and which is a named entry of another is settled group by group, by the rule in ADR 0021: one kind where the cut is the same cut with a setting changed.
 
