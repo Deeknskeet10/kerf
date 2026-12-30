@@ -407,3 +407,57 @@ fn the_worked_count_keeps_the_spacing_it_warns_about() {
         .collect();
     assert_eq!(warnings, Vec::new());
 }
+
+/// The panel's most is held to what the door takes. Two boards 4 in wide
+/// and 3/4 in thick, 1200 in (100 ft) long, edge to edge, with 1/4 in
+/// dowels: the dowel's own most is the edge over the diameter, 1200 /
+/// 1/4 = 4800, past the 4096 of anything Kerf takes in one joint, so the
+/// panel offers 1 to 4096.
+#[test]
+fn the_most_dowels_offered_is_no_more_than_the_door_takes() {
+    use kerf_joints::made_up::{joined, lying, part_at, plus, stock};
+    let board = stock("board", inches_64(256), inches_64(48));
+    let facing = lying(plus(Axis::X), plus(Axis::Y)).unwrap();
+    let long = inches_64(76_800);
+    let parts = vec![
+        part_at(
+            1,
+            "Left board",
+            &board,
+            long,
+            facing,
+            kerf_core::Point3::default(),
+        ),
+        part_at(
+            2,
+            "Right board",
+            &board,
+            long,
+            facing,
+            kerf_core::Point3::new(
+                inches_64(256),
+                kerf_core::Length::ZERO,
+                kerf_core::Length::ZERO,
+            ),
+        ),
+    ];
+    let document = joined(&Dowel, vec![board], parts, Vec::new()).unwrap();
+    let derived = derive(&document, &Registry::builtin());
+    let worked = derived.joints.values().next().unwrap();
+    assert_eq!(worked.state, JointState::Fits, "{:?}", worked.findings);
+    let count = worked
+        .values
+        .as_ref()
+        .unwrap()
+        .0
+        .iter()
+        .find(|resolved| resolved.key == "count")
+        .unwrap();
+    assert_eq!(
+        count.limits,
+        kerf_joints::Limits::Count {
+            least: 1,
+            most: 4096
+        }
+    );
+}

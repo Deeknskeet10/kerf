@@ -208,7 +208,10 @@ const PARAMS: &[Param] = &[
         label: "Held by",
         help: "What holds the scarf together, since nothing in its shape does: glue, as for a \
                board or a sheet, or bolts or straps through it, as for a timber. The length \
-               follows from it.",
+               follows from it. Unless it is set, Kerf goes by the stock's thickness against its \
+               width: glue for a sheet or for stock thinner than a third of its width, bolts \
+               otherwise. So a softwood 2x6 is glued across its thickness, 15 in long, and a 2x4 \
+               bolted across its width, 21 in long; set it to choose the other.",
         group: "",
         kind: ParamKind::Choice(HELD_CHOICES),
         only_where_it_applies: false,

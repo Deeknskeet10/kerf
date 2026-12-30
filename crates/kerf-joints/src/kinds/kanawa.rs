@@ -401,7 +401,7 @@ pub(crate) fn layout(sizes: &Sizes, deep: Length) -> Result<Steps, Misfit> {
     // The hooks' corners reach `along run + across rise` either side of the
     // middle, along the timbers.
     let reach = i128::from(along) * i128::from(run) + i128::from(across) * i128::from(rise);
-    let shortest = i128::from(sizes.length.nm() / 2);
+    let shortest = i128::from(shares(sizes.length)[0]);
     if reach + i128::from(sizes.tongue.nm()) >= shortest {
         return Err(Misfit::Room);
     }
@@ -759,13 +759,12 @@ impl JointKind for Kanawa {
             );
         }
         let [first_long, second_long] = frame.ends.lengths();
-        let halves = [
-            sizes.length.nm() / 2,
-            sizes.length.nm() - sizes.length.nm() / 2,
-        ];
+        // Each timber is cut its own share longer: the part picked first by
+        // the second share, the larger.
+        let [into_first, into_second] = shares(sizes.length);
         for (half, part, long) in [
-            (halves[0], one, first_long),
-            (halves[1], other, second_long),
+            (into_second, one, first_long),
+            (into_first, other, second_long),
         ] {
             if half >= long.nm() {
                 return wrong(

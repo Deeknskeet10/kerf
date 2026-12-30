@@ -36,7 +36,8 @@
 //! sheet (`joints/plus-shaped-stub-mortise-and-tenon-splice-joint.md`,
 //! commit `48d8048`): "Keeps two ends in line and stops them twisting;
 //! nothing stops them pulling apart. For posts in compression, or with
-//! another fastening." That is true of every such joint, so it is a note.
+//! another fastening." That sheet is of the cross; it is as true of the
+//! blind tongue, and of a through tongue only across it, so it is a note.
 //! The joint comes apart as it goes together, pulled along its length.
 //!
 //! # Its sizes
@@ -219,13 +220,14 @@ impl JointKind for StubTenonSplice {
     fn about(&self) -> &'static str {
         "A short square tongue on the end of one timber in a mortise in the end of the other. \
          By default the tongue is blind, closed in on all four sides; it may instead run the \
-         whole way across one way, or be a cross of two. It keeps the two in line and stops \
-         them twisting, and nothing holds them from pulling apart: in Japanese work it is \
-         \"used widely in combination with other joints\" (JAANUS). Use it where the timbers \
-         are pressed together, or with another fastening, which Kerf does not draw. The tongue \
-         is a third of the timber each way and half its lesser size long, Kumiki's figures. \
-         The L-shaped tongue and a pin through it are not drawn. In Japanese work, mechigai \
-         tsugi."
+         whole way across one way, or be a cross of two. The blind tongue and the cross keep \
+         the two in line both ways and stop them twisting; a tongue that runs through keeps \
+         them in line across it only. Nothing holds them from pulling apart: in Japanese work \
+         it is \"used widely in combination with other joints\" (JAANUS). Use it where the \
+         timbers are pressed together, or with another fastening, which Kerf does not draw. \
+         The tongue is a third of the timber each way and half its lesser size long, Kumiki's \
+         figures. The L-shaped tongue and a pin through it are not drawn. In Japanese work, \
+         mechigai tsugi."
     }
 
     fn params(&self) -> &'static [Param] {

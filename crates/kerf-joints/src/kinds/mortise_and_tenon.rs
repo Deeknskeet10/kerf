@@ -115,7 +115,21 @@
 //!   where a longer blind tenon would fit, that is when it is shorter than
 //!   the length worked out for that post, and never for a through tenon,
 //!   and the words name the length that fits. A stub tenon in thin stock
-//!   is ordinary work, not a mistake.
+//!   is ordinary work, not a mistake. Nor is it warned about for a tenon
+//!   with pegs: five times is the cabinetmaker's rule for a tenon held by
+//!   the glue on its cheeks (Schwarz, in "Nothing is Arbitrary", guesses
+//!   at "more gluing surface with less-reliable hide glues"), while in a
+//!   pegged joint "a tension load on the tenoned member is transferred
+//!   into the mortised member by the pegs acting in double shear" (TFEC
+//!   Technical Bulletin No. 01, below). What a pegged tenon's length must
+//!   give is the wood past its pegs, which the pegs' own warnings hold:
+//!   Schwarz's 1 1/4 in to drawbore, and Nichols's end distance for pegs
+//!   of 3/4 in and up. A frame's post stands on its sill on a short
+//!   tenon, often as short as that (Timber Frame HQ's sill detail cuts
+//!   one 2 in long, read on 30 December 2026 at
+//!   <https://timberframehq.com/?p=4264>, seen as a search result only).
+//!   The twice-its-thickness warning stays for every blind tenon, pegged
+//!   or not.
 //! - A mortise across the post's grain is warned about only where it is
 //!   both longer than half the post's width that way and deeper than half
 //!   its thickness: then it cuts through most of the long grain holding
@@ -179,6 +193,17 @@
 //!   equations "were developed for pegs between 0.75 inches to 1.25 inches
 //!   in diameter". So a 1/2 in furniture tenon takes a 1/4 in peg and a
 //!   2 in timber tenon a 1 in peg.
+//! - **Wood**: a hard wood, even in a softwood frame, said in the pegs'
+//!   note. The same bulletin's "Table 2 – Tabulated peg capacities for
+//!   various peg / timber species combinations" (read again on 30 December
+//!   2026) lists pegs of red maple, birch, white ash, sugar maple, red oak,
+//!   locust and white oak only, in frames from Eastern white pine and
+//!   Douglas fir to white oak, and its first example is "two 1-inch
+//!   diameter red oak pegs securing a tying joint in a Eastern white pine
+//!   frame". The Hokkaido report (林産試験場報 No. 541, section 2.1, see
+//!   the keyed scarf) used oak: "栓および込栓はカシである". No source read
+//!   says the grain must run straight, though the Wood Whisperer's page
+//!   carries a reader saying so; Kerf does not say it.
 //! - **From the shoulder**: the larger of 3/8 in and one and a half
 //!   diameters, rounded up to 1/16 in. Christopher Schwarz, "Nothing is
 //!   Arbitrary" (Popular Woodworking, shop blog, 10 September 2005, read on
@@ -562,7 +587,9 @@ const PARAMS: &[Param] = &[
         key: LENGTH,
         label: "Tenon length",
         help: "From the shoulder to the end of a blind tenon. Five times its thickness holds \
-               well where it fits; less than twice its thickness holds poorly.",
+               well where it fits, for a tenon held by glue; one with pegs is held by its pegs, \
+               and needs only the wood they need past them. Less than twice its thickness holds \
+               poorly.",
         group: "Tenon",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -1874,11 +1901,13 @@ fn check(site: &Site, layout: &Layout, sizes: &Sizes) -> Vec<Finding> {
     }
     // Only where a longer blind tenon would fit: a stub tenon in thin
     // stock is ordinary work, and a through tenon is as long as it can be.
+    // Never for a tenon with pegs: the pegs hold it, not the glue on its
+    // cheeks, and their own warnings say what length they need past them.
     // The words name the length that fits.
     let twice = Length::from_nm(sizes.thickness.nm().saturating_mul(2));
     let five = Length::from_nm(sizes.thickness.nm().saturating_mul(5));
     let fits = worked_length(sizes.thickness, layout.depth).min(five);
-    if !sizes.through && sizes.reach < fits {
+    if !sizes.through && sizes.pegs.is_none() && sizes.reach < fits {
         warn(
             LENGTH,
             says![
@@ -2593,7 +2622,10 @@ fn check_pegs(
             " longer than ",
             post,
             " is thick, point one end to drive it, and saw both ends flush once it is home. \
-             Kerf draws it flush and does not draw the point."
+             Kerf draws it flush and does not draw the point. Make the pegs of a hard wood, \
+             even in a softwood frame: the Timber Frame Engineering Council tables pegs of \
+             maple, birch, ash, oak and locust in frames of pine and fir as well as oak, and the \
+             Hokkaido tests used oak pins."
         ],
     );
 }

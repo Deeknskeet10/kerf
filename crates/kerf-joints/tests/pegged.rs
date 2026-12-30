@@ -142,7 +142,10 @@ fn two_pegs_go_through_the_post_and_the_tenon_where_the_hand_puts_them() {
              the holes through Post, so that driving each peg draws the shoulder tight."
                 .to_owned(),
             "Cut each peg 1\" longer than Post is thick, point one end to drive it, and saw \
-             both ends flush once it is home. Kerf draws it flush and does not draw the point."
+             both ends flush once it is home. Kerf draws it flush and does not draw the point. \
+             Make the pegs of a hard wood, even in a softwood frame: the Timber Frame \
+             Engineering Council tables pegs of maple, birch, ash, oak and locust in frames of \
+             pine and fir as well as oak, and the Hokkaido tests used oak pins."
                 .to_owned()
         ]
     );
@@ -315,16 +318,15 @@ fn a_one_inch_peg_wants_2_8_diameters_past_it() {
 /// The picture's tenon cut 1 in long and drawbored, as it is by default:
 /// shorter than Schwarz's 1 1/4 in. Its pegs, 3/8 in in, leave 5/8 in past
 /// them, two and a half of their 1/4 in diameters exactly: no word on that.
-/// The tenon is also warned about for being under five times its
-/// thickness, as any tenon is.
+/// It is under five times its 1/2 in thickness, 2 1/2 in, but a tenon held
+/// by pegs is not held to that rule; it is twice its thickness, 1 in, so
+/// American Woodworker's least is met. The drawbore's warning alone is
+/// left.
 #[test]
 fn a_short_drawbored_tenon_is_warned_about() {
     assert_eq!(
         warnings_with(PEGGED, &[("length", Value::Length(inches_64(64)))]),
         vec![
-            "The tenon goes 1\" into Post, less than five times its thickness: a tenon up to 2 \
-             1/2\" fits here and holds better."
-                .to_owned(),
             "The tenon is only 1\" long to drawbore. Schwarz: \"if your tenon is any shorter \
              than 1-1/4″, then you risk blowing out the grain in the tenon, ruining your \
              mechanical fit.\" Make the tenon longer, or set the drawbore to nothing and glue \
