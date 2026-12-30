@@ -7,11 +7,12 @@
 //! (`docs/adr/0020-what-a-joint-brings-with-it.md`).
 //!
 //! Kinds in the registry bring things with them now, but each brings its
-//! own few, at sizes from its own defaults, so the lists' tests use two
+//! own few, at sizes from its own defaults, so the lists' tests use three
 //! made-up kinds whose every accessory is fixed here: one that fits
 //! wherever two parts meet and brings a bought round, a made flat, a
-//! named one, a long one and a made round; and one that never fits and would bring a dowel. Every size is
-//! made up; none is one a maker sells by.
+//! named one, a long one and a made round; one that never fits and would
+//! bring a dowel; and one that fits and brings pieces cut long to be
+//! trimmed. Every size is made up; none is one a maker sells by.
 
 use kerf_core::{Document, Joint, JointId, Layer, LayerId, Length, Part, PartId, Point3, Setting};
 use kerf_joints::made_up::{self, inches_64};
@@ -35,19 +36,58 @@ pub(crate) struct Fixings;
 /// A made-up kind that never fits. Were it to, it would bring a dowel.
 pub(crate) struct Misfit;
 
-/// What [`Fixings`] brings, or for [`Misfit`] what it would.
-fn brought(site: &Site, misfit: bool) -> Vec<Accessory> {
-    let one = |label, source, size, within: usize| Accessory {
+/// A made-up kind that fits wherever two parts meet and brings, for each
+/// joint, pieces cut long and trimmed once driven home (ADR 0020), all
+/// made: two wedges 1/8 thick, 3/4 wide and 2 long in the first part, and
+/// in the second a peg of [`Fixings`]'s peg's label and size, 1/4 across
+/// and 1 3/4 long, which differs from it only in being trimmed.
+pub(crate) struct Trims;
+
+/// One accessory of `site`, in its part `within`, nothing modelled.
+fn one(
+    site: &Site,
+    label: &'static str,
+    source: Source,
+    size: Size,
+    trimmed: bool,
+    within: usize,
+) -> Accessory {
+    Accessory {
         label,
         source,
         size,
-        trimmed: false,
+        trimmed,
         within,
         solid: None,
         out: site.parts[within].face.outward(),
         travel: Length::ZERO,
         locks: false,
+    }
+}
+
+/// [`Fixings`]'s peg, and [`Trims`]'s.
+const PEG: Size = Size::Round {
+    diameter: inch(0, 16),
+    length: inch(1, 48),
+};
+
+/// What [`Trims`] brings.
+fn trims(site: &Site) -> Vec<Accessory> {
+    let wedge = Size::Flat {
+        width: inch(0, 48),
+        thickness: inch(0, 8),
+        length: inch(2, 0),
     };
+    vec![
+        one(site, "wedge", Source::Made, wedge, true, 0),
+        one(site, "wedge", Source::Made, wedge, true, 0),
+        one(site, "peg", Source::Made, PEG, true, 1),
+    ]
+}
+
+/// What [`Fixings`] brings, or for [`Misfit`] what it would.
+fn brought(site: &Site, misfit: bool) -> Vec<Accessory> {
+    let one = |label, source, size, within: usize| one(site, label, source, size, false, within);
     if misfit {
         return vec![one(
             "dowel",
@@ -85,21 +125,14 @@ fn brought(site: &Site, misfit: bool) -> Vec<Accessory> {
             },
             1,
         ),
-        one(
-            "peg",
-            Source::Made,
-            Size::Round {
-                diameter: inch(0, 16),
-                length: inch(1, 48),
-            },
-            1,
-        ),
+        one("peg", Source::Made, PEG, 1),
     ]
 }
 
-/// What both kinds share: nothing to set, nothing to say, nothing cut.
+/// What the kinds share: nothing to set, nothing to say, nothing cut.
+/// `$brings` is what a joint of the kind brings, from its site.
 macro_rules! made_up_kind {
-    ($kind:ty, $key:literal, $name:literal, $misfit:literal) => {
+    ($kind:ty, $key:literal, $name:literal, $misfit:literal, $brings:expr) => {
         impl JointKind for $kind {
             fn key(&self) -> &'static str {
                 $key
@@ -141,7 +174,7 @@ macro_rules! made_up_kind {
                 Ok(JointResult {
                     cuts: [PartCut::default(), PartCut::default()],
                     voids: Vec::new(),
-                    accessories: brought(site, $misfit),
+                    accessories: $brings(site),
                     steps: vec![Step {
                         moves: 0,
                         along: site.parts[0].face.outward().reversed(),
@@ -161,12 +194,21 @@ macro_rules! made_up_kind {
     };
 }
 
-made_up_kind!(Fixings, "made-up-fixings", "Made-up fixings", false);
-made_up_kind!(Misfit, "made-up-misfit", "Made-up misfit", true);
+made_up_kind!(
+    Fixings,
+    "made-up-fixings",
+    "Made-up fixings",
+    false,
+    |site| { brought(site, false) }
+);
+made_up_kind!(Misfit, "made-up-misfit", "Made-up misfit", true, |site| {
+    brought(site, true)
+});
+made_up_kind!(Trims, "made-up-trims", "Made-up trims", false, trims);
 
-/// A registry of the two made-up kinds.
+/// A registry of the three made-up kinds.
 pub(crate) fn registry() -> Registry {
-    Registry::of(vec![Box::new(Fixings), Box::new(Misfit)])
+    Registry::of(vec![Box::new(Fixings), Box::new(Misfit), Box::new(Trims)])
 }
 
 /// The layer of the second pair's rail, left out of a list of the first.
@@ -223,5 +265,21 @@ pub(crate) fn project() -> Document {
             settings: Vec::<Setting>::new(),
         });
     }
+    Document::new(contents).expect("a sound project")
+}
+
+/// [`project`] with joint 2, of the second rail (part 3) and its post
+/// (part 4), made [`Trims`]: two wedges to trim in the rail and a peg to
+/// trim in the post, where joint 1's post (part 2) has [`Fixings`]'s peg
+/// of the same size, cut to it.
+///
+/// # Panics
+///
+/// As [`project`] does.
+#[must_use]
+#[allow(clippy::expect_used)] // a fault of the test's own project
+pub(crate) fn trims_project() -> Document {
+    let mut contents = project().contents().clone();
+    "made-up-trims".clone_into(&mut contents.joints[1].kind);
     Document::new(contents).expect("a sound project")
 }

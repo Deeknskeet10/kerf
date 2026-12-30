@@ -13,9 +13,10 @@ use kerf_joints::{Derived, JointState};
 use super::{Accessories, Scope, Source};
 
 /// Every accessory from `source` of the joints of `document` that fit,
-/// where the part it sits in is in `scope`, those with the same label and
-/// size counted together. In order of label and then of size: a trade name
-/// first, then round, flat and long sizes, each smallest first.
+/// where the part it sits in is in `scope`, those with the same label,
+/// size and trimming counted together. In order of label, then of size (a
+/// trade name first, then round, flat and long sizes, each smallest
+/// first), then those cut to size before those to trim.
 ///
 /// `derived` is `document` worked out. A joint that does not fit has no
 /// accessories, so it adds none.
@@ -40,10 +41,13 @@ pub fn accessories(
         if !scope.covers(part) {
             continue;
         }
-        match counted
-            .iter_mut()
-            .find(|each| each.label == accessory.label && each.size == accessory.size)
-        {
+        // A peg cut to size and a peg blank to trim are different things to
+        // cut, though their label and size agree, so they are not merged.
+        match counted.iter_mut().find(|each| {
+            each.label == accessory.label
+                && each.size == accessory.size
+                && each.trimmed == accessory.trimmed
+        }) {
             Some(each) => {
                 each.count += 1;
                 if !each.parts.contains(&part.id) {
@@ -54,6 +58,7 @@ pub fn accessories(
                 label: accessory.label,
                 source,
                 size: accessory.size,
+                trimmed: accessory.trimmed,
                 count: 1,
                 parts: vec![part.id],
             }),
@@ -70,7 +75,9 @@ pub fn accessories(
     for each in &mut counted {
         each.parts.sort_by_key(|id| place(*id));
     }
-    counted.sort_by(|one, other| (one.label, one.size).cmp(&(other.label, other.size)));
+    counted.sort_by(|one, other| {
+        (one.label, one.size, one.trimmed).cmp(&(other.label, other.size, other.trimmed))
+    });
     counted
 }
 

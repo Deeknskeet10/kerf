@@ -111,8 +111,14 @@ pub struct Accessories {
     pub label: &'static str,
     /// Bought or made.
     pub source: Source,
-    /// Their size.
+    /// Their size: for those `trimmed`, the blank to cut.
     pub size: Size,
+    /// Whether they are cut larger than the room they fill and sawn off
+    /// once driven home: pegs, wedges (`kerf_joints::Accessory::trimmed`).
+    /// The lists name them so ([`words::listed`]) and say once what to do
+    /// ([`words::TO_TRIM`]). Two of the same label and size are not counted
+    /// together where one is trimmed and the other is not.
+    pub trimmed: bool,
     /// How many.
     pub count: usize,
     /// The parts they sit in, each once, in the document's order.
@@ -513,6 +519,8 @@ pub(crate) mod fixings;
 mod tests;
 #[cfg(test)]
 mod tests_accessories;
+#[cfg(test)]
+mod tests_trimmed;
 
 pub use accessories::{accessories, misfits};
 pub use buy::shopping_list;

@@ -819,6 +819,17 @@ pub const HARDWARE: &str = "Hardware";
 pub const FROM_OFFCUTS: &str = "Make these from offcuts. They are not on the cutting layout, \
      and the wood to buy does not count them.";
 
+/// What the lists add to the name of a piece cut larger than the room it
+/// fills and trimmed once driven home, after a comma so that the plural
+/// stays on the name: `Pegs, to trim` ([`listed`]).
+pub const TRIMMED: &str = "to trim";
+
+/// What a list says once under its "Also make" where a row is
+/// [`TRIMMED`]: why a peg is longer than its post is thick, and what to do
+/// with what stands out.
+pub const TO_TRIM: &str = "A piece to trim is listed as the blank to cut, larger than the room \
+     it fills: drive it home, then saw it off flush.";
+
 /// What a list says where it gives a flat piece's size, which has no
 /// columns of its own to say which size is which.
 pub const FLAT_SIZE: &str = "A flat piece's size is its thickness x width x length, the grain \
@@ -939,6 +950,21 @@ fn agreeing(label: &str, count: usize) -> String {
 #[must_use]
 pub fn named(label: &str, count: usize) -> String {
     accessory(&agreeing(label, count))
+}
+
+/// What a list names a row of accessories beside its count: [`named`],
+/// and for those cut long and trimmed, [`TRIMMED`] after a comma at the
+/// end, so that the plural is still on the name: `Pegs, to trim`, `Wedge,
+/// to trim`. The one rule for the window's tables, the PDF, the text and
+/// both CSVs.
+#[must_use]
+pub fn listed(accessories: &Accessories) -> String {
+    let name = named(accessories.label, accessories.count);
+    if accessories.trimmed {
+        format!("{name}, {TRIMMED}")
+    } else {
+        name
+    }
 }
 
 /// The parts some accessories sit in, by name and number: `Rail (part 1),

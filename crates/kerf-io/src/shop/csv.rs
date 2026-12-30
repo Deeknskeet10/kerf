@@ -98,7 +98,8 @@ fn heading(units: Units, name: &str) -> String {
 /// made ([`super::CutList::also_make`]), in the same columns so that a
 /// spreadsheet can sort and filter the file as one table: no species,
 /// `Also make` for the stock, the layers of the parts it sits in, and its
-/// sizes as a blank to cut.
+/// sizes as a blank to cut. Where one is to trim, a row with nothing but
+/// its Notes cell says once what that means ([`words::TO_TRIM`]).
 #[must_use]
 pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
     let units = document.units();
@@ -159,6 +160,10 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
         rows.push(row);
     }
     rows.extend(also_make_rows(document, &list.also_make));
+    // Said once, as the printed list says it once under "Also make".
+    if list.also_make.iter().any(|each| each.trimmed) {
+        rows.push(said_once(rows[0].len(), 9, words::TO_TRIM));
+    }
     if !list.misfits.is_empty() {
         rows.push(said_once(rows[0].len(), 9, words::BRINGS_NOTHING_MADE));
     }
@@ -384,7 +389,8 @@ fn lengths(size: Size) -> Vec<Length> {
 
 /// The cut list's rows for what to make besides the parts, after the
 /// parts: no species, `Also make` for the stock, the count, what it is
-/// for the names, the layers of the parts it sits in (a list of chosen
+/// for the names as [`words::listed`] names it (`Pegs, to trim` for a
+/// blank cut long), the layers of the parts it sits in (a list of chosen
 /// layers takes it by those parts), and its thickness, width and length to
 /// cut as [`blank`] gives them. The notes say its size in words, that it is made
 /// from offcuts, and the parts it sits in.
@@ -425,7 +431,7 @@ fn also_make_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<Strin
                 String::new(),
                 words::ALSO_MAKE.to_owned(),
                 each.count.to_string(),
-                words::named(each.label, each.count),
+                words::listed(each),
                 words::accessory_layers(document, each),
             ];
             row.extend(main);
@@ -440,7 +446,7 @@ fn also_make_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<Strin
 
 /// The shopping list's rows for the hardware, after the wood: no species,
 /// `Hardware` for the stock, the count, and what it is for the unit, as
-/// [`words::named`] names it beside its count. The size is its words in
+/// [`words::listed`] names it beside its count. The size is its words in
 /// fractional inches (`3/8" diameter, 2"
 /// long`, `#20`), and its lengths as bare numbers joined by ` x `, in the
 /// order the words give them, in the other settings and in the last
@@ -479,7 +485,7 @@ fn hardware_rows(document: &Document, counted: &[Accessories]) -> Vec<Vec<String
                 String::new(),
                 words::HARDWARE.to_owned(),
                 each.count.to_string(),
-                words::named(each.label, each.count),
+                words::listed(each),
                 size,
                 words::join_notes(&notes),
             ];

@@ -528,3 +528,34 @@ fn what_the_joints_bring_is_on_its_lists_pages() {
     assert!(!cut.contains(&"Hardware"));
     assert!(!bought.contains(&"Also make"));
 }
+
+/// A piece cut long to be trimmed is named so on the cut list's pages, as
+/// the command line names it ("Peg, to trim", "Wedges, to trim", beside
+/// "Peg", the same size cut to it), and the line on what to do with it is
+/// under "Also make" once, its words in order wherever its lines break.
+#[test]
+fn a_piece_to_trim_says_so_on_the_pages() {
+    let document = crate::shop::fixings::trims_project();
+    let derived = derive(&document, &crate::shop::fixings::registry());
+    let list = shop::cut_list(&document, &derived, &Scope::Project);
+    let plan = shop::plan(&document, &derived, &Scope::Project);
+    let shopping = shop::shopping_list(&document, &plan);
+    let fonts = Fonts::new().unwrap();
+    let pages = pages(&fonts, &document, &list, &plan, &shopping).1;
+    let cut: Vec<&str> = pages
+        .iter()
+        .filter(|page| page.list == words::CUT_LIST)
+        .flat_map(texts)
+        .collect();
+    for said in ["Peg", "Peg, to trim", "Wedges, to trim"] {
+        assert!(cut.contains(&said), "{said} not on the cut list: {cut:?}");
+    }
+    let all = cut.join(" ");
+    assert_eq!(all.matches(words::TO_TRIM).count(), 1, "{all}");
+    let bought: Vec<&str> = pages
+        .iter()
+        .filter(|page| page.list == words::SHOPPING_LIST)
+        .flat_map(texts)
+        .collect();
+    assert!(!bought.join(" ").contains("trim"), "{bought:?}");
+}

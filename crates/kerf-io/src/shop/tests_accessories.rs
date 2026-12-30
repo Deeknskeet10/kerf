@@ -75,6 +75,7 @@ fn counted(
         label,
         source,
         size,
+        trimmed: false,
         count,
         parts: parts.iter().map(|id| PartId::new(*id)).collect(),
     }
