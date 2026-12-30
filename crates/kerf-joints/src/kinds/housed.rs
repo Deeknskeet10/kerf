@@ -174,19 +174,22 @@ fn layout(site: &Site) -> Result<Layout, Says> {
         }
     };
     if !meets.face.is_end() {
-        // A part met with its side that stands past the other, as a joist
-        // resting across a beam, is a crossing: the dado and the groove
-        // refuse it too, so the advice is the half lap's notch.
-        let (mine, theirs) = (site.own_box(0), site.box_in(1, 0));
-        let across = meets.face.outward().axis;
-        let most_past = Axis::ALL
-            .into_iter()
-            .filter(|axis| *axis != across)
-            .flat_map(|axis| [Direction::plus(axis), Direction::minus(axis)])
-            .map(|outward| beyond(face(mine, outward), face(theirs, outward), outward))
-            .max()
-            .unwrap_or(Length::ZERO);
-        if most_past.is_positive() {
+        // A part met with its side is a crossing, as a joist resting
+        // across a beam, where each stands past the other along its own
+        // length: the dado and the groove refuse it too, so the advice is
+        // the half lap's notch. Only the lengths count: a wide board that
+        // stands past a post across its width, its length on the post, does
+        // not cross it.
+        let past_along_length = |place: usize| {
+            let (mine, theirs) = (site.own_box(place), site.box_in(1 - place, place));
+            [Direction::plus(Axis::Z), Direction::minus(Axis::Z)]
+                .into_iter()
+                .map(|outward| beyond(face(mine, outward), face(theirs, outward), outward))
+                .max()
+                .unwrap_or(Length::ZERO)
+        };
+        let most_past = past_along_length(0);
+        if most_past.is_positive() && past_along_length(1).is_positive() {
             return Err(says![
                 one,
                 " meets ",
@@ -579,6 +582,36 @@ fn refusals(kind: &Housed) -> Vec<Refusal> {
         ],
         Vec::new(),
     );
+    // A shelf 12 in wide and 3/4 in thick, 4 in long, its grain up the
+    // world's Z, lying with its broad face on the post's right face: x
+    // from 6 to 6 3/4 in, y from -3 to 9 in, z from 8 to 12 in. It stands 3
+    // in past the 6 in post each way across its width, but not along its
+    // length: the two do not cross, and the post, which meets the shelf with
+    // its side, gets the side refusal.
+    let shelf = stock("shelf", inches_64(768), inches_64(48));
+    let shelf_on = made_up::joined(
+        kind,
+        vec![shelf.clone(), post.clone()],
+        vec![
+            part_at(
+                1,
+                "Shelf",
+                &shelf,
+                inches_64(256),
+                lying(plus(Axis::Y), plus(Axis::Z)).unwrap_or_default(),
+                Point3::new(inches_64(384), inches_64(-192), inches_64(512)),
+            ),
+            part_at(
+                2,
+                "Post",
+                &post,
+                inches_64(1536),
+                made_up::STANDING,
+                Point3::default(),
+            ),
+        ],
+        Vec::new(),
+    );
     // A 2 by 8 in joist on edge along the world's Y, 28 in long, resting
     // across a 4 by 6 in beam on edge along X: the beam from y = 0 to 4 in
     // and z = 0 to 6 in, the joist from y = -12 to 16 in on its top. The
@@ -683,6 +716,13 @@ fn refusals(kind: &Housed) -> Vec<Refusal> {
             side_on,
             "Beam meets Post with its side, not its end. A housed joint lets the whole end of a \
              timber into the side of another: for a side or an edge that fits on the face it \
+             meets, choose a dado or a groove.",
+        ),
+        refusal(
+            "a wide shelf against a narrower post, not crossing it",
+            shelf_on,
+            "Post meets Shelf with its side, not its end. A housed joint lets the whole end of \
+             a timber into the side of another: for a side or an edge that fits on the face it \
              meets, choose a dado or a groove.",
         ),
         refusal(
