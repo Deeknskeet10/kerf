@@ -190,7 +190,8 @@ fn the_cut_list_says_what_to_make_in_words() {
             "  Quantity  What          Size                        Sits in\n",
             "         2  Loose tenons  1/4\" x 1 1/2\" x 2\"          Rail (part 1), Rail (part 3)\n",
             "         2  Pegs          1/4\" diameter, 1 3/4\" long  Post (part 2), Post (part 4)\n",
-            "  Make these from offcuts. They are not on the cutting layout, and the wood to buy \
+            "  Make these from offcuts, or from a harder wood where the joint's notes ask for \
+             one. They are not on the cutting layout, and the wood to buy \
              does not count them.\n",
             "  A flat piece's size is its thickness x width x length, the grain along its length.",
             "\n\nA joint that does not fit brings nothing to this list: anything it would need \

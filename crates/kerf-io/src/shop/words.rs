@@ -815,9 +815,12 @@ pub const ALSO_MAKE: &str = "Also make";
 pub const HARDWARE: &str = "Hardware";
 
 /// What the cut list says under "Also make": where they come from, and
-/// that the layout and the wood to buy leave them out (ADR 0020).
-pub const FROM_OFFCUTS: &str = "Make these from offcuts. They are not on the cutting layout, \
-     and the wood to buy does not count them.";
+/// that the layout and the wood to buy leave them out (ADR 0020). A key
+/// or a peg may want a harder wood than the parts it sits in, as the
+/// keyed scarf's own note says, so the offcuts are not the only source.
+pub const FROM_OFFCUTS: &str = "Make these from offcuts, or from a harder wood where the \
+     joint's notes ask for one. They are not on the cutting layout, and the wood to buy does \
+     not count them.";
 
 /// What the lists add to the name of a piece cut larger than the room it
 /// fills and trimmed once driven home, after a comma so that the plural

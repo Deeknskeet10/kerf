@@ -176,7 +176,8 @@ fn the_cut_list_says_what_to_trim_in_words() {
             "         1  Peg              1/4\" diameter, 1 3/4\" long  Post (part 2)\n",
             "         1  Peg, to trim     1/4\" diameter, 1 3/4\" long  Post (part 4)\n",
             "         2  Wedges, to trim  1/8\" x 3/4\" x 2\"            Rail (part 3)\n",
-            "  Make these from offcuts. They are not on the cutting layout, and the wood to buy \
+            "  Make these from offcuts, or from a harder wood where the joint's notes ask for \
+             one. They are not on the cutting layout, and the wood to buy \
              does not count them.\n",
             "  A piece to trim is listed as the blank to cut, larger than the room it fills: \
              drive it home, then saw it off flush.\n",
