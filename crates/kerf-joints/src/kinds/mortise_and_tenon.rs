@@ -402,9 +402,9 @@ use super::{
 mod locks;
 
 /// So far across along a slope of `rise` in `run`: `along * rise / run` to
-/// the nearest nanometre, a half going up. Shared with the other kinds that
-/// taper a wedge.
-pub(super) fn slope_across(along: Length, slope: (u32, u32)) -> Length {
+/// the nearest nanometre, a half going up, if a length can say it. Shared
+/// with the other kinds that taper a wedge.
+pub(super) fn slope_across(along: Length, slope: (u32, u32)) -> Option<Length> {
     locks::across(along, slope)
 }
 
@@ -1202,7 +1202,18 @@ impl JointKind for MortiseAndTenon {
         let wedged_set = set_toggle(joint, WEDGED);
         let wedged = wedged_set.unwrap_or(false);
         let proud_default = if tusked {
-            let reach = locks::tusk_lay(width, &tusk).at_entry;
+            // At the usual taper if a length cannot say the tusk's lay at
+            // the one set, a taper `check_tusk` refuses; at that taper the
+            // lay is within reach (a tusk's width and a twelfth of the
+            // tenon's, each at most 2^36 nm), so the last fallback, the
+            // tusk's own width, is never taken.
+            let usual = locks::Tusk {
+                taper: TUSK_TAPER_USUAL,
+                ..tusk
+            };
+            let reach = locks::tusk_lay(width, &tusk)
+                .or_else(|| locks::tusk_lay(width, &usual))
+                .map_or(tusk.width, |lay| lay.at_entry);
             Length::from_nm(up_to_sixteenth(reach).nm() + past_tusk(thickness).nm())
         } else if wedged {
             WEDGED_PROUD
@@ -2125,7 +2136,20 @@ fn check_tusk(
         return;
     }
     let width = crate::boxes::size(*foot, layout.width_axis);
-    let lay = locks::tusk_lay(width, tusk);
+    let Some(lay) = locks::tusk_lay(width, tusk) else {
+        // Not reached: a taper gentler than one in one, as checked above,
+        // widens the tusk by less than the tenon's width and the tusk past
+        // it, well within reach. Refused in the taper's words if it were.
+        say(
+            Level::Wrong,
+            TUSK_TAPER,
+            says![format!(
+                "A taper of {rise} in {run} is not one a tusk can have: make it a gentle slope, \
+                 less than one in one and more than none."
+            )],
+        );
+        return;
+    };
     if !lay.at_tip.is_positive() {
         say(
             Level::Wrong,
@@ -2260,14 +2284,14 @@ fn check_flare(
         return;
     }
     let (rise, run) = flare.slope;
+    let steep = || {
+        says![format!(
+            "A flare of {rise} in {run} is not one the wedges can fill: make it a gentle \
+             slope, less than one in one and more than none."
+        )]
+    };
     if rise == 0 || run == 0 || rise >= run {
-        wrong(
-            FLARE,
-            says![format!(
-                "A flare of {rise} in {run} is not one the wedges can fill: make it a gentle \
-                 slope, less than one in one and more than none."
-            )],
-        );
+        wrong(FLARE, steep());
         return;
     }
     if !flare.depth.is_positive() || flare.depth > layout.depth {
@@ -2284,7 +2308,16 @@ fn check_flare(
         return;
     }
     let spread = crate::boxes::size(*foot, locks::spread_axis(site, layout));
-    let widen = locks::flare_at_face(flare);
+    // Not `None`: a slope gentler than one in one, as checked above, over
+    // a depth within the post's widens by less than that depth. Refused in
+    // the slope's words if it were.
+    let (Some(widen), Some((low, high))) = (
+        locks::flare_at_face(flare),
+        locks::wood_past_flare(site, layout, *foot, flare),
+    ) else {
+        wrong(FLARE, steep());
+        return;
+    };
     if widen.nm() * 2 >= spread.nm() {
         wrong(
             FLARE,
@@ -2299,7 +2332,6 @@ fn check_flare(
         );
         return;
     }
-    let (low, high) = locks::wood_past_flare(site, layout, *foot, flare);
     let least = low.min(high);
     if !least.is_positive() {
         wrong(
@@ -2308,7 +2340,7 @@ fn check_flare(
                 "The flared mortise would break out of ",
                 post,
                 ": a flare of ",
-                locks::flare_at_face(flare),
+                widen,
                 " at each end leaves no wood beside it. Make the flare gentler or shallower, or \
                  the tenon narrower."
             ],

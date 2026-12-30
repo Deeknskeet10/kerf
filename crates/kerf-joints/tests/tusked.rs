@@ -303,3 +303,52 @@ fn a_tusk_lying_flat_is_warned_about() {
         "{said:?}"
     );
 }
+
+/// A rail 100 in wide with its tenon set 98 in wide, more than 2.15 m,
+/// under a tusk tapered 4294967295 in 1, the steepest slope a setting
+/// holds: across the tenon and the two thirds of it the tusk stands past,
+/// 98 + 65 5/16 in, about 4.15 x 10^9 nm, the taper widens the tusk by
+/// some 1.78 x 10^19 nm, past the reach of 64 bits (about 9.22 x 10^18).
+/// Working out the tenon's proud default must not overflow; the taper is
+/// refused, in the words it always was.
+#[test]
+fn a_tusk_too_steep_to_work_out_is_refused() {
+    let rail = kerf_joints::made_up::stock("rail", inches_64(6400), inches_64(144));
+    let post = kerf_joints::made_up::stock("post", inches_64(256), inches_64(256));
+    let parts = kerf_joints::made_up::rail_and_post(
+        &rail,
+        &post,
+        inches_64(1536),
+        inches_64(7680),
+        inches_64(7040),
+        false,
+    );
+    let document = kerf_joints::made_up::joined(
+        &MortiseAndTenon,
+        vec![rail, post],
+        parts,
+        vec![
+            kerf_core::Setting::new("through", Value::Toggle(true)),
+            kerf_core::Setting::new("tusked", Value::Toggle(true)),
+            kerf_core::Setting::new("width", Value::Length(inches_64(6272))),
+            kerf_core::Setting::new(
+                "tusk-taper",
+                Value::Slope {
+                    rise: u32::MAX,
+                    run: 1,
+                },
+            ),
+        ],
+    )
+    .unwrap();
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    let JointState::DoesNotFit(why) = &joint.state else {
+        panic!("{:?}", joint.findings);
+    };
+    assert_eq!(
+        why.show(&document),
+        "A taper of 4294967295 in 1 is not one a tusk can have: make it a gentle slope, less \
+         than one in one and more than none."
+    );
+}

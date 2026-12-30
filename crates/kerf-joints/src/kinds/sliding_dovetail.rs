@@ -88,7 +88,6 @@ use crate::{
     Refusal, Resolved, Says, Site, Step, Values, Void, says,
 };
 
-use super::dovetail::nearest_up;
 use super::housing::{self, Housing, Lies, Stops};
 use super::{SIXTEENTH, WHOLE, case, down_to_sixteenth, nearest_sixteenth, refusal, set_length};
 
@@ -162,13 +161,13 @@ fn sizes(values: &Values) -> Sizes {
 }
 
 /// How far each side of the tail leans out over `depth`, to the nearest
-/// nanometre.
-fn flare(depth: Length, (rise, run): (u32, u32)) -> i64 {
+/// nanometre, a half going up; nothing for a run of nothing. `None` past
+/// the reach of a length, or for a depth below nothing.
+fn flare(depth: Length, (rise, run): (u32, u32)) -> Option<i64> {
     if run == 0 {
-        return 0;
+        return Some(0);
     }
-    let found = nearest_up(i128::from(depth.nm()) * i128::from(rise), i128::from(run));
-    i64::try_from(found).unwrap_or(i64::MAX / 4)
+    super::along_slope(depth, (rise, run), super::Rounding::Nearest).map(Length::nm)
 }
 
 /// The tail and the trench laid out in the first part's frame: `n` into
@@ -186,20 +185,20 @@ struct Lay {
 }
 
 impl Lay {
-    fn of(housing: &Housing, sizes: &Sizes) -> Self {
+    fn of(housing: &Housing, sizes: &Sizes) -> Option<Self> {
         let wide = housing.wide();
         let mouth = housing.mouth();
         let (lo, hi) = (mouth.min.along(wide).nm(), mouth.max.along(wide).nm());
         let a = lo + (hi - lo - sizes.neck.nm()).div_euclid(2);
-        Self {
+        Some(Self {
             n: housing.n(),
             run: housing.run,
             wide,
             shoulder: face(mouth, housing.n()).nm(),
             sides: (a, a + sizes.neck.nm()),
             depth: sizes.depth.nm(),
-            flare: flare(sizes.depth, sizes.slope),
-        }
+            flare: flare(sizes.depth, sizes.slope)?,
+        })
     }
 
     /// The coordinates across `run` of the point `by` into the board and
@@ -413,7 +412,24 @@ fn check(site: &Site, housing: &Housing, values: &Values) -> Vec<Finding> {
         return findings;
     }
     let thick = size(housing.mouth(), housing.wide());
-    let widest = Length::from_nm(sizes.neck.nm() + 2 * flare(sizes.depth, sizes.slope));
+    // The neck and a flare each side: past the reach of a length for a deep
+    // trench at a slope far steeper than any bit's.
+    let Some(widest) = flare(sizes.depth, sizes.slope)
+        .and_then(|flare| flare.checked_mul(2))
+        .and_then(|flares| sizes.neck.nm().checked_add(flares))
+        .map(Length::from_nm)
+    else {
+        return wrong(
+            NECK,
+            says![
+                "The tail would be wider at the bottom of the trench than Kerf can work out, and ",
+                one,
+                " is only ",
+                thick,
+                " thick: make the neck narrower, the trench shallower or the slope gentler."
+            ],
+        );
+    };
     if widest >= thick {
         return wrong(
             NECK,
@@ -460,7 +476,7 @@ fn check(site: &Site, housing: &Housing, values: &Values) -> Vec<Finding> {
 }
 
 fn cut(site: &Site, housing: &Housing, sizes: &Sizes) -> Result<JointResult, Says> {
-    let lay = Lay::of(housing, sizes);
+    let lay = Lay::of(housing, sizes).ok_or_else(fault)?;
     let n = housing.n();
     let shoulder = face(housing.mouth(), n);
     let bottom = step(shoulder, sizes.depth, n);
@@ -657,6 +673,34 @@ fn refusals(kind: &SlidingDovetail) -> Vec<Refusal> {
             at(&side, 0, set(NECK, length(40))),
             "The tail would be 3/4\" wide at the bottom of the trench, and Shelf is only 3/4\" \
              thick: make the neck narrower or the trench shallower.",
+        ),
+        // A side 64 in thick, a trench 60 in deep in it, 1,524,000,000 nm,
+        // at the steepest slope a setting holds, 4294967295 in 1: each side
+        // flares 6,545,530,157,580,000,000 nm (1,524,000,000 x
+        // 4,294,967,295), within 64 bits, but the two flares together are
+        // past them (2^63 is about 9.22 x 10^18).
+        refusal(
+            "a tail too wide to work out, a trench 60 in deep at the steepest slope",
+            housing::shelf_at(
+                kind,
+                &stock("deep-side", inches_64(720), inches_64(4096)),
+                &side,
+                [inches_64(768), inches_64(512)],
+                [Length::ZERO, inches_64(512)],
+                vec![
+                    kerf_core::Setting::new(DEPTH, length(3840)),
+                    kerf_core::Setting::new(
+                        SLOPE,
+                        Value::Slope {
+                            rise: u32::MAX,
+                            run: 1,
+                        },
+                    ),
+                ],
+            ),
+            "The tail would be wider at the bottom of the trench than Kerf can work out, and \
+             Shelf is only 3/4\" thick: make the neck narrower, the trench shallower or the \
+             slope gentler.",
         ),
         refusal(
             "a trench along the grain",

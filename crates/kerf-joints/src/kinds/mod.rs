@@ -130,6 +130,50 @@ pub(crate) const fn nearest_sixteenth(length: Length) -> Length {
     }
 }
 
+/// How [`along_slope`] rounds to a whole nanometre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "every slope Kerf cuts today rounds to the nearest; the other two are tested \
+                  so that a kind that needs one has it"
+    )
+)]
+pub(crate) enum Rounding {
+    /// To the nearest, a half going up.
+    Nearest,
+    /// Down, towards nothing.
+    Down,
+    /// Up, away from nothing.
+    Up,
+}
+
+/// So far across a slope of `rise` in `run` over `length`: `length × rise
+/// / run`, to a whole nanometre as `rounding` says, worked in 128 bits.
+/// `None` for a run of nothing, a length below nothing, or an answer past
+/// the reach of a length. The caller says what that means: its kind's
+/// usual value when it works out a default, a refusal in `check`, and
+/// "Kerf could not build it" in `cut`.
+pub(crate) fn along_slope(
+    length: Length,
+    (rise, run): (u32, u32),
+    rounding: Rounding,
+) -> Option<Length> {
+    if run == 0 || length.nm() < 0 {
+        return None;
+    }
+    // At most 2^63 x 2^32: well within 128 bits, doubled or not.
+    let product = i128::from(length.nm()) * i128::from(rise);
+    let run = i128::from(run);
+    let found = match rounding {
+        Rounding::Nearest => (2 * product + run) / (2 * run),
+        Rounding::Down => product / run,
+        Rounding::Up => (product + run - 1) / run,
+    };
+    i64::try_from(found).ok().map(Length::from_nm)
+}
+
 /// The length the user set for `key`, if a length is set there. A value of
 /// the wrong sort is a finding of its own, and is passed over here.
 pub(crate) fn set_length(joint: &Joint, key: &str) -> Option<Length> {
@@ -180,3 +224,89 @@ pub(crate) fn refusal(
 
 /// The `about` of a finding about the joint as a whole.
 pub(crate) const WHOLE: &str = "";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAX: i64 = i64::MAX;
+
+    fn at(nm: i64, slope: (u32, u32), rounding: Rounding) -> Option<i64> {
+        along_slope(Length::from_nm(nm), slope, rounding).map(Length::nm)
+    }
+
+    /// A run of nothing and a length below nothing have no answer; a length
+    /// of nothing goes nowhere across.
+    #[test]
+    fn a_slope_with_no_run_or_a_negative_length_has_no_answer() {
+        for rounding in [Rounding::Nearest, Rounding::Down, Rounding::Up] {
+            assert_eq!(at(100, (1, 0), rounding), None);
+            assert_eq!(at(0, (0, 0), rounding), None);
+            assert_eq!(at(-1, (1, 8), rounding), None);
+            assert_eq!(at(0, (1, 8), rounding), Some(0));
+            assert_eq!(at(100, (0, 8), rounding), Some(0));
+        }
+    }
+
+    /// 10 x 1/4 = 2.5, 9 x 1/4 = 2.25 and 11 x 1/4 = 2.75, each way.
+    #[test]
+    fn each_rounding_rounds_its_own_way() {
+        assert_eq!(at(10, (1, 4), Rounding::Nearest), Some(3));
+        assert_eq!(at(10, (1, 4), Rounding::Down), Some(2));
+        assert_eq!(at(10, (1, 4), Rounding::Up), Some(3));
+        assert_eq!(at(9, (1, 4), Rounding::Nearest), Some(2));
+        assert_eq!(at(9, (1, 4), Rounding::Down), Some(2));
+        assert_eq!(at(9, (1, 4), Rounding::Up), Some(3));
+        assert_eq!(at(11, (1, 4), Rounding::Nearest), Some(3));
+        assert_eq!(at(11, (1, 4), Rounding::Down), Some(2));
+        assert_eq!(at(11, (1, 4), Rounding::Up), Some(3));
+        // Whole: every way the same.
+        assert_eq!(at(12, (1, 4), Rounding::Nearest), Some(3));
+        assert_eq!(at(12, (1, 4), Rounding::Down), Some(3));
+        assert_eq!(at(12, (1, 4), Rounding::Up), Some(3));
+    }
+
+    /// Near the reach of 64 bits, 2^63 - 1 = 9,223,372,036,854,775,807.
+    #[test]
+    fn an_answer_past_the_reach_of_a_length_has_none() {
+        // A product past 2^63 whose answer is back within it: 2^62 x 3 / 2
+        // = 3 x 2^61 = 6,917,529,027,641,081,856.
+        assert_eq!(
+            at(1 << 62, (3, 2), Rounding::Nearest),
+            Some(6_917_529_027_641_081_856)
+        );
+        // The longest length at one in one is itself, every way.
+        for rounding in [Rounding::Nearest, Rounding::Down, Rounding::Up] {
+            assert_eq!(at(MAX, (1, 1), rounding), Some(MAX));
+            // Just past: (2^63 - 1) x 3 / 2 and x 2.
+            assert_eq!(at(MAX, (3, 2), rounding), None);
+            assert_eq!(at(MAX, (2, 1), rounding), None);
+            assert_eq!(at(MAX, (u32::MAX, 1), rounding), None);
+        }
+        // (2^63 - 1) / 2 = 2^62 - 1/2: down to 2^62 - 1, up and to the
+        // nearest (a half going up) to 2^62.
+        assert_eq!(at(MAX, (1, 2), Rounding::Down), Some((1 << 62) - 1));
+        assert_eq!(at(MAX, (1, 2), Rounding::Up), Some(1 << 62));
+        assert_eq!(at(MAX, (1, 2), Rounding::Nearest), Some(1 << 62));
+        // An answer just under the reach, not whole: (2^63 - 1) x (d - 1) /
+        // d, d = 2^32 - 1, is 2^63 - 1 less (2^63 - 1) / d. As 2^63 - 1 =
+        // 2^31 d + (2^31 - 1), that is 2^31 and (2^31 - 1) / d, a shade
+        // under a half: 9,223,372,036,854,775,807 - 2,147,483,648 =
+        // 9,223,372,034,707,292,159, less a shade under a half,
+        // 9,223,372,034,707,292,158.5000000001. Down to ...158; up, and to
+        // the nearest, to ...159.
+        let steep = (u32::MAX - 1, u32::MAX);
+        assert_eq!(
+            at(MAX, steep, Rounding::Down),
+            Some(9_223_372_034_707_292_158)
+        );
+        assert_eq!(
+            at(MAX, steep, Rounding::Up),
+            Some(9_223_372_034_707_292_159)
+        );
+        assert_eq!(
+            at(MAX, steep, Rounding::Nearest),
+            Some(9_223_372_034_707_292_159)
+        );
+    }
+}

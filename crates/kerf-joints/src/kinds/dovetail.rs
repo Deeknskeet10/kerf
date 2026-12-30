@@ -154,7 +154,8 @@ use crate::{
 
 use super::case_corner::{Board, Corner, corner, even_shares, flat, of_wood, turned};
 use super::{
-    SIXTEENTH, case, down_to_sixteenth, nearest_sixteenth, refusal, set_length, set_toggle,
+    Rounding, SIXTEENTH, case, down_to_sixteenth, nearest_sixteenth, refusal, set_length,
+    set_toggle,
 };
 
 /// What the dovetail is called in its refusals, and what its ends are cut
@@ -277,12 +278,6 @@ struct Layout {
     tails: Vec<(i64, i64)>,
 }
 
-/// `numerator / denominator` to the nearest whole number, a half going
-/// up. Both above nothing.
-pub(crate) const fn nearest_up(numerator: i128, denominator: i128) -> i128 {
-    (2 * numerator + denominator) / (2 * denominator)
-}
-
 /// Which part carries the tails, by the setting.
 fn tails_on(values: &Values) -> usize {
     usize::from(values.choice(TAILS_ON) == Some(MET))
@@ -369,11 +364,20 @@ fn layout(
     } else {
         pins.nm()
     };
-    let flare = i64::try_from(nearest_up(
-        i128::from(long) * i128::from(rise),
-        i128::from(run),
-    ))
-    .unwrap_or(i64::MAX);
+    // Not `None`: a slope gentler than one in one, as checked above, flares
+    // a tail by less than its length. Refused in the slope's words if it
+    // were.
+    let Some(flare) =
+        super::along_slope(Length::from_nm(long), (rise, run), Rounding::Nearest).map(Length::nm)
+    else {
+        return Err((
+            says![format!(
+                "A slope of {rise} in {run} is as steep as one in one or steeper: the tails \
+                 would be all flare."
+            )],
+            SLOPE,
+        ));
+    };
     let between = i64::from(count) - 1;
     let rest = corner.width().nm() - 2 * half.nm() - between * pin.nm();
     let tails = usize::try_from(count).unwrap_or(usize::MAX);
@@ -1108,8 +1112,10 @@ mod tests {
 
     #[test]
     fn nearest_goes_up_at_a_half() {
-        assert_eq!(nearest_up(5, 2), 3);
-        assert_eq!(nearest_up(7, 3), 2);
-        assert_eq!(nearest_up(8, 3), 3);
+        let at =
+            |nm, slope| super::super::along_slope(Length::from_nm(nm), slope, Rounding::Nearest);
+        assert_eq!(at(5, (1, 2)), Some(Length::from_nm(3)));
+        assert_eq!(at(7, (1, 3)), Some(Length::from_nm(2)));
+        assert_eq!(at(8, (1, 3)), Some(Length::from_nm(3)));
     }
 }

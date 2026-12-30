@@ -150,7 +150,7 @@ use crate::{
     Refusal, Resolved, Says, Site, Step, Values, says,
 };
 
-use super::dovetail::{default_slope, nearest_up};
+use super::dovetail::default_slope;
 use super::{
     SIXTEENTH, case, down_to_sixteenth, down_to_sixty_fourth, nearest_sixteenth, refusal,
     set_length, set_toggle, up_to_sixteenth, up_to_sixty_fourth,
@@ -357,13 +357,13 @@ fn layout(site: &Site, flip: bool) -> Result<Layout, Says> {
 }
 
 /// How far each side of the tail flares over `length`, to the nearest
-/// nanometre, a half going up.
-fn flare(length: Length, (rise, run): (u32, u32)) -> i64 {
+/// nanometre, a half going up; nothing for a run or a length of nothing.
+/// `None` past the reach of a length.
+fn flare(length: Length, (rise, run): (u32, u32)) -> Option<i64> {
     if run == 0 || length.nm() <= 0 {
-        return 0;
+        return Some(0);
     }
-    let found = nearest_up(i128::from(length.nm()) * i128::from(rise), i128::from(run));
-    i64::try_from(found).unwrap_or(i64::MAX / 4)
+    super::along_slope(length, (rise, run), super::Rounding::Nearest).map(Length::nm)
 }
 
 /// The joint's sizes, read back.
@@ -377,12 +377,11 @@ struct Sizes {
 }
 
 impl Sizes {
-    /// The tail's width at its end: the neck and the flare each side. It
-    /// is worked in `i128` and held to the reach of a length, so that a
-    /// neck and a flare set absurdly large are refused, never wrapped.
-    fn wide(self) -> Length {
-        let found = i128::from(self.neck.nm()) + 2 * i128::from(flare(self.length, self.slope));
-        Length::from_nm(i64::try_from(found).unwrap_or(i64::MAX / 4))
+    /// The tail's width at its end: the neck and the flare each side, if a
+    /// length can say it.
+    fn wide(self) -> Option<Length> {
+        let flares = flare(self.length, self.slope)?.checked_mul(2)?;
+        self.neck.nm().checked_add(flares).map(Length::from_nm)
     }
 }
 
@@ -599,7 +598,18 @@ impl JointKind for DropInDovetail {
             );
         }
         let across = size(layout.one, layout.w);
-        let wide = sizes.wide();
+        // Not `None`: a slope gentler than one in one, as checked above,
+        // flares a tail no longer than a length by less than its length.
+        // Refused in the slope's words if it were.
+        let Some(wide) = sizes.wide() else {
+            return wrong(
+                SLOPE,
+                says![format!(
+                    "A slope of {rise} in {run} is as steep as one in one or steeper: the \
+                     dovetail would be all flare."
+                )],
+            );
+        };
         if wide >= across {
             return wrong(
                 NECK,
@@ -743,11 +753,12 @@ impl JointKind for DropInDovetail {
         let shoulder = face(mouth, n);
         let floor = step(shoulder, sizes.housing, n);
         let end = step(floor, sizes.length, n);
-        let flare = flare(sizes.length, sizes.slope);
+        let flare = flare(sizes.length, sizes.slope).ok_or_else(fault)?;
+        let wide = sizes.wide().ok_or_else(fault)?.nm();
         // Centred across the beam, in its own frame.
         let (lo, hi) = (one.min.along(w).nm(), one.max.along(w).nm());
-        let a = lo + (hi - lo - sizes.wide().nm()).div_euclid(2);
-        let b = a + sizes.wide().nm();
+        let a = lo + (hi - lo - wide).div_euclid(2);
+        let b = a + wide;
         let top = face(one, k);
         let bottom = step(top, sizes.depth, k.reversed());
         let (c0, c1) = (top.min(bottom), top.max(bottom));
@@ -796,7 +807,7 @@ impl JointKind for DropInDovetail {
         // by whole lengths of the tail, so that its corners stay on the
         // grid, cut off by its bounds.
         let back = (h + crate::boxes::REACH.nm()) / l.max(1) + 2;
-        let wide_span = sizes.wide().nm() + 4 * flare + 4 * l;
+        let wide_span = wide + 4 * flare + 4 * l;
         // Each wedge lies on the socket's side of its line, out to well past
         // the other side.
         let left = prism(

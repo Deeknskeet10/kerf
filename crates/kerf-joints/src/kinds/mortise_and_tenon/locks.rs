@@ -180,24 +180,17 @@ pub(super) struct Flare {
     pub depth: Length,
 }
 
-/// `numerator / denominator` to the nearest whole number, a half going up.
-/// Both at least nothing, the denominator more.
-pub(super) const fn nearest(numerator: i128, denominator: i128) -> i128 {
-    (2 * numerator + denominator) / (2 * denominator)
-}
-
 /// So far along a slope of `rise` in `run`: `along * rise / run` to the
-/// nearest nanometre, a half going up.
-pub(super) fn across(along: Length, (rise, run): (u32, u32)) -> Length {
-    let found = nearest(
-        i128::from(along.nm().max(0)) * i128::from(rise),
-        i128::from(run.max(1)),
-    );
-    // A length within a solid's reach times a rise of at most 2^32, over a
-    // run of at least one: back within 64 bits unless the slope is steeper
-    // than any joint asks; the fallback is never taken for one a document
-    // holds that is checked first.
-    Length::from_nm(i64::try_from(found).unwrap_or(i64::MAX))
+/// nearest nanometre, a half going up, a negative `along` taken as nothing
+/// and a run of nothing as one. `None` past the reach of a length: a
+/// length a document holds, at most 2^36 nm, times a rise of up to 2^32
+/// can be.
+pub(super) fn across(along: Length, (rise, run): (u32, u32)) -> Option<Length> {
+    super::super::along_slope(
+        along.max(Length::ZERO),
+        (rise, run.max(1)),
+        super::super::Rounding::Nearest,
+    )
 }
 
 /// A prism whose outline lies on the plane of `n` and `on`, at `corners`
@@ -254,8 +247,9 @@ pub(super) struct Flared {
     pub wedges: Vec<Accessory>,
 }
 
-/// How much the flare widens the mortise at each end, at the far face.
-pub(super) fn flare_at_face(flare: &Flare) -> Length {
+/// How much the flare widens the mortise at each end, at the far face, if
+/// a length can say it.
+pub(super) fn flare_at_face(flare: &Flare) -> Option<Length> {
     across(flare.depth, flare.slope)
 }
 
@@ -278,7 +272,7 @@ pub(super) fn flared(
     let depth = layout.depth.nm();
     let long = flare.depth.nm();
     let start = depth - long;
-    let widen = flare_at_face(flare).nm();
+    let widen = flare_at_face(flare).ok_or(SolidError::TooFar)?.nm();
     // The flare is cut over the straight mortise as a prism of its own,
     // since the two together are not convex. Its sides are carried on, on
     // the same lines, one flare length back inside the mortise, where they
@@ -327,15 +321,16 @@ pub(super) fn flared(
 }
 
 /// The wood left between the flared mortise and the post's faces along the
-/// spread axis, at the far face: low side, high side.
+/// spread axis, at the far face: low side, high side. `None` if the flare
+/// is past the reach of a length.
 pub(super) fn wood_past_flare(
     site: &Site,
     layout: &Layout,
     foot: Extent,
     flare: &Flare,
-) -> (Length, Length) {
+) -> Option<(Length, Length)> {
     let on = spread_axis(site, layout);
-    let widen = flare_at_face(flare).nm();
+    let widen = flare_at_face(flare)?.nm();
     let low = Direction::minus(on);
     let high = Direction::plus(on);
     let wood = |outward: Direction| {
@@ -344,7 +339,7 @@ pub(super) fn wood_past_flare(
                 - widen,
         )
     };
-    (wood(low), wood(high))
+    Some((wood(low), wood(high)))
 }
 
 /// A tusk through the tenon past the far side, as set.
@@ -385,19 +380,25 @@ pub(super) fn stand_past(width: Length) -> Length {
     super::super::nearest_sixteenth(Length::from_nm(width.nm() * 2 / 3))
 }
 
-/// The tusk's lay through a tenon `width` wide.
-pub(super) fn tusk_lay(width: Length, tusk: &Tusk) -> TuskLay {
+/// The tusk's lay through a tenon `width` wide (a tenon's, within a
+/// solid's reach). `None` if a width along it is past the reach of a
+/// length, as a taper far steeper than a tusk can have makes it.
+pub(super) fn tusk_lay(width: Length, tusk: &Tusk) -> Option<TuskLay> {
     let past = stand_past(width);
-    let widening = |by: Length| across(by, tusk.taper);
-    TuskLay {
+    let widening = |by: Length| across(by, tusk.taper).map(Length::nm);
+    let plus = |by: Length| {
+        tusk.width
+            .nm()
+            .checked_add(widening(by)?)
+            .map(Length::from_nm)
+    };
+    Some(TuskLay {
         tip: past,
         back: past,
-        at_tip: Length::from_nm(tusk.width.nm() - widening(past).nm()),
-        at_back: Length::from_nm(
-            tusk.width.nm() + widening(Length::from_nm(width.nm() + past.nm())).nm(),
-        ),
-        at_entry: Length::from_nm(tusk.width.nm() + widening(width).nm()),
-    }
+        at_tip: Length::from_nm(tusk.width.nm().checked_sub(widening(past)?)?),
+        at_back: plus(Length::from_nm(width.nm() + past.nm()))?,
+        at_entry: plus(width)?,
+    })
 }
 
 /// What a tusk adds: the mortise through the tenon (taken from the tenon),
@@ -414,7 +415,7 @@ pub(super) fn tusked(layout: &Layout, foot: Extent, tusk: &Tusk) -> Result<Tuske
     let on = layout.width_axis;
     let (low, high) = span(foot, on);
     let width = Length::from_nm(high - low);
-    let lay = tusk_lay(width, tusk);
+    let lay = tusk_lay(width, tusk).ok_or(SolidError::TooFar)?;
     // Measured back from the far edge, against the way it is driven.
     let (far, back_sign) = if tusk.from_low_edge {
         (high, -1)

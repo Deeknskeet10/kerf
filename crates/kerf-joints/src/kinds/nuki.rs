@@ -310,13 +310,10 @@ fn sizes(values: &Values) -> Sizes {
 }
 
 /// How much the wedge thickens across the post's `width` at `taper`, to
-/// the nearest nanometre.
-fn rise(width: Length, (rise, run): (u32, u32)) -> i64 {
-    let found = (2 * i128::from(width.nm()) * i128::from(rise) + i128::from(run.max(1)))
-        / (2 * i128::from(run.max(1)));
-    // A width within a solid's reach times a rise checked to be less than
-    // its run: back within 64 bits.
-    i64::try_from(found).unwrap_or(i64::MAX)
+/// the nearest nanometre, a half going up, a run of nothing taken as one.
+/// `None` past the reach of a length.
+fn rise(width: Length, (rise, run): (u32, u32)) -> Option<i64> {
+    super::along_slope(width, (rise, run.max(1)), super::Rounding::Nearest).map(Length::nm)
 }
 
 impl JointKind for Nuki {
@@ -445,11 +442,15 @@ impl JointKind for Nuki {
                 ],
             );
         }
-        let thick = rise(layout.width(), sizes.taper);
+        // A taper gentler than one in one, as checked above, thickens the
+        // wedge by less than the post's width: `None` is not reached, and
+        // would be refused as too steep.
         let height = layout.height().nm();
         // The mortise's top carried one post's width past its thin end
         // must stay over its floor, so that its outline is convex.
-        if sizes.room.nm() - thick + height <= sizes.notch.nm() {
+        let Some(thick) = rise(layout.width(), sizes.taper)
+            .filter(|thick| sizes.room.nm() - thick + height > sizes.notch.nm())
+        else {
             return wrong(
                 TAPER,
                 says![
@@ -462,7 +463,7 @@ impl JointKind for Nuki {
                     ": make it gentler."
                 ],
             );
-        }
+        };
         let side = face(layout.own, layout.up).nm();
         let top = side + if layout.up.positive { 1 } else { -1 } * (sizes.room.nm() + thick);
         let end = face(layout.post, layout.up).nm();
@@ -508,7 +509,8 @@ impl JointKind for Nuki {
         let fault = |_| says!["Kerf could not build the nuki's shape. Please report it."];
         let (thick_face, thin_face) = layout.faces();
         let width = layout.width().nm();
-        let thick = rise(layout.width(), sizes.taper);
+        let thick = rise(layout.width(), sizes.taper)
+            .ok_or_else(|| says!["Kerf could not build the nuki's shape. Please report it."])?;
         let (room, notch, height) = (sizes.room.nm(), sizes.notch.nm(), layout.height().nm());
         let back = if layout.driven.positive {
             -width

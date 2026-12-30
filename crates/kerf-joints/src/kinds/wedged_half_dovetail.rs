@@ -301,8 +301,8 @@ struct Sizes {
 impl Sizes {
     /// How much taller the wedge's room is at the mouth than at the bottom
     /// of the mortise: the tenon's length along the taper, to the nearest
-    /// nanometre.
-    fn flare(&self) -> Length {
+    /// nanometre, if a length can say it.
+    fn flare(&self) -> Option<Length> {
         super::mortise_and_tenon::slope_across(self.length, self.taper)
     }
 }
@@ -489,7 +489,19 @@ impl JointKind for WedgedHalfDovetail {
         }
         // The room for the wedge, the drop and the taper past the rail's
         // side at the mouth, must stay inside the post.
-        let tallest = Length::from_nm(sizes.drop.nm() + sizes.flare().nm());
+        // Not `None`: a taper gentler than one in one, as checked above,
+        // over a tenon no longer than a length. Refused in the taper's
+        // words if it were.
+        let Some(flare) = sizes.flare() else {
+            return wrong(
+                TAPER,
+                says![format!(
+                    "A taper of {rise} in {run} is not one a wedge can have: make it a gentle \
+                     slope, less than one in one and more than none."
+                )],
+            );
+        };
+        let tallest = Length::from_nm(sizes.drop.nm() + flare.nm());
         let side = face(layout.rail, layout.up).nm();
         let room = if layout.up.positive {
             side + tallest.nm()
@@ -550,7 +562,10 @@ impl JointKind for WedgedHalfDovetail {
             .map_err(fault)?;
         // The room over the tenon is the drop high at the bottom of the
         // mortise and taller by the taper towards the mouth.
-        let flare = sizes.flare().nm();
+        let flare = sizes
+            .flare()
+            .ok_or_else(|| says!["Kerf could not build the tenon's shape. Please report it."])?
+            .nm();
         // The mortise: the tenon's slope carried back one length past the
         // face it enters, where it stands a drop higher, and the room's top
         // carried back on its own line, where it stands two flares higher:
