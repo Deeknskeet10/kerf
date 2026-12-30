@@ -29,12 +29,17 @@ use crate::test_kinds::{legs_and_aprons, session_on, unjoined_case};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
-/// The app on `document`, with the built-in kinds of joint.
+/// The app on `document`, with the built-in kinds of joint, once the shapes
+/// worker has answered everything the first frame asked of it: the check
+/// for clashes, above all. A test here then holds the worker and counts on
+/// nothing but the pictures waking the window; a check that answered after
+/// the window settled, as it can on a loaded machine, would wake it in
+/// their place.
 fn bench_on(test: &str, document: &Document) -> Bench {
     let folder = TestFolder::new(test);
     let (session, _) = session_on(&folder, document, Registry::builtin());
     let mut bench = Bench::start(folder, session, Setup::default());
-    bench.harness.run();
+    bench.wait_for_the_shaper();
     bench
 }
 
