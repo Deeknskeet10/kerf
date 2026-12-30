@@ -174,12 +174,37 @@ fn layout(site: &Site) -> Result<Layout, Says> {
         }
     };
     if !meets.face.is_end() {
+        // A part met with its side that stands past the other, as a joist
+        // resting across a beam, is a crossing: the dado and the groove
+        // refuse it too, so the advice is the half lap's notch.
+        let (mine, theirs) = (site.own_box(0), site.box_in(1, 0));
+        let across = meets.face.outward().axis;
+        let most_past = Axis::ALL
+            .into_iter()
+            .filter(|axis| *axis != across)
+            .flat_map(|axis| [Direction::plus(axis), Direction::minus(axis)])
+            .map(|outward| beyond(face(mine, outward), face(theirs, outward), outward))
+            .max()
+            .unwrap_or(Length::ZERO);
+        if most_past.is_positive() {
+            return Err(says![
+                one,
+                " meets ",
+                other,
+                " with its side, not its end, and stands ",
+                most_past,
+                " past it. A housed joint lets the whole end of a timber into the side of \
+                 another. To let one timber into another it crosses, move the two to overlap by \
+                 the depth of the notch and choose the half lap's Cross-lap housing."
+            ]);
+        }
         return Err(says![
             one,
             " meets ",
             other,
             " with its side, not its end. A housed joint lets the whole end of a timber into \
-             the side of another: for a side or an edge, choose a dado or a groove."
+             the side of another: for a side or an edge that fits on the face it meets, choose \
+             a dado or a groove."
         ]);
     }
     // An end against an end is a splice, so the face the end meets is a
@@ -527,8 +552,9 @@ fn refusals(kind: &Housed) -> Vec<Refusal> {
         ],
         Vec::new(),
     );
-    // A beam lying along the world's Y, on edge, with its side on the
-    // post's right face.
+    // A short beam lying along the world's Y, on edge, with its side on
+    // the post's right face and lying wholly on it: 4 in long from 1 in to
+    // 5 in, on a post 6 in deep.
     let along_y = lying(plus(Axis::Z), plus(Axis::Y)).unwrap_or_default();
     let side_on = made_up::joined(
         kind,
@@ -538,7 +564,7 @@ fn refusals(kind: &Housed) -> Vec<Refusal> {
                 1,
                 "Beam",
                 &beam,
-                inches_64(768),
+                inches_64(256),
                 along_y,
                 Point3::new(inches_64(384), inches_64(64), inches_64(512)),
             ),
@@ -548,6 +574,35 @@ fn refusals(kind: &Housed) -> Vec<Refusal> {
                 &post,
                 inches_64(1536),
                 made_up::STANDING,
+                Point3::default(),
+            ),
+        ],
+        Vec::new(),
+    );
+    // A 2 by 8 in joist on edge along the world's Y, 28 in long, resting
+    // across a 4 by 6 in beam on edge along X: the beam from y = 0 to 4 in
+    // and z = 0 to 6 in, the joist from y = -12 to 16 in on its top. The
+    // joist's lower edge, 2 in wide, is narrower than the beam's upper, 4
+    // in, so the joist meets; it stands 12 in past the beam each way.
+    let joist = stock("joist", inches_64(512), inches_64(128));
+    let across = made_up::joined(
+        kind,
+        vec![joist.clone(), beam.clone()],
+        vec![
+            part_at(
+                1,
+                "Joist",
+                &joist,
+                inches_64(1792),
+                along_y,
+                Point3::new(inches_64(1472), inches_64(-768), inches_64(384)),
+            ),
+            part_at(
+                2,
+                "Beam",
+                &beam,
+                inches_64(3072),
+                along_x,
                 Point3::default(),
             ),
         ],
@@ -627,7 +682,16 @@ fn refusals(kind: &Housed) -> Vec<Refusal> {
             "a beam's side against a post",
             side_on,
             "Beam meets Post with its side, not its end. A housed joint lets the whole end of a \
-             timber into the side of another: for a side or an edge, choose a dado or a groove.",
+             timber into the side of another: for a side or an edge that fits on the face it \
+             meets, choose a dado or a groove.",
+        ),
+        refusal(
+            "a joist resting across a beam",
+            across,
+            "Joist meets Beam with its side, not its end, and stands 12\" past it. A housed \
+             joint lets the whole end of a timber into the side of another. To let one timber \
+             into another it crosses, move the two to overlap by the depth of the notch and \
+             choose the half lap's Cross-lap housing.",
         ),
         refusal(
             "a beam thicker than the post",
