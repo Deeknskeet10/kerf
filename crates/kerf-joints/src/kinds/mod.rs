@@ -24,6 +24,7 @@ mod groove;
 mod half_lap;
 mod housed;
 mod housing;
+mod lapped_splice;
 mod loose_tenon;
 mod miter;
 mod mortise_and_tenon;
@@ -53,6 +54,8 @@ pub mod named {
     pub use super::groove::Groove;
     pub use super::half_lap::HalfLap;
     pub use super::housed::Housed;
+    pub use super::lapped_splice::DovetailSplice;
+    pub use super::lapped_splice::GooseneckSplice;
     pub use super::loose_tenon::LooseTenon;
     pub use super::miter::Miter;
     pub use super::mortise_and_tenon::MortiseAndTenon;

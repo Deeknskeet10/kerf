@@ -47,6 +47,7 @@ impl Registry {
             Box::new(crate::Scarf),
             Box::new(crate::StubTenonSplice),
             Box::new(crate::FingerSplice),
+            Box::new(crate::DovetailSplice),
         ])
     }
 
