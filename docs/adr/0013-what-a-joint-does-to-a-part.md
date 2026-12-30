@@ -32,6 +32,8 @@ The corner has to have somewhere to go. The groove kind therefore runs a groove 
 
 This changes the sentence above. What a joint removes is taken from the stored box and, where it runs out through an end, from what other joints keep past that end. It holds for any removal, not only a groove: a mortise open at the end of a post runs on through a tenon grown on that end. The rule reads the stored box, every removal and every kept piece together, so the order of the joints still does not matter. It is for the two ends of a part's length and not for its edges. What it does not do: the other part of the second joint is not told. A rail's groove now notches the edge of the rail's tenon, and the mortise that takes that tenon is still cut for the whole of it, so a small space is left in the mortise where the groove passed, and nothing warns of it.
 
+(Added on 2026-12-30, after the code review.) A corner block between two growths belongs to both of their joints and not to the one it happens to be filed under, so a removal carried on through an end cuts a corner whichever of the two joints made it; filed under one, the result turned on the order of the faces and of the joints. And one thing the corner rule still does not do: with growths that cover whole faces on all three axes, the block at the vertex where three strips would cross is left empty, because corners are made for pairs of faces only.
+
 ### Who works it out
 
 - **`kerf-joints` owns the step from a document to its parts** (`derive`): each joint's state, each part's blank, growth, finished solid and labels. It is exact, uses no kernel and no float, and is quick enough to run on every change.
