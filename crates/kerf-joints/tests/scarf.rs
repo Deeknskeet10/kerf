@@ -11,46 +11,55 @@
 //!
 //! Two timbers 6 in wide and 4 in thick, 30 in long each, lie on edge end
 //! to end along the world's +X: Left from x = 0 to 30 in, Right from 30 to
-//! 60 in, their width up the world's Z. Left's own Z is the world's X, its
-//! X the world's Z (up) and its Y, Z x X, the world's -Y... in its own
-//! frame its box is x from -3 to 3 in (the width, up), y from -2 to 2 in,
-//! z from 0 to 30 in; its end at the joint is its top end, z = 30 in.
+//! 60 in, their width up the world's Z. In its own frame Left's box is x
+//! from -3 to 3 in (the width, up), y from -2 to 2 in, z from 0 to 30 in;
+//! its end at the joint is its top end, z = 30 in.
+//!
+//! # What holds it, and which way it runs
+//!
+//! Kerf's rule: a sheet good, or solid wood thinner than a third of its
+//! width (a board), is glued, the slope across its thickness; anything
+//! else (a timber) is bolted, the slope across its width. A 4x6 is 4 in
+//! thick and 6 in wide: 4 x 3 = 12 is not less than 6, so it is a timber.
+//! A 3/4 by 7 1/2 in board: 3/4 x 3 = 2 1/4 is less than 7 1/2.
+//!
+//! # The volumes
+//!
+//! Each timber grows by its share, half the length, and keeps the wedge
+//! beside the slope there; it loses the other's wedge, the same shape,
+//! from its own end. So each loses exactly the volume of its growth:
+//! share x depth x the other size.
 //!
 //! # The plain scarf, the picture
 //!
-//! The made-up wood is a hardwood: Tredgold's bolted scarf is 3 times the
-//! depth across the slope. The slope runs across the width, 6 in: 18 in
-//! long, already on the 1/16 in grid. Each timber's share is 9 in. The
-//! slope runs from the end of Right's wedge, 9 in inside Left's end at the
-//! bottom of the width (x = -3 in in Left's frame), through the joint line
-//! at the middle, x = 0, to the end of Left's wedge, 9 in past Left's end
-//! at x = 3 in: Left keeps its wedge on its upper face.
-//!
-//! Left grows 9 in past its top end and keeps above the slope there: a
-//! triangle with legs 9 in along and 3 in up, 13 1/2 in2, 4 in across, 54
-//! in3. The growth is 9 x 6 x 4 = 216 in3, so 216 - 54 = 162 in3 of it is
-//! cut away. Within its stored box Left loses Right's wedge, below the
-//! slope: a triangle with legs 9 in and 3 in, 54 in3. Left loses 162 + 54 =
-//! 216 in3 of its blank, and is cut 39 in long. Right, the same turned
-//! half round, loses 216 in3 and is cut 39 in long. Left lifts away up its
-//! own +X, the 6 in depth.
+//! A hardwood 4x6, bolted: Tredgold's 3 times the 6 in depth across the
+//! slope, 18 in; shares of 9 in. Left grows 9 in past its top end and keeps
+//! a triangle with legs 9 in along and 3 in up, 13 1/2 in2, 4 in across, 54
+//! in3, of a 9 x 6 x 4 = 216 in3 growth; it loses Right's wedge, 54 in3,
+//! from its end: 216 - 54 + 54 = 216 in3, and is cut 30 + 9 = 39 in long.
+//! Left lifts away up its own +X, the 6 in depth.
 //!
 //! # The nibbed scarf
 //!
-//! With indents Tredgold's figure is 2 times the depth: 12 in, a share of
-//! 6 in. Each nib is a sixth of 6 in, 1 in. The slope runs from 5 in up at
-//! 6 in inside Left's end, through 3 in up at the joint line, to 1 in up at
-//! 6 in past it, measured down from Left's upper face. Right's wedge in Left is the trapezoid with sides 1 in and
-//! 3 in, 6 in apart: 12 in2, 48 in3. Left keeps past its end the trapezoid
-//! with sides 3 in and 1 in: 48 in3 of a 144 in3 growth. Left loses 144 -
-//! 48 + 48 = 144 in3 and is cut 36 in long.
+//! Bolted, the same 3 times: 18 in, shares of 9 in. Each nib is a sixth of
+//! 6 in, 1 in. The slope runs from 5 in at 9 in inside Left's end, through
+//! 3 in at the joint line, to 1 in at 9 in past it. Right's wedge in Left
+//! is a trapezoid with sides 1 in and 3 in, 9 in apart: 18 in2, 72 in3;
+//! Left keeps the same past its end, 72 of 216 in3: it loses 216 - 72 + 72
+//! = 216 in3 and is cut 39 in long.
 //!
-//! # In softwood, across the thickness
+//! # A board, glued
 //!
-//! Across the thickness, 4 in, a hardwood's scarf is 12 in: shares of 6
-//! in, the slope from 4 in to 2 in to nothing. Left keeps past its end a
-//! triangle of 6 x 2 / 2 = 6 in2, 6 in across: 36 in3 of a 6 x 4 x 6 =
-//! 144 in3 growth, and loses Right's wedge, 36 in3: 144 in3 in all.
+//! 3/4 by 7 1/2 in, across its 3/4 in thickness, glued: 10 times 3/4 in,
+//! 7 1/2 in, in either wood; shares of 3 3/4 in. The growth is 3 3/4 x 3/4
+//! x 7 1/2 = 21.09375 in3, and each loses that; each is cut 96 + 3 3/4 =
+//! 99 3/4 in long. Left drops along its own +Y, the 3/4 in.
+//!
+//! # A plywood strip
+//!
+//! 4 in wide, 1/2 in thick, glued across the thickness: the Wood Handbook's
+//! 8 times 1/2 in, 4 in; shares of 2 in, a growth of 2 x 1/2 x 4 = 4 in3.
+//! Each is cut 30 + 2 = 32 in long.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -62,6 +71,16 @@ use kerf_joints::{Derived, JointKind, JointState, Level, Registry, Scarf, Step, 
 const LEFT: PartId = PartId::new(1);
 const RIGHT: PartId = PartId::new(2);
 const CUBIC_INCH_MM3: f64 = 16_387.064; // not a length: a volume
+
+const BOLTED: &str = "A bolted scarf does not hold itself together: bolt or strap it through. \
+                      Kerf does not draw the bolts.";
+const PLAIN_BOLTED: &str = "Pushed end on, the thin end of each wedge bears on a slope, and \"the \
+                            angular point of one piece tends to tear or split the other\" (Fidler, \
+                            after Tredgold): for a timber that carries load, choose the nibbed \
+                            scarf.";
+const GLUED: &str = "A glued scarf is as strong as its glue line. The Wood Handbook: \"Joints cut \
+                     with a slope of 1 in 12 or flatter (12 times the cross-sectional area) \
+                     produce the highest strength.\"";
 
 fn case(name: &str) -> Document {
     Scarf
@@ -140,8 +159,29 @@ fn timbers(
     Document::new(contents).unwrap()
 }
 
+fn set(key: &str, value: &str) -> kerf_core::Setting {
+    kerf_core::Setting::new(key, Value::Choice(value.to_owned()))
+}
+
+fn nibbed() -> kerf_core::Setting {
+    kerf_core::Setting::new("nibs", Value::Toggle(true))
+}
+
+/// The scarf's length, which way it runs and what holds it, as resolved.
+fn resolved(document: &Document) -> (kerf_core::Length, String, String) {
+    let derived = derive(document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    let values = joint.values.as_ref().unwrap();
+    (
+        values.length("length").unwrap(),
+        values.choice("across").unwrap().to_owned(),
+        values.choice("held-by").unwrap().to_owned(),
+    )
+}
+
 #[test]
-fn a_plain_scarf_is_three_times_the_depth_and_grows_each_timber_by_half() {
+fn a_plain_scarf_in_a_timber_is_bolted_three_times_the_depth() {
     let document = case("two 4x6 beams scarfed across their depth");
     let derived = derive(&document, &Registry::builtin());
     let joint = &derived.joints[&document.joints()[0].id];
@@ -149,6 +189,7 @@ fn a_plain_scarf_is_three_times_the_depth_and_grows_each_timber_by_half() {
     let values = joint.values.as_ref().unwrap();
     assert_eq!(values.length("length"), Some(inches_64(18 * 64)));
     assert_eq!(values.choice("across"), Some("width"));
+    assert_eq!(values.choice("held-by"), Some("bolts"));
     assert!(!values.get("nib").unwrap().applies);
     assert_eq!(derived.parts[&LEFT].growth, [(Face::Top, inches_64(576))]);
     assert_eq!(
@@ -168,30 +209,63 @@ fn a_plain_scarf_is_three_times_the_depth_and_grows_each_timber_by_half() {
         }]
     );
     assert!(said(&document, Level::Warning).is_empty());
-    assert_eq!(
-        said(&document, Level::Note),
-        [
-            "A scarf does not hold itself together: bolt or strap it through, or glue it. Kerf \
-          does not draw the bolts."
-        ]
-    );
+    assert_eq!(said(&document, Level::Note), [BOLTED, PLAIN_BOLTED]);
 }
 
 #[test]
-fn a_nibbed_scarf_is_twice_the_depth_with_nibs_a_sixth_deep() {
+fn a_nibbed_scarf_is_as_long_as_a_plain_one_with_nibs_a_sixth_deep() {
     let document = case("two 4x6 beams, nibbed");
     let derived = derive(&document, &Registry::builtin());
     let joint = &derived.joints[&document.joints()[0].id];
     assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
     let values = joint.values.as_ref().unwrap();
-    assert_eq!(values.length("length"), Some(inches_64(12 * 64)));
+    assert_eq!(values.length("length"), Some(inches_64(18 * 64)));
     assert_eq!(values.length("nib"), Some(inches_64(64)));
-    assert_eq!(derived.parts[&LEFT].blank.length, inches_64(36 * 64));
-    loses(&derived, LEFT, 144.0);
-    loses(&derived, RIGHT, 144.0);
+    assert_eq!(derived.parts[&LEFT].blank.length, inches_64(39 * 64));
+    loses(&derived, LEFT, 216.0);
+    loses(&derived, RIGHT, 216.0);
     assert!(said(&document, Level::Warning).is_empty());
+    assert_eq!(said(&document, Level::Note), [BOLTED]);
 }
 
+/// A nib shallower than a sixth of the depth: 1/2 in of 6 in, where a sixth
+/// is 1 in.
+#[test]
+fn a_nib_shallower_than_a_sixth_of_the_depth_is_warned_of() {
+    let document = timbers(
+        384,
+        256,
+        1920,
+        SpeciesKind::Hardwood,
+        vec![
+            nibbed(),
+            kerf_core::Setting::new("nib", Value::Length(inches_64(32))),
+        ],
+    );
+    assert_eq!(
+        said(&document, Level::Warning),
+        [
+            "The nibs are 1/2\" deep, less than a sixth of the 6\" the timbers are deep across the \
+          slope. The Colliery Engineer Co. says a square butt at the end of a slope \"should \
+          never be less than one-sixth the depth of the timber\": make them at least 1\"."
+        ]
+    );
+    // Exactly a sixth does not warn.
+    let sixth = timbers(
+        384,
+        256,
+        1920,
+        SpeciesKind::Hardwood,
+        vec![
+            nibbed(),
+            kerf_core::Setting::new("nib", Value::Length(inches_64(64))),
+        ],
+    );
+    assert!(said(&sixth, Level::Warning).is_empty());
+}
+
+/// Across the thickness of a 4x6, still bolted, it being a timber: 3 x 4 =
+/// 12 in, shares of 6 in, a growth of 6 x 4 x 6 = 144 in3.
 #[test]
 fn across_the_thickness_the_scarf_follows_the_thickness() {
     let document = case("across the thickness");
@@ -200,6 +274,7 @@ fn across_the_thickness_the_scarf_follows_the_thickness() {
     assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
     let values = joint.values.as_ref().unwrap();
     assert_eq!(values.length("length"), Some(inches_64(12 * 64)));
+    assert_eq!(values.choice("held-by"), Some("bolts"));
     loses(&derived, LEFT, 144.0);
     loses(&derived, RIGHT, 144.0);
     assert_eq!(
@@ -216,42 +291,46 @@ fn sloped_the_other_way_the_first_timber_drops_the_other_way() {
     let derived = derive(&document, &Registry::builtin());
     let joint = &derived.joints[&document.joints()[0].id];
     assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
-    loses(&derived, LEFT, 144.0);
+    loses(&derived, LEFT, 216.0);
     assert_eq!(
         joint.result.as_ref().unwrap().steps[0].along,
         Direction::minus(Axis::X)
     );
 }
 
-/// 6 in deep in softwood: 6 x 6 = 36 in; nibbed, 4 x 6 = 24 in. A
-/// softwood scarf of a hardwood's 18 in is warned of in Tredgold's words.
+/// A softwood 4x6, bolted: 6 x 6 = 36 in, nibbed or not. Glued instead, 10
+/// x 6 = 60 in. Bolted across the thickness, 6 x 4 = 24 in. A softwood
+/// scarf of a hardwood's 18 in is warned of in Tredgold's words.
 #[test]
-fn a_softwood_scarf_is_six_times_the_depth_and_a_short_one_is_warned_of() {
-    let plain = timbers(384, 256, 3072, SpeciesKind::Softwood, Vec::new());
-    let derived = derive(&plain, &Registry::builtin());
-    let values = derived.joints[&plain.joints()[0].id]
-        .values
-        .clone()
-        .unwrap();
-    assert_eq!(values.length("length"), Some(inches_64(36 * 64)));
-    let nibbed = timbers(
-        384,
-        256,
-        3072,
-        SpeciesKind::Softwood,
-        vec![kerf_core::Setting::new("nibs", Value::Toggle(true))],
+fn a_softwood_timber_is_six_times_the_depth_and_a_short_one_is_warned_of() {
+    let wood = SpeciesKind::Softwood;
+    let plain = timbers(384, 256, 3072, wood, Vec::new());
+    assert_eq!(
+        resolved(&plain),
+        (inches_64(36 * 64), "width".to_owned(), "bolts".to_owned())
     );
-    let derived = derive(&nibbed, &Registry::builtin());
-    let values = derived.joints[&nibbed.joints()[0].id]
-        .values
-        .clone()
-        .unwrap();
-    assert_eq!(values.length("length"), Some(inches_64(24 * 64)));
+    let nibbed = timbers(384, 256, 3072, wood, vec![nibbed()]);
+    assert_eq!(resolved(&nibbed).0, inches_64(36 * 64));
+    let glued = timbers(384, 256, 6144, wood, vec![set("held-by", "glue")]);
+    assert_eq!(
+        resolved(&glued),
+        (inches_64(60 * 64), "width".to_owned(), "glue".to_owned())
+    );
+    assert_eq!(said(&glued, Level::Note), [GLUED]);
+    let thin = timbers(384, 256, 3072, wood, vec![set("across", "thickness")]);
+    assert_eq!(
+        resolved(&thin),
+        (
+            inches_64(24 * 64),
+            "thickness".to_owned(),
+            "bolts".to_owned()
+        )
+    );
     let short = timbers(
         384,
         256,
         3072,
-        SpeciesKind::Softwood,
+        wood,
         vec![kerf_core::Setting::new(
             "length",
             Value::Length(inches_64(18 * 64)),
@@ -260,19 +339,139 @@ fn a_softwood_scarf_is_six_times_the_depth_and_a_short_one_is_warned_of() {
     assert_eq!(
         said(&short, Level::Warning),
         [
-            "The scarf is 18\" long. Tredgold makes a bolted scarf 3 times the depth of the beam \
-          in a hardwood and 6 times in a softwood, 36\" here: make it longer."
+            "The scarf is 18\" long. Tredgold makes a bolted scarf 3 times the depth across the \
+          slope in a hardwood and 6 times in a softwood, 36\" here: make it longer."
         ]
     );
 }
 
-/// With nothing set, a scarf between ordinary timbers, 1 1/2 to 8 in thick
-/// and 3 1/2 to 12 in wide, 8 ft long, in softwood or hardwood, plain or
-/// nibbed, has no refusal and no warning.
+/// A 3/4 by 7 1/2 in board, of either wood: glued across its thickness, 7
+/// 1/2 in; bolted instead, Tredgold's 3 x 3/4 = 2 1/4 in in a hardwood and
+/// 6 x 3/4 = 4 1/2 in in a softwood; glued across its width, 10 x 7 1/2 =
+/// 75 in. Shorter than 7 1/2 in, glued, is warned of in the Wood Handbook's
+/// words.
+#[test]
+fn a_board_is_glued_across_its_thickness_ten_times_as_long() {
+    for (wood, bolted) in [(SpeciesKind::Hardwood, 144), (SpeciesKind::Softwood, 288)] {
+        let board = timbers(480, 48, 6144, wood, Vec::new());
+        assert_eq!(
+            resolved(&board),
+            (inches_64(480), "thickness".to_owned(), "glue".to_owned())
+        );
+        let derived = derive(&board, &Registry::builtin());
+        assert_eq!(derived.parts[&LEFT].blank.length, inches_64(6384));
+        loses(&derived, LEFT, 21.093_75);
+        loses(&derived, RIGHT, 21.093_75);
+        assert_eq!(
+            derived.joints[&board.joints()[0].id]
+                .result
+                .as_ref()
+                .unwrap()
+                .steps[0]
+                .along,
+            Direction::plus(Axis::Y)
+        );
+        assert!(said(&board, Level::Warning).is_empty());
+        assert_eq!(said(&board, Level::Note), [GLUED]);
+
+        let bolts = timbers(480, 48, 6144, wood, vec![set("held-by", "bolts")]);
+        assert_eq!(
+            resolved(&bolts),
+            (
+                inches_64(bolted),
+                "thickness".to_owned(),
+                "bolts".to_owned()
+            )
+        );
+        let wide = timbers(480, 48, 6144, wood, vec![set("across", "width")]);
+        assert_eq!(
+            resolved(&wide),
+            (inches_64(4800), "width".to_owned(), "glue".to_owned())
+        );
+        let short = timbers(
+            480,
+            48,
+            6144,
+            wood,
+            vec![kerf_core::Setting::new(
+                "length",
+                Value::Length(inches_64(192)),
+            )],
+        );
+        assert_eq!(
+            said(&short, Level::Warning),
+            [
+                "The scarf is 3\" long. To come near the strength of the wood, the Wood Handbook \
+              asks a glued scarf in solid wood for a glued face at least 10 times the timbers' \
+              section, a scarf 7 1/2\" long here: make it longer."
+            ]
+        );
+    }
+}
+
+/// A 1/2 in plywood strip 4 in wide: glued across its thickness, 8 x 1/2 =
+/// 4 in, a growth of 4 in3; across its width, 8 x 4 = 32 in.
+#[test]
+fn a_plywood_strip_is_glued_eight_times_its_thickness() {
+    let document = case("a scarf in plywood strips");
+    let derived = derive(&document, &Registry::builtin());
+    assert_eq!(
+        resolved(&document),
+        (inches_64(256), "thickness".to_owned(), "glue".to_owned())
+    );
+    assert_eq!(derived.parts[&LEFT].blank.length, inches_64(32 * 64));
+    loses(&derived, LEFT, 4.0);
+    loses(&derived, RIGHT, 4.0);
+    assert!(said(&document, Level::Warning).is_empty());
+    let wide = timbers(
+        256,
+        32,
+        3072,
+        SpeciesKind::Panel,
+        vec![set("across", "width")],
+    );
+    assert_eq!(
+        resolved(&wide),
+        (inches_64(32 * 64), "width".to_owned(), "glue".to_owned())
+    );
+    let short = timbers(
+        256,
+        32,
+        3072,
+        SpeciesKind::Panel,
+        vec![kerf_core::Setting::new(
+            "length",
+            Value::Length(inches_64(128)),
+        )],
+    );
+    assert_eq!(
+        said(&short, Level::Warning),
+        [
+            "The scarf is 2\" long. The Wood Handbook gives a slope of 1 in 8 as typical for a \
+          structural scarf in plywood, 4\" here: make it longer, or glue it only where it carries \
+          little."
+        ]
+    );
+}
+
+/// A scarf shorter than the timbers are deep is no longer refused: it is
+/// warned of, as any short scarf is.
+#[test]
+fn a_steep_scarf_fits_and_is_warned_of() {
+    let document = case("a scarf a quarter as long as the timbers are deep");
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    assert_eq!(said(&document, Level::Warning).len(), 1);
+}
+
+/// With nothing set, a scarf between ordinary boards and timbers, 3/4 to 8
+/// in thick and 3 1/2 to 12 in wide, 8 ft long, in softwood or hardwood,
+/// plain or nibbed, has no refusal and no warning.
 #[test]
 fn a_default_scarf_never_warns() {
     for wood in [SpeciesKind::Softwood, SpeciesKind::Hardwood] {
-        for thickness in [96, 224, 352, 512] {
+        for thickness in [48, 96, 224, 352, 512] {
             for width in [224, 352, 480, 608, 736] {
                 for nibs in [false, true] {
                     let document = timbers(
