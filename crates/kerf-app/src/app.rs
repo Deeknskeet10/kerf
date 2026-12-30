@@ -2069,6 +2069,7 @@ impl KerfApp {
     }
 
     /// Puts `dialog` over the window, as a test needs it to be.
+    #[cfg(test)]
     pub fn set_dialog(&mut self, dialog: Dialog) {
         self.dialog = dialog;
     }
@@ -2076,6 +2077,8 @@ impl KerfApp {
     /// Carries out `action` at once, as a dialog's choice is carried out
     /// in the frame it is made: for a choice that no frame can show, such
     /// as one made in the frame the project changed under the chooser.
+    /// Only a test may carry out an action outside a frame.
+    #[cfg(test)]
     pub fn carry_out_now(&mut self, ctx: &egui::Context, action: Action) {
         self.carry_out(
             ctx,

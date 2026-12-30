@@ -240,7 +240,10 @@ pub const BRINGS: &str = "Brings with it";
 /// What a joint brings with it, a line for each sort, counted, in the
 /// order each sort is first listed: "2 dowels, 3/8" diameter, 2" long,
 /// bought". Accessories of one sort have the same label, source and size,
-/// as the lists count them (`docs/adr/0020-what-a-joint-brings-with-it.md`).
+/// and are alike cut to size or cut long to trim, as the lists count them
+/// (`docs/adr/0020-what-a-joint-brings-with-it.md`). One that is to trim
+/// says so at the end of its line, in the lists' word: "2 pegs, 1/4"
+/// diameter, 1 3/4" long, made from offcuts, to trim".
 #[must_use]
 pub fn brought_lines(accessories: &[Accessory], units: Units) -> Vec<String> {
     let mut sorts: Vec<(&Accessory, usize)> = Vec::new();
@@ -249,6 +252,7 @@ pub fn brought_lines(accessories: &[Accessory], units: Units) -> Vec<String> {
             seen.0.label == accessory.label
                 && seen.0.source == accessory.source
                 && seen.0.size == accessory.size
+                && seen.0.trimmed == accessory.trimmed
         };
         match sorts.iter_mut().find(same) {
             Some((_, count)) => *count += 1,
@@ -268,7 +272,11 @@ pub fn brought_lines(accessories: &[Accessory], units: Units) -> Vec<String> {
                 Source::Bought => "bought",
                 Source::Made => "made from offcuts",
             };
-            format!("{counted}, {source}")
+            if accessory.trimmed {
+                format!("{counted}, {source}, {}", kerf_io::shop::words::TRIMMED)
+            } else {
+                format!("{counted}, {source}")
+            }
         })
         .collect()
 }
@@ -774,6 +782,39 @@ mod tests {
         assert_eq!(
             brought_lines(&accessories[..1], Units::FractionalInches),
             ["1 made-up screw, #8 coarse thread, round head, 1 1/4\" long, bought"]
+        );
+    }
+
+    /// A piece that is cut long and trimmed says so, in the lists' own
+    /// word, and is not counted with one of the same label, source and
+    /// size that is cut to size: the cut list keeps the two apart too
+    /// (`kerf_io::shop::words::listed`).
+    ///
+    /// By hand: 1/4 in is 16 x 396,875 = 6,350,000 nm; 1 3/4 in is
+    /// 112 x 396,875 = 44,450,000 nm. Three pegs of one size, the first
+    /// and the last to trim, the middle one not: two sorts, in the order
+    /// each is first listed.
+    #[test]
+    fn a_piece_to_trim_says_so_and_is_counted_apart() {
+        let peg = Size::Round {
+            diameter: Length::from_nm(6_350_000),
+            length: Length::from_nm(44_450_000),
+        };
+        let to_trim = Accessory {
+            trimmed: true,
+            ..brought("peg", Source::Made, peg)
+        };
+        let accessories = [to_trim.clone(), brought("peg", Source::Made, peg), to_trim];
+        assert_eq!(
+            brought_lines(&accessories, Units::FractionalInches),
+            [
+                "2 pegs, 1/4\" diameter, 1 3/4\" long, made from offcuts, to trim",
+                "1 peg, 1/4\" diameter, 1 3/4\" long, made from offcuts",
+            ]
+        );
+        assert!(
+            brought_lines(&accessories, Units::FractionalInches)[0]
+                .ends_with(kerf_io::shop::words::TRIMMED)
         );
     }
 
