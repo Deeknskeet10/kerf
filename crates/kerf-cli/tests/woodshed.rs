@@ -31,8 +31,9 @@
 //! - **Layer "Walls".** Four 4x4 corner posts and a middle post in each
 //!   long wall stand on the sills on **pegged tenons**, drawbored, and
 //!   carry the plates on plain tenons. The front middle post stands on a
-//!   foot of its own, a **stub tenon splice** between them (ne-tsugi), so
-//!   that the foot, where a post rots first, can be renewed. The back wall
+//!   foot of its own, the replacement post foot, on a **stub tenon
+//!   splice** (ne-tsugi): a repair, made where the foot of a post has
+//!   rotted, shown here in a new post as though the foot had been renewed. The back wall
 //!   has a 2x4 **nuki** through its three posts, wedged at each. The left
 //!   end wall has a 4x4 girt on **tusked tenons** through both posts, which
 //!   knock out to take the wall down, and a rail low down on **wedged half
@@ -41,22 +42,27 @@
 //!   sleeper to the roof joist over it, **housed** into the sleeper's top
 //!   and crossing the girt flush on a **shouldered cross lap**.
 //! - **Layer "Roof".** Two 4x6 plates on edge on the posts, each in two
-//!   timbers joined just past the middle post, which carries the seat: the
-//!   back one by a **dovetail splice**, the front one by a **gooseneck
-//!   splice**. Four 2x6 roof joists across the plates, standing 6 in out
-//!   past each, notched over them by 1 in on **cross-lap housings**. A
-//!   1x6 cedar fascia across the joists' front ends, two boards glued on a
-//!   **finger splice**: a trim board that carries nothing, where the finger
-//!   splice's weakness does no harm. The roof boards, and the firring that
-//!   would give the roof its fall, are not drawn.
+//!   timbers joined just past the middle post, not on it: the back one by
+//!   a **dovetail splice**, the front one by a **gooseneck splice**, the
+//!   seat 4 1/4 to 6 in past the post's side and the timber with the seat
+//!   running over the post, as is usual in Japanese framing (mochidashi
+//!   tsugi), though the joint is weaker there than over the post. Four
+//!   2x6 roof joists across the plates, standing 6 in out past each,
+//!   notched over them by 1 in on **cross-lap housings**. A 1x6 cedar
+//!   fascia across the joists' front ends, two boards glued on a **finger
+//!   splice** over roof joist 3: a trim board that carries nothing, where
+//!   the finger splice's weakness does no harm. The roof boards, and the
+//!   firring that would give the roof its fall, are not drawn.
 //! - **Layer "Trestle".** A sawing trestle in front of the shed: two 4x4
 //!   feet on the ground, a 4x4 leg standing on each on a **round tenon**,
 //!   and a 4x4 beam on the legs' **round tenons**.
 //!
-//! Every joint takes its kind's or its entry's own values: nothing is set,
-//! as nothing in the frame gave a reason to. Where the order of a joint's
-//! two parts decides where the cut goes, [`planned`] says which is picked
-//! first and why.
+//! Every joint takes its kind's or its entry's own values: nothing is set.
+//! The one place the frame gives a reason to set a value is the posts'
+//! tenons into the sills (see "Not a plan to build from"), and set shorter
+//! there Kerf warns, so they are left at the kind's own. Where the order of
+//! a joint's two parts decides where the cut goes, [`planned`] says which
+//! is picked first and why.
 //!
 //! The stock is what a small timber frame takes: 6x6 for what lies on the
 //! ground and carries the rest, 4x4 for the posts, girts and rails, 4x6 on
@@ -65,6 +71,32 @@
 //! scarf's key and tongues in the 6x6 sills are well over 1/4 in, and
 //! the dovetail and gooseneck splices in the 4x6 plates are not slight.
 //! Smaller stock was not tried.
+//!
+//! # Not a plan to build from
+//!
+//! The woodshed shows the joints; a reader should not copy it as it stands.
+//!
+//! - The posts' tenons go 4 1/8 in into the 5 1/2 in sills, which are
+//!   notched 1 in from below over each sleeper: 3/8 in of wood is left
+//!   between a mortise and the notch. Cut them about 2 1/2 in long, leaving
+//!   2 in. Set to that, Kerf warns that a tenon up to 4 1/8 in fits, as its
+//!   rule weighs the sill's depth and not the notch under it, so the
+//!   sample keeps the kind's own length.
+//! - The back sill's scarf needs bolts or straps, which Kerf does not draw
+//!   or list.
+//! - That scarf stands in mid-span to show the joint: a 12 ft 6x6 can be
+//!   bought whole.
+//! - The floor and roof joists drawn are only some of them: 96 in and 72
+//!   in lie between them.
+//! - Nothing slanted is a part, so there are no braces, and the frame and
+//!   the trestle would rack as drawn.
+//! - The plates' tenons are not pegged.
+//! - Sleepers on the ground want gravel or pads under them, or a durable
+//!   wood.
+//! - The key, pegs, tusks and wedges want a hard wood, not the fir
+//!   offcuts.
+//! - A nuki in Japanese work is a thinner board than this 2x4 (no source
+//!   for its size was read).
 //!
 //! # Where the sizes come from
 //!
@@ -367,7 +399,7 @@ fn build() -> Shed {
             wall - foot,
         ),
         (
-            "Front middle post foot",
+            "Replacement post foot",
             middle_x,
             front_post_y,
             sill_top,
@@ -490,8 +522,9 @@ fn build() -> Shed {
             },
         );
     }
-    // The fascia across the roof joists' front ends, in two boards.
-    let fascia_joint = long / 2;
+    // The fascia across the roof joists' front ends, in two boards, joined
+    // over roof joist 3, at 108 in, so that the splice is backed.
+    let fascia_joint = at("108 in");
     for (name, x0, x1) in [
         ("Fascia left", 0, fascia_joint),
         ("Fascia right", fascia_joint, long),
@@ -653,31 +686,35 @@ fn planned() -> Vec<Planned> {
         all.push(entry([post, sill], "mortise-and-tenon", "Pegged tenon"));
         all.push(joint([post, plate], "mortise-and-tenon"));
     }
-    // The front middle post stands on a foot of its own, so that the foot,
-    // where a post rots first, can be renewed (ne-tsugi): the foot pegged
+    // The front middle post stands on a foot of its own, the replacement
+    // post foot, as if the foot, where a post rots first, had been renewed
+    // (ne-tsugi, a repair, shown here in a new post): the foot pegged
     // into the sill as the other posts are, and the post set on it with a
     // stub tenon splice, which keeps the two in line while the post's
     // weight presses them together. The foot is picked first, so that it
     // grows the tongue and the mortise is in the post above, opening
     // downwards, where it does not hold water.
     all.push(entry(
-        ["Front middle post foot", "Front sill right"],
+        ["Replacement post foot", "Front sill right"],
         "mortise-and-tenon",
         "Pegged tenon",
     ));
     all.push(joint(
-        ["Front middle post foot", "Front middle post"],
+        ["Replacement post foot", "Front middle post"],
         "stub-tenon-splice",
     ));
     all.push(joint(
         ["Front middle post", "Front plate left"],
         "mortise-and-tenon",
     ));
-    // Each plate is two timbers, joined just past the middle post: the
-    // back one by a dovetail splice, the front one by a gooseneck. The
-    // right timber is picked first, so that it grows the dovetail or the
-    // gooseneck and the left one, which runs on over the middle post,
-    // grows the seat that carries it.
+    // Each plate is two timbers, joined just past the middle post, not on
+    // it: the back one by a dovetail splice, the front one by a gooseneck,
+    // the joint line 4 1/4 in past the post's side and the seat reaching
+    // to 6 in past it. The timber with the seat runs on over the post, as
+    // is usual in Japanese framing (mochidashi tsugi), though the joint is
+    // weaker there than it would be over the post. The right timber is
+    // picked first, so that it grows the dovetail or the gooseneck and the
+    // left one, which runs over the middle post, grows the seat.
     all.push(joint(
         ["Back plate right", "Back plate left"],
         "dovetail-splice",
@@ -732,7 +769,7 @@ fn planned() -> Vec<Planned> {
         all.push(entry([joist, front], "half-lap", "Cross-lap housing"));
     }
     // The fascia, a trim board that carries nothing, of two boards glued
-    // end to end on a finger splice.
+    // end to end on a finger splice over roof joist 3.
     all.push(joint(["Fascia right", "Fascia left"], "finger-splice"));
     // The trestle: each leg on round tenons into its foot and into the
     // beam, as a chair's leg goes into its seat. The leg is picked first:
@@ -903,8 +940,16 @@ fn the_sample_is_drawn_with_every_part() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
-/// What the lists say to cut and to make, against figures worked by hand.
+/// What the lists say to cut, to buy and to make, read from the rows they
+/// print, against figures worked by hand.
 ///
+/// - **The posts**: each stands 72 in between the sill and the plate, and
+///   each tenon, into the 5 1/2 in sill and into the 5 1/2 in plate on
+///   edge, is the kind's own: three quarters of the depth, to the 1/16
+///   below, 4 1/8, under five times the tenon's 1 1/8 in. So 72 + 4 1/8 + 4
+///   1/8 = 80 1/4 for each of the five whole posts. The replacement post
+///   foot, 12 in, takes the 4 1/8 in tenon into the sill and the stub
+///   tenon splice's 1 3/4 in tongue: 12 + 4 1/8 + 1 3/4 = 17 7/8.
 /// - **The back sill**, scarfed: a bolted scarf in a softwood is 6 times
 ///   the depth across its slope, which runs across the 6x6's width, 5 1/2
 ///   in: 33 in, half of it on each timber. So the left timber, 97 in
@@ -919,59 +964,139 @@ fn the_sample_is_drawn_with_every_part() {
 /// - **The front plate**, gooseneck-spliced: the gooseneck is the whole 3
 ///   1/2 long and its seat half, 1 3/4: 66 + 3 1/2 = 69 1/2 for the right
 ///   timber, 78 + 1 3/4 = 79 3/4 for the left.
-/// - **The fascia**, finger-spliced: 5 1/2 / 3/4 = 7.33, so 7 fingers, 2 x
-///   5 1/2 / 7 = 1.571 long, 1 9/16 to the nearest 1/16, half on each
-///   board: 72 + 25/32 = 72 25/32.
+/// - **The fascia**, finger-spliced over roof joist 3 at 108 in: 5 1/2 /
+///   3/4 = 7.33, so 7 fingers, 2 x 5 1/2 / 7 = 1.571 long, 1 9/16 to the
+///   nearest 1/16, half on each board, 25/32: 108 + 25/32 = 108 25/32 for
+///   the left board and 36 + 25/32 = 36 25/32 for the right.
+/// - **The 4x4 to buy**: the stud 81 3/4, the five whole posts 5 x 80 1/4,
+///   the front middle post 64 1/8, the girts 57 7/8 and 54 1/4, the floor
+///   joists 2 x 51 1/2, the rail 50 1/2, the trestle beam 36, its legs 2 x
+///   32 1/4 and feet 2 x 24, and the replacement post foot 17 7/8: 979 1/8
+///   in in 18 pieces, and with the 17 saw cuts of 1/8 between them 979 1/8
+///   + 2 1/8 = 981 1/4.
 /// - **Also make**: a key for the kanawa, 1; two pegs in each of the six
 ///   pegged tenons, 12; a tusk at each end of the left girt, 2; two wedges
 ///   in each wedged through tenon of the right girt, 4; a wedge over each
 ///   end of the left rail, 2; a wedge at each of the nuki's three posts,
 ///   3. Nothing to buy: the scarf's bolts are not drawn.
+/// - **The three rows of wedges**, worked from each kind's rules:
+///   - The right girt's wedged through tenons: the flare starts three
+///     quarters of the way through the 3 1/2 in post, 2 5/8 in, and leans
+///     1 in 19, so it opens 2 5/8 / 19 = 0.138 in, and the wedge's head is
+///     that and the 1/8 in kerf, 0.263 in, ~17/64; as wide as the tenon is
+///     thick, a third of 3 1/2 to the 1/16 below, 1 1/8; as long as the
+///     flare and 1 in, 3 5/8: `~17/64" x 1 1/8" x 3 5/8"`.
+///   - The left rail's wedged half dovetails: the tenon goes half way into
+///     the 3 1/2 in post, 1 3/4; its drop is three tenths of the rail's 3
+///     1/2 in, 1.05, 1 1/16 to the nearest 1/16; the wedge's head is the
+///     drop and the taper of 1 in 5 over the 1 3/4, 0.35: 1.4125 in, ~1
+///     13/32; as thick as the tenon, 1 1/8; as long as the tenon and 1 in,
+///     2 3/4: `1 1/8" x ~1 13/32" x 2 3/4"`.
+///   - The nuki's: the notch is an eighth of the nuki's 3 1/2 in, 7/16, the
+///     room over it 1/16 more, 1/2; the wedge thickens 1 in 12 across the
+///     post's 3 1/2 in, 0.292, to 0.792 in, ~51/64; as wide as the nuki is
+///     thick, 1 1/2; as long as the post is wide and 1 in, 4 1/2: `~51/64" x
+///     1 1/2" x 4 1/2"`.
+/// - **The pegs**: a third of the 4x4 post's 3 1/2 in to the 1/16 below is the
+///   tenon's 1 1/8 in, half of that to the 1/16 below the peg's 9/16 in
+///   diameter, and the sill's 5 1/2 in and 1 in its length, 6 1/2.
+/// - **The tusk's** thickness is a third of the girt's 1 1/8 in tenon, 3/8.
+///   Its width at the back, ~1 1/2, its length, 4 1/8, and the key's whole
+///   size, ~11/16 x 1 1/8 x 6 1/2, are held as the list printed them in
+///   the round that made the sample, not worked here from the kinds' rules.
+/// - **The tusk is not to trim**: it is driven through the tenon's end and
+///   left standing out on both sides, so that it can be knocked back out
+///   to take the wall down; sawn off flush, there would be nothing to
+///   strike.
 #[test]
 fn the_lists_say_what_the_hand_figures_say() {
-    use kerf_io::shop::{Scope, cut_list, plan, shopping_list};
+    use kerf_io::shop::{Scope, cut_list, plan, shopping_list, table};
     let document = kerf_io::load(sample()).unwrap();
     let derived = derive(&document, &Registry::builtin());
-    let to_cut = |name: &str| {
-        let part = document
-            .parts()
-            .iter()
-            .find(|part| part.name == name)
-            .unwrap();
-        derived.parts[&part.id].blank.length
-    };
-    for (name, length) in [
-        ("Back sill left", "113 1/2 in"),
-        ("Back sill right", "63 1/2 in"),
-        ("Front sill left", "59 1/2 in"),
-        ("Front sill right", "95 1/2 in"),
-        ("Back plate left", "79 3/4 in"),
-        ("Back plate right", "67 3/4 in"),
-        ("Front plate left", "79 3/4 in"),
-        ("Front plate right", "69 1/2 in"),
-        ("Fascia left", "72 25/32 in"),
-        ("Fascia right", "72 25/32 in"),
-    ] {
-        assert_eq!(to_cut(name), length.parse().unwrap(), "{name}");
-    }
     let list = cut_list(&document, &derived, &Scope::Project);
+    let cut = table::cut_list(&document, &list);
+    let column = |table: &table::Table, heading: &str| {
+        table
+            .columns
+            .iter()
+            .position(|column| column.heading == heading)
+            .unwrap_or_else(|| panic!("no column {heading}"))
+    };
+    let (names, length) = (column(&cut, "Names"), column(&cut, "Length to cut"));
+    // A part's name as the row's Names cell says it, its count after it in
+    // brackets where it has one: "Back plate left (1), Front plate left (1)".
+    let named = |cell: &str, name: &str| {
+        cell.split(", ").any(|each| {
+            each == name
+                || each
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with(" ("))
+        })
+    };
+    let to_cut = |name: &str| {
+        let rows: Vec<&Vec<String>> = cut
+            .groups
+            .iter()
+            .flat_map(|group| &group.rows)
+            .filter(|row| named(&row[names], name))
+            .collect();
+        assert_eq!(rows.len(), 1, "{name} on {} rows", rows.len());
+        rows[0][length].clone()
+    };
+    for (name, printed) in [
+        ("Back left post", "80 1/4\""),
+        ("Back right post", "80 1/4\""),
+        ("Front left post", "80 1/4\""),
+        ("Front right post", "80 1/4\""),
+        ("Back middle post", "80 1/4\""),
+        ("Replacement post foot", "17 7/8\""),
+        ("Back sill left", "113 1/2\""),
+        ("Back sill right", "63 1/2\""),
+        ("Front sill left", "59 1/2\""),
+        ("Front sill right", "95 1/2\""),
+        ("Back plate left", "79 3/4\""),
+        ("Back plate right", "67 3/4\""),
+        ("Front plate left", "79 3/4\""),
+        ("Front plate right", "69 1/2\""),
+        ("Fascia left", "108 25/32\""),
+        ("Fascia right", "36 25/32\""),
+    ] {
+        assert_eq!(to_cut(name), printed, "{name}");
+    }
     let made = plan(&document, &derived, &Scope::Project);
     let shopping = shopping_list(&document, &made);
-    let counted: Vec<(&str, bool, usize)> = list
-        .also_make
+    let buy = table::shopping_list(&document, &made, &shopping);
+    let (stock, what) = (column(&buy, "Stock"), column(&buy, "Buy"));
+    let fours: Vec<&String> = buy
+        .groups
         .iter()
-        .map(|each| (each.label, each.trimmed, each.count))
+        .flat_map(|group| &group.rows)
+        .filter(|row| row[stock] == "4x4")
+        .map(|row| &row[what])
         .collect();
     assert_eq!(
-        counted,
-        [
-            ("key", true, 1),
-            ("peg", true, 12),
-            ("tusk", false, 2),
-            ("wedge", true, 4),
-            ("wedge", true, 2),
-            ("wedge", true, 3),
-        ]
+        fours,
+        ["18 pieces, 979 1/8\" in all (981 1/4\" with the 17 cuts between them)"]
     );
+    // What to make, as its rows print: quantity, what and size. Compared
+    // as a set, so that the order the list gives them in is not taken
+    // from the list itself.
+    let extra = cut.extra.as_ref().unwrap();
+    let mut listed: Vec<[&str; 3]> = extra
+        .rows
+        .iter()
+        .map(|row| [row[0].as_str(), row[1].as_str(), row[2].as_str()])
+        .collect();
+    let mut by_hand = vec![
+        ["1", "Key, to trim", "~11/16\" x 1 1/8\" x 6 1/2\""],
+        ["12", "Pegs, to trim", "9/16\" diameter, 6 1/2\" long"],
+        ["2", "Tusks", "3/8\" x ~1 1/2\" x 4 1/8\""],
+        ["4", "Wedges, to trim", "~17/64\" x 1 1/8\" x 3 5/8\""],
+        ["2", "Wedges, to trim", "1 1/8\" x ~1 13/32\" x 2 3/4\""],
+        ["3", "Wedges, to trim", "~51/64\" x 1 1/2\" x 4 1/2\""],
+    ];
+    listed.sort_unstable();
+    by_hand.sort_unstable();
+    assert_eq!(listed, by_hand);
     assert!(shopping.hardware.is_empty());
 }

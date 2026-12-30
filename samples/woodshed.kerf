@@ -264,7 +264,7 @@ facing = ["+x", "+y"]
 
 [[part]]
 id = 16
-name = "Front middle post foot"
+name = "Replacement post foot"
 stock = "4x4"
 species = "douglas-fir"
 layer = 2
@@ -408,7 +408,7 @@ name = "Fascia left"
 stock = "1x6"
 species = "western-red-cedar"
 layer = 3
-length = "72 in"
+length = "108 in"
 at = ["0 in", "63 3/8 in", "89 1/4 in"]
 facing = ["+z", "-y"]
 
@@ -418,8 +418,8 @@ name = "Fascia right"
 stock = "1x6"
 species = "western-red-cedar"
 layer = 3
-length = "72 in"
-at = ["72 in", "63 3/8 in", "89 1/4 in"]
+length = "36 in"
+at = ["108 in", "63 3/8 in", "89 1/4 in"]
 facing = ["+z", "-y"]
 
 [[part]]
