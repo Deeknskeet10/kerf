@@ -1,0 +1,182 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The finger splice, worked by hand.
+//!
+//! 1/64 in is 396,875 nm. One cubic inch is 16,387.064 mm3.
+//!
+//! # Frames
+//!
+//! Two boards 3 1/2 in wide and 3/4 in thick, 12 in long each, lie flat end
+//! to end along the world's +X: Left from x = 0, Right from x = 12 in, the
+//! width along the world's Y. Left's own Z is the world's X, its own X the
+//! width; its end at the joint is its top end, z = 12 in.
+//!
+//! # The picture
+//!
+//! Kumiki's count: 3 1/2 / 3/4 = 4.67, to the nearest whole 5 fingers,
+//! each 3 1/2 / 5 = 0.7 in wide (exactly 1,778,000 nm, so all five are
+//! even). Its length: twice 0.7, 1.4 in, 22.4 sixteenths, to the nearest
+//! 1/16 in 1 3/8 in. Each board's share is 11/16 in.
+//!
+//! Left grows 11/16 in: 11/16 x 3 1/2 x 3/4 = 1.8046875 in3. It keeps the
+//! first, third and fifth fingers there, 3/5 of it, and loses the other
+//! 2/5, 0.721875 in3. Within its stored box it loses the slots of Right's
+//! second and fourth fingers, 11/16 in long: 2/5 of 1.8046875, 0.721875
+//! in3. Left loses 1.44375 in3 and is cut 12 11/16 in long. Right keeps
+//! 2/5 of its growth and loses 3/5, 1.0828125 in3, and the slots of Left's
+//! three fingers, 1.0828125 in3: 2.165625 in3, and is cut 12 11/16 in.
+//! Left comes away along its own -Z, 1 3/8 in.
+//!
+//! # Two fingers
+//!
+//! Each finger is 1 3/4 in, and the length follows the count as set:
+//! twice 1 3/4, 3 1/2 in, already on the grid, a share of 1 3/4 in. Each
+//! board grows 1 3/4 x 3 1/2 x 3/4 = 4.59375 in3, keeps half of it, and
+//! loses the other half and the half of its end the other's finger fills:
+//! 2.296875 + 2.296875 = 4.59375 in3 each.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use kerf_core::{Axis, Direction, Document, Face, PartId, Point3, SpeciesKind};
+use kerf_geom::{Solid, Volume, measure, part_blank};
+use kerf_joints::made_up::{inches_64, joined, lying, part_at, plus, stock};
+use kerf_joints::{Derived, FingerSplice, JointKind, JointState, Level, Registry, Step, derive};
+
+const LEFT: PartId = PartId::new(1);
+const RIGHT: PartId = PartId::new(2);
+const CUBIC_INCH_MM3: f64 = 16_387.064; // not a length: a volume
+
+fn case(name: &str) -> Document {
+    FingerSplice
+        .cases()
+        .into_iter()
+        .find(|case| case.name == name)
+        .unwrap()
+        .document
+}
+
+fn loses(
+    derived: &Derived,
+    part: PartId,
+    cubic_inches: f64, // not a length: a volume
+) {
+    let shaped = &derived.parts[&part];
+    let blank: Solid = part_blank(shaped.blank).unwrap().into();
+    let found = measure(&blank)
+        .unwrap()
+        .volume
+        .less(measure(&shaped.solid).unwrap().volume);
+    assert!(
+        found.equals(Volume::from_mm3(cubic_inches * CUBIC_INCH_MM3)),
+        "{part} loses {found:?}, not {cubic_inches} in3"
+    );
+}
+
+#[test]
+fn five_fingers_of_a_board_thickness_in_a_one_by_four() {
+    let document = case("two 1x4 boards, fingers seen from above");
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.count("fingers"), Some(5));
+    assert_eq!(values.length("length"), Some(inches_64(88)));
+    assert_eq!(derived.parts[&LEFT].growth, [(Face::Top, inches_64(44))]);
+    assert_eq!(
+        derived.parts[&RIGHT].growth,
+        [(Face::Bottom, inches_64(44))]
+    );
+    assert_eq!(derived.parts[&LEFT].blank.length, inches_64(812));
+    assert_eq!(derived.parts[&RIGHT].blank.length, inches_64(812));
+    loses(&derived, LEFT, 1.443_75);
+    loses(&derived, RIGHT, 2.165_625);
+    assert_eq!(
+        joint.result.as_ref().unwrap().steps,
+        [Step {
+            moves: 0,
+            along: Direction::minus(Axis::Z),
+            travel: inches_64(88),
+        }]
+    );
+    assert!(
+        joint
+            .findings
+            .iter()
+            .all(|finding| finding.level == Level::Note)
+    );
+}
+
+#[test]
+fn two_fingers_split_the_width_in_half() {
+    let document = case("two fingers, the fewest");
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    assert_eq!(
+        joint.values.as_ref().unwrap().length("length"),
+        Some(inches_64(224))
+    );
+    loses(&derived, LEFT, 4.593_75);
+    loses(&derived, RIGHT, 4.593_75);
+}
+
+/// With nothing set, between ordinary boards and timbers 1 1/2 to 8 in
+/// thick and 3 1/2 to 12 in wide, softwood or hardwood, the splice fits
+/// with nothing but its note.
+#[test]
+fn a_default_finger_splice_never_warns() {
+    for wood in [SpeciesKind::Softwood, SpeciesKind::Hardwood] {
+        for thickness in [48, 96, 224, 352, 512] {
+            for width in [224, 352, 480, 608, 736] {
+                let board = stock("board", inches_64(width), inches_64(thickness));
+                let along_x = lying(plus(Axis::Y), plus(Axis::X)).unwrap();
+                let parts = vec![
+                    part_at(
+                        1,
+                        "Left",
+                        &board,
+                        inches_64(3072),
+                        along_x,
+                        Point3::default(),
+                    ),
+                    part_at(
+                        2,
+                        "Right",
+                        &board,
+                        inches_64(3072),
+                        along_x,
+                        Point3::new(
+                            inches_64(3072),
+                            kerf_core::Length::ZERO,
+                            kerf_core::Length::ZERO,
+                        ),
+                    ),
+                ];
+                let document = joined(&FingerSplice, vec![board], parts, Vec::new()).unwrap();
+                let mut contents = document.contents().clone();
+                for species in &mut contents.species {
+                    species.kind = wood;
+                }
+                let document = Document::new(contents).unwrap();
+                let derived = derive(&document, &Registry::builtin());
+                let joint = &derived.joints[&document.joints()[0].id];
+                assert_eq!(
+                    joint.state,
+                    JointState::Fits,
+                    "{width} by {thickness}: {:?}",
+                    joint.findings
+                );
+                assert!(
+                    joint
+                        .findings
+                        .iter()
+                        .all(|finding| finding.level == Level::Note),
+                    "{width} by {thickness}: {:?}",
+                    joint.findings
+                );
+            }
+        }
+    }
+}
