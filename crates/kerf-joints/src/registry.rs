@@ -44,6 +44,7 @@ impl Registry {
             Box::new(crate::Nuki),
             Box::new(crate::Housed),
             Box::new(crate::DropInDovetail),
+            Box::new(crate::Scarf),
         ])
     }
 
