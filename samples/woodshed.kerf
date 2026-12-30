@@ -1,0 +1,969 @@
+kerf = 4
+units = "fractional-inches"
+default_species = "douglas-fir"
+saw_kerf = "1/8 in"
+allow_saw_kerf = true
+
+[[species]]
+key = "douglas-fir"
+name = "Douglas fir"
+kind = "softwood"
+colour = "#d6a06c"
+
+[[species]]
+key = "western-red-cedar"
+name = "Western red cedar"
+kind = "softwood"
+colour = "#be7a58"
+
+[[stock]]
+key = "6x6"
+name = "6x6"
+category = "timber"
+width = "5 1/2 in"
+thickness = "5 1/2 in"
+suggested_length = "24 in"
+lengths = []
+grain = "along-length"
+species = ["douglas-fir", "southern-pine", "hem-fir"]
+source = "PS 20-25, Table 3, page 15: minimum dressed size, the same green or dry (nominal 6 in less 1/2 in). Timbers are often sold green."
+
+[[stock]]
+key = "4x4"
+name = "4x4"
+category = "dimension"
+width = "3 1/2 in"
+thickness = "3 1/2 in"
+suggested_length = "24 in"
+lengths = []
+grain = "along-length"
+species = ["douglas-fir", "southern-pine", "hem-fir", "spf", "western-red-cedar", "redwood"]
+source = "PS 20-25, Table 3, page 15: minimum dressed size, dry."
+
+[[stock]]
+key = "2x4"
+name = "2x4"
+category = "dimension"
+width = "3 1/2 in"
+thickness = "1 1/2 in"
+suggested_length = "24 in"
+lengths = ["96 in", "120 in", "144 in", "168 in", "192 in", "216 in"]
+grain = "along-length"
+species = ["spf", "douglas-fir", "southern-pine", "hem-fir", "western-red-cedar", "redwood"]
+source = "PS 20-25, Table 3, page 15: minimum dressed size, dry. FPL-GTR-282 chapter 6, Retail Yard Inventory, page 16: lengths often found in retail yards."
+
+[[stock]]
+key = "4x6"
+name = "4x6"
+category = "dimension"
+width = "5 1/2 in"
+thickness = "3 1/2 in"
+suggested_length = "24 in"
+lengths = []
+grain = "along-length"
+species = ["douglas-fir", "southern-pine", "hem-fir", "spf", "western-red-cedar", "redwood"]
+source = "PS 20-25, Table 3, page 15: minimum dressed size, dry."
+
+[[stock]]
+key = "2x6"
+name = "2x6"
+category = "dimension"
+width = "5 1/2 in"
+thickness = "1 1/2 in"
+suggested_length = "24 in"
+lengths = ["96 in", "120 in", "144 in", "168 in", "192 in", "216 in"]
+grain = "along-length"
+species = ["spf", "douglas-fir", "southern-pine", "hem-fir", "western-red-cedar", "redwood"]
+source = "PS 20-25, Table 3, page 15: minimum dressed size, dry. FPL-GTR-282 chapter 6, Retail Yard Inventory, page 16: lengths often found in retail yards."
+
+[[stock]]
+key = "1x6"
+name = "1x6"
+category = "board"
+width = "5 1/2 in"
+thickness = "3/4 in"
+suggested_length = "24 in"
+lengths = []
+grain = "along-length"
+species = ["spf", "white-pine", "southern-pine", "douglas-fir", "hem-fir", "western-red-cedar", "redwood"]
+source = "PS 20-25, Table 3, page 15: minimum dressed size, dry."
+
+[[layer]]
+id = 1
+name = "Base"
+visibility = "shown"
+locked = false
+
+[[layer]]
+id = 2
+name = "Walls"
+visibility = "shown"
+locked = false
+
+[[layer]]
+id = 3
+name = "Roof"
+visibility = "shown"
+locked = false
+
+[[layer]]
+id = 4
+name = "Trestle"
+visibility = "shown"
+locked = false
+
+[[part]]
+id = 1
+name = "Left sleeper"
+stock = "6x6"
+species = "douglas-fir"
+layer = 1
+length = "60 in"
+at = ["2 3/4 in", "0 in", "2 3/4 in"]
+facing = ["+x", "-z"]
+
+[[part]]
+id = 2
+name = "Middle sleeper"
+stock = "6x6"
+species = "douglas-fir"
+layer = 1
+length = "60 in"
+at = ["72 in", "0 in", "2 3/4 in"]
+facing = ["+x", "-z"]
+
+[[part]]
+id = 3
+name = "Right sleeper"
+stock = "6x6"
+species = "douglas-fir"
+layer = 1
+length = "60 in"
+at = ["141 1/4 in", "0 in", "2 3/4 in"]
+facing = ["+x", "-z"]
+
+[[part]]
+id = 4
+name = "Back sill left"
+stock = "6x6"
+species = "douglas-fir"
+layer = 1
+length = "97 in"
+at = ["0 in", "4 3/4 in", "7 1/4 in"]
+facing = ["+y", "+z"]
+
+[[part]]
+id = 5
+name = "Back sill right"
+stock = "6x6"
+species = "douglas-fir"
+layer = 1
+length = "47 in"
+at = ["97 in", "4 3/4 in", "7 1/4 in"]
+facing = ["+y", "+z"]
+
+[[part]]
+id = 6
+name = "Front sill left"
+stock = "6x6"
+species = "douglas-fir"
+layer = 1
+length = "54 in"
+at = ["0 in", "55 1/4 in", "7 1/4 in"]
+facing = ["+y", "+z"]
+
+[[part]]
+id = 7
+name = "Front sill right"
+stock = "6x6"
+species = "douglas-fir"
+layer = 1
+length = "90 in"
+at = ["54 in", "55 1/4 in", "7 1/4 in"]
+facing = ["+y", "+z"]
+
+[[part]]
+id = 8
+name = "Left joist"
+stock = "4x4"
+species = "douglas-fir"
+layer = 1
+length = "45 in"
+at = ["24 in", "7 1/2 in", "8 1/4 in"]
+facing = ["+x", "-z"]
+
+[[part]]
+id = 9
+name = "Right joist"
+stock = "4x4"
+species = "douglas-fir"
+layer = 1
+length = "45 in"
+at = ["120 in", "7 1/2 in", "8 1/4 in"]
+facing = ["+x", "-z"]
+
+[[part]]
+id = 10
+name = "Back left post"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "72 in"
+at = ["2 3/4 in", "4 3/4 in", "10 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 11
+name = "Back right post"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "72 in"
+at = ["141 1/4 in", "4 3/4 in", "10 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 12
+name = "Front left post"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "72 in"
+at = ["2 3/4 in", "55 1/4 in", "10 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 13
+name = "Front right post"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "72 in"
+at = ["141 1/4 in", "55 1/4 in", "10 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 14
+name = "Back middle post"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "72 in"
+at = ["72 in", "4 3/4 in", "10 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 15
+name = "Front middle post"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "60 in"
+at = ["72 in", "55 1/4 in", "22 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 16
+name = "Front middle post foot"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "12 in"
+at = ["72 in", "55 1/4 in", "10 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 17
+name = "Nuki"
+stock = "2x4"
+species = "douglas-fir"
+layer = 2
+length = "148 in"
+at = ["-2 in", "4 3/4 in", "47 3/4 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 18
+name = "Left girt"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "47 in"
+at = ["2 3/4 in", "6 1/2 in", "59 3/4 in"]
+facing = ["+x", "-z"]
+
+[[part]]
+id = 19
+name = "Right girt"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "47 in"
+at = ["141 1/4 in", "6 1/2 in", "59 3/4 in"]
+facing = ["+x", "-z"]
+
+[[part]]
+id = 20
+name = "Left rail"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "47 in"
+at = ["2 3/4 in", "6 1/2 in", "23 3/4 in"]
+facing = ["+x", "-z"]
+
+[[part]]
+id = 21
+name = "Stud"
+stock = "4x4"
+species = "douglas-fir"
+layer = 2
+length = "81 in"
+at = ["141 1/4 in", "30 in", "5 1/2 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 22
+name = "Back plate left"
+stock = "4x6"
+species = "douglas-fir"
+layer = 3
+length = "78 in"
+at = ["0 in", "4 3/4 in", "84 3/4 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 23
+name = "Back plate right"
+stock = "4x6"
+species = "douglas-fir"
+layer = 3
+length = "66 in"
+at = ["78 in", "4 3/4 in", "84 3/4 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 24
+name = "Front plate left"
+stock = "4x6"
+species = "douglas-fir"
+layer = 3
+length = "78 in"
+at = ["0 in", "55 1/4 in", "84 3/4 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 25
+name = "Front plate right"
+stock = "4x6"
+species = "douglas-fir"
+layer = 3
+length = "66 in"
+at = ["78 in", "55 1/4 in", "84 3/4 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 26
+name = "Roof joist 1"
+stock = "2x6"
+species = "douglas-fir"
+layer = 3
+length = "66 in"
+at = ["2 3/4 in", "-3 in", "89 1/4 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 27
+name = "Roof joist 2"
+stock = "2x6"
+species = "douglas-fir"
+layer = 3
+length = "66 in"
+at = ["36 in", "-3 in", "89 1/4 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 28
+name = "Roof joist 3"
+stock = "2x6"
+species = "douglas-fir"
+layer = 3
+length = "66 in"
+at = ["108 in", "-3 in", "89 1/4 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 29
+name = "Roof joist 4"
+stock = "2x6"
+species = "douglas-fir"
+layer = 3
+length = "66 in"
+at = ["141 1/4 in", "-3 in", "89 1/4 in"]
+facing = ["+z", "+x"]
+
+[[part]]
+id = 30
+name = "Fascia left"
+stock = "1x6"
+species = "western-red-cedar"
+layer = 3
+length = "72 in"
+at = ["0 in", "63 3/8 in", "89 1/4 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 31
+name = "Fascia right"
+stock = "1x6"
+species = "western-red-cedar"
+layer = 3
+length = "72 in"
+at = ["72 in", "63 3/8 in", "89 1/4 in"]
+facing = ["+z", "-y"]
+
+[[part]]
+id = 32
+name = "Trestle left foot"
+stock = "4x4"
+species = "douglas-fir"
+layer = 4
+length = "24 in"
+at = ["58 3/4 in", "84 in", "1 3/4 in"]
+facing = ["+x", "-z"]
+
+[[part]]
+id = 33
+name = "Trestle right foot"
+stock = "4x4"
+species = "douglas-fir"
+layer = 4
+length = "24 in"
+at = ["85 1/4 in", "84 in", "1 3/4 in"]
+facing = ["+x", "-z"]
+
+[[part]]
+id = 34
+name = "Trestle left leg"
+stock = "4x4"
+species = "douglas-fir"
+layer = 4
+length = "27 in"
+at = ["58 3/4 in", "96 in", "3 1/2 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 35
+name = "Trestle right leg"
+stock = "4x4"
+species = "douglas-fir"
+layer = 4
+length = "27 in"
+at = ["85 1/4 in", "96 in", "3 1/2 in"]
+facing = ["+x", "+y"]
+
+[[part]]
+id = 36
+name = "Trestle beam"
+stock = "4x4"
+species = "douglas-fir"
+layer = 4
+length = "36 in"
+at = ["54 in", "96 in", "32 1/4 in"]
+facing = ["+y", "+z"]
+
+[[joint]]
+id = 1
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [4, 1]
+faces = ["back", "back"]
+
+[joint.set]
+notched = { choice = "first" }
+shoulders = true
+
+[[joint]]
+id = 2
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [4, 2]
+faces = ["back", "back"]
+
+[joint.set]
+notched = { choice = "first" }
+shoulders = true
+
+[[joint]]
+id = 3
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [5, 3]
+faces = ["back", "back"]
+
+[joint.set]
+notched = { choice = "first" }
+shoulders = true
+
+[[joint]]
+id = 4
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [6, 1]
+faces = ["back", "back"]
+
+[joint.set]
+notched = { choice = "first" }
+shoulders = true
+
+[[joint]]
+id = 5
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [7, 2]
+faces = ["back", "back"]
+
+[joint.set]
+notched = { choice = "first" }
+shoulders = true
+
+[[joint]]
+id = 6
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [7, 3]
+faces = ["back", "back"]
+
+[joint.set]
+notched = { choice = "first" }
+shoulders = true
+
+[[joint]]
+id = 7
+kind = "scarf"
+rules = 1
+meeting = "splice"
+parts = [5, 4]
+faces = ["bottom", "top"]
+
+[joint.set]
+nibs = true
+
+[[joint]]
+id = 8
+kind = "kanawa"
+rules = 1
+meeting = "splice"
+parts = [7, 6]
+faces = ["bottom", "top"]
+
+[[joint]]
+id = 9
+kind = "drop-in-dovetail"
+rules = 1
+meeting = "butt"
+parts = [8, 4]
+faces = ["bottom", "right"]
+
+[[joint]]
+id = 10
+kind = "drop-in-dovetail"
+rules = 1
+meeting = "butt"
+parts = [8, 6]
+faces = ["top", "left"]
+
+[[joint]]
+id = 11
+kind = "drop-in-dovetail"
+rules = 1
+meeting = "butt"
+parts = [9, 5]
+faces = ["bottom", "right"]
+
+[[joint]]
+id = 12
+kind = "drop-in-dovetail"
+rules = 1
+meeting = "butt"
+parts = [9, 7]
+faces = ["top", "left"]
+
+[[joint]]
+id = 13
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [10, 4]
+faces = ["bottom", "front"]
+
+[joint.set]
+pegs = 2
+
+[[joint]]
+id = 14
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [10, 22]
+faces = ["top", "left"]
+
+[[joint]]
+id = 15
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [11, 5]
+faces = ["bottom", "front"]
+
+[joint.set]
+pegs = 2
+
+[[joint]]
+id = 16
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [11, 23]
+faces = ["top", "left"]
+
+[[joint]]
+id = 17
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [12, 6]
+faces = ["bottom", "front"]
+
+[joint.set]
+pegs = 2
+
+[[joint]]
+id = 18
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [12, 24]
+faces = ["top", "left"]
+
+[[joint]]
+id = 19
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [13, 7]
+faces = ["bottom", "front"]
+
+[joint.set]
+pegs = 2
+
+[[joint]]
+id = 20
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [13, 25]
+faces = ["top", "left"]
+
+[[joint]]
+id = 21
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [14, 4]
+faces = ["bottom", "front"]
+
+[joint.set]
+pegs = 2
+
+[[joint]]
+id = 22
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [14, 22]
+faces = ["top", "left"]
+
+[[joint]]
+id = 23
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [16, 7]
+faces = ["bottom", "front"]
+
+[joint.set]
+pegs = 2
+
+[[joint]]
+id = 24
+kind = "stub-tenon-splice"
+rules = 1
+meeting = "splice"
+parts = [16, 15]
+faces = ["top", "bottom"]
+
+[[joint]]
+id = 25
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [15, 24]
+faces = ["top", "left"]
+
+[[joint]]
+id = 26
+kind = "dovetail-splice"
+rules = 1
+meeting = "splice"
+parts = [23, 22]
+faces = ["bottom", "top"]
+
+[[joint]]
+id = 27
+kind = "gooseneck-splice"
+rules = 1
+meeting = "splice"
+parts = [25, 24]
+faces = ["bottom", "top"]
+
+[[joint]]
+id = 28
+kind = "nuki"
+rules = 1
+meeting = "cross"
+parts = [17, 10]
+faces = ["back", "back"]
+
+[[joint]]
+id = 29
+kind = "nuki"
+rules = 1
+meeting = "cross"
+parts = [17, 14]
+faces = ["back", "back"]
+
+[[joint]]
+id = 30
+kind = "nuki"
+rules = 1
+meeting = "cross"
+parts = [17, 11]
+faces = ["back", "back"]
+
+[[joint]]
+id = 31
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [18, 10]
+faces = ["bottom", "front"]
+
+[joint.set]
+through = true
+tusked = true
+
+[[joint]]
+id = 32
+kind = "wedged-half-dovetail"
+rules = 1
+meeting = "butt"
+parts = [20, 10]
+faces = ["bottom", "front"]
+
+[[joint]]
+id = 33
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [18, 12]
+faces = ["top", "back"]
+
+[joint.set]
+through = true
+tusked = true
+
+[[joint]]
+id = 34
+kind = "wedged-half-dovetail"
+rules = 1
+meeting = "butt"
+parts = [20, 12]
+faces = ["top", "back"]
+
+[[joint]]
+id = 35
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [19, 11]
+faces = ["bottom", "front"]
+
+[joint.set]
+through = true
+wedged = true
+
+[[joint]]
+id = 36
+kind = "mortise-and-tenon"
+rules = 1
+meeting = "butt"
+parts = [19, 13]
+faces = ["top", "back"]
+
+[joint.set]
+through = true
+wedged = true
+
+[[joint]]
+id = 37
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [21, 19]
+faces = ["right", "left"]
+
+[joint.set]
+shoulders = true
+
+[[joint]]
+id = 38
+kind = "housed"
+rules = 1
+meeting = "butt"
+parts = [21, 3]
+faces = ["bottom", "back"]
+
+[[joint]]
+id = 39
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [26, 22]
+faces = ["left", "right"]
+
+[joint.set]
+notched = { choice = "first" }
+
+[[joint]]
+id = 40
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [26, 24]
+faces = ["left", "right"]
+
+[joint.set]
+notched = { choice = "first" }
+
+[[joint]]
+id = 41
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [27, 22]
+faces = ["left", "right"]
+
+[joint.set]
+notched = { choice = "first" }
+
+[[joint]]
+id = 42
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [27, 24]
+faces = ["left", "right"]
+
+[joint.set]
+notched = { choice = "first" }
+
+[[joint]]
+id = 43
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [28, 23]
+faces = ["left", "right"]
+
+[joint.set]
+notched = { choice = "first" }
+
+[[joint]]
+id = 44
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [28, 25]
+faces = ["left", "right"]
+
+[joint.set]
+notched = { choice = "first" }
+
+[[joint]]
+id = 45
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [29, 23]
+faces = ["left", "right"]
+
+[joint.set]
+notched = { choice = "first" }
+
+[[joint]]
+id = 46
+kind = "half-lap"
+rules = 1
+meeting = "cross"
+parts = [29, 25]
+faces = ["left", "right"]
+
+[joint.set]
+notched = { choice = "first" }
+
+[[joint]]
+id = 47
+kind = "finger-splice"
+rules = 1
+meeting = "splice"
+parts = [31, 30]
+faces = ["bottom", "top"]
+
+[[joint]]
+id = 48
+kind = "round-tenon"
+rules = 1
+meeting = "butt"
+parts = [34, 32]
+faces = ["bottom", "back"]
+
+[[joint]]
+id = 49
+kind = "round-tenon"
+rules = 1
+meeting = "butt"
+parts = [34, 36]
+faces = ["top", "back"]
+
+[[joint]]
+id = 50
+kind = "round-tenon"
+rules = 1
+meeting = "butt"
+parts = [35, 33]
+faces = ["bottom", "back"]
+
+[[joint]]
+id = 51
+kind = "round-tenon"
+rules = 1
+meeting = "butt"
+parts = [35, 36]
+faces = ["top", "back"]
