@@ -410,3 +410,120 @@ fn an_accessory_in_a_third_part_is_refused() {
         Err(NotLaid::ThirdPart)
     );
 }
+
+/// The mortise and tenon's case named `name`, worked out and laid out
+/// pulled to be seen.
+fn laid_case(name: &str) -> (Laid, kerf_joints::JointResult, Document) {
+    let document = kerf_joints::MortiseAndTenon
+        .cases()
+        .into_iter()
+        .find(|case| case.name == name)
+        .unwrap()
+        .document;
+    let derived = derive(&document, &Registry::builtin());
+    let joint = document.joints()[0].id;
+    let result = derived.joints[&joint].result.clone().unwrap();
+    (
+        pulled_apart(&document, &derived, joint, Pull::ToSee).unwrap(),
+        result,
+        document,
+    )
+}
+
+/// `by` plus `far` nanometres along `way`.
+fn plus_along(by: Point3, way: kerf_core::Direction, far: i64) -> Point3 {
+    let far = if way.positive { far } else { -far };
+    by.with(way.axis, Length::from_nm(by.along(way.axis).nm() + far))
+}
+
+/// The wedged through tenon (`tests/wedged.rs` has its frame): a rail 3
+/// 1/2 by 1 1/2 in behind a post 3 1/2 in square, its tenon through the
+/// post to its far face at y = 1 3/4 in. Pulled to be seen, the parts go
+/// past their travel by half the largest size of either, 3 1/2 / 2 = 1 3/4
+/// in: the rail comes away along -Y by its tenon's 3 5/8 in and that, 5 3/8
+/// in = 136,525,000 nm; the post stays. Each wedge sits in the tenon's
+/// part, but stands wholly inside the post's box, driven into the flare:
+/// it is drawn with the post, which does not move, and half its travel, 2
+/// 5/8 / 2 = 1 5/16 in = 33,337,500 nm, out along its way, +Y, out of the
+/// far face: (0, 33,337,500, 0).
+#[test]
+fn a_wedge_driven_into_the_post_is_drawn_where_it_is_driven() {
+    let (laid, result, _) = laid_case("a wedged through tenon, rail into a post from the far side");
+    assert_eq!(laid.parts[0], Point3::from_nm(0, -136_525_000, 0));
+    assert_eq!(laid.parts[1], Point3::default());
+    let wedges: Vec<_> = result
+        .accessories
+        .iter()
+        .zip(&laid.accessories)
+        .filter(|(accessory, _)| accessory.label == "wedge")
+        .collect();
+    assert_eq!(wedges.len(), 2);
+    for (accessory, carried) in wedges {
+        assert_eq!(accessory.within, 0);
+        assert_eq!(carried.within, 0);
+        assert_eq!(carried.by, Point3::from_nm(0, 33_337_500, 0));
+    }
+}
+
+/// The tusk stands proud of the post's far face, outside the post's box:
+/// it still rides with the rail, half its travel out along its own way.
+/// The pegs of the pegged tenon sit in the post and ride with it.
+#[test]
+fn a_tusk_rides_with_the_rail_and_pegs_with_the_post() {
+    let tusked = kerf_joints::MortiseAndTenon
+        .variants()
+        .into_iter()
+        .find(|variant| variant.name == "Tusked tenon")
+        .unwrap()
+        .case;
+    let name = kerf_joints::MortiseAndTenon.cases()[tusked].name.clone();
+    let (laid, result, document) = laid_case(&name);
+    let rail = document
+        .part(document.joints()[0].meeting.parts()[0])
+        .unwrap();
+    let stance = kerf_geom::Stance::of(&rail.placement).unwrap();
+    let mut tusks = 0;
+    for (accessory, carried) in result.accessories.iter().zip(&laid.accessories) {
+        if accessory.label == "tusk" {
+            tusks += 1;
+            assert_eq!(
+                carried.by,
+                plus_along(
+                    laid.parts[0],
+                    stance.direction(accessory.out),
+                    accessory.travel.nm() / 2
+                )
+            );
+        }
+    }
+    assert_eq!(tusks, 1);
+
+    let pegged = kerf_joints::MortiseAndTenon
+        .variants()
+        .into_iter()
+        .find(|variant| variant.name == "Pegged tenon")
+        .unwrap()
+        .case;
+    let name = kerf_joints::MortiseAndTenon.cases()[pegged].name.clone();
+    let (laid, result, document) = laid_case(&name);
+    let post = document
+        .part(document.joints()[0].meeting.parts()[1])
+        .unwrap();
+    let stance = kerf_geom::Stance::of(&post.placement).unwrap();
+    let mut pegs = 0;
+    for (accessory, carried) in result.accessories.iter().zip(&laid.accessories) {
+        if accessory.label == "peg" {
+            pegs += 1;
+            assert_eq!(accessory.within, 1);
+            assert_eq!(
+                carried.by,
+                plus_along(
+                    laid.parts[1],
+                    stance.direction(accessory.out),
+                    accessory.travel.nm() / 2
+                )
+            );
+        }
+    }
+    assert!(pegs > 0);
+}

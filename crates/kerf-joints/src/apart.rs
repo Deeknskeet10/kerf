@@ -16,6 +16,15 @@
 //!   joint is taken apart. One that locks the joint is moved further, half
 //!   its travel out along its own way, so that it is seen both as a piece
 //!   of its own and where it goes. Together, nothing moves.
+//! - A locking accessory whose solid, as the joint stands together, lies
+//!   wholly inside the other part's stored box (a wedge driven into a
+//!   flared mortise beside the tenon it belongs to) comes out before the
+//!   parts move, from the place it is driven in: it is drawn with that
+//!   other part, moved by what the other part is moved, and half its travel
+//!   out along its own way. It still sits in its own part ([`Carried`]'s
+//!   `within`), whose frame its solid is read in; only how far it is moved
+//!   changes. One that stands even partly outside the other part, as a
+//!   tusk proud of the post's far face, rides with its own.
 //! - The frame is on the joint, not on the whole of two long parts: the
 //!   box round everything drawn, cut down along each axis to the box where
 //!   the two parts meet as they stand together grown by `reach` each way.
@@ -187,25 +196,41 @@ pub fn pulled_apart(
         .moved_by(moved[0])
         .ok_or(NotLaid::TooFar)?
         .hull(boxes[1].moved_by(moved[1]).ok_or(NotLaid::TooFar)?);
+    // Each part's stored box in the world, for the accessories driven into
+    // the other part.
+    let stored = parts.map(|part| {
+        document
+            .part(part)
+            .zip(document.size_of(part))
+            .and_then(|(found, size)| kerf_geom::extent(size, &found.placement))
+    });
     let mut accessories = Vec::with_capacity(result.accessories.len());
     for accessory in &result.accessories {
         let within = accessory.within;
         let (Some(by), Some(stance)) = (moved.get(within), stances.get(within)) else {
             return Err(NotLaid::ThirdPart);
         };
+        let there = accessory
+            .solid
+            .as_ref()
+            .and_then(kerf_geom::Solid::bounds)
+            .and_then(|own| stance.extent(own));
         let mut by = *by;
         if past.is_some() && accessory.locks {
+            // `within` is 0 or 1 here: `moved` has two places.
+            let other = 1 - within;
+            let driven = there
+                .zip(stored[other])
+                .is_some_and(|(at, other_box)| inside(at, other_box));
+            if driven {
+                by = moved[other];
+            }
             let way = stance.direction(accessory.out);
             by = by
                 .checked_add(toward(way, accessory.travel.nm() / 2)?)
                 .ok_or(NotLaid::TooFar)?;
         }
-        if let Some(there) = accessory
-            .solid
-            .as_ref()
-            .and_then(kerf_geom::Solid::bounds)
-            .and_then(|own| stance.extent(own))
-        {
+        if let Some(there) = there {
             drawn = drawn.hull(there.moved_by(by).ok_or(NotLaid::TooFar)?);
         }
         accessories.push(Carried { within, by });
@@ -292,6 +317,14 @@ pub fn pulled_apart(
 /// says.
 fn own_box(derived: &Derived, part: PartId, stance: Stance) -> Option<Extent> {
     stance.extent(derived.parts.get(&part)?.solid.bounds()?)
+}
+
+/// Whether `inner` lies wholly within `outer`, faces allowed to meet.
+fn inside(inner: Extent, outer: Extent) -> bool {
+    Axis::ALL.into_iter().all(|axis| {
+        outer.min.along(axis) <= inner.min.along(axis)
+            && inner.max.along(axis) <= outer.max.along(axis)
+    })
 }
 
 /// The largest width or thickness of either part, in nanometres.
