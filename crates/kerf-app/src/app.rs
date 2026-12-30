@@ -50,7 +50,7 @@ use crate::panels::status::Status;
 use crate::panels::{array, layers, library, lists, menu, notices, properties, status, toolbar};
 use crate::pictures::{PicturePlan, Pictures};
 use crate::places::{Found, Places};
-use crate::session::joints::{Deleted, count_of, entry_name};
+use crate::session::joints::{Deleted, count_of, entry_name, lower_first};
 use crate::session::{Session, SessionError, UNTITLED, axis_name};
 use crate::shaper::Shaper;
 use crate::shop::{self, Page, Saved, Shop};
@@ -153,11 +153,17 @@ pub enum Dialog {
         /// in. What it shows is what joining uses. The box is modal, but
         /// should the project change under it all the same, as by an undo,
         /// what was found is dropped and asked for again for the state it
-        /// then shows, and joining works it out again for a state that has
-        /// passed.
+        /// then shows. Nothing is worked out on the window's thread.
         found: Found,
         /// As for [`Dialog::Join`].
         unfit_open: Option<bool>,
+        /// A kind, and its named entry, chosen when what was found no
+        /// longer held, as in the frame the project changed under the
+        /// chooser: the places are asked for again, the chooser says it is
+        /// working, and the parts are joined when the answer for the
+        /// present state comes. Closing the chooser drops it; an answer
+        /// that is a fault drops it too, and the chooser says why.
+        pending: Option<(String, Option<usize>)>,
     },
     /// The file dialog, asking where to save a list for a spreadsheet.
     SaveList {
@@ -514,6 +520,7 @@ impl KerfApp {
                         parts,
                         found: Found::Working,
                         unfit_open: None,
+                        pending: None,
                     };
                     return Ok(None);
                 }
@@ -569,17 +576,45 @@ impl KerfApp {
             }
             Action::JoinAll(kind, entry) => {
                 // What the chooser showed is what is joined: its places,
-                // worked out once when it opened. Joining works them out
-                // again only if the project has changed since.
+                // worked out once on the places' worker. Where they no
+                // longer hold, because the project changed since, they are
+                // asked of the worker again, and the parts are joined when
+                // its answer for the present state comes (`show_dialog`):
+                // working them out here could take far longer than a frame.
+                let now = session.revision();
                 let joined = match &self.dialog {
                     Dialog::JoinSeveral {
                         found: Found::Ready(among),
                         ..
-                    } => {
+                    } if among.revision == now => {
                         let among = Arc::clone(among);
                         session.join_among(&kind, entry, &among)?
                     }
-                    _ => session.join_several(&kind, entry)?,
+                    Dialog::JoinSeveral {
+                        parts, unfit_open, ..
+                    } => {
+                        let parts = parts.clone();
+                        let unfit_open = *unfit_open;
+                        self.places.ask(session, &parts);
+                        self.working_since = None;
+                        let name = session.registry().kind(&kind).map_or_else(
+                            || session.kind_name(&kind),
+                            |found| entry_name(found, entry).to_owned(),
+                        );
+                        self.dialog = Dialog::JoinSeveral {
+                            parts,
+                            found: Found::Working,
+                            unfit_open,
+                            pending: Some((kind, entry)),
+                        };
+                        return Ok(Some(format!(
+                            "The project changed under the chooser. Finding again where this \
+                             fits, and then joining: {}.",
+                            lower_first(&name)
+                        )));
+                    }
+                    // Joining several is chosen in their chooser alone.
+                    _ => return Err(SessionError::Stale),
                 };
                 self.dialog = Dialog::None;
                 let name = session.registry().kind(&kind).map_or_else(
@@ -1423,6 +1458,7 @@ impl KerfApp {
                 parts,
                 found,
                 unfit_open,
+                pending,
             } => {
                 self.keep_pictures(ctx);
                 // Worked out on the worker, and kept, so that joining uses
@@ -1440,6 +1476,31 @@ impl KerfApp {
                         self.places.ask(&self.session, &parts);
                     }
                 }
+                // A kind chosen while the places were asked for again is
+                // joined once the answer for the present state is in, by
+                // that answer. A fault in working it out drops the choice,
+                // and the chooser says why.
+                let still = match (&fresh, pending.clone()) {
+                    (Found::Ready(_), Some((key, entry))) => {
+                        self.dialog = Dialog::JoinSeveral {
+                            parts,
+                            found: fresh,
+                            unfit_open,
+                            pending: None,
+                        };
+                        self.carry_out(
+                            ctx,
+                            Asked {
+                                action: Action::JoinAll(key, entry),
+                                field: None,
+                            },
+                        );
+                        ctx.request_repaint();
+                        return;
+                    }
+                    (Found::Failed(..), Some(_)) => None,
+                    (_, kept) => kept,
+                };
                 // The sentence that says it is working waits a moment: most
                 // answers come before it would be read.
                 let say_working = if fresh == Found::Working {
@@ -1465,11 +1526,12 @@ impl KerfApp {
                     &mut fold,
                 );
                 match chosen {
-                    None if fresh != found || fold != unfit_open => {
+                    None if fresh != found || fold != unfit_open || still != pending => {
                         self.dialog = Dialog::JoinSeveral {
                             parts,
                             found: fresh,
                             unfit_open: fold,
+                            pending: still,
                         };
                         ctx.request_repaint();
                     }
@@ -1481,13 +1543,23 @@ impl KerfApp {
                         self.dialog = Dialog::None;
                         ctx.request_repaint();
                     }
-                    Some(Chosen::Kind { key, entry }) => self.carry_out(
-                        ctx,
-                        Asked {
-                            action: Action::JoinAll(key, entry),
-                            field: None,
-                        },
-                    ),
+                    Some(Chosen::Kind { key, entry }) => {
+                        // Joining reads what the chooser drew the choice
+                        // from, which may have come in this frame.
+                        self.dialog = Dialog::JoinSeveral {
+                            parts,
+                            found: fresh,
+                            unfit_open: fold,
+                            pending: None,
+                        };
+                        self.carry_out(
+                            ctx,
+                            Asked {
+                                action: Action::JoinAll(key, entry),
+                                field: None,
+                            },
+                        );
+                    }
                 }
             }
         }
@@ -1999,6 +2071,19 @@ impl KerfApp {
     /// Puts `dialog` over the window, as a test needs it to be.
     pub fn set_dialog(&mut self, dialog: Dialog) {
         self.dialog = dialog;
+    }
+
+    /// Carries out `action` at once, as a dialog's choice is carried out
+    /// in the frame it is made: for a choice that no frame can show, such
+    /// as one made in the frame the project changed under the chooser.
+    pub fn carry_out_now(&mut self, ctx: &egui::Context, action: Action) {
+        self.carry_out(
+            ctx,
+            Asked {
+                action,
+                field: None,
+            },
+        );
     }
 
     /// What the status line says.

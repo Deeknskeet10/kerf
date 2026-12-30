@@ -81,4 +81,4 @@ pub use pick::{Corner, Hit, Ray};
 pub use project::{AccessoryShape, NoShape, SceneBuilder, Shapes, Showing};
 pub use renderer::{SceneRenderer, TARGET_FORMAT};
 pub use scene::{Ground, Item, Look, Mark, Scene};
-pub use style::accessory_colour;
+pub use style::{JOINT_PICTURE_SIZE, JOINT_SHADES, accessory_colour};

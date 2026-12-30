@@ -13,7 +13,11 @@
 //! - between a whole number of inches and its fraction: `2 1/64"`;
 //! - before the `x` of a size across: `3/8" x 3/8" x 2 1/64"` breaks only
 //!   after an `x`, so that each line ends with its `x` and the reader
-//!   knows the size goes on.
+//!   knows the size goes on;
+//! - anywhere in a sheet's size, after `sheet of` or `sheets of`:
+//!   `2 sheets of 48" x 96"` may break before `48"` and nowhere after it.
+//!   A sheet's two sides are one measure, the size it is sold at, and
+//!   `48" x` at a line's end with `96"` on the next reads as two sizes.
 //!
 //! A number may have `~` before it, as the units mark a rounded length,
 //! a minus, and an opening bracket; a unit may have a closing bracket or a
@@ -38,20 +42,30 @@ pub fn unbroken(text: &str) -> Vec<&str> {
         start = end + 1;
     }
     let word = |index: usize| spans.get(index).map(|&(from, until)| &text[from..until]);
-    // Each piece as where it starts and ends, and its last word.
-    let mut pieces: Vec<(usize, usize, usize)> = Vec::new();
+    // Each piece as where it starts and ends, its last word and its first.
+    let mut pieces: Vec<(usize, usize, usize, usize)> = Vec::new();
     let mut index = 0;
     while let Some(&(from, until)) = spans.get(index) {
         let this = &text[from..until];
-        let last = pieces.last().and_then(|&(_, _, last)| word(last));
+        let last = pieces.last().and_then(|&(_, _, last, _)| word(last));
         let after_number = last.is_some_and(number);
+        // The side after the `x` of a sheet's size stays with the side
+        // before it: the piece ends with an `x` and starts after `sheet
+        // of` or `sheets of`.
+        let in_a_sheet = last == Some("x")
+            && pieces.last().is_some_and(|&(_, _, _, first)| {
+                first >= 2
+                    && word(first - 1) == Some("of")
+                    && word(first - 2).is_some_and(|before| matches!(before, "sheet" | "sheets"))
+            });
         // `board feet` is one unit of two words.
         let board_feet = after_number
             && this == "board"
             && word(index + 1).is_some_and(|next| bare(next) == "feet");
         let joins = (after_number && (unit(this) || fraction(this)))
             || board_feet
-            || (this == "x" && last.is_some_and(ends_a_measure));
+            || (this == "x" && last.is_some_and(ends_a_measure))
+            || in_a_sheet;
         let taken = if board_feet { index + 1 } else { index };
         let end = spans[taken].1;
         match pieces.last_mut() {
@@ -59,13 +73,13 @@ pub fn unbroken(text: &str) -> Vec<&str> {
                 piece.1 = end;
                 piece.2 = taken;
             }
-            _ => pieces.push((from, end, taken)),
+            _ => pieces.push((from, end, taken, index)),
         }
         index = taken + 1;
     }
     pieces
         .into_iter()
-        .map(|(from, until, _)| &text[from..until])
+        .map(|(from, until, _, _)| &text[from..until])
         .collect()
 }
 
@@ -165,10 +179,24 @@ mod tests {
                 "3.175 mm x 101.6 mm x ~22.225 mm",
                 &["3.175 mm x", "101.6 mm x", "~22.225 mm"],
             ),
+            // A sheet's size is one measure: it breaks before it and
+            // nowhere inside it, in inches and in millimetres, with one
+            // sheet or more. The same size not after `sheet of` is a size
+            // across and breaks after its `x`.
             (
                 "2 sheets of 48\" x 96\"",
-                &["2", "sheets", "of", "48\" x", "96\""],
+                &["2", "sheets", "of", "48\" x 96\""],
             ),
+            (
+                "1 sheet of 1220 mm x 2440 mm",
+                &["1", "sheet", "of", "1220 mm x 2440 mm"],
+            ),
+            (
+                "3 sheets of 48 1/2\" x 96 1/2\", 1 more",
+                &["3", "sheets", "of", "48 1/2\" x 96 1/2\",", "1", "more"],
+            ),
+            ("2 of 48\" x 96\"", &["2", "of", "48\" x", "96\""]),
+            ("sheets of paper", &["sheets", "of", "paper"]),
             ("4 x 8", &["4 x", "8"]),
             // A word after a number that is not a unit breaks from it.
             ("4 meetings", &["4", "meetings"]),
@@ -212,5 +240,9 @@ mod tests {
             "3/8\"\u{a0}x 3/8\"\u{a0}x 2\u{a0}1/64\""
         );
         assert_eq!(kept_whole("4 meetings"), "4 meetings");
+        assert_eq!(
+            kept_whole("2 sheets of 48\" x 96\""),
+            "2 sheets of 48\"\u{a0}x\u{a0}96\""
+        );
     }
 }

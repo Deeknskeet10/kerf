@@ -29,12 +29,17 @@ use crate::test_kinds::{legs_and_aprons, session_on, unjoined_case};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
-/// The app on `document`, with the built-in kinds of joint.
+/// The app on `document`, with the built-in kinds of joint, once the shapes
+/// worker has answered everything the first frame asked of it: the check
+/// for clashes, above all. A test here then holds the worker and counts on
+/// nothing but the pictures waking the window; a check that answered after
+/// the window settled, as it can on a loaded machine, would wake it in
+/// their place.
 fn bench_on(test: &str, document: &Document) -> Bench {
     let folder = TestFolder::new(test);
     let (session, _) = session_on(&folder, document, Registry::builtin());
     let mut bench = Bench::start(folder, session, Setup::default());
-    bench.harness.run();
+    bench.wait_for_the_shaper();
     bench
 }
 
@@ -241,4 +246,62 @@ fn a_picture_that_comes_while_its_button_has_the_focus_keeps_the_focus() {
         "Enter joins: {}",
         bench.status()
     );
+}
+
+/// Every entry of the open menus, by its words: its words, the id egui
+/// knows it by, and where it is.
+fn menu_entries(bench: &Bench) -> Vec<(String, String, egui::Rect)> {
+    let mut found: Vec<_> = bench
+        .harness
+        .query_all_by(|node| super::in_a_menu(node) && node.label().is_some())
+        .map(|node| {
+            let inner = node.accesskit_node();
+            (
+                inner.label().unwrap_or_default(),
+                format!("{:?}", inner.id()),
+                node.rect(),
+            )
+        })
+        .collect();
+    found.sort_by(|one, other| (&one.0, &one.1).cmp(&(&other.0, &other.1)));
+    found
+}
+
+/// A right-click menu's submenu of woods, the longest submenu there is,
+/// in a scroll area as the chooser's list is: every entry is where it was,
+/// and is the same widget, in the first frame it is drawn as after the
+/// window has settled and been woken again and again. The chooser's list,
+/// given only a most height inside a box that centred itself, grew in
+/// every frame and moved every button in it.
+#[test]
+fn no_entry_moves_in_a_submenu_as_frames_come() {
+    let mut bench = Bench::with_parts("steady-woods", &["2x4", "1x6"]);
+    bench.wait_for_the_shaper();
+    let board = bench.parts()[0];
+    bench.right_click_at(bench.place_of(board));
+    let woods = crate::offers::wood_choices(bench.session()).len();
+    let outside = menu_entries(&bench).len();
+    bench.entry(crate::panels::menu::WOOD).hover();
+    // The first frame the submenu is drawn in.
+    let mut frames = 0;
+    while menu_entries(&bench).len() < outside + woods {
+        frames += 1;
+        assert!(frames < 10, "the submenu of woods opens");
+        bench.harness.step();
+    }
+    let before = menu_entries(&bench);
+    bench.harness.run();
+    for _ in 0..30 {
+        bench.harness.step();
+    }
+    let after = menu_entries(&bench);
+    assert_eq!(before.len(), after.len());
+    for (one, other) in before.iter().zip(&after) {
+        assert_eq!(one, other, "the entry stays as it was");
+    }
+    if let Some(path) = super::keep("steady-woods-submenu", &bench.window()) {
+        println!("kerf-app picture: {}", path.display());
+    }
+    bench.close_menu();
+    bench.close_menu();
 }

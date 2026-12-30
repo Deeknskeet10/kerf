@@ -121,8 +121,10 @@ impl Session {
     /// uses it ([`Session::join_among`]). It holds the revision it was
     /// worked out for, so that one worked out for a project that has since
     /// changed is known as such and worked out again. The window works it
-    /// out on a thread of its own ([`work_out_among`], `crate::places`);
-    /// this is for joining when what the chooser showed has passed.
+    /// out on a thread of its own ([`work_out_among`], `crate::places`),
+    /// and never here: it can take far longer than a frame. This is for the
+    /// tests of joining, which have no window.
+    #[cfg(test)]
     #[must_use]
     pub fn meetings_among(&self, parts: &[PartId]) -> Among {
         // Nothing gives it up, so it is always worked out to its end.
@@ -137,11 +139,13 @@ impl Session {
     }
 
     /// Joins the selected parts, three or more, as [`Session::join_among`]
-    /// does, with the places where they meet worked out now.
+    /// does, with the places where they meet worked out now, on this
+    /// thread: for the tests of joining, as [`Session::meetings_among`] is.
     ///
     /// # Errors
     ///
     /// [`SessionError::TooFewToJoin`], and as for [`Session::join_among`].
+    #[cfg(test)]
     pub fn join_several(
         &mut self,
         kind: &str,
@@ -164,12 +168,15 @@ impl Session {
     /// those places become the selection.
     ///
     /// `among` is what the chooser showed. If the project has changed since
-    /// it was worked out, as by an undo, it is worked out again for the same
-    /// parts, so that nothing is joined by what no longer holds.
+    /// it was worked out, as by an undo, nothing is joined by what no
+    /// longer holds: it is refused, and the window asks the places' worker
+    /// again (`crate::places`). It is not worked out again here, since that
+    /// can take far longer than a frame.
     ///
     /// # Errors
     ///
     /// [`SessionError::TooFewToJoin`], [`SessionError::UnknownKind`],
+    /// [`SessionError::Stale`] where `among` is for a state that has passed,
     /// [`SessionError::FitsNoMeeting`] where it fits none of them that can
     /// be changed, and the document's refusal: then nothing is joined.
     pub fn join_among(
@@ -186,13 +193,9 @@ impl Session {
             .kind(kind)
             .ok_or_else(|| SessionError::UnknownKind(kind.to_owned()))?;
         let name = entry_name(found, entry);
-        let fresh;
-        let among = if among.revision == self.revision() {
-            among
-        } else {
-            fresh = self.meetings_among(&among.parts);
-            &fresh
-        };
+        if among.revision != self.revision() {
+            return Err(SessionError::Stale);
+        }
         let mut fitting = Vec::new();
         let mut left = Vec::new();
         let mut locked = 0;
@@ -471,7 +474,7 @@ impl Session {
 
     /// A kind's text (a setting's label, its help, a choice's label) with
     /// `{first}` and `{second}` put as the names of `parts`, the joint's
-    /// two parts in the order of its meeting: "On {first}" is "On Rail".
+    /// two parts in the order of its meeting: "{first}" is "Rail".
     /// Filled by `kerf_joints::naming`, the one way Kerf fills them.
     #[must_use]
     pub fn named(&self, parts: [PartId; 2], text: &str) -> String {

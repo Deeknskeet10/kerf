@@ -876,10 +876,11 @@ fn read_label(node: &egui_kittest::kittest::AccessKitNode<'_>) -> Option<String>
 }
 
 /// The lists at the smallest the window may be. What to buy of a sheet,
-/// `2 sheets of 48" x 96"`, stays on one line, as high as the Buy column's
-/// heading, though the lists' rule would let it break after its `x`. A
-/// project whose joints bring dowels and pocket screws is drawn too, with
-/// its small tables of what to make and what to buy, to be looked at.
+/// `2 sheets of 48" x 96"`, keeps the lists' one rule, the PDF's too: its
+/// size, a measure, cannot break, so the cell is at most two lines, `2
+/// sheets of` and `48" x 96"`. A project whose joints bring dowels and
+/// pocket screws is drawn too, with its small tables of what to make and
+/// what to buy, to be looked at.
 #[test]
 fn the_lists_at_the_smallest_window() {
     let mut bench = reference_bench("lists-smallest");
@@ -888,12 +889,17 @@ fn the_lists_at_the_smallest_window() {
         .set_size(egui::Vec2::from(crate::SMALLEST_SIZE));
     bench.harness.run();
     bench.show_page(Page::ShoppingList);
-    let sheets = "2 sheets of 48\" x 96\"".replace(' ', "\u{a0}");
-    let cell = bench.harness.get_by_label(&sheets).rect();
+    // Only the size's two spaces cannot break.
+    let sheets = "2 sheets of 48\"\u{a0}x\u{a0}96\"";
+    assert_eq!(
+        kerf_io::shop::words::kept_whole("2 sheets of 48\" x 96\""),
+        sheets
+    );
+    let cell = bench.harness.get_by_label(sheets).rect();
     let heading = bench.harness.get_by_label("Buy").rect();
     assert!(
-        cell.height() < heading.height() * 1.5,
-        "the sheets' cell runs onto a second line: {cell:?} against {heading:?}"
+        cell.height() < heading.height() * 2.5,
+        "the sheets' cell runs onto a third line: {cell:?} against {heading:?}"
     );
     if let Some(path) = keep("lists-smallest-shopping-list", &bench.window()) {
         println!("kerf-app picture: {}", path.display());

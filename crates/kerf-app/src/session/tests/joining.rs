@@ -762,15 +762,18 @@ fn parts_on_two_locked_layers_name_each_layer_once() {
 }
 
 /// What the chooser worked out is used to join only while the project is
-/// as it was: after a change under it, it is worked out again, and what
-/// joining does follows the project as it now is, not as it was shown.
+/// as it was: after a change under it, it is refused with nothing joined,
+/// and not worked out again here, which can take far longer than a frame.
+/// Worked out again (in the window, by the places' worker), what joining
+/// does follows the project as it now is, not as it was shown.
 ///
 /// By hand: the legs and aprons meet in eight places, and the mortise and
-/// tenon fits all eight. Worked out then, one place joined by hand, and
-/// joining with what was worked out makes the other 7, not a second joint
-/// at the place already joined.
+/// tenon fits all eight. Worked out then, one place joined by hand: what
+/// was worked out is refused, the one joint stays alone; worked out again,
+/// joining makes the other 7, not a second joint at the place already
+/// joined.
 #[test]
-fn what_was_worked_out_for_a_state_that_has_passed_is_worked_out_again() {
+fn what_was_worked_out_for_a_state_that_has_passed_is_refused() {
     let (_folder, mut session) = all_selected("joining-stale", &legs_and_aprons());
     let everything = session.selection().clone();
     let parts: Vec<PartId> = everything.iter().copied().collect();
@@ -781,6 +784,14 @@ fn what_was_worked_out_for_a_state_that_has_passed_is_worked_out_again() {
     session.toggle(one);
     session.toggle(other);
     session.join(MORTISE).expect("one tenon by hand");
+    let revision = session.revision();
+    assert!(matches!(
+        session.join_among(MORTISE, None, &among),
+        Err(SessionError::Stale)
+    ));
+    assert_eq!(session.revision(), revision, "nothing is joined");
+    assert_eq!(session.document().joints().len(), 1);
+    let among = session.meetings_among(&parts);
     let joined = session
         .join_among(MORTISE, None, &among)
         .expect("the other tenons");

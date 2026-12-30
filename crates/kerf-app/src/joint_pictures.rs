@@ -23,23 +23,12 @@ use kerf_core::{Document, PartId, Placement};
 use kerf_geom::{point_mm, rigid_mm, solid_mesh};
 use kerf_joints::{Derived, JointKind, NotLaid, Pull, Registry, pulled_apart};
 use kerf_render::{
-    Camera, Ground, ImageSize, Item, Look, Mark, Scene, accessory_colour, render_scene_offscreen,
+    Camera, Ground, Item, JOINT_PICTURE_SIZE, JOINT_SHADES, Look, Mark, Scene, accessory_colour,
+    render_scene_offscreen,
 };
 
 use crate::session::Session;
 use crate::shaper::{PictureJob, Shaper, panic_words};
-
-/// How big a picture is drawn, in pixels: four to three, as the chooser
-/// shows it, at twice its size there so that it is sharp.
-pub const SIZE: ImageSize = ImageSize {
-    width: 240,
-    height: 180,
-};
-
-/// The two shades the parts are drawn in, in the order the joint's meeting
-/// names them: a pale wood and a darker one, as `kerf-cli joint-shot` has
-/// them.
-const SHADES: [[u8; 3]; 2] = [[222, 186, 132], [150, 104, 66]];
 
 /// The key a picture is kept under: the kind's own key for the kind, and
 /// the kind's key with the entry's place for one of its named entries
@@ -86,7 +75,9 @@ pub fn ask_all(shaper: &mut Shaper, session: &Session) {
 }
 
 /// As [`ask_all`], with every picture drawn afresh and none kept for
-/// another: for the test whose subject is the drawing.
+/// another: for the test whose subject is the drawing, and for any test
+/// whose kind cuts otherwise than the kind of its key with the same cases,
+/// which the pictures kept would not tell apart ([`Drawn`]).
 #[cfg(test)]
 pub fn ask_all_afresh(shaper: &mut Shaper, session: &Session) {
     ask(shaper, session, Keep::Own);
@@ -176,11 +167,26 @@ impl Slot {
 }
 
 /// The pictures drawn in this process, by the kind's key and the place of
-/// its case, each with the case's project. A picture depends on nothing
-/// else: the kind's case is the whole of what is drawn, at [`SIZE`]. The
-/// project is held and compared, so that two registries with a kind of one
-/// key, as the tests' made-up ones may have, never share a picture unless
-/// their cases are the same.
+/// its case, each with the case's project. The project is held and
+/// compared, so that two registries with a kind of one key, as the tests'
+/// made-up ones may have, never share a picture unless their cases are the
+/// same.
+///
+/// A picture also depends on the kind's code, which cuts the parts, and
+/// that is not in the key: two kinds under one key with the same case
+/// share whichever picture was drawn first. The app has one registry, the
+/// built-in one, so in the app the key is enough. A test that changes what
+/// a kind under a real kind's key cuts, and keeps its cases, would be shown
+/// the real kind's picture: it must ask with `ask_all_afresh`, which keeps
+/// nothing.
+///
+/// The kind's code is not keyed on because no sound and cheap mark of it
+/// can be had here. `JointKind` has no `Any` behind it, so its type cannot
+/// be asked for; the address of its table of methods is not one per type
+/// in Rust, and may be one for two; and the registry's own address is
+/// reused once it is dropped, while holding every registry to keep it
+/// would make each test's built-in registry draw every picture again,
+/// which is what this keeping saves.
 struct Drawn(Mutex<HashMap<CaseKey, Vec<Arc<Slot>>>>);
 
 /// A kind's key and the place of one of its cases.
@@ -239,6 +245,13 @@ impl Drawn {
 /// joint brings that has a solid, in its shade, moved as it says, framed
 /// on the box it gives.
 ///
+/// This loop, from a laid-out joint to the things drawn, is written twice:
+/// here and in `kerf-cli`'s `joint_shot::staged`, which draws the library.
+/// It cannot be shared, since `kerf-render`, the one crate both use for
+/// drawing, may not depend on `kerf-joints`. ADR 0021 holds that the two
+/// draw the same picture pixel for pixel, so a change to one is made to
+/// the other. The shades and the size are `kerf-render`'s, one for both.
+///
 /// # Errors
 ///
 /// Why not, in words: the joint does not fit, a mesh or the picture could
@@ -268,14 +281,15 @@ pub fn draw(document: &Document, derived: &Derived) -> Result<kerf_render::Image
             part,
             solid_mesh(&shaped.solid).map_err(|error| error.to_string())?,
             &placement,
-            SHADES[place],
+            JOINT_SHADES[place],
         ));
     }
     for (accessory, carried) in accessories.iter().zip(&laid.accessories) {
         let Some(solid) = &accessory.solid else {
             continue;
         };
-        let (Some(part), Some(shade)) = (parts.get(carried.within), SHADES.get(carried.within))
+        let (Some(part), Some(shade)) =
+            (parts.get(carried.within), JOINT_SHADES.get(carried.within))
         else {
             continue;
         };
@@ -301,7 +315,7 @@ pub fn draw(document: &Document, derived: &Derived) -> Result<kerf_render::Image
     render_scene_offscreen(
         &scene,
         &Camera::home(point_mm(laid.frame.min), point_mm(laid.frame.max)),
-        SIZE,
+        JOINT_PICTURE_SIZE,
     )
     .map(|rendered| rendered.image)
     .map_err(|error| error.to_string())

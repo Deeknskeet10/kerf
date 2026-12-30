@@ -23,9 +23,10 @@ use kerf_joints::{JointKind, Registry};
 use super::{Bench, Setup, TestFolder, keep, session_in};
 use crate::app::Dialog;
 use crate::chooser::{self, DOES_NOT_FIT};
-use crate::joint_pictures::{SIZE, ask_all_afresh, pictures_of};
+use crate::joint_pictures::{ask_all_afresh, pictures_of};
 use crate::shaper::{Shaper, no_wake};
 use crate::test_kinds::{panel_in_four_members, session_on, unjoined_case_where};
+use kerf_render::JOINT_PICTURE_SIZE as SIZE;
 
 /// The app on `document`, with the built-in kinds of joint.
 fn bench_on(test: &str, document: &Document) -> Bench {
