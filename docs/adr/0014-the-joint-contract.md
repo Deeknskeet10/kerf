@@ -48,6 +48,14 @@ A joint that does not fit is tested too: each kind has cases it must refuse, and
 
 Each check is shown failing once on a fault planted on purpose before a kind is accepted: a tenon one nanometre too long for check 1, a mortise deeper than it declares for check 2, and so on. The planted faults are not kept in the tree; the report of the work says which were tried.
 
+### A value no kind should see never reaches one
+
+(Added on 2026-12-30, after a code review found a count with no real bound and two sums of set lengths with nothing checked.)
+
+A kind's limits are a hint for the panel and nothing enforces them, so a kind must not lean on them for safety. Two doors stand before every kind instead. A document holds no set length beyond `MAX_SIZE` (2^36 nm, about 69 m) either way and no slope without a rise and a run: `kerf-core` refuses them on load and on every command. And before a kind resolves a joint, `kerf-joints` refuses a set count above 4096, and a set slope whose rise or run is above 4096, in one sentence that names the setting by its label and gives its value; the joint is then resolved without those settings, so that its other values still show, and neither `check` nor `cut` runs. Within these bounds a length times a count or a slope's term is at most 2^48 nm, so no sum or product of a few of them leaves an `i64`.
+
+That is held by a walk (`tests/extremes.rs`): every kind, every case's first joint, every length, count and slope setting in turn, set to nothing, to one nanometre, to each door's limit and just past it, and to the end of the type. Working the joint out must give a result or a refusal and never panic, with overflow checks on. The doors bound arithmetic, not work: a kind whose work grows with a count, or with a length over a size, must still bound it itself, as the finger splice and the box joint do with a finger no narrower than 1/16 in. The walk found the box joint's (a finger 1 nm wide asked for 4.8 GB). It has a weakness of its own: a kind that takes memory without bound makes it run out of memory, which is an abort and not a failure it can report.
+
 ## Consequences
 
 - A tolerance in this file is changed only by a later record. A check that fails is a fault to find, not a number to widen.
