@@ -3,25 +3,36 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The stub tenon splice: a short square tongue on the end of one timber
-//! in a matching slot in the end of the other, so that the two stay in
+//! in a matching mortise in the end of the other, so that the two stay in
 //! line and do not twist. In Japanese work, mechigai tsugi.
 //!
 //! # How it is cut and what holds it
 //!
 //! The part picked first grows a tongue past its stored end, which is its
 //! shoulder (`docs/adr/0002-length-model.md`); the other part loses the
-//! same space from its end, the slot. The tongue runs the whole way across
-//! the timbers one way, so that it shows on two opposite faces, and is
-//! centred the other way. The cross is two such tongues, one each way,
+//! same space from its end, the mortise. By default the tongue is blind,
+//! the hako mechigai: centred both ways, it stops short of all four faces,
+//! and its mortise is closed on all four sides. A through tongue runs the
+//! whole way across the timbers one way, so that it shows on two opposite
+//! faces, and is centred the other way. The cross is two such tongues, one each way,
 //! Kumiki's plus-shaped stub tenon; its slot leaves the other timber's four
 //! corners standing. Only the part picked first grows: the stored ends
 //! meet at the shoulder, and the part picked first is cut longer by the
 //! tongue.
 //!
-//! JAANUS: "A simple blind or half-blind stub tenon joint", and "The shape
-//! of the blind tenon and mortise may vary" ("mechigaitsugi", Japanese
-//! Architecture and Art Net Users System, read on 30 December 2026 at
-//! <https://www.aisf.or.jp/~jaanus/deta/m/mechigaitsugi.htm>). Kumiki's
+//! JAANUS ("mechigaitsugi", Japanese Architecture and Art Net Users
+//! System, read on 30 December 2026 at
+//! <https://www.aisf.or.jp/~jaanus/deta/m/mechigaitsugi.htm>): "A simple
+//! blind or half-blind stub tenon joint", and "The most common variations
+//! are the blind, squared-shape, hako mechigaitsugi and the L- or reversed
+//! L-shape, kaneori mechigaitsugi. These basic types of joinery are used
+//! widely in combination with other joints". So the blind tongue is the
+//! default; the L shape is not drawn.
+//!
+//! What each shape holds: the blind tongue and the cross keep the timbers in
+//! line both ways; a single through tongue keeps them in line across it
+//! only, and they can slide apart along it. None holds against pulling
+//! apart. Each says so in its note. Kumiki's
 //! sheet (`joints/plus-shaped-stub-mortise-and-tenon-splice-joint.md`,
 //! commit `48d8048`): "Keeps two ends in line and stops them twisting;
 //! nothing stops them pulling apart. For posts in compression, or with
@@ -37,11 +48,18 @@
 //! proportion, so both are Kumiki's: the tongue is a third of the timber
 //! across it, to the nearest 1/16 in, a half going down, and at least 1/16
 //! in; it is half the lesser of the timber's width and thickness long,
-//! rounded down to a whole 1/16 in and at least 1/16 in. Kerf warns of
+//! rounded down to a whole 1/16 in and at least 1/16 in. The blind tongue
+//! is a third each way. The one Japanese drawing read with a size for a
+//! mechigai, the Hokkaido report's (Toda Masahiko, 林産試験場報 No. 541,
+//! 2012, Fig. 3 and section 4.3, "f：目違い幅（15mm）", read on 30 December
+//! 2026 at <https://www.hro.or.jp/upload/10827/21202031016.pdf>), shows one
+//! 15 mm wide on a 120 mm timber, inside a lapped splice (the okkake daisen
+//! tsugi): a different use, so Kumiki's figures stand. Kerf warns of
 //! nothing: no source says how thin or short is too little.
 //!
 //! What is not modelled: a tongue off the centre (Kumiki's offsets), the
-//! pin sometimes driven through it, and an L-shaped stub.
+//! pin sometimes driven through it, and the L-shaped tongue, kaneori
+//! mechigai.
 
 use kerf_core::{Axis, Face, Joint, Length, Value};
 use kerf_geom::Extent;
@@ -68,11 +86,16 @@ const THICK: &str = "thickness";
 const WIDE: &str = "width";
 
 /// The choices of [`SHAPE`].
+const BLIND: &str = "blind";
 const ACROSS_WIDTH: &str = "across-width";
 const ACROSS_THICKNESS: &str = "across-thickness";
 const CROSS: &str = "cross";
 
 const SHAPES: &[Choice] = &[
+    Choice {
+        key: BLIND,
+        label: "One blind tongue, closed in on all four sides",
+    },
     Choice {
         key: ACROSS_WIDTH,
         label: "One tongue, running across the width",
@@ -93,9 +116,10 @@ const PARAMS: &[Param] = &[
     Param {
         key: SHAPE,
         label: "Tongue",
-        help: "A tongue that runs the whole way across the timbers' width and shows on both \
-               edges, one that runs across their thickness and shows on both broad faces, or a \
-               cross of both.",
+        help: "A blind tongue, centred and closed in on all four sides, which keeps the timbers \
+               in line both ways; a tongue that runs the whole way across the timbers' width and \
+               shows on both edges, or one that runs across their thickness and shows on both \
+               broad faces, which keep them in line across it only; or a cross of both.",
         group: "",
         kind: ParamKind::Choice(SHAPES),
         only_where_it_applies: false,
@@ -111,18 +135,18 @@ const PARAMS: &[Param] = &[
     },
     Param {
         key: THICK,
-        label: "Tongue across the thickness",
-        help: "How thick the tongue that runs across the width is, measured across the \
-               timbers' thickness. Kumiki's rule: a third of it.",
+        label: "Tongue thickness",
+        help: "How thick the tongue is, measured across the timbers' thickness. Kumiki's rule: \
+               a third of it.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
     },
     Param {
         key: WIDE,
-        label: "Tongue across the width",
-        help: "How wide the tongue that runs across the thickness is, measured across the \
-               timbers' width. Kumiki's rule: a third of it.",
+        label: "Tongue width",
+        help: "How wide the tongue is, measured across the timbers' width. Kumiki's rule: a \
+               third of it.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -132,6 +156,8 @@ const PARAMS: &[Param] = &[
 /// The values of one joint, read back.
 #[derive(Debug, Clone, Copy)]
 struct Sizes {
+    /// Whether the tongue is blind: one tongue, both sizes at once.
+    blind: bool,
     length: Length,
     /// The tongue running across the width, if there is one, by its
     /// thickness; then the one across the thickness, by its width.
@@ -139,10 +165,11 @@ struct Sizes {
 }
 
 fn sizes(values: &Values) -> Sizes {
-    let shape = values.choice(SHAPE).unwrap_or(ACROSS_WIDTH);
+    let shape = values.choice(SHAPE).unwrap_or(BLIND);
     let thick = values.length(THICK).unwrap_or(Length::ZERO);
     let wide = values.length(WIDE).unwrap_or(Length::ZERO);
     Sizes {
+        blind: shape == BLIND,
         length: values.length(LENGTH).unwrap_or(Length::ZERO),
         tongues: [
             (shape != ACROSS_THICKNESS).then_some(thick),
@@ -190,12 +217,15 @@ impl JointKind for StubTenonSplice {
     }
 
     fn about(&self) -> &'static str {
-        "A short square tongue on the end of one timber in a slot in the end of the other, \
-         running the whole way across, or a cross of two: it keeps the two in line and stops \
-         them twisting, and nothing holds them from pulling apart. For a post in compression, \
-         or with another fastening, which Kerf does not draw. The tongue is a third of the \
-         timber and half its lesser size long, Kumiki's figures. A pin through the tongue is \
-         not drawn. In Japanese work, mechigai tsugi."
+        "A short square tongue on the end of one timber in a mortise in the end of the other. \
+         By default the tongue is blind, closed in on all four sides; it may instead run the \
+         whole way across one way, or be a cross of two. It keeps the two in line and stops \
+         them twisting, and nothing holds them from pulling apart: in Japanese work it is \
+         \"used widely in combination with other joints\" (JAANUS). Use it where the timbers \
+         are pressed together, or with another fastening, which Kerf does not draw. The tongue \
+         is a third of the timber each way and half its lesser size long, Kumiki's figures. \
+         The L-shaped tongue and a pin through it are not drawn. In Japanese work, mechigai \
+         tsugi."
     }
 
     fn params(&self) -> &'static [Param] {
@@ -213,7 +243,8 @@ impl JointKind for StubTenonSplice {
         let shape = match joint.setting(SHAPE) {
             Some(Value::Choice(choice)) if choice == ACROSS_THICKNESS => ACROSS_THICKNESS,
             Some(Value::Choice(choice)) if choice == CROSS => CROSS,
-            _ => ACROSS_WIDTH,
+            Some(Value::Choice(choice)) if choice == ACROSS_WIDTH => ACROSS_WIDTH,
+            _ => BLIND,
         };
         let (wide, thick) = (size(ends.one, Axis::X), size(ends.one, Axis::Y));
         let least = Length::SIXTY_FOURTH_INCH;
@@ -262,6 +293,7 @@ impl JointKind for StubTenonSplice {
         };
         let other = site.parts[1].part;
         let sizes = sizes(values);
+        let hole = if sizes.blind { "mortise" } else { "slot" };
         let wrong = |about, says| {
             vec![Finding {
                 level: Level::Wrong,
@@ -286,7 +318,9 @@ impl JointKind for StubTenonSplice {
                     other,
                     " only ",
                     long,
-                    ": the slot would run out through its far end."
+                    ": the ",
+                    hole,
+                    " would run out through its far end."
                 ],
             );
         }
@@ -315,17 +349,27 @@ impl JointKind for StubTenonSplice {
                         whole,
                         " only ",
                         timber,
-                        ": it would leave no wood beside the slot."
+                        ": it would leave no wood beside the ",
+                        hole,
+                        "."
                     ],
                 );
             }
         }
+        let both_ways = "keeps the timbers in line both ways, but does not hold them from pulling \
+                         apart: use it where they are pressed together, or fasten it.";
+        let says = match sizes.tongues {
+            _ if sizes.blind => says!["A blind tongue ", both_ways],
+            [Some(_), Some(_)] => says!["A cross ", both_ways],
+            _ => says![
+                "A tongue that runs through keeps the timbers in line across it only: they can \
+                 slide apart along it, and nothing holds them from pulling apart. Use it where \
+                 they are held some other way, or fasten it."
+            ],
+        };
         vec![Finding {
             level: Level::Note,
-            says: says![
-                "A stub tenon splice keeps the timbers in line but does not hold them from \
-                 pulling apart: use it where they are pressed together, or fasten it."
-            ],
+            says,
             about: WHOLE,
         }]
     }
@@ -335,17 +379,29 @@ impl JointKind for StubTenonSplice {
         let sizes = sizes(values);
         let mut keeps = Vec::new();
         let mut removes = Vec::new();
+        let mut tongues = Vec::new();
         for (tongue_across, axis) in sizes.tongues.iter().zip([Axis::Y, Axis::X]) {
-            let Some(across) = tongue_across else {
-                continue;
-            };
-            let kept = tongue(&ends, axis, *across, sizes.length);
+            if let Some(across) = tongue_across {
+                tongues.push(tongue(&ends, axis, *across, sizes.length));
+            }
+        }
+        if sizes.blind
+            && let [one, other] = tongues[..]
+        {
+            // Both at once: the one centred across the thickness, cut
+            // down to the other's width.
+            tongues = vec![Extent {
+                min: one.min.with(Axis::X, other.min.along(Axis::X)),
+                max: one.max.with(Axis::X, other.max.along(Axis::X)),
+            }];
+        }
+        for kept in tongues {
             keeps.push(Piece {
                 label: "tongue",
                 solid: solid(kept).map_err(|_| fault())?,
             });
             removes.push(Piece {
-                label: "slot",
+                label: if sizes.blind { "mortise" } else { "slot" },
                 solid: site
                     .stance(0)
                     .solid(&solid(reach_out(kept, ends.other)).map_err(|_| fault())?)
@@ -400,8 +456,44 @@ fn cases(kind: &StubTenonSplice) -> Vec<Case> {
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
     vec![
         case(
-            "two 4x6 timbers, a tongue across the width",
+            "two 4x6 timbers, a blind tongue",
             end_to_end(kind, &beam, [1152, 1152], true, Vec::new()),
+        ),
+        case(
+            "a tongue across the width",
+            end_to_end(kind, &beam, [1152, 1152], true, vec![shape(ACROSS_WIDTH)]),
+        ),
+        case(
+            "odd sizes, a blind tongue",
+            end_to_end(kind, &odd, [1151, 1153], true, Vec::new()),
+        ),
+        case(
+            "the largest blind tongue, 1/64 in short of each face and the far end",
+            end_to_end(
+                kind,
+                &beam,
+                [1152, 1152],
+                true,
+                vec![
+                    set(LENGTH, length(1151)),
+                    set(THICK, length(255)),
+                    set(WIDE, length(383)),
+                ],
+            ),
+        ),
+        case(
+            "the smallest blind tongue",
+            end_to_end(
+                kind,
+                &beam,
+                [1152, 1152],
+                true,
+                vec![
+                    set(LENGTH, length(1)),
+                    set(THICK, length(1)),
+                    set(WIDE, length(1)),
+                ],
+            ),
         ),
         case(
             "two 4x4 posts, a cross",
@@ -436,7 +528,11 @@ fn cases(kind: &StubTenonSplice) -> Vec<Case> {
                 &beam,
                 [1152, 1152],
                 true,
-                vec![set(LENGTH, length(1)), set(THICK, length(1))],
+                vec![
+                    shape(ACROSS_WIDTH),
+                    set(LENGTH, length(1)),
+                    set(THICK, length(1)),
+                ],
             ),
         ),
         case(
@@ -479,8 +575,8 @@ fn refusals(kind: &StubTenonSplice) -> Vec<Refusal> {
                 true,
                 vec![set(LENGTH, length(640))],
             ),
-            "The tongue is 10\" long, and Right only 10\": the slot would run out through its \
-             far end.",
+            "The tongue is 10\" long, and Right only 10\": the mortise would run out through \
+             its far end.",
         ),
         refusal(
             "a tongue as thick as the timbers",
@@ -492,7 +588,7 @@ fn refusals(kind: &StubTenonSplice) -> Vec<Refusal> {
                 vec![set(THICK, length(256))],
             ),
             "The tongue is 4\" thick, and the timbers' thickness only 4\": it would leave no \
-             wood beside the slot.",
+             wood beside the mortise.",
         ),
         refusal(
             "a tongue as wide as the timbers",
@@ -508,6 +604,18 @@ fn refusals(kind: &StubTenonSplice) -> Vec<Refusal> {
             ),
             "The tongue is 6 1/4\" wide, and the timbers' width only 6\": it would leave no wood \
              beside the slot.",
+        ),
+        refusal(
+            "a blind tongue as wide as the timbers",
+            end_to_end(
+                kind,
+                &beam,
+                [1152, 1152],
+                true,
+                vec![set(WIDE, length(384))],
+            ),
+            "The tongue is 6\" wide, and the timbers' width only 6\": it would leave no wood \
+             beside the mortise.",
         ),
         refusal(
             "a tongue of no length",

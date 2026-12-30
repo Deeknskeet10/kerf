@@ -23,6 +23,16 @@
 //! in3, and is cut 20 in long. Right loses the slot, 15 3/4 in3, and is cut
 //! 18 in. Left comes away along its own -Z, 2 in.
 //!
+//! # The default: one blind tongue
+//!
+//! The same 4x6. The tongue is centred and stops short of all four faces:
+//! a third of the 4 in thickness, 1 5/16 in, by a third of the 6 in width,
+//! 2 in, and 2 in long: 1 5/16 x 2 x 2 = 5 1/4 in3. Left grows 48 in3 and
+//! keeps the tongue: it loses 48 - 5 1/4 = 42 3/4 in3, and is cut 20 in
+//! long. Right loses the mortise, closed on all four sides, 5 1/4 in3. Seen
+//! on Right's end the mortise leaves (6 - 2) / 2 = 2 in of wood each side
+//! across the width and (4 - 1 5/16) / 2 = 1 11/32 in across the thickness.
+//!
 //! # A cross in 4 in posts
 //!
 //! Each tongue is 1 5/16 in, 4 in across and 2 in long. Seen on the end,
@@ -70,7 +80,7 @@ fn loses(
 
 #[test]
 fn one_tongue_across_the_width_by_kumikis_rules() {
-    let document = case("two 4x6 timbers, a tongue across the width");
+    let document = case("a tongue across the width");
     let derived = derive(&document, &Registry::builtin());
     let joint = &derived.joints[&document.joints()[0].id];
     assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
@@ -94,6 +104,53 @@ fn one_tongue_across_the_width_by_kumikis_rules() {
     );
 }
 
+fn notes(document: &Document) -> Vec<String> {
+    let derived = derive(document, &Registry::builtin());
+    derived.joints[&document.joints()[0].id]
+        .findings
+        .iter()
+        .filter(|finding| finding.level == Level::Note)
+        .map(|finding| finding.says.show(document))
+        .collect()
+}
+
+const IN_LINE_BOTH_WAYS: &str = "keeps the timbers in line both ways, but does not hold them \
+                                 from pulling apart: use it where they are pressed together, or \
+                                 fasten it.";
+
+#[test]
+fn a_blind_tongue_is_the_default_closed_on_all_four_sides() {
+    let document = case("two 4x6 timbers, a blind tongue");
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.choice("shape"), Some("blind"));
+    assert_eq!(values.length("thickness"), Some(inches_64(84)));
+    assert_eq!(values.length("width"), Some(inches_64(128)));
+    assert_eq!(values.length("length"), Some(inches_64(128)));
+    assert_eq!(derived.parts[&LEFT].blank.length, inches_64(20 * 64));
+    loses(&derived, LEFT, 42.75);
+    loses(&derived, RIGHT, 5.25);
+    assert_eq!(
+        notes(&document),
+        [format!("A blind tongue {IN_LINE_BOTH_WAYS}")]
+    );
+}
+
+#[test]
+fn each_shape_says_what_it_holds() {
+    assert_eq!(
+        notes(&case("two 4x4 posts, a cross")),
+        [format!("A cross {IN_LINE_BOTH_WAYS}")]
+    );
+    let through = "A tongue that runs through keeps the timbers in line across it only: they can \
+                   slide apart along it, and nothing holds them from pulling apart. Use it where \
+                   they are held some other way, or fasten it.";
+    assert_eq!(notes(&case("a tongue across the width")), [through]);
+    assert_eq!(notes(&case("a tongue across the thickness")), [through]);
+}
+
 #[test]
 fn a_cross_of_two_tongues_leaves_four_corners() {
     let document = case("two 4x4 posts, a cross");
@@ -112,7 +169,7 @@ fn a_default_stub_tenon_splice_never_warns() {
     for wood in [SpeciesKind::Softwood, SpeciesKind::Hardwood] {
         for thickness in [96, 224, 352, 512] {
             for width in [224, 352, 480, 608, 736] {
-                for shape in ["across-width", "across-thickness", "cross"] {
+                for shape in ["blind", "across-width", "across-thickness", "cross"] {
                     let timber = stock("timber", inches_64(width), inches_64(thickness));
                     let along_x = lying(plus(Axis::Z), plus(Axis::X)).unwrap();
                     let parts = vec![
