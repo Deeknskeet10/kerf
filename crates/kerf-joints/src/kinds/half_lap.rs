@@ -754,14 +754,34 @@ fn timbers_crossing(
     on_edge: bool,
     settings: Vec<kerf_core::Setting>,
 ) -> Result<kerf_core::Document, String> {
+    timbers_crossing_on(kind, stocks, names, z, length, [on_edge, false], settings)
+}
+
+/// [`timbers_crossing`], with `[on_edge, turned]`: turned, the first runs
+/// along the world's Y and the second along X, so that the second's sides
+/// face the camera of the library's pictures.
+fn timbers_crossing_on(
+    kind: &HalfLap,
+    stocks: [&kerf_core::Stock; 2],
+    names: [&str; 2],
+    z: [i64; 2],
+    length: i64,
+    [on_edge, turned]: [bool; 2],
+    settings: Vec<kerf_core::Setting>,
+) -> Result<kerf_core::Document, String> {
     let [one, other] = stocks;
+    let (first_axis, second_axis) = if turned {
+        (Axis::Y, Axis::X)
+    } else {
+        (Axis::X, Axis::Y)
+    };
     let (up, across) = if on_edge {
         (plus(Axis::Z), plus(Axis::Z))
     } else {
-        (plus(Axis::Y), plus(Axis::X))
+        (plus(second_axis), plus(first_axis))
     };
-    let along_x = lying(up, plus(Axis::X)).ok_or("no facing")?;
-    let along_y = lying(across, plus(Axis::Y)).ok_or("no facing")?;
+    let along_first = lying(up, plus(first_axis)).ok_or("no facing")?;
+    let along_second = lying(across, plus(second_axis)).ok_or("no facing")?;
     let wide = |stock: &kerf_core::Stock| {
         if on_edge {
             stock.thickness.starting()
@@ -772,22 +792,25 @@ fn timbers_crossing(
     let middle = |stock: &kerf_core::Stock| {
         Length::from_nm(inches_64(length).nm() / 2 - wide(stock).nm() / 2)
     };
+    let at = |axis: Axis, across_it: Length, height: i64| {
+        kerf_core::Point3::new(Length::ZERO, Length::ZERO, inches_64(height)).with(axis, across_it)
+    };
     let parts = vec![
         part_at(
             1,
             names[0],
             one,
             inches_64(length),
-            along_x,
-            kerf_core::Point3::new(Length::ZERO, middle(one), inches_64(z[0])),
+            along_first,
+            at(second_axis, middle(one), z[0]),
         ),
         part_at(
             2,
             names[1],
             other,
             inches_64(length),
-            along_y,
-            kerf_core::Point3::new(middle(other), Length::ZERO, inches_64(z[1])),
+            along_second,
+            at(first_axis, middle(other), z[1]),
         ),
     ];
     made_up::joined(kind, stocks_of(one, other), parts, settings)
@@ -1132,14 +1155,14 @@ fn crossings(kind: &HalfLap) -> Vec<Case> {
             ),
         ),
         case(
-            "cog, an upper beam notched over a cog in the lower, 1 in deep",
-            timbers_crossing(
+            "cogged joint, the first part notched over a cog in the second, 1 1/2 in deep",
+            timbers_crossing_on(
                 kind,
                 [&upper, &beam],
                 upper_first,
-                [320, 0],
+                [288, 0],
                 768,
-                true,
+                [true, true],
                 vec![notched(FIRST), shoulders()],
             ),
         ),

@@ -371,3 +371,32 @@ fn the_defaults_hold_at_ordinary_sizes() {
     assert_eq!(count, 900);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// The picture is the first case turned as a whole: the girder standing,
+/// the face the dovetail drops from looking along the world's +Y. Every
+/// figure in the joist's and the girder's own frames is the first case's.
+#[test]
+fn the_picture_is_the_first_case_turned() {
+    let picture = DropInDovetail.cases().remove(0).document;
+    let derived = derive(&picture, &Registry::builtin());
+    let joint = &derived.joints[&picture.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    assert!(joint.findings.is_empty(), "{:?}", joint.findings);
+    assert_eq!(
+        derived.parts[&JOIST].growth,
+        [(Face::Bottom, inches_64(160))]
+    );
+    loses(&derived, GIRDER, 11.25);
+    loses(&derived, JOIST, 13.75);
+    let step = joint.result.as_ref().unwrap().steps[0];
+    assert_eq!(step.along, Face::Right.outward());
+    assert_eq!(step.travel, inches_64(320));
+    // The joist's own +X is the world's +Y.
+    let joist = picture.part(JOIST).unwrap();
+    assert_eq!(
+        kerf_geom::Stance::of(&joist.placement)
+            .unwrap()
+            .direction(step.along),
+        kerf_core::Direction::plus(Axis::Y)
+    );
+}

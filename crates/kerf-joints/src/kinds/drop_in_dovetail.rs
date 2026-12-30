@@ -979,9 +979,44 @@ fn joist_at(
     made_up::joined(kind, stocks, parts, settings)
 }
 
-/// The made-up joints of this kind. The first is its picture: a 2 by 5 in
-/// joist 12 in long dropped into a 4 by 6 in girder, level on top; the
-/// joist lifts away up, and the camera above sees the socket and the tail.
+/// The picture: [`joist_on_girder`]'s 2 by 5 in joist 12 in long into a 4
+/// by 6 in girder 12 in long, level on the face it drops in from, the
+/// whole turned so that that face looks along the world's +Y, towards the
+/// library's camera: the girder stands with its grain up Z from the
+/// world's origin, 4 in thick along X and 6 in deep along Y; the joist runs
+/// along -X from the girder's left face, x = 0, its width along +Y from y =
+/// 1 in, level with the girder at y = 6 in, its 2 in thickness centred up
+/// the girder from z = 5 in. The joist comes away along +Y, and the camera
+/// sees the tail's flare and the socket face on.
+fn picture(
+    kind: &DropInDovetail,
+    stocks: [&kerf_core::Stock; 2],
+) -> Result<kerf_core::Document, String> {
+    let [joist, girder] = stocks;
+    let along_minus_x = lying(plus(Axis::Y), made_up::minus(Axis::X)).ok_or("no facing")?;
+    let parts = vec![
+        part_at(
+            1,
+            "Joist",
+            joist,
+            inches_64(768),
+            along_minus_x,
+            Point3::new(inches_64(-768), inches_64(64), inches_64(320)),
+        ),
+        part_at(
+            2,
+            "Girder",
+            girder,
+            inches_64(768),
+            lying(plus(Axis::Y), plus(Axis::Z)).ok_or("no facing")?,
+            Point3::default(),
+        ),
+    ];
+    made_up::joined(kind, vec![joist.clone(), girder.clone()], parts, Vec::new())
+}
+
+/// The made-up joints of this kind. The first is its picture
+/// ([`picture`]).
 fn cases(kind: &DropInDovetail) -> Vec<Case> {
     let joist = stock("joist", inches_64(320), inches_64(128));
     let girder = stock("girder", inches_64(384), inches_64(256));
@@ -995,6 +1030,10 @@ fn cases(kind: &DropInDovetail) -> Vec<Case> {
     let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
     let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
     vec![
+        case(
+            "a 2x5 joist into a 4x6 girder, turned so that the face it drops from looks at the camera",
+            picture(kind, [&joist, &girder]),
+        ),
         case(
             "a 2x5 joist into a 4x6 girder, level on top",
             joist_on_girder(kind, [&joist, &girder], [768, 768], 384, Vec::new()),

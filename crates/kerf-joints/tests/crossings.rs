@@ -8,7 +8,7 @@
 //!
 //! One cubic inch is 25,400,000^3 nm3, 16,387.064 mm3. Each pair of
 //! timbers crosses in the middle of each other, the first along the
-//! world's X and the second along Y.
+//! world's X and the second along Y, but for the cogged joint (below).
 //!
 //! # The cross-lap housing
 //!
@@ -36,17 +36,20 @@
 //! 32 in3 in all; the second loses the same by the same count, and the two
 //! together are the 64 in3 of the crossing.
 //!
-//! # The cog
+//! # The cogged joint
 //!
-//! An upper beam 3 in thick and 6 in deep, on edge, from z = 5 to 11 in,
-//! across a lower beam 4 in thick and 6 in deep from z = 0 to 6 in: they
-//! overlap 1 in. The upper is first and is notched from below; its mouth
-//! is the lower's 4 in less a shoulder of 1/2 in each side, 3 in, centred
-//! on the lower. The upper loses the mouth across its own 3 in, 1 in deep:
-//! 3 x 3 x 1 = 9 in3. The lower is cut back at each side by the shoulder,
-//! 1/2 in, across the upper's 3 in and 1 in deep: 2 x 1/2 x 3 x 1 = 3 in3,
-//! leaving the cog 3 in wide. 9 + 3 = 12 in3, the 4 x 3 x 1 of the
-//! crossing. The upper comes away up, 1 in.
+//! Turned for the library's camera, the first along the world's Y and the
+//! second along X. The first part, 3 in thick and 6 in deep, on edge, from
+//! z = 4 1/2 to 10 1/2 in, crosses the second, 4 in thick and 6 in deep
+//! from z = 0 to 6 in: they overlap 1 1/2 in, a quarter of the first's 6
+//! in and so not warned of. The first is notched from below; its mouth is
+//! the second's 4 in less a shoulder of 1/2 in each side, 3 in, centred on
+//! the second. The first loses the mouth across its own 3 in, 1 1/2 in
+//! deep: 3 x 3 x 1 1/2 = 13 1/2 in3. The second is cut back at each side by
+//! the shoulder, 1/2 in, across the first's 3 in and 1 1/2 in deep: 2 x 1/2
+//! x 3 x 1 1/2 = 4 1/2 in3, leaving the cog 3 in wide. 13 1/2 + 4 1/2 = 18
+//! in3, the 4 x 3 x 1 1/2 of the crossing. The first comes away up, 1 1/2
+//! in.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -144,15 +147,15 @@ fn a_cogged_joint_drops_the_first_part_over_a_cog_in_the_second() {
         Some(Length::from_nm(76_200_000))
     );
     assert!(!values.get("mouth-second").unwrap().applies);
-    loses(&derived, ONE, 9.0);
-    loses(&derived, OTHER, 3.0);
+    loses(&derived, ONE, 13.5);
+    loses(&derived, OTHER, 4.5);
     assert_eq!(
         joint.result.as_ref().unwrap().steps,
         [Step {
             moves: 0,
-            // The upper beam lies on edge along X, its own X up.
+            // The first lies on edge along Y, its own X up.
             along: Face::Right.outward(),
-            travel: Length::from_nm(25_400_000),
+            travel: Length::from_nm(38_100_000),
         }]
     );
 }
