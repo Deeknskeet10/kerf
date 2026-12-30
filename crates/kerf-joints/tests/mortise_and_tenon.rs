@@ -691,6 +691,71 @@ fn a_tenon_shorter_than_twice_its_thickness_is_warned_about() {
     );
 }
 
+/// The woodshed's post on its sill: a part 3 1/2 in square tenoned into
+/// one 5 1/2 in square, the made-up stand-ins for a 4x4 and a 6x6 (their
+/// sizes as the reviewer's worked example takes them, not catalogue
+/// figures). It stands as the rail does, on edge, its upper edge 26 in up
+/// a 30 in post, so the post is 5 1/2 in deep along the tenon.
+///
+/// - Thickness: a third of the smaller of 3 1/2 and 5 1/2 in, 1 1/6 in,
+///   down to the 1/16 in grid, 1 1/8 in.
+/// - The length that fits: five times 1 1/8 in is 5 5/8 in; three quarters
+///   of 5 1/2 in is 4 1/8 in; the smaller, 4 1/8 in.
+/// - Set to 2 1/2 in: under 4 1/8 in, so short of the length that fits;
+///   over twice 1 1/8 in, 2 1/4 in, so not short of American Woodworker's
+///   least.
+/// - Two pegs, each half the thickness, 9/16 in, thinner than the 3/4 in
+///   Nichols's end and edge distances are held to; 3/8 in and up from the
+///   shoulder, and the tenon over Schwarz's 1 1/4 in to drawbore.
+///
+/// A tenon held by pegs is not given the five-times warning: that rule is
+/// for a furniture tenon held by the glue on its cheeks, and a pegged
+/// tenon "is transferred into the mortised member by the pegs acting in
+/// double shear" (TFEC Technical Bulletin No. 01). So with pegs the joint
+/// says nothing, and without them it gets the five-times warning alone.
+#[test]
+fn a_pegged_tenon_is_not_held_to_five_times_its_thickness() {
+    let tenoned = stock("post", inches_64(224), inches_64(224));
+    let sill = stock("sill", inches_64(352), inches_64(352));
+    let said = |settings: Vec<Setting>| -> Vec<String> {
+        let document = made_up::joined(
+            &MortiseAndTenon,
+            vec![tenoned.clone(), sill.clone()],
+            rail_and_post(
+                &tenoned,
+                &sill,
+                inches_64(1280),
+                inches_64(1920),
+                inches_64(1664),
+                false,
+            ),
+            settings,
+        )
+        .unwrap();
+        let derived = worked(&document);
+        let joint = &derived.joints[&document.joints()[0].id];
+        assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+        joint
+            .findings
+            .iter()
+            .filter(|finding| finding.level == Level::Warning)
+            .map(|finding| finding.says.show(&document))
+            .collect()
+    };
+    let short = Setting::new("length", Value::Length(inches_64(160)));
+    assert_eq!(
+        said(vec![short.clone(), Setting::new("pegs", Value::Count(2))]),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        said(vec![short]),
+        [
+            "The tenon goes 2 1/2\" into Post, less than five times its thickness: a tenon up \
+             to 4 1/8\" fits here and holds better."
+        ]
+    );
+}
+
 /// The apron of the reviewer's bench: 53 in between two posts 3 1/2 in
 /// square, a tenon at each end. Its length to cut is 53 + 2 x 2 1/2 =
 /// 58 in. Lengthening the far post moves nothing and changes no joint;
