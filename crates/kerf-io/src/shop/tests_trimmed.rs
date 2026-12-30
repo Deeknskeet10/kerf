@@ -33,7 +33,7 @@
 use kerf_core::{Command, Document, LayerId, PartId, Units};
 use kerf_joints::derive;
 
-use super::fixings::{inch, registry, trims_project};
+use super::fixings::{bought_trim_project, inch, registry, trims_project};
 use super::{
     Accessories, CutList, Plan, Scope, ShoppingList, Size, Source, csv, cut_list, plan,
     shopping_list, table, words,
@@ -269,4 +269,68 @@ fn the_cut_list_csv_says_what_to_trim() {
         )),
         "{text}"
     );
+}
+
+/// The shopping list's sentence on joint 3, which does not fit.
+const BOUGHT: &str = "A joint that does not fit brings nothing to this list: anything it would \
+                      need bought is left out until it fits.";
+
+/// A bought piece to trim is named and explained under "Hardware" by the
+/// same rule as a made one under "Also make", in the table and the CSV
+/// alike. The project is [`bought_trim_project`]: joint 1 as above, joint
+/// 2 bringing one bought peg 1/4 across and 1 3/4 long, to trim, in post
+/// part 4, and nothing to make. So, by hand, the hardware, by label: a
+/// biscuit (part 2), two dowels (part 1), the peg to trim (part 4) and a
+/// screw (part 2); the cut list's "Also make" is joint 1's loose tenon and
+/// its peg cut to size, nothing to trim, so it says nothing of trimming.
+///
+/// The text: Quantity 8 wide; What 12 ("Peg, to trim"); Size 26 (the
+/// peg's). After "Biscuit" (7) seven spaces, "Dowels" (6) eight, "Peg, to
+/// trim" two, "Screw" (5) nine; after "#20" (3) twenty-five, the dowels'
+/// size (22: 4 + 11 + 2 + 5) six, the peg's two, the screw's (11) seventeen.
+/// Under it the line on trimming alone: nothing bought is flat, and the
+/// line on offcuts is for what is made.
+///
+/// The CSV in fractional inches, seven columns, Notes the sixth: each row
+/// as `tests_accessories` sets out the hardware, the name quoted for its
+/// comma; then the line on trimming (quoted, for its commas) on a row of
+/// its own, then the sentence on joint 3.
+#[test]
+fn a_bought_piece_to_trim_is_explained_as_a_made_one_is() {
+    let document = bought_trim_project();
+    let (list, made_plan, shopping) = lists(&document, &Scope::Project);
+    let text = table::plain_text(&table::shopping_list(&document, &made_plan, &shopping));
+    assert!(
+        text.contains(concat!(
+            "\n\nHardware\n\n",
+            "  Quantity  What          Size                        Sits in\n",
+            "         1  Biscuit       #20                         Post (part 2)\n",
+            "         2  Dowels        3/8\" diameter, 2\" long      Rail (part 1)\n",
+            "         1  Peg, to trim  1/4\" diameter, 1 3/4\" long  Post (part 4)\n",
+            "         1  Screw         1 1/4\" long                 Post (part 2)\n",
+            "  A piece to trim is listed as the blank to cut, larger than the room it fills: \
+             drive it home, then saw it off flush.\n",
+        )),
+        "{text}"
+    );
+    let csv = csv::shopping_list_csv(&document, &shopping);
+    assert!(
+        csv.ends_with(&format!(
+            "{}{}{}",
+            concat!(
+                ",Hardware,1,Biscuit,#20,sits in Post (part 2),\r\n",
+                ",Hardware,2,Dowels,\"3/8\"\" diameter, 2\"\" long\",sits in Rail (part 1),0.375 x 2\r\n",
+                ",Hardware,1,\"Peg, to trim\",\"1/4\"\" diameter, 1 3/4\"\" long\",sits in Post (part 4),0.25 x 1.75\r\n",
+                ",Hardware,1,Screw,\"1 1/4\"\" long\",sits in Post (part 2),1.25\r\n",
+            ),
+            format_args!(",,,,,\"{TO_TRIM}\",\r\n"),
+            format_args!(",,,,,{BOUGHT},\r\n"),
+        )),
+        "{csv}"
+    );
+    assert_eq!(csv.matches("saw it off flush").count(), 1, "{csv}");
+    // The cut list holds nothing to trim, so neither of its forms says it.
+    assert!(list.also_make.iter().all(|each| !each.trimmed));
+    assert!(!table::plain_text(&table::cut_list(&document, &list)).contains("saw it off flush"));
+    assert!(!csv::cut_list_csv(&document, &list).contains("saw it off flush"));
 }

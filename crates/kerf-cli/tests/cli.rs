@@ -1509,3 +1509,72 @@ mod with_step {
         assert_eq!(expected["solids"][1]["faces"], 6);
     }
 }
+
+/// `--turn`, `--pitch` and `--close` change only where the picture looks
+/// from and at: the same parts are drawn, the file is not changed, and each
+/// gives a picture other than the home view's. A part name the project
+/// does not have, a pitch past 89 degrees, or any of them with no project
+/// is refused.
+#[test]
+fn shot_looks_from_another_side_and_closely_only_in_the_picture() {
+    let scratch = Scratch::new("shot-view");
+    let mut document = empty_project();
+    stand(&mut document, "Leg", [0, 0, 0]);
+    stand(&mut document, "Rail", [600, 0, 0]);
+    let bench = saved(&scratch, "bench.kerf", &document);
+    let before = fs::read(&bench).unwrap();
+    let out = scratch.file("bench.png");
+    let shot = |extra: &[&str]| {
+        let mut arguments = vec![word("shot"), word(&bench), word(&out)];
+        arguments.extend(extra.iter().map(word));
+        let printed = done(&extra.join(" "), &kerf_cli(&arguments));
+        assert!(printed.contains("2 parts of"), "{printed}");
+        picture(&out)
+    };
+    let home = shot(&[]);
+    for extra in [
+        &["--turn", "180"][..],
+        &["--turn", "-90"],
+        &["--pitch", "60"],
+        &["--close", "Leg"],
+    ] {
+        assert!(shot(extra) != home, "{extra:?} drew the home view");
+    }
+    assert_eq!(
+        shot(&["--turn", "360"]),
+        home,
+        "a whole turn is the home view"
+    );
+    assert_eq!(fs::read(&bench).unwrap(), before, "the project was changed");
+
+    failed_with(
+        "no such part",
+        &kerf_cli(&[
+            word("shot"),
+            word(&bench),
+            word(&out),
+            word("--close"),
+            word("Apron"),
+        ]),
+        1,
+        "has no part named \"Apron\"",
+    );
+    failed_with(
+        "too steep",
+        &kerf_cli(&[
+            word("shot"),
+            word(&bench),
+            word(&out),
+            word("--pitch"),
+            word("90"),
+        ]),
+        2,
+        "90 degrees is not between -89 and 89",
+    );
+    failed_with(
+        "no project",
+        &kerf_cli(&[word("shot"), word(&out), word("--turn"), word("90")]),
+        1,
+        "--turn, --pitch and --close need a project to draw",
+    );
+}

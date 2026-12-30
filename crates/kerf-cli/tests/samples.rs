@@ -14,7 +14,8 @@
 //!   warning in it.
 //!
 //! What the workbench is built of and where its parts stand is tested in
-//! `workbench.rs`.
+//! `workbench.rs`, the cabinet in `cabinet.rs` and the woodshed in
+//! `woodshed.rs`.
 
 // The helpers below are not `#[test]` functions, so clippy.toml's exemption
 // for tests does not reach them.
@@ -38,7 +39,12 @@ fn sample(name: &str) -> PathBuf {
         .join(name)
 }
 
-const SAMPLES: [&str; 3] = ["workbench.kerf", "reference-bench.kerf", "cabinet.kerf"];
+const SAMPLES: [&str; 4] = [
+    "workbench.kerf",
+    "reference-bench.kerf",
+    "cabinet.kerf",
+    "woodshed.kerf",
+];
 
 #[test]
 fn each_sample_is_the_text_kerf_writes_for_it() {

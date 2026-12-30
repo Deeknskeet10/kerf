@@ -89,6 +89,20 @@ enum Command {
         /// shows, in this picture only. May be given more than once.
         #[arg(long, value_name = "PART")]
         ghost: Vec<String>,
+        /// Turn the view round the project by this many degrees,
+        /// counter-clockwise seen from above, from the home view: 180 looks
+        /// at the other side.
+        #[arg(long, value_name = "DEGREES", value_parser = turn, allow_hyphen_values = true)]
+        turn: Option<f64>,
+        /// Look down from this many degrees above level, between -89 and 89,
+        /// in place of the home view's.
+        #[arg(long, value_name = "DEGREES", value_parser = pitch, allow_hyphen_values = true)]
+        pitch: Option<f64>,
+        /// Look closely at every part of this name: the view is of the box
+        /// round them, with everything else still drawn. May be given more
+        /// than once.
+        #[arg(long, value_name = "PART")]
+        close: Vec<String>,
     },
     /// Open a project and say what it holds and what to look at before
     /// cutting.
@@ -301,6 +315,25 @@ fn length(text: &str) -> Result<Length, ParseLengthError> {
     text.parse()
 }
 
+/// An angle to turn a view by: any number of degrees.
+fn turn(text: &str) -> Result<f64, String> {
+    match text.trim().parse::<f64>() {
+        Ok(degrees) if degrees.is_finite() => Ok(degrees),
+        _ => Err(format!("{text:?} is not a number of degrees")),
+    }
+}
+
+/// An angle to look down from: -89 to 89 degrees, so that the picture is
+/// never looked at from straight above or below, where it has no up.
+fn pitch(text: &str) -> Result<f64, String> {
+    let degrees = turn(text)?;
+    if (-89.0..=89.0).contains(&degrees) {
+        Ok(degrees)
+    } else {
+        Err(format!("{text} degrees is not between -89 and 89"))
+    }
+}
+
 /// What a command that ran has to say.
 #[derive(Debug)]
 struct Done {
@@ -329,9 +362,17 @@ fn run(command: Command) -> Result<Done, CliError> {
             out,
             hide,
             ghost,
+            turn,
+            pitch,
+            close,
         } => {
             if !hide.is_empty() || !ghost.is_empty() {
                 return Err(CliError::NothingToHide);
+            }
+            // The demo part's picture is the reference one, always seen
+            // from its home view.
+            if turn.is_some() || pitch.is_some() || !close.is_empty() {
+                return Err(CliError::DemoSeenOneWay);
             }
             shot::shot(&out).map(Done::line)?
         }
@@ -340,7 +381,20 @@ fn run(command: Command) -> Result<Done, CliError> {
             out,
             hide,
             ghost,
-        } => shot::shot_project(&project, &out, &shot::Leave { hide, ghost }).map(Done::line)?,
+            turn,
+            pitch,
+            close,
+        } => shot::shot_project(
+            &project,
+            &out,
+            &shot::Leave { hide, ghost },
+            &shot::View {
+                turn_degrees: turn.unwrap_or(0.0),
+                pitch_degrees: pitch,
+                close,
+            },
+        )
+        .map(Done::line)?,
         Command::Validate { project, strict } => validate::validate(&project, strict)?,
         Command::CutList {
             project,

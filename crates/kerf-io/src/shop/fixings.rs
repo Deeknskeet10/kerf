@@ -11,8 +11,9 @@
 //! made-up kinds whose every accessory is fixed here: one that fits
 //! wherever two parts meet and brings a bought round, a made flat, a
 //! named one, a long one and a made round; one that never fits and would
-//! bring a dowel; and one that fits and brings pieces cut long to be
-//! trimmed. Every size is made up; none is one a maker sells by.
+//! bring a dowel; one that fits and brings pieces cut long to be trimmed;
+//! and one that fits and brings a bought piece to trim. Every size is
+//! made up; none is one a maker sells by.
 
 use kerf_core::{Document, Joint, JointId, Layer, LayerId, Length, Part, PartId, Point3, Setting};
 use kerf_joints::made_up::{self, inches_64};
@@ -63,6 +64,17 @@ fn one(
         travel: Length::ZERO,
         locks: false,
     }
+}
+
+/// A made-up kind that fits wherever two parts meet and brings, for each
+/// joint, one bought peg to trim in the second part, of [`Fixings`]'s
+/// peg's label and size. Nothing bought is trimmed in the registry today;
+/// this is the case of one that is.
+pub(crate) struct BoughtTrim;
+
+/// What [`BoughtTrim`] brings.
+fn bought_trim(site: &Site) -> Vec<Accessory> {
+    vec![one(site, "peg", Source::Bought, PEG, true, 1)]
 }
 
 /// [`Fixings`]'s peg, and [`Trims`]'s.
@@ -205,10 +217,22 @@ made_up_kind!(Misfit, "made-up-misfit", "Made-up misfit", true, |site| {
     brought(site, true)
 });
 made_up_kind!(Trims, "made-up-trims", "Made-up trims", false, trims);
+made_up_kind!(
+    BoughtTrim,
+    "made-up-bought-trim",
+    "Made-up bought trim",
+    false,
+    bought_trim
+);
 
-/// A registry of the three made-up kinds.
+/// A registry of the four made-up kinds.
 pub(crate) fn registry() -> Registry {
-    Registry::of(vec![Box::new(Fixings), Box::new(Misfit), Box::new(Trims)])
+    Registry::of(vec![
+        Box::new(Fixings),
+        Box::new(Misfit),
+        Box::new(Trims),
+        Box::new(BoughtTrim),
+    ])
 }
 
 /// The layer of the second pair's rail, left out of a list of the first.
@@ -281,5 +305,19 @@ pub(crate) fn project() -> Document {
 pub(crate) fn trims_project() -> Document {
     let mut contents = project().contents().clone();
     "made-up-trims".clone_into(&mut contents.joints[1].kind);
+    Document::new(contents).expect("a sound project")
+}
+
+/// [`project`] with joint 2 made [`BoughtTrim`]: one bought peg to trim
+/// in the second post (part 4), and nothing from that joint to make.
+///
+/// # Panics
+///
+/// As [`project`] does.
+#[must_use]
+#[allow(clippy::expect_used)] // a fault of the test's own project
+pub(crate) fn bought_trim_project() -> Document {
+    let mut contents = project().contents().clone();
+    "made-up-bought-trim".clone_into(&mut contents.joints[1].kind);
     Document::new(contents).expect("a sound project")
 }
