@@ -376,7 +376,10 @@ fn a_lapped_splice_says_to_set_it_over_a_support() {
             said(&document, Level::Note),
             [format!(
                 "A {word} splice is weak in bending: set it over a support, where its seat \
-                 carries the load. Of a splice set beyond its support JAANUS says \"This results \
+                 carries the load, or just past one, the timber with the seat running on over the \
+                 support. JAANUS names both, the joint set \"squarely set upon a supportive \
+                 member such as a pillar\" and the joint in the part of the member \"which \
+                 extends beyond the supportive timber\", and of the second says \"This results \
                  in a certain weakness in the jointed member.\" Against pulling apart it holds \
                  only as far as its head and the wood beside its neck do."
             )]

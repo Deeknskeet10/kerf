@@ -142,7 +142,10 @@ fn two_pegs_go_through_the_post_and_the_tenon_where_the_hand_puts_them() {
              the holes through Post, so that driving each peg draws the shoulder tight."
                 .to_owned(),
             "Cut each peg 1\" longer than Post is thick, point one end to drive it, and saw \
-             both ends flush once it is home. Kerf draws it flush and does not draw the point."
+             both ends flush once it is home. Kerf draws it flush and does not draw the point. \
+             Make the pegs of a hard wood, even in a softwood frame: the Timber Frame \
+             Engineering Council tables pegs of maple, birch, ash, oak and locust in frames of \
+             pine and fir as well as oak, and the Hokkaido tests used oak pins."
                 .to_owned()
         ]
     );

@@ -22,9 +22,13 @@
 //! it, past the grid, and to the end of its type (and, for a length, the
 //! same less than nothing). What the document takes, worked out and each
 //! finding said, gives a result or a refusal and never panics; what is
-//! past a door is refused there. Tests are built with
-//! overflow checks on, so the walk is also a search for any unchecked sum
-//! or product a kind does on a value the door lets through.
+//! past a door is refused there, and what is within it is not.
+//!
+//! Under `just check` the tests are built in the dev profile, with
+//! overflow checks on, so there the walk is also a search for any
+//! unchecked sum or product a kind does on a value the door lets through.
+//! The flake's test check builds a release, where an overflowing sum wraps
+//! without a word: there the walk is a search for panics only.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -32,10 +36,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use kerf_core::{Document, Length, MAX_SIZE, Setting, Value};
 use kerf_geom::MAX_COORDINATE;
-use kerf_joints::{JointState, ParamKind, Registry, derive};
-
-/// The most of anything a joint takes, the door's figure for a count.
-const MOST_COUNT: u32 = 4096;
+use kerf_joints::{JointState, MOST_COUNT, ParamKind, Registry, derive};
 
 /// Where a value is kept out, if it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,16 +153,18 @@ fn no_setting_at_the_end_of_its_type_panics_and_the_door_keeps_out_what_is_beyon
                                 .unwrap_or_default();
                             faults.push(format!("{what}: panicked: {why}"));
                         }
-                        Ok((state, _)) if fate == Fate::Door => {
+                        Ok((state, _)) => {
                             let door = state.as_deref().is_some_and(|said| {
                                 said.starts_with("The setting \"")
                                     && said.ends_with("Set it within that.")
                             });
-                            if !door {
+                            if fate == Fate::Door && !door {
                                 faults.push(format!("{what}: not kept out at the door: {state:?}"));
                             }
+                            if fate == Fate::Seen && door {
+                                faults.push(format!("{what}: kept out at the door: {state:?}"));
+                            }
                         }
-                        Ok(_) => {}
                     }
                 }
             }

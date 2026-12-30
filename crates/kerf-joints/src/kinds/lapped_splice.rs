@@ -46,7 +46,8 @@
 //! lateral shear." Its sheet for the dovetail
 //! (`joints/half-lapped-stub-tenoned-dovetail-joint.md`): "A shorter,
 //! simpler splice than the gooseneck for sills and small timbers." That a
-//! lapped splice is set over a support is said, as a note, on every joint.
+//! lapped splice is set over a support, or just past one, is said, as a
+//! note, on every joint.
 //!
 //! # Its sizes
 //!
@@ -66,7 +67,7 @@
 //!   Institute's koshikake kama tsugi (林産試験場報 No. 541, 2012, Fig. 1,
 //!   read on 30 December 2026): on a timber of width W, the joint is W
 //!   long, its head W/2 long, its neck W/4 wide, and its head 3/8 W wide
-//!   at the hook, narrowing toward its end; its seat is W/2. The head and
+//!   at the hook; its seat is W/2. The head and
 //!   neck lengths are each W/2 rounded up to 1/16 in, so that neither is
 //!   short of half at an odd width. A neck shorter than half the width, or
 //!   a head, is warned of: the report's joints failed by "鎌頭のせん断"
@@ -78,7 +79,11 @@
 //! 1/16 in, except as said. The dovetail's flare each side is its
 //! length times the slope, to the nearest nanometre, a half going up
 //! (`super::along_slope`). The gooseneck's head is widest where it leaves
-//! the neck, the hook, and narrows to the neck's width at its end.
+//! the neck, the hook, and narrows to the neck's width at its end: that
+//! narrowing is Kumiki's shape (`draw_gooseneck_polygon` in
+//! `kumiki/joints/workshop/shavings/shavings.py`, commit `48d8048`, a
+//! trapezoid from the head's width at the hook to the neck's at the end),
+//! not the report's, whose socket reads as ending wider.
 //!
 //! The shape is centred across the timbers, its low side rounded down to
 //! a whole nanometre in the frame of the part picked first. The
@@ -91,9 +96,14 @@
 //! (koshikake mechigai), a shape off the centre, and the pegs or bolts
 //! sometimes driven through the seat.
 //!
-//! Both are weak in bending: JAANUS (tsugite) says of a joint set beyond
-//! its support that "This results in a certain weakness in the jointed
-//! member", and Kerf's note says to set the joint over a support.
+//! Both are weak in bending. JAANUS (tsugite, read again on 30 December
+//! 2026 at <https://aisf.or.jp/~jaanus/deta/t/tsugite.htm>) names where a
+//! splice stands: shintsugi, "the joint itself is squarely set upon a
+//! supportive member such as a pillar", and mochidashitsugi, "the joint
+//! itself is in part of the member which extends beyond the supportive
+//! timber. This results in a certain weakness in the jointed member."
+//! Kerf's note says both: over a support, or just past one with the
+//! timber that carries the seat running on over it, the weaker.
 
 use kerf_core::{Axis, Direction, Face, Joint, Length, Value};
 use kerf_geom::{Extent, Solid};
@@ -246,7 +256,8 @@ const GOOSENECK_PARAMS: &[Param] = &[
         label: "Head width",
         help: "How wide the head is at the hook, where it leaves the neck. From tests in \
                Hokkaido: three eighths of the width across it, so that the hook stands out a \
-               sixteenth each side. It narrows to the neck's width at its end.",
+               sixteenth of the width each side. Kerf narrows it to the neck's width at its \
+               end, as Kumiki draws it.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -639,9 +650,12 @@ fn check(shape: Shape, site: &Site, values: &Values) -> Vec<Finding> {
         level: Level::Note,
         says: says![format!(
             "A {word} splice is weak in bending: set it over a support, where its seat carries \
-             the load. Of a splice set beyond its support JAANUS says \"This results in a \
-             certain weakness in the jointed member.\" Against pulling apart it holds only as \
-             far as its head and the wood beside its neck do."
+             the load, or just past one, the timber with the seat running on over the support. \
+             JAANUS names both, the joint set \"squarely set upon a supportive member such as a \
+             pillar\" and the joint in the part of the member \"which extends beyond the \
+             supportive timber\", and of the second says \"This results in a certain weakness \
+             in the jointed member.\" Against pulling apart it holds only as far as its head \
+             and the wood beside its neck do."
         )],
         about: WHOLE,
     });
@@ -790,7 +804,7 @@ impl JointKind for DovetailSplice {
         "Two timbers of one size joined end to end: the end of one rests on a seat, half the \
          depth, left on the end of the other, and a dovetail above it drops into a socket that \
          holds it from pulling apart. A shorter, simpler splice than the gooseneck, for sills \
-         and small timbers, set over a support. Its length is Kumiki's, its neck a quarter of \
+         and small timbers, set over a support or just past one. Its length is Kumiki's, its neck a quarter of \
          the timber, and its slope that of Kerf's other dovetails. Each timber is cut \
          longer than it is drawn, one by the dovetail, the other by the seat. The stub tenons \
          sometimes set in the seat are not drawn. In Japanese work, koshikake ari tsugi."
@@ -842,7 +856,7 @@ impl JointKind for GooseneckSplice {
         "Two timbers of one size joined end to end: the end of one rests on a seat, half the \
          depth, left on the end of the other, and a gooseneck above it, a neck with a hooked \
          head, drops into a socket that holds it from pulling apart. The usual splice for \
-         sills and purlins, set over a support. Its sizes are from tensile tests in Hokkaido. \
+         sills and purlins, set over a support or just past one. Its sizes are from tensile tests in Hokkaido. \
          A real head is tapered a little through its depth, so that it draws the joint tight \
          as it drops in; Kerf does not draw the taper. Each timber is cut \
          longer than it is drawn, one by the gooseneck, the other by the seat. The stub tenons \

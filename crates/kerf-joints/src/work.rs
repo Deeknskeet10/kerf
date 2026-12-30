@@ -118,12 +118,12 @@ fn work_one(document: &Document, registry: &Registry, joint: &Joint) -> Worked {
                 .collect(),
             ..joint.clone()
         };
-        let values = kind.resolve(&site, &within);
+        let values = held_to_door(kind.resolve(&site, &within));
         let says = beyond[0].says.clone();
         findings.extend(beyond);
         return refused(says, Some(values), findings);
     }
-    let values = kind.resolve(&site, joint);
+    let values = held_to_door(kind.resolve(&site, joint));
     findings.extend(kind.check(&site, &values));
     if let Some(wrong) = findings
         .iter()
@@ -205,6 +205,20 @@ fn setting_findings(kind: &dyn JointKind, joint: &Joint) -> Vec<Finding> {
 /// a slope of 1 in 4096), and small enough that a set length, at most
 /// `kerf_core::MAX_SIZE` (2^36 nm), times it stays far inside an `i64`.
 pub const MOST_COUNT: u32 = 4096;
+
+/// `values` with every count's most held to [`MOST_COUNT`], so that the
+/// panel never offers a count the door refuses: a kind that works out its
+/// most as a length over a size, a dowel's edge over its diameter, can
+/// find more than that on a long part.
+fn held_to_door(mut values: crate::Values) -> crate::Values {
+    for resolved in &mut values.0 {
+        if let crate::Limits::Count { least, most } = &mut resolved.limits {
+            *most = (*most).min(MOST_COUNT);
+            *least = (*least).min(*most);
+        }
+    }
+    values
+}
 
 /// The settings of `joint` no kind may see, each refused in one sentence
 /// that names it and its value: a count above [`MOST_COUNT`], and a slope
