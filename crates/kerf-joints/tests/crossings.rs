@@ -50,9 +50,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kerf_core::{Document, Face, Length, PartId};
+use kerf_core::{Axis, Document, Face, Length, PartId, Point3, Setting, Value};
 use kerf_geom::{Solid, Volume, measure, part_blank};
-use kerf_joints::{Derived, HalfLap, JointKind, JointState, Registry, Step, derive};
+use kerf_joints::made_up::{inches_64, joined, lying, part_at, plus, stock};
+use kerf_joints::{Derived, HalfLap, JointKind, JointState, Level, Registry, Step, derive};
 
 const ONE: PartId = PartId::new(1);
 const OTHER: PartId = PartId::new(2);
@@ -132,8 +133,8 @@ fn a_shouldered_cross_lap_divides_the_corners_on_the_diagonals() {
 }
 
 #[test]
-fn a_cog_drops_the_upper_beam_over_a_cog_in_the_lower() {
-    let document = picture("Cog");
+fn a_cogged_joint_drops_the_first_part_over_a_cog_in_the_second() {
+    let document = picture("Cogged joint");
     let derived = derive(&document, &Registry::builtin());
     let joint = &derived.joints[&document.joints()[0].id];
     assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
@@ -171,4 +172,142 @@ fn a_plain_cross_lap_is_cut_as_before() {
     for part in [ONE, OTHER] {
         assert_eq!(derived.parts[&part].features.len(), 1);
     }
+}
+
+/// Two timbers on edge crossing in the middle of each other, 24 in long:
+/// the first, "Beam", along the world's X with its bottom at z = 0; the
+/// second, "Joist", along Y with its bottom `z` sixty-fourths up. The
+/// stocks are `[depth, thickness]` in sixty-fourths.
+fn on_edge(stocks: [[i64; 2]; 2], z: i64, settings: Vec<Setting>) -> Document {
+    let beam = stock("beam", inches_64(stocks[0][0]), inches_64(stocks[0][1]));
+    let joist = stock("joist", inches_64(stocks[1][0]), inches_64(stocks[1][1]));
+    let along_x = lying(plus(Axis::Z), plus(Axis::X)).unwrap();
+    let along_y = lying(plus(Axis::Z), plus(Axis::Y)).unwrap();
+    // Each centred on the other's middle, 12 in along: an even count of
+    // sixty-fourths halves exactly.
+    let parts = vec![
+        part_at(
+            1,
+            "Beam",
+            &beam,
+            inches_64(1536),
+            along_x,
+            Point3::new(
+                Length::ZERO,
+                inches_64(768 - stocks[0][1] / 2),
+                Length::ZERO,
+            ),
+        ),
+        part_at(
+            2,
+            "Joist",
+            &joist,
+            inches_64(1536),
+            along_y,
+            Point3::new(
+                inches_64(768 - stocks[1][1] / 2),
+                Length::ZERO,
+                inches_64(z),
+            ),
+        ),
+    ];
+    let stocks = vec![beam, joist];
+    joined(&HalfLap, stocks, parts, settings).unwrap()
+}
+
+fn warnings(document: &Document) -> Vec<String> {
+    let derived = derive(document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    joint
+        .findings
+        .iter()
+        .filter(|finding| finding.level == Level::Warning)
+        .map(|finding| finding.says.show(document))
+        .collect()
+}
+
+fn notched_first() -> Setting {
+    Setting::new("notched", Value::Choice("first".to_owned()))
+}
+
+/// A 2 by 5 in joist with its bottom 1 1/2 in up, across a 4 by 6 in beam
+/// notched alone: they overlap 6 - 1 1/2 = 4 1/2 in, and the notch in the
+/// beam is that deep, more than a quarter of its 6 in, 1 1/2 in. Moved to
+/// overlap 1 1/2 in, its bottom 4 1/2 in up, the notch is a quarter and
+/// nothing is said.
+#[test]
+fn a_notch_in_one_part_deeper_than_a_quarter_of_it_is_warned_of() {
+    let deep = on_edge([[384, 256], [320, 128]], 96, vec![notched_first()]);
+    assert_eq!(
+        warnings(&deep),
+        [
+            "The notch in Beam is 4 1/2\" deep, more than a quarter of the 6\" depth of Beam: \
+             notch both timbers, half the depth from each, or move them to overlap less."
+        ]
+    );
+    let shallow = on_edge([[384, 256], [320, 128]], 288, vec![notched_first()]);
+    assert!(warnings(&shallow).is_empty());
+}
+
+/// Two dividers 3/4 in thick and 3 in deep on edge, flush, with
+/// shoulders: an eighth of 3/4 in is 3/32 in, which rounds down to 1/16
+/// in, so the shoulder is the least, 1/8 in, and each notch is 3/4 - 2 x
+/// 1/8 = 1/2 in wide. Set to 5/8 in, a notch leaves shoulders of (3/4 -
+/// 5/8) / 2 = 1/16 in.
+#[test]
+fn a_shoulder_is_never_a_sixteenth_in_three_quarter_stock() {
+    let shoulders = || Setting::new("shoulders", Value::Toggle(true));
+    let document = on_edge([[192, 48], [192, 48]], 0, vec![shoulders()]);
+    let derived = derive(&document, &Registry::builtin());
+    let values = derived.joints[&document.joints()[0].id]
+        .values
+        .clone()
+        .unwrap();
+    assert_eq!(values.length("mouth-first"), Some(inches_64(32)));
+    assert_eq!(values.length("mouth-second"), Some(inches_64(32)));
+    assert!(warnings(&document).is_empty());
+    let thin = on_edge(
+        [[192, 48], [192, 48]],
+        0,
+        vec![
+            shoulders(),
+            Setting::new("mouth-first", Value::Length(inches_64(40))),
+        ],
+    );
+    assert_eq!(
+        warnings(&thin),
+        [
+            "The notch in Beam leaves Beam shoulders only 1/16\" wide beside it, less than 1/8\": \
+             slivers that thin break off. Make the notch narrower."
+        ]
+    );
+}
+
+/// The three entries' settings with nothing else set, at ordinary sizes,
+/// fit and warn of nothing: timbers 1/4, 3/8, 1/2, 3/4, 1 1/2, 3 1/2, 4 and
+/// 6 in thick and 6 in deep on edge, crossing, each pair either flush (the
+/// shouldered cross lap) or overlapping a quarter of the first's 6 in, 1
+/// 1/2 in (the cross-lap housing and the cogged joint).
+#[test]
+fn the_entries_say_nothing_at_ordinary_sizes() {
+    let thick = [16, 24, 32, 48, 96, 224, 256, 384];
+    let mut failures = Vec::new();
+    for variant in HalfLap.variants() {
+        let flush = variant
+            .settings
+            .iter()
+            .all(|setting| setting.key != "notched");
+        for one in thick {
+            for other in thick {
+                let z = if flush { 0 } else { 288 };
+                let document = on_edge([[384, one], [384, other]], z, variant.settings.clone());
+                let said = warnings(&document);
+                if !said.is_empty() {
+                    failures.push(format!("{} {one}/64 x {other}/64: {said:?}", variant.name));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

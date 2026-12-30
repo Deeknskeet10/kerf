@@ -4,7 +4,18 @@
 
 //! Where two timbers cross: which of them is notched, and the notches
 //! narrowed to leave shoulders. The cross-lap housing, the shouldered
-//! cross lap and the cog are the half lap's cross with these settings.
+//! cross lap and the cogged joint are the half lap's cross with these
+//! settings.
+//!
+//! # Which part is which
+//!
+//! A kind never sees where its parts stand in the world
+//! (`docs/adr/0013-what-a-joint-does-to-a-part.md`), so it cannot know
+//! which timber is the upper one or which carries the other. The entries'
+//! settings name the part picked first ("Notch cut in" set to `first`),
+//! and each entry's `about` says so in those words; "upper" and "lower"
+//! are used only where a source describes the joint, never of what Kerf
+//! cuts.
 //!
 //! # The layout
 //!
@@ -44,37 +55,69 @@
 //! and the housing as that function with `cut_ratio` 1), worked again on
 //! the nanometre grid. No code is ported.
 //!
-//! # The cog, and its sizes
+//! # The cogged joint, and its sizes
 //!
-//! A cog is a crossing with one part notched and shoulders: the notched
-//! part's mouth is narrower than the other part is wide, and the other is
-//! cut back at its sides to the mouth's width over the band, the cog. Henry
-//! Fidler describes it with the cog on the lower timber: "the notch on the
-//! lower beam is only partly cut out, leaving a piece or "cog" (like that
-//! of a cogged wheel) uncut", and "The upper beam contains a small notch
-//! only wide enough to receive the cog" (Henry Fidler, *Notes on Building
-//! Construction*, "Cogging, Corking or Caulking", read on 29 December 2026
-//! at
-//! <https://chestofbooks.com/architecture/Building-Construction-3-1/Cogging-Corking-or-Caulking.html>).
+//! A cogged joint is a crossing with one part notched and shoulders: the
+//! notched part's mouth is narrower than the other part is wide, and the
+//! other is cut back at its sides to the mouth's width over the band, the
+//! cog. Henry Fidler describes it with the cog on the lower timber: "the
+//! notch on the lower beam is only partly cut out, leaving a piece or "cog"
+//! (like that of a cogged wheel) uncut", and "The upper beam contains a
+//! small notch only wide enough to receive the cog" (Henry Fidler, *Notes
+//! on Building Construction*, "Cogging, Corking or Caulking", read on 29
+//! December 2026 at
+//! <https://chestofbooks.com/architecture/Building-Construction-3-1/Cogging-Corking-or-Caulking.html>;
+//! its figure is captioned "Cogged Joint"). What it is for: "The upper beam
+//! is kept at its full thickness at the point of support, and is therefore
+//! slightly stronger than when notched." For joists on a wall plate he
+//! adds that "the cog must be narrow and kept toward the inside"; Kerf
+//! centres the cog across the carrying timber, and the entry says so.
+//!
 //! JAANUS describes watari ago the same way: "shallow notches are cut on
 //! each side of the lower beam running parallel to the beam length,
-//! leaving an uncut section in the center of the beam", and the upper beam
-//! "has only one dadoed cut at right angles to its length" ("watariago",
-//! Japanese Architecture and Art Net Users System, 2001, read on 29
-//! December 2026 at <https://aisf.or.jp/~jaanus/deta/w/watariago.htm>).
-//! That is the layout here with the upper beam the notched part. Kumiki's
-//! own example has the lower notched and the upper cut back; the setting
-//! "Notch cut in" takes either. How deep the two overlap is where they
-//! stand, as for every cross: Kerf moves no part.
+//! leaving an uncut section in the center of the beam", and "The upper
+//! beam, which is laid across the under one at a 45° angle, has only one
+//! dadoed cut at right angles to its length." ("watariago", Japanese
+//! Architecture and Art Net Users System, 2001, read on 29 December 2026 at
+//! <https://aisf.or.jp/~jaanus/deta/w/watariago.htm>). The 45° is at odds
+//! with the entry's own first words, "A cogged right-angled joint. Two
+//! timbers cross each other at right angles"; Kerf follows the right
+//! angle, as it must: nothing crosses at a free angle.
+//!
+//! That is the layout here with the part picked first the notched one.
+//! Kumiki's own example has the lower notched and the upper cut back; the
+//! setting "Notch cut in" takes either. How deep the two overlap is where
+//! they stand, as for every cross: Kerf moves no part.
 //!
 //! Each shoulder is an eighth of the width it spans, rounded down to a
-//! whole 1/16 in and never less than 1/16 in. Kumiki's examples of the
-//! shouldered cross lap and the cog both cut a mouth 3 in wide in 4 in
-//! timbers (`patterns/cross/plain_cross_lap_joint_patterns.py`), a shoulder
-//! of 1/2 in, an eighth; for small notches Fidler cuts them "only about an
-//! inch or so in depth" and "inwards about the same distance from the sides
-//! of the beam", which is an eighth of an 8 in beam. Taking an eighth of
-//! any width is Kerf's own reading of the two; no source read gives a rule.
+//! whole 1/16 in. Kumiki's examples of the shouldered cross lap and the
+//! cog both cut a mouth 3 in wide in 4 in timbers
+//! (`patterns/cross/plain_cross_lap_joint_patterns.py`), a shoulder of 1/2
+//! in, an eighth; for small notches Fidler cuts them "only about an inch or
+//! so in depth" and "inwards about the same distance from the sides of the
+//! beam", which is an eighth of an 8 in beam. Taking an eighth of any width
+//! is Kerf's own reading of the two; no source read gives a rule.
+//!
+//! A shoulder is never less than 1/8 in where the width it spans is 1/2 in
+//! or more, which still leaves a notch at least half that width: an eighth
+//! of 3/4 in stock, rounded down, would be a 1/16 in sliver through the
+//! whole lap. A shoulder set below 1/8 in there is warned of. Under 1/2 in
+//! the shoulder is 1/16 in and nothing is said: 1/8 in each side would
+//! leave less than half a notch. Both figures are Kerf's own.
+//!
+//! # How deep a notch in one part
+//!
+//! With one part notched, the notch is as deep as the two overlap, and
+//! nothing in the settings holds it. A notch deeper than a quarter of the
+//! notched part's depth is warned of. Fidler, "Notching" (*Notes on
+//! Building Construction*, read on 29 December 2026 at
+//! <https://chestofbooks.com/architecture/Building-Construction-3-1/Notching.html>),
+//! gives no figure, but says what to do: "If the notch is required to be a
+//! deep one, half of it may be taken out of each timber". His cogs are
+//! "only about an inch or so in depth". The building code's quarter is for
+//! a notch at the end of a sawn joist (the drop-in dovetail quotes it), not
+//! for one where two timbers cross, so the quarter here is Kerf's own and
+//! the warning claims no source.
 //!
 //! # Mirrors and turns
 //!
@@ -91,9 +134,11 @@ use kerf_core::{Axis, Direction, Joint, Length, PartId, Point3, Value};
 use kerf_geom::{Extent, Prism, Solid};
 
 use crate::boxes::{face, reach_out, shared, size, solid, step, with_face};
-use crate::{JointResult, Limits, PartCut, Piece, Resolved, Says, Site, Step, Values, says};
+use crate::{
+    Finding, JointResult, Level, Limits, PartCut, Piece, Resolved, Says, Site, Step, Values, says,
+};
 
-use super::super::{SIXTEENTH, down_to_sixteenth, set_length, set_toggle};
+use super::super::{SIXTEENTH, down_to_sixteenth, down_to_sixty_fourth, set_length, set_toggle};
 use super::{BOTH, FIRST, Layout, MOUTH_FIRST, MOUTH_SECOND, NOTCHED, SECOND, SHOULDERS, Way};
 
 /// Which of the two crossing parts is notched.
@@ -144,11 +189,24 @@ pub(super) struct Crossing {
     mouths: [Length; 2],
 }
 
+/// 1/8 in, the least shoulder Kerf leaves, and warns below, where the width
+/// spanned is at least [`SHOULDER_SPAN`] (the module's notes).
+const SHOULDER_LEAST: Length = Length::from_nm(2 * SIXTEENTH.nm());
+
+/// 1/2 in, the least width across which two shoulders of 1/8 in still leave
+/// a notch half the width.
+const SHOULDER_SPAN: Length = Length::from_nm(8 * SIXTEENTH.nm());
+
 /// The width a part `wide` spans, less a shoulder on each side: an eighth
-/// of `wide`, rounded down to a whole 1/16 in, and never less than 1/16
-/// in.
+/// of `wide`, rounded down to a whole 1/16 in, and never less than 1/8 in
+/// where `wide` is 1/2 in or more, 1/16 in where it is less.
 fn narrowed(wide: Length) -> Length {
-    let shoulder = down_to_sixteenth(Length::from_nm(wide.nm() / 8)).max(SIXTEENTH);
+    let least = if wide >= SHOULDER_SPAN {
+        SHOULDER_LEAST
+    } else {
+        SIXTEENTH
+    };
+    let shoulder = down_to_sixteenth(Length::from_nm(wide.nm() / 8)).max(least);
     Length::from_nm(wide.nm() - 2 * shoulder.nm())
 }
 
@@ -290,6 +348,71 @@ impl Crossing {
             }
         }
         None
+    }
+
+    /// What the crossing as set may let fail in the wood: a notch in one
+    /// part deeper than a quarter of that part, and shoulders thinner than
+    /// 1/8 in (the module's notes give both figures).
+    pub(super) fn warnings(self, site: &Site, layout: &Layout, parts: [PartId; 2]) -> Vec<Finding> {
+        let mut found = Vec::new();
+        let (a, p, q) = axes(layout);
+        let boxes = [layout.one, layout.other];
+        if self.notched != Notched::Both {
+            let at = usize::from(self.notched == Notched::Second);
+            let deep = size(boxes[at], a);
+            if layout.span.nm() * 4 > deep.nm() {
+                found.push(Finding {
+                    level: Level::Warning,
+                    says: says![
+                        "The notch in ",
+                        parts[at],
+                        " is ",
+                        down_to_sixty_fourth(layout.span),
+                        " deep, more than a quarter of the ",
+                        down_to_sixty_fourth(deep),
+                        " depth of ",
+                        parts[at],
+                        ": notch both timbers, half the depth from each, or move them to overlap \
+                         less."
+                    ],
+                    about: NOTCHED,
+                });
+            }
+        }
+        if !self.shoulders {
+            return found;
+        }
+        let Some(both) = shared(layout.one, layout.other) else {
+            return found;
+        };
+        let spans = spans(layout);
+        let ranges = self.ranges(site, layout);
+        let keys = [MOUTH_FIRST, MOUTH_SECOND];
+        for (at, axis) in [(0, p), (1, q)] {
+            if !self.notched.cuts(at) || spans[at] < SHOULDER_SPAN {
+                continue;
+            }
+            let (from, to) = ranges[at];
+            let thinnest = (from - both.min.along(axis).nm()).min(both.max.along(axis).nm() - to);
+            if thinnest > 0 && thinnest < SHOULDER_LEAST.nm() {
+                found.push(Finding {
+                    level: Level::Warning,
+                    says: says![
+                        "The notch in ",
+                        parts[at],
+                        " leaves ",
+                        parts[at],
+                        " shoulders only ",
+                        down_to_sixty_fourth(Length::from_nm(thinnest)),
+                        " wide beside it, less than ",
+                        SHOULDER_LEAST,
+                        ": slivers that thin break off. Make the notch narrower."
+                    ],
+                    about: keys[at],
+                });
+            }
+        }
+        found
     }
 
     /// The two mouths, each as the low and high ends of its range in the

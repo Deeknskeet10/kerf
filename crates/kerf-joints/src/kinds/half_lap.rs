@@ -156,16 +156,16 @@ const PARAMS: &[Param] = &[
         label: "Shoulders",
         help: "Where two timbers cross: each notch is cut narrower than the timber it takes, \
                leaving shoulders, and that timber's sides are cut back to pass between them. \
-               With one part notched, that is a cog: the other is cut back at its sides to a \
-               cog that the narrow notch drops over. Kerf leaves each shoulder an eighth of the \
-               width it spans.",
+               With one part notched, that is a cogged joint: the other is cut back at its sides \
+               to a cog that the narrow notch drops over. Kerf leaves each shoulder an eighth of \
+               the width it spans, and at least 1/8 in where that is 1/2 in or more.",
         group: "Crossing",
         kind: ParamKind::Toggle,
         only_where_it_applies: true,
     },
     Param {
         key: MOUTH_FIRST,
-        label: "Notch in {first}, wide",
+        label: "Width of the notch in {first}",
         help: "How wide the notch in {first} is, across {second}, with shoulders: less than \
                {second} is wide by a shoulder on each side.",
         group: "Crossing",
@@ -174,7 +174,7 @@ const PARAMS: &[Param] = &[
     },
     Param {
         key: MOUTH_SECOND,
-        label: "Notch in {second}, wide",
+        label: "Width of the notch in {second}",
         help: "How wide the notch in {second} is, across {first}, with shoulders: less than \
                {first} is wide by a shoulder on each side.",
         group: "Crossing",
@@ -513,13 +513,15 @@ impl JointKind for HalfLap {
                 about,
             }]
         };
+        let mut warned = Vec::new();
         if layout.way == Way::Cross {
             let crossing = Crossing::read(values);
             if let Some((about, says)) = crossing.wrong(&layout, [one, other]) {
                 return wrong(about, says);
             }
+            warned = crossing.warnings(site, &layout, [one, other]);
             if crossing.notched != Notched::Both {
-                return Vec::new();
+                return warned;
             }
         }
         if !sizes.depth.is_positive() {
@@ -578,7 +580,7 @@ impl JointKind for HalfLap {
                 about: super::WHOLE,
             }];
         }
-        Vec::new()
+        warned
     }
 
     fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
@@ -687,10 +689,13 @@ impl JointKind for HalfLap {
         vec![
             Variant {
                 name: "Cross-lap housing",
-                about: "Where two timbers cross, one let whole into a notch in the other, which \
-                        is not cut in return: a joist over a beam. The notch is as deep as the \
-                        two overlap. It locates the joist both ways and leaves it its full \
-                        depth.",
+                about: "Where two timbers cross, a notch in one takes the other whole, and the \
+                        other is not cut in return: a joist notched where it sits on a wall \
+                        plate or a beam, or a beam notched to take a joist. Carpenters call it \
+                        notching. The notch is as deep as the two overlap where they stand; it \
+                        locates each on the other and leaves the timber that is not cut its full \
+                        depth. Kerf cuts the notch in the part picked first, and \"Notch cut in\" \
+                        turns it over.",
                 settings: vec![set(NOTCHED, Value::Choice(FIRST.to_owned()))],
                 case: HOUSING_CASE,
             },
@@ -698,18 +703,28 @@ impl JointKind for HalfLap {
                 name: "Shouldered cross lap",
                 about: "A cross lap whose notches are each narrower than the timber they take, \
                         so that each timber's sides are cut back to pass between the other's \
-                        shoulders. The corners between are divided on the diagonals. Kerf \
-                        leaves each shoulder an eighth of the width it spans.",
+                        shoulders, the corners between divided on the diagonals. The form is \
+                        Kumiki's; no carpentry book Kerf read describes it. Where the two lie \
+                        flush it leaves less wood at the crossing than a plain cross lap: two 4 \
+                        in squares are each left 3 in by 2 in there, where a plain cross lap \
+                        leaves 4 in by 2 in. Kerf leaves each shoulder an eighth of the width it \
+                        spans, and at least 1/8 in where that is 1/2 in or more.",
                 settings: vec![set(SHOULDERS, Value::Toggle(true))],
                 case: SHOULDERED_CASE,
             },
             Variant {
-                name: "Cog",
-                about: "Where a beam crosses over another, a narrow notch in the upper one drops \
-                        over a cog left standing in the lower, whose sides are let in by shallow \
-                        notches, so that most of the depth of both is kept and each is located \
-                        on the other. Kerf leaves each side notch an eighth of the cog's timber \
-                        wide. In Japanese work, watari ago.",
+                name: "Cogged joint",
+                about: "Where a timber that is carried crosses the timber that carries it, as a \
+                        joist on a wall plate or a binder, the carrying timber is let in at each \
+                        side by a shallow notch, leaving a cog standing between them, and a \
+                        narrow notch in the carried timber drops over the cog. Each is located \
+                        on the other, and \"The upper beam is kept at its full thickness at the \
+                        point of support, and is therefore slightly stronger than when notched\" \
+                        (Fidler). Kerf centres the cog across the carrying timber, where Fidler \
+                        keeps it narrow and toward the inside on a wall plate, and leaves each \
+                        side notch an eighth of the carrying timber's width. Kerf cuts the \
+                        narrow notch in the part picked first, and \"Notch cut in\" turns it \
+                        over. In Japanese work, watari ago.",
                 settings: vec![
                     set(NOTCHED, Value::Choice(FIRST.to_owned())),
                     set(SHOULDERS, Value::Toggle(true)),
@@ -1146,7 +1161,7 @@ fn crossings(kind: &HalfLap) -> Vec<Case> {
                 kind,
                 [&odd, &odd_joist],
                 names,
-                [0, 287],
+                [0, 288],
                 767,
                 true,
                 vec![notched(FIRST)],
