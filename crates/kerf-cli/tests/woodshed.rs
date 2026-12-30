@@ -57,12 +57,14 @@
 //!   feet on the ground, a 4x4 leg standing on each on a **round tenon**,
 //!   and a 4x4 beam on the legs' **round tenons**.
 //!
-//! Every joint takes its kind's or its entry's own values: nothing is set.
-//! The one place the frame gives a reason to set a value is the posts'
-//! tenons into the sills (see "Not a plan to build from"), and set shorter
-//! there Kerf warns, so they are left at the kind's own. Where the order of
-//! a joint's two parts decides where the cut goes, [`planned`] says which
-//! is picked first and why.
+//! Every joint takes its kind's or its entry's own values but one, the one
+//! value set: the posts' pegged tenons into the sills go 2 1/2 in
+//! ([`SILL_TENON`]). Each sill is notched 1 in from below for the cog right
+//! under a post, and the kind's own tenon, 4 1/8 in in the 5 1/2 in sill,
+//! would leave 3/8 in of wood between the mortise and the notch; at 2 1/2
+//! in, 2 in is left. A pegged tenon is held by its pegs, not by its
+//! length. Where the order of a joint's two parts decides where the cut
+//! goes, [`planned`] says which is picked first and why.
 //!
 //! The stock is what a small timber frame takes: 6x6 for what lies on the
 //! ground and carries the rest, 4x4 for the posts, girts and rails, 4x6 on
@@ -76,12 +78,6 @@
 //!
 //! The woodshed shows the joints; a reader should not copy it as it stands.
 //!
-//! - The posts' tenons go 4 1/8 in into the 5 1/2 in sills, which are
-//!   notched 1 in from below over each sleeper: 3/8 in of wood is left
-//!   between a mortise and the notch. Cut them about 2 1/2 in long, leaving
-//!   2 in. Set to that, Kerf warns that a tenon up to 4 1/8 in fits, as its
-//!   rule weighs the sill's depth and not the notch under it, so the
-//!   sample keeps the kind's own length.
 //! - The back sill's scarf needs bolts or straps, which Kerf does not draw
 //!   or list.
 //! - That scarf stands in mid-span to show the joint: a 12 ft 6x6 can be
@@ -138,7 +134,7 @@ use std::sync::OnceLock;
 use kerf_catalog::Catalog;
 use kerf_core::{
     Axis, Command, Direction, Document, Layer, LayerId, Length, Orientation, Part, PartId,
-    Placement, Point3, Setting, Side, Species, SpeciesId, Square, Stock, StockId, Units,
+    Placement, Point3, Setting, Side, Species, SpeciesId, Square, Stock, StockId, Units, Value,
 };
 use kerf_joints::{JointState, Registry, derive};
 
@@ -632,10 +628,28 @@ fn entry(parts: [&'static str; 2], kind: &'static str, entry: &'static str) -> P
     }
 }
 
+/// How far a post's pegged tenon goes into a sill: 2 1/2 in, the one
+/// value set in the shed. The sill is notched 1 in from below for the cog
+/// right under the post, and the kind's own tenon, three quarters of the
+/// 5 1/2 in sill, 4 1/8, would leave 3/8 in between the mortise and the
+/// notch; at 2 1/2 in, 5 1/2 - 1 - 2 1/2 = 2 in is left. The pegs hold it.
+const SILL_TENON: &str = "2 1/2 in";
+
+/// A post's pegged tenon into a sill, its length [`SILL_TENON`].
+fn sill_tenon(parts: [&'static str; 2]) -> Planned {
+    Planned {
+        set: vec![Setting {
+            key: "length".to_owned(),
+            value: Value::Length(SILL_TENON.parse().unwrap()),
+        }],
+        ..entry(parts, "mortise-and-tenon", "Pegged tenon")
+    }
+}
+
 /// Every joint of the shed, by its parts' keys. Where the order of the
 /// two parts decides where the cut goes, the comment says which goes
-/// first and why. Every joint takes its kind's or its entry's own values:
-/// nothing is set.
+/// first and why. Every joint takes its kind's or its entry's own values
+/// but the sill tenons' length ([`SILL_TENON`]).
 fn planned() -> Vec<Planned> {
     let mut all = Vec::new();
     // The sills on the sleepers: a cogged joint (watari ago) at each
@@ -675,7 +689,8 @@ fn planned() -> Vec<Planned> {
     }
     // The posts: pegged (drawbored) tenons into the sills, where a post
     // must not lift, and plain tenons into the plates, which the roof's
-    // weight holds down. The post is picked first: it is the tenon.
+    // weight holds down. The post is picked first: it is the tenon. The
+    // tenons into the sills are 2 1/2 in long ([`SILL_TENON`]).
     for (post, sill, plate) in [
         ("Back left post", "Back sill left", "Back plate left"),
         ("Back right post", "Back sill right", "Back plate right"),
@@ -683,7 +698,7 @@ fn planned() -> Vec<Planned> {
         ("Front right post", "Front sill right", "Front plate right"),
         ("Back middle post", "Back sill left", "Back plate left"),
     ] {
-        all.push(entry([post, sill], "mortise-and-tenon", "Pegged tenon"));
+        all.push(sill_tenon([post, sill]));
         all.push(joint([post, plate], "mortise-and-tenon"));
     }
     // The front middle post stands on a foot of its own, the replacement
@@ -694,11 +709,7 @@ fn planned() -> Vec<Planned> {
     // weight presses them together. The foot is picked first, so that it
     // grows the tongue and the mortise is in the post above, opening
     // downwards, where it does not hold water.
-    all.push(entry(
-        ["Replacement post foot", "Front sill right"],
-        "mortise-and-tenon",
-        "Pegged tenon",
-    ));
+    all.push(sill_tenon(["Replacement post foot", "Front sill right"]));
     all.push(joint(
         ["Replacement post foot", "Front middle post"],
         "stub-tenon-splice",
@@ -943,13 +954,14 @@ fn the_sample_is_drawn_with_every_part() {
 /// What the lists say to cut, to buy and to make, read from the rows they
 /// print, against figures worked by hand.
 ///
-/// - **The posts**: each stands 72 in between the sill and the plate, and
-///   each tenon, into the 5 1/2 in sill and into the 5 1/2 in plate on
-///   edge, is the kind's own: three quarters of the depth, to the 1/16
-///   below, 4 1/8, under five times the tenon's 1 1/8 in. So 72 + 4 1/8 + 4
-///   1/8 = 80 1/4 for each of the five whole posts. The replacement post
-///   foot, 12 in, takes the 4 1/8 in tenon into the sill and the stub
-///   tenon splice's 1 3/4 in tongue: 12 + 4 1/8 + 1 3/4 = 17 7/8.
+/// - **The posts**: each stands 72 in between the sill and the plate. The
+///   tenon into the sill is set to 2 1/2 in ([`SILL_TENON`]); the one into
+///   the 5 1/2 in plate on edge is the kind's own, three quarters of the
+///   depth to the 1/16 below, 4 1/8, under five times the tenon's 1 1/8 in.
+///   So 72 + 2 1/2 + 4 1/8 = 78 5/8 for each of the five whole posts. The
+///   replacement post foot, 12 in, takes the 2 1/2 in tenon into the sill
+///   and the stub tenon splice's 1 3/4 in tongue: 12 + 2 1/2 + 1 3/4 = 16
+///   1/4.
 /// - **The back sill**, scarfed: a bolted scarf in a softwood is 6 times
 ///   the depth across its slope, which runs across the 6x6's width, 5 1/2
 ///   in: 33 in, half of it on each timber. So the left timber, 97 in
@@ -968,12 +980,13 @@ fn the_sample_is_drawn_with_every_part() {
 ///   3/4 = 7.33, so 7 fingers, 2 x 5 1/2 / 7 = 1.571 long, 1 9/16 to the
 ///   nearest 1/16, half on each board, 25/32: 108 + 25/32 = 108 25/32 for
 ///   the left board and 36 + 25/32 = 36 25/32 for the right.
-/// - **The 4x4 to buy**: the stud 81 3/4, the five whole posts 5 x 80 1/4,
+/// - **The 4x4 to buy**: the stud 81 3/4, the five whole posts 5 x 78 5/8,
 ///   the front middle post 64 1/8, the girts 57 7/8 and 54 1/4, the floor
 ///   joists 2 x 51 1/2, the rail 50 1/2, the trestle beam 36, its legs 2 x
-///   32 1/4 and feet 2 x 24, and the replacement post foot 17 7/8: 979 1/8
-///   in in 18 pieces, and with the 17 saw cuts of 1/8 between them 979 1/8
-///   + 2 1/8 = 981 1/4.
+///   32 1/4 and feet 2 x 24, and the replacement post foot 16 1/4: 969 3/8
+///   in in 18 pieces (the 979 1/8 of the kind's own tenons less 6 x 1 5/8),
+///   and with the 17 saw cuts of 1/8 between them 969 3/8 + 2 1/8 = 971
+///   1/2.
 /// - **Also make**: a key for the kanawa, 1; two pegs in each of the six
 ///   pegged tenons, 12; a tusk at each end of the left girt, 2; two wedges
 ///   in each wedged through tenon of the right girt, 4; a wedge over each
@@ -1044,12 +1057,12 @@ fn the_lists_say_what_the_hand_figures_say() {
         rows[0][length].clone()
     };
     for (name, printed) in [
-        ("Back left post", "80 1/4\""),
-        ("Back right post", "80 1/4\""),
-        ("Front left post", "80 1/4\""),
-        ("Front right post", "80 1/4\""),
-        ("Back middle post", "80 1/4\""),
-        ("Replacement post foot", "17 7/8\""),
+        ("Back left post", "78 5/8\""),
+        ("Back right post", "78 5/8\""),
+        ("Front left post", "78 5/8\""),
+        ("Front right post", "78 5/8\""),
+        ("Back middle post", "78 5/8\""),
+        ("Replacement post foot", "16 1/4\""),
         ("Back sill left", "113 1/2\""),
         ("Back sill right", "63 1/2\""),
         ("Front sill left", "59 1/2\""),
@@ -1076,7 +1089,7 @@ fn the_lists_say_what_the_hand_figures_say() {
         .collect();
     assert_eq!(
         fours,
-        ["18 pieces, 979 1/8\" in all (981 1/4\" with the 17 cuts between them)"]
+        ["18 pieces, 969 3/8\" in all (971 1/2\" with the 17 cuts between them)"]
     );
     // What to make, as its rows print: quantity, what and size. Compared
     // as a set, so that the order the list gives them in is not taken

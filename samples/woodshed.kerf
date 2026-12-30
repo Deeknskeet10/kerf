@@ -605,6 +605,7 @@ faces = ["bottom", "front"]
 
 [joint.set]
 pegs = 2
+length = "2 1/2 in"
 
 [[joint]]
 id = 14
@@ -624,6 +625,7 @@ faces = ["bottom", "front"]
 
 [joint.set]
 pegs = 2
+length = "2 1/2 in"
 
 [[joint]]
 id = 16
@@ -643,6 +645,7 @@ faces = ["bottom", "front"]
 
 [joint.set]
 pegs = 2
+length = "2 1/2 in"
 
 [[joint]]
 id = 18
@@ -662,6 +665,7 @@ faces = ["bottom", "front"]
 
 [joint.set]
 pegs = 2
+length = "2 1/2 in"
 
 [[joint]]
 id = 20
@@ -681,6 +685,7 @@ faces = ["bottom", "front"]
 
 [joint.set]
 pegs = 2
+length = "2 1/2 in"
 
 [[joint]]
 id = 22
@@ -700,6 +705,7 @@ faces = ["bottom", "front"]
 
 [joint.set]
 pegs = 2
+length = "2 1/2 in"
 
 [[joint]]
 id = 24
