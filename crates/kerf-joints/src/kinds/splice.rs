@@ -234,6 +234,99 @@ impl Plane {
         )
     }
 
+    /// Where `bounds` lie on the plane: from and to along the length past
+    /// the joint line, then up the cut axis.
+    pub(crate) fn span_of(&self, bounds: Extent) -> [(i64, i64); 2] {
+        let along = |at: Length, from: Length, way: Direction| {
+            if way.positive {
+                at.nm() - from.nm()
+            } else {
+                from.nm() - at.nm()
+            }
+        };
+        let measure = |axis: Axis, from: Length, way: Direction| {
+            let (a, b) = (
+                along(bounds.min.along(axis), from, way),
+                along(bounds.max.along(axis), from, way),
+            );
+            (a.min(b), a.max(b))
+        };
+        [
+            measure(self.n.axis, self.line, self.n),
+            measure(self.up.axis, self.base, self.up),
+        ]
+    }
+
+    /// Everything within `bounds` on the side of the line through `from`
+    /// and `to` that `inside` lies on, the line steep or shallow. The line
+    /// is carried past both points by whole steps from one to the other
+    /// along the way it mostly runs, far enough to cross the bounds, and
+    /// the parallelogram on it is pushed across that way: every corner is
+    /// on the grid, and none lies further out than the bounds' own size.
+    /// `inside` must not lie on the line.
+    pub(crate) fn cover(
+        &self,
+        from: (i64, i64),
+        to: (i64, i64),
+        inside: (i64, i64),
+        bounds: Extent,
+    ) -> Result<Solid, Says> {
+        let reach = 4 * REACH.nm();
+        let spans = self.span_of(bounds);
+        let d = [to.0 - from.0, to.1 - from.1];
+        let start = [from.0, from.1];
+        let major = usize::from(d[0].abs() < d[1].abs());
+        let minor = 1 - major;
+        if d[major] == 0 {
+            return Err(fault());
+        }
+        let (lo, hi) = spans[major];
+        let k = ((lo - start[major]).abs() + (hi - start[major]).abs() + 2 * reach)
+            / d[major].abs()
+            + 2;
+        let point = |at: [i64; 2], by: i64| [at[0] + by * d[0], at[1] + by * d[1]];
+        let far_from = point(start, -k);
+        let far_to = point([to.0, to.1], k);
+        let (mlo, mhi) = spans[minor];
+        let off = [far_from[minor], far_to[minor]]
+            .into_iter()
+            .flat_map(|at| [(at - mlo).abs(), (at - mhi).abs()])
+            .max()
+            .unwrap_or(0)
+            + 2 * reach;
+        let numerator = i128::from(inside.1 - from.1) * i128::from(d[0])
+            - i128::from(inside.0 - from.0) * i128::from(d[1]);
+        // The sign of how far `inside` lies off the line along the minor
+        // way, measured at its place along the major way.
+        let across = if major == 0 {
+            numerator.signum() * i128::from(d[0].signum())
+        } else {
+            -numerator.signum() * i128::from(d[1].signum())
+        };
+        if across == 0 {
+            return Err(fault());
+        }
+        let push = |at: [i64; 2]| {
+            let mut moved = at;
+            moved[minor] += if across > 0 { off } else { -off };
+            (moved[0], moved[1])
+        };
+        let side = self.prism(
+            &[
+                (far_from[0], far_from[1]),
+                (far_to[0], far_to[1]),
+                push(far_to),
+                push(far_from),
+            ],
+            Length::from_nm(bounds.min.along(self.w).nm() - reach),
+            Length::from_nm(bounds.max.along(self.w).nm() + reach),
+        )?;
+        Ok(Solid::Intersection(vec![
+            side,
+            solid(bounds).map_err(|_| fault())?,
+        ]))
+    }
+
     /// [`Plane::half`] cut down to `bounds`.
     pub(crate) fn beside(
         &self,

@@ -501,6 +501,19 @@ const TRIM_MOST: i64 = 2 * Length::NM_PER_INCH;
 /// sizes are held against the solid's three extents each in order of
 /// size, smallest to smallest, which is the one pairing that can hold if
 /// any can. A trimmed piece's width is still the larger across.
+/// The whole square root of `n`, rounded down.
+fn isqrt(n: i128) -> i128 {
+    if n <= 0 {
+        return 0;
+    }
+    let (mut x, mut y) = (n, (n + 1) / 2);
+    while y < x {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    x
+}
+
 fn trimmed_fault(
     accessory: &kerf_joints::Accessory,
     solid: &Solid,
@@ -539,7 +552,24 @@ fn trimmed_fault(
             }
             let mut sizes = vec![width.nm(), thickness.nm(), length.nm()];
             sizes.sort_unstable();
-            let mut sorted = extents.to_vec();
+            // A flat piece that lies on a slant, a key turned on a scarf's
+            // slope, is held against its own sides and its length along
+            // its axis, not against its extents square to the axes: each
+            // side is the longer of the two opposite it, rounded down to a
+            // whole nanometre (the grid's bound, as for an untrimmed one).
+            let mut sorted = match slanted(solid) {
+                Some(slant) => {
+                    let side = |one: i128, other: i128| {
+                        i64::try_from(isqrt(one.max(other))).unwrap_or(i64::MAX)
+                    };
+                    vec![
+                        slant.along,
+                        side(slant.sides[0], slant.sides[2]),
+                        side(slant.sides[1], slant.sides[3]),
+                    ]
+                }
+                None => extents.to_vec(),
+            };
             sorted.sort_unstable();
             sizes.into_iter().zip(sorted).collect()
         }
