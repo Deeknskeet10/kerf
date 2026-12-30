@@ -56,7 +56,9 @@
 use kerf_core::{Axis, Direction, Document, Face, PartId, Point3, SpeciesKind, Value};
 use kerf_geom::{Solid, Volume, measure, part_blank};
 use kerf_joints::made_up::{inches_64, joined, lying, part_at, plus, stock};
-use kerf_joints::{Derived, DovetailSplice, JointKind, JointState, Level, Registry, Step, derive};
+use kerf_joints::{
+    Derived, DovetailSplice, GooseneckSplice, JointKind, JointState, Level, Registry, Step, derive,
+};
 
 const LEFT: PartId = PartId::new(1);
 const RIGHT: PartId = PartId::new(2);
@@ -125,6 +127,23 @@ fn a_dovetail_splice_by_kumikis_sizes() {
 }
 
 #[test]
+fn a_gooseneck_splice_by_kumikis_sizes() {
+    let document = case(&GooseneckSplice, "two 4x6 timbers on edge");
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    let values = joint.values.as_ref().unwrap();
+    assert_eq!(values.length("length"), Some(inches_64(256)));
+    assert_eq!(values.length("neck"), Some(inches_64(64)));
+    assert_eq!(values.length("head"), Some(inches_64(128)));
+    assert_eq!(values.length("head-length"), Some(inches_64(192)));
+    assert_eq!(derived.parts[&LEFT].blank.length, inches_64(22 * 64));
+    assert_eq!(derived.parts[&RIGHT].blank.length, inches_64(20 * 64));
+    loses(&derived, LEFT, 103.5);
+    loses(&derived, RIGHT, 40.5);
+}
+
+#[test]
 fn across_the_thickness_the_dovetail_is_measured_across_the_width() {
     let document = case(&DovetailSplice, "dropped in across the thickness");
     let derived = derive(&document, &Registry::builtin());
@@ -141,12 +160,26 @@ fn across_the_thickness_the_dovetail_is_measured_across_the_width() {
     );
 }
 
+#[test]
+fn dropped_in_from_the_other_face_it_comes_away_the_other_way() {
+    let document = case(&GooseneckSplice, "dropped in from the other face");
+    let derived = derive(&document, &Registry::builtin());
+    let joint = &derived.joints[&document.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    loses(&derived, LEFT, 103.5);
+    loses(&derived, RIGHT, 40.5);
+    assert_eq!(
+        joint.result.as_ref().unwrap().steps[0].along,
+        Direction::minus(Axis::X)
+    );
+}
+
 /// With nothing set, between ordinary timbers 1 1/2 to 8 in thick and 3
 /// 1/2 to 12 in wide, softwood or hardwood, either way across, each kind
 /// fits with nothing but its note.
 #[test]
 fn a_default_lapped_splice_never_warns() {
-    let kinds: [&dyn JointKind; 1] = [&DovetailSplice];
+    let kinds: [&dyn JointKind; 2] = [&DovetailSplice, &GooseneckSplice];
     for kind in kinds {
         for wood in [SpeciesKind::Softwood, SpeciesKind::Hardwood] {
             for thickness in [96, 224, 352, 512] {
