@@ -1160,6 +1160,98 @@ fn an_answer_for_a_state_that_has_passed_is_dropped() {
     bench.press(egui::Key::Escape);
 }
 
+/// A kind chosen in the frame the project changed under the chooser is not
+/// joined by what the chooser showed, and the places are not worked out
+/// again on the window's thread, which can take far longer than a frame:
+/// the worker is asked again, the chooser says it is working, frames come
+/// meanwhile with nothing joined, and the joints are made from the
+/// worker's answer for the state that asked, in one step that one Undo
+/// takes away.
+///
+/// By hand: a panel in four members meets them in four places, and the
+/// groove fits all four. With the panel grooved into its left stile under
+/// the chooser, three are left, and the groove fits them: 3 made, 1 + 3 =
+/// 4 joints in all, and Undo leaves the 1 made by hand.
+#[test]
+fn a_choice_made_after_a_change_under_the_chooser_waits_for_the_worker() {
+    let mut bench = bench_on(
+        "breadth-chosen-stale",
+        &panel_in_four_members(),
+        Registry::builtin(),
+    );
+    join_all(&mut bench);
+    {
+        let session = bench.harness.state_mut().session_mut();
+        let selection = session.selection().clone();
+        let [panel, stile] = [PartId::new(1), PartId::new(2)];
+        session.select_only(panel);
+        session.toggle(stile);
+        session
+            .join("groove")
+            .expect("the panel is grooved into a stile");
+        session.clear_selection();
+        for part in selection {
+            session.toggle(part);
+        }
+    }
+    let by_hand = bench.session().revision();
+    let release = bench.app().places().hold();
+    let ctx = bench.harness.ctx.clone();
+    bench.harness.state_mut().carry_out_now(
+        &ctx,
+        crate::action::Action::JoinAll("groove".to_owned(), None),
+    );
+    assert_eq!(
+        bench.session().document().joints().len(),
+        1,
+        "nothing is joined before the worker answers: {}",
+        bench.status()
+    );
+    assert_eq!(
+        bench.status(),
+        "The project changed under the chooser. Finding again where this fits, and then \
+         joining: groove."
+    );
+    // Frames come while the worker is held, and the chooser says it works.
+    for _ in 0..3 {
+        bench.harness.step();
+    }
+    assert!(
+        matches!(
+            bench.dialog(),
+            Dialog::JoinSeveral {
+                found: crate::places::Found::Working,
+                ..
+            }
+        ),
+        "{:?}",
+        bench.dialog()
+    );
+    assert_eq!(bench.session().revision(), by_hand);
+    picture(&mut bench, "19-a-choice-waiting-for-the-places");
+    assert_eq!(bench.session().document().joints().len(), 1);
+    drop(release);
+    let started = Instant::now();
+    while bench.dialog() != &Dialog::None {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "waited a minute for the worker"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        bench.harness.step();
+    }
+    bench.harness.run();
+    assert_eq!(bench.session().document().joints().len(), 4);
+    assert!(
+        bench.status().starts_with("Made 3 joints: groove."),
+        "{}",
+        bench.status()
+    );
+    bench.press_with(egui::Modifiers::COMMAND, egui::Key::Z);
+    assert_eq!(bench.session().revision(), by_hand, "one step");
+    assert_eq!(bench.session().document().joints().len(), 1);
+}
+
 /// What joining uses is the answer that came, not one worked out again:
 /// with the answer's places cut down to the first, the groove, which fits
 /// all four, makes one joint.
@@ -1185,6 +1277,7 @@ fn joining_uses_the_answer_that_arrived() {
         parts,
         found: crate::places::Found::Ready(std::sync::Arc::new(among)),
         unfit_open,
+        pending: None,
     });
     bench.harness.run();
     bench.click_in_list(&chooser::kind_button("Groove"));
