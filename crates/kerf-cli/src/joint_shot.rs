@@ -23,26 +23,13 @@ use kerf_core::{Length, PartId, Placement};
 use kerf_geom::{Mesh, point_mm, rigid_mm, solid_mesh};
 use kerf_joints::{JointKind, NotLaid, Pull, Registry, derive, pulled_apart};
 use kerf_render::{
-    Camera, Ground, Image, ImageSize, Item, Look, Mark, Scene, accessory_colour,
-    render_scene_offscreen,
+    Camera, Ground, Image, Item, JOINT_PICTURE_SIZE, JOINT_SHADES, Look, Mark, Scene,
+    accessory_colour, render_scene_offscreen,
 };
 
 use crate::error::CliError;
 use crate::files;
 use crate::shot::SIZE;
-
-/// The two shades the parts are drawn in, in the order the joint's
-/// meeting names them: a pale wood and a darker one.
-const SHADES: [[u8; 3]; 2] = [[222, 186, 132], [150, 104, 66]];
-
-/// The size of the chooser's pictures, 240 by 180: the size `joint-library`
-/// draws at. It must agree with the chooser's own, `kerf-app`'s
-/// `joint_pictures::SIZE`. How the joint is laid out, pulled and framed, is
-/// `kerf_joints::pulled_apart`'s, which both call.
-const CHOOSER_SIZE: ImageSize = ImageSize {
-    width: 240,
-    height: 180,
-};
 
 /// Draws case `case` (counted from 1) of the kind `key`, together, or with
 /// its parts pulled apart by `apart` past each step's travel, and writes
@@ -80,9 +67,9 @@ pub fn joint_shot(
 /// `joint-library`: a picture of every kind in the registry, its first
 /// case, and of every named entry of every kind, the case the entry names
 /// as its picture (`docs/adr/0021-the-library-and-joining-several.md`),
-/// each drawn as the window's chooser draws it ([`CHOOSER_SIZE`]), into
-/// `folder`. Returns a
-/// line for each picture and a last line with how many.
+/// each drawn as the window's chooser draws it, at
+/// [`kerf_render::JOINT_PICTURE_SIZE`], into `folder`. Returns a line for
+/// each picture and a last line with how many.
 ///
 /// # Errors
 ///
@@ -189,7 +176,7 @@ fn draw(
         ground: Some(Ground::for_units(staged.units)),
     };
     let size = if pull == Pull::ToSee {
-        CHOOSER_SIZE
+        JOINT_PICTURE_SIZE
     } else {
         SIZE
     };
@@ -232,6 +219,14 @@ struct Staged {
 /// Lays out case `case` (counted from 1) of `kind` from `registry`, and
 /// meshes each part, and each thing its joint brings that has a solid,
 /// where it is drawn.
+///
+/// The loop from a laid-out joint to the things drawn is written twice:
+/// here and in `kerf-app`'s `joint_pictures::draw`, which draws the
+/// chooser's pictures. It cannot be shared, since `kerf-render`, the one
+/// crate both use for drawing, may not depend on `kerf-joints`. ADR 0021
+/// holds that `joint-library`'s pictures are the chooser's pixel for
+/// pixel, so a change to one is made to the other. The shades and the
+/// size are `kerf-render`'s, one for both.
 fn staged(
     registry: &Registry,
     kind: &dyn JointKind,
@@ -292,7 +287,7 @@ fn staged(
             part,
             solid_mesh(&shaped.solid)?,
             &placement,
-            SHADES[place],
+            JOINT_SHADES[place],
         ));
     }
     // What the joint brings with it, in a shade of its part's wood. One
@@ -301,7 +296,8 @@ fn staged(
         let Some(solid) = &accessory.solid else {
             continue;
         };
-        let (Some(part), Some(shade)) = (parts.get(carried.within), SHADES.get(carried.within))
+        let (Some(part), Some(shade)) =
+            (parts.get(carried.within), JOINT_SHADES.get(carried.within))
         else {
             continue;
         };
@@ -533,7 +529,7 @@ mod tests {
             let decoder = png::Decoder::new(std::io::Cursor::new(picture));
             let reader = decoder.read_info().unwrap();
             let info = reader.info();
-            // The chooser's size (`kerf-app`'s `joint_pictures::SIZE`).
+            // The chooser's size, `kerf_render::JOINT_PICTURE_SIZE`.
             assert_eq!((info.width, info.height), (240, 180), "{file}");
         }
         // The made-up kind's own picture is the butt's first case, so it

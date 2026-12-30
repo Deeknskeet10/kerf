@@ -13,6 +13,7 @@
 //! settled by drawing the pictures and looking at them on a pale wood and
 //! on a dark one, in colour and with the colour taken out.
 
+use crate::ImageSize;
 use crate::light::{linear_colour, linear_from_level};
 use crate::scene::Mark;
 
@@ -246,6 +247,23 @@ const ACCESSORY_SHIFT: f64 = 0.45;
 fn lightness(colour: [u8; 3]) -> f64 {
     0.3 * f64::from(colour[0]) + 0.59 * f64::from(colour[1]) + 0.11 * f64::from(colour[2])
 }
+
+/// The two shades a picture of one joint draws its parts in, in the order
+/// the joint's meeting names them: a pale wood and a darker one, so that
+/// one part can be told from the other. The window's chooser, `kerf-cli
+/// joint-library` and `kerf-cli joint-shot` all draw with these, so that
+/// the library's pictures are the chooser's, pixel for pixel
+/// (`docs/adr/0021-the-library-and-joining-several.md`). What a joint
+/// brings is drawn in [`accessory_colour`] of its part's shade.
+pub const JOINT_SHADES: [[u8; 3]; 2] = [[222, 186, 132], [150, 104, 66]];
+
+/// The size of a picture of a joint in the chooser and in `kerf-cli
+/// joint-library`, in pixels: four to three, as the chooser shows it, at
+/// twice its size there so that it is sharp.
+pub const JOINT_PICTURE_SIZE: ImageSize = ImageSize {
+    width: 240,
+    height: 180,
+};
 
 /// The colour a thing a joint brings with it is drawn in, a dowel, a peg,
 /// a spline, given the colour of the wood of the part it sits in.
