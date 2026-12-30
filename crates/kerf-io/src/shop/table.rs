@@ -366,8 +366,10 @@ fn sheets_vary(document: &Document, list: &CutList) -> Option<&'static str> {
 
 /// What the joints bring with them as a table under a list, headed
 /// `heading`: Quantity, What, Size and Sits in, one row for each label and
-/// size. Under the cut list's it says to make them from offcuts, and
-/// under either, where it gives a flat size, which size is which. `None`
+/// size. Under the cut list's it says to make them from offcuts; under
+/// either, where a row is to trim, that its size is a blank and what to do
+/// with it ([`words::TO_TRIM`]), and where it gives a flat size, which
+/// size is which. `None`
 /// where there are none.
 fn extra(document: &Document, heading: &'static str, counted: &[Accessories]) -> Option<Extra> {
     if counted.is_empty() {
@@ -379,7 +381,7 @@ fn extra(document: &Document, heading: &'static str, counted: &[Accessories]) ->
         .map(|each| {
             vec![
                 each.count.to_string(),
-                words::named(each.label, each.count),
+                words::listed(each),
                 words::accessory_size(units, each.size),
                 words::sits_in(document, each),
             ]
@@ -388,6 +390,9 @@ fn extra(document: &Document, heading: &'static str, counted: &[Accessories]) ->
     let mut notes = Vec::new();
     if counted.iter().any(|each| each.source == Source::Made) {
         notes.push(words::FROM_OFFCUTS.to_owned());
+    }
+    if counted.iter().any(|each| each.trimmed) {
+        notes.push(words::TO_TRIM.to_owned());
     }
     if counted
         .iter()
