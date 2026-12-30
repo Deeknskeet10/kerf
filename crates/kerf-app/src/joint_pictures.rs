@@ -86,7 +86,9 @@ pub fn ask_all(shaper: &mut Shaper, session: &Session) {
 }
 
 /// As [`ask_all`], with every picture drawn afresh and none kept for
-/// another: for the test whose subject is the drawing.
+/// another: for the test whose subject is the drawing, and for any test
+/// whose kind cuts otherwise than the kind of its key with the same cases,
+/// which the pictures kept would not tell apart ([`Drawn`]).
 #[cfg(test)]
 pub fn ask_all_afresh(shaper: &mut Shaper, session: &Session) {
     ask(shaper, session, Keep::Own);
@@ -176,11 +178,26 @@ impl Slot {
 }
 
 /// The pictures drawn in this process, by the kind's key and the place of
-/// its case, each with the case's project. A picture depends on nothing
-/// else: the kind's case is the whole of what is drawn, at [`SIZE`]. The
-/// project is held and compared, so that two registries with a kind of one
-/// key, as the tests' made-up ones may have, never share a picture unless
-/// their cases are the same.
+/// its case, each with the case's project. The project is held and
+/// compared, so that two registries with a kind of one key, as the tests'
+/// made-up ones may have, never share a picture unless their cases are the
+/// same.
+///
+/// A picture also depends on the kind's code, which cuts the parts, and
+/// that is not in the key: two kinds under one key with the same case
+/// share whichever picture was drawn first. The app has one registry, the
+/// built-in one, so in the app the key is enough. A test that changes what
+/// a kind under a real kind's key cuts, and keeps its cases, would be shown
+/// the real kind's picture: it must ask with `ask_all_afresh`, which keeps
+/// nothing.
+///
+/// The kind's code is not keyed on because no sound and cheap mark of it
+/// can be had here. `JointKind` has no `Any` behind it, so its type cannot
+/// be asked for; the address of its table of methods is not one per type
+/// in Rust, and may be one for two; and the registry's own address is
+/// reused once it is dropped, while holding every registry to keep it
+/// would make each test's built-in registry draw every picture again,
+/// which is what this keeping saves.
 struct Drawn(Mutex<HashMap<CaseKey, Vec<Arc<Slot>>>>);
 
 /// A kind's key and the place of one of its cases.
