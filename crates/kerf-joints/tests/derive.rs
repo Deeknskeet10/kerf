@@ -925,3 +925,51 @@ fn a_miter_stops_fitting_when_its_corner_is_gone_and_fits_again() {
     let again = changed(&longer, length_of(POST, 1536));
     assert_eq!(derive(&again, &registry), at_first);
 }
+
+/// A value of the wrong sort for each parameter of each kind, set on its
+/// first case: the finding that says so names the setting by its label
+/// with the joint's parts filled in, never `{first}` or `{second}`, and a
+/// label that stands for a part says that part's name.
+#[test]
+fn a_setting_of_the_wrong_sort_is_named_with_the_parts() {
+    let registry = Registry::builtin();
+    let mut named = 0;
+    for kind in registry.kinds() {
+        let case = kind.cases().remove(0).document;
+        let parts = case.joints()[0].meeting.parts();
+        let names = parts.map(|part| case.part(part).unwrap().name.clone());
+        for param in kind.params() {
+            let wrong = match param.kind {
+                ParamKind::Toggle => Value::Length(inches_64(64)),
+                _ => Value::Toggle(true),
+            };
+            let mut contents = case.contents().clone();
+            contents.joints[0].settings = vec![Setting::new(param.key, wrong)];
+            let document = Document::new(contents).unwrap();
+            let derived = derive(&document, &registry);
+            let worked = &derived.joints[&document.joints()[0].id];
+            let what = format!("{} / {}", kind.key(), param.key);
+            let finding = worked
+                .findings
+                .iter()
+                .find(|finding| finding.about == param.key && finding.level == Level::Wrong)
+                .unwrap_or_else(|| panic!("{what}: no finding"));
+            let words = finding.says.show(&document);
+            for finding in &worked.findings {
+                let shown = finding.says.show(&document);
+                assert!(
+                    !shown.contains("{first}") && !shown.contains("{second}"),
+                    "{what}: {shown}"
+                );
+            }
+            for (word, name) in [("{first}", &names[0]), ("{second}", &names[1])] {
+                if param.label.contains(word) {
+                    named += 1;
+                    assert!(words.contains(name.as_str()), "{what}: {words}");
+                }
+            }
+        }
+    }
+    // The half lap's two notch widths, at least, name a part.
+    assert!(named >= 2, "{named}");
+}

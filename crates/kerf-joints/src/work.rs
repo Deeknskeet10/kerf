@@ -22,8 +22,8 @@ use kerf_geom::{Extent, Prism, Solid, Stance, middle, part_blank};
 
 use crate::boxes::{beyond, face, halfway, middle as box_middle, step, with_face};
 use crate::{
-    Deed, Derived, Feature, Finding, JointKind, JointResult, JointState, Level, ParamKind, Piece,
-    Registry, Says, Shaped, Site, Worked, says,
+    Bit, Deed, Derived, Feature, Finding, JointKind, JointResult, JointState, Level, ParamKind,
+    Piece, Registry, Says, Shaped, Site, Worked, says,
 };
 
 /// Works out every joint and every part of `document` with the kinds of
@@ -157,15 +157,19 @@ fn setting_findings(kind: &dyn JointKind, joint: &Joint) -> Vec<Finding> {
             (ParamKind::Slope, _) => (false, "a slope"),
         };
         if !fits {
+            // The label may stand for a part by `{first}` or `{second}`:
+            // said by the part's name, as the panel shows it.
+            let bits = [
+                vec![Bit::from("The setting \"")],
+                crate::naming::naming_parts(param.label, joint.meeting.parts()),
+                vec![Bit::from(format!(
+                    "\" holds the wrong sort of value: it takes {sort}."
+                ))],
+            ]
+            .concat();
             findings.push(Finding {
                 level: Level::Wrong,
-                says: says![
-                    "The setting \"",
-                    param.label,
-                    "\" holds the wrong sort of value: it takes ",
-                    sort,
-                    "."
-                ],
+                says: Says::of(bits),
                 about: param.key,
             });
         }

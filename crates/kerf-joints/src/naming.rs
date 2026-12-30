@@ -14,6 +14,10 @@
 
 use std::borrow::Cow;
 
+use kerf_core::PartId;
+
+use crate::Bit;
+
 /// The word that stands for the first part of a joint's meeting.
 pub const FIRST_PART: &str = "{first}";
 
@@ -55,6 +59,32 @@ pub fn naming<'a>(text: &'a str, names: [&str; 2]) -> Cow<'a, str> {
     Cow::Owned(made)
 }
 
+/// `text` as the pieces of a message, with [`FIRST_PART`] and
+/// [`SECOND_PART`] as the parts `parts`, each said by the name it has when
+/// the message is shown. It is [`naming`] that fills the two words in: each
+/// is filled with a mark, and the text is split at the marks. The marks are
+/// characters of Unicode's private use area, which no text a kind declares
+/// holds (the contract suite reads those texts: label, help and choices).
+pub(crate) fn naming_parts(text: &str, parts: [PartId; 2]) -> Vec<Bit> {
+    const MARKS: [char; 2] = ['\u{E000}', '\u{E001}'];
+    let (one, other) = (MARKS[0].to_string(), MARKS[1].to_string());
+    let filled = naming(text, [&one, &other]);
+    let mut bits = Vec::new();
+    let mut rest: &str = &filled;
+    while let Some(at) = rest.find(MARKS) {
+        if at > 0 {
+            bits.push(Bit::Words(rest[..at].to_owned()));
+        }
+        let which = usize::from(rest[at..].starts_with(MARKS[1]));
+        bits.push(Bit::Part(parts[which]));
+        rest = &rest[at + MARKS[which].len_utf8()..];
+    }
+    if !rest.is_empty() || bits.is_empty() {
+        bits.push(Bit::Words(rest.to_owned()));
+    }
+    bits
+}
+
 /// Whether `text` holds a brace anywhere but in [`FIRST_PART`] and [`SECOND_PART`],
 /// spelled so: what the contract suite refuses.
 #[must_use]
@@ -85,6 +115,33 @@ mod tests {
         assert_eq!(
             naming("{first} and {second}", ["{second}", "B"]),
             "{second} and B"
+        );
+    }
+
+    /// The words come back as words and the two parts as parts, in order.
+    #[test]
+    fn the_parts_are_put_in_as_parts() {
+        let (rail, post) = (PartId::new(1), PartId::new(2));
+        assert_eq!(
+            naming_parts("Width of the notch in {second}", [rail, post]),
+            vec![
+                Bit::Words("Width of the notch in ".to_owned()),
+                Bit::Part(post)
+            ]
+        );
+        assert_eq!(
+            naming_parts("{first} into {second}, then {first}", [rail, post]),
+            vec![
+                Bit::Part(rail),
+                Bit::Words(" into ".to_owned()),
+                Bit::Part(post),
+                Bit::Words(", then ".to_owned()),
+                Bit::Part(rail),
+            ]
+        );
+        assert_eq!(
+            naming_parts("Through", [rail, post]),
+            vec![Bit::Words("Through".to_owned())]
         );
     }
 
