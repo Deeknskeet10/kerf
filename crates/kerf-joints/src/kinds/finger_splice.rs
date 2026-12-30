@@ -42,6 +42,20 @@
 //! <https://research.fs.usda.gov/download/treesearch/62250.pdf>). Kerf
 //! draws square fingers only, and does not draw the mill's tapered ones or
 //! Kumiki's tapered default.
+//!
+//! # How strong it is
+//!
+//! Kumiki's count and length describe a tapered splice, and are moved here
+//! onto square fingers, whose glue holds only on their cheeks of side
+//! grain. The same page of the Wood Handbook: "To approximate the tensile
+//! strength of clear solid wood, a scarf joint or finger joint ... should
+//! have a surface area at least 10 times greater than the cross-sectional
+//! area of the piece". On the 3 1/2 by 3/4 in picture the cheeks come to 1.6
+//! times the section, and on thick stock the count falls to 2, a glued half
+//! lap on edge. Square fingers of a sensible length cannot reach 10 times,
+//! so a default is not warned of; the note says, from the joint as it is,
+//! how many times the section its cheeks are, the Handbook's 10, and that a
+//! scarf is the stronger way to lengthen a board that carries load.
 
 use kerf_core::{Axis, Face, Joint, Length, Value};
 use kerf_geom::Extent;
@@ -117,6 +131,17 @@ fn worked_count(wide: Length, thick: Length) -> u32 {
     u32::try_from(rounded.max(2)).unwrap_or(2)
 }
 
+/// How many times the boards' section the fingers' glued cheeks are, to
+/// a tenth: `count - 1` cheeks, each `length` long and as deep as the
+/// boards are thick, over a section `wide` across and as thick, so
+/// `(count - 1) length / wide`, a half going up.
+fn cheeks(count: u32, length: Length, wide: Length) -> String {
+    let top = 20 * i128::from(count.saturating_sub(1)) * i128::from(length.nm());
+    let bottom = 2 * i128::from(wide.nm().max(1));
+    let tenths = (top + bottom / 2) / bottom;
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
 /// The shares of the length: how far the second part's fingers reach into
 /// the first, then the first's into the second.
 const fn shares(length: Length) -> [i64; 2] {
@@ -140,7 +165,8 @@ impl JointKind for FingerSplice {
     fn about(&self) -> &'static str {
         "Two boards of one size joined end to end by square fingers that interlock across the \
          width and run through the thickness, glued, so that the glue holds on long faces of \
-         side grain. The fingers are about as wide as the boards are thick and twice that long, \
+         side grain. Even so, glued only on the fingers' cheeks it is much weaker than the board: \
+         it is for a board that carries little. The fingers are about as wide as the boards are thick and twice that long, \
          Kumiki's figures. Each board is cut half a finger longer than it is drawn. Square \
          fingers only: the short tapered finger joint a mill presses into stock is not \
          offered."
@@ -242,7 +268,14 @@ impl JointKind for FingerSplice {
         }
         vec![Finding {
             level: Level::Note,
-            says: says!["A finger splice holds by its glue: glue every finger."],
+            says: says![format!(
+                "A finger splice holds by its glue: glue every finger. Its glued cheeks of side \
+                 grain are {} times the boards' section, and the Wood Handbook asks a glued end \
+                 joint for 10 times \"to approximate the tensile strength of clear solid wood\": \
+                 it is much weaker than the board. To lengthen a board that carries load, a scarf \
+                 is the stronger way.",
+                cheeks(count, length, wide)
+            )],
             about: WHOLE,
         }]
     }

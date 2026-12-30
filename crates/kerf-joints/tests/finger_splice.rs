@@ -36,6 +36,15 @@
 //! board grows 1 3/4 x 3 1/2 x 3/4 = 4.59375 in3, keeps half of it, and
 //! loses the other half and the half of its end the other's finger fills:
 //! 2.296875 + 2.296875 = 4.59375 in3 each.
+//!
+//! # How much glue
+//!
+//! The glue holds on the fingers' side-grain cheeks: between n fingers
+//! there are n - 1 of them, each as long as a finger and as deep as the
+//! board is thick. Over the board's section, W wide and t thick, that is
+//! (n - 1) x L x t / (W x t) = (n - 1) x L / W. The picture: 4 x 1 3/8 /
+//! 3 1/2 = 5 1/2 / 3 1/2 = 1.571..., 1.6 to a tenth. Two fingers: 1 x 3
+//! 1/2 / 3 1/2 = 1.0.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -106,6 +115,35 @@ fn five_fingers_of_a_board_thickness_in_a_one_by_four() {
             .iter()
             .all(|finding| finding.level == Level::Note)
     );
+}
+
+fn glue_note(cheeks: &str) -> String {
+    format!(
+        "A finger splice holds by its glue: glue every finger. Its glued cheeks of side grain \
+         are {cheeks} times the boards' section, and the Wood Handbook asks a glued end joint \
+         for 10 times \"to approximate the tensile strength of clear solid wood\": it is much \
+         weaker than the board. To lengthen a board that carries load, a scarf is the stronger \
+         way."
+    )
+}
+
+fn notes(document: &Document) -> Vec<String> {
+    let derived = derive(document, &Registry::builtin());
+    derived.joints[&document.joints()[0].id]
+        .findings
+        .iter()
+        .filter(|finding| finding.level == Level::Note)
+        .map(|finding| finding.says.show(document))
+        .collect()
+}
+
+#[test]
+fn the_note_says_how_many_times_the_section_the_glue_is() {
+    assert_eq!(
+        notes(&case("two 1x4 boards, fingers seen from above")),
+        [glue_note("1.6")]
+    );
+    assert_eq!(notes(&case("two fingers, the fewest")), [glue_note("1.0")]);
 }
 
 #[test]
