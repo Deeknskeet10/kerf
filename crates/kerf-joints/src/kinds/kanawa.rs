@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The keyed oblique scarf: two timbers of one size joined end to end on
-//! a long slope with a hook at its middle, a tongue at each tip seated
-//! under a lip on the other timber, and a key driven through the hole
-//! between the hooks. In Japanese work, kanawa tsugi.
+//! The keyed scarf, kanawa tsugi: two timbers of one size joined end to
+//! end on a long slope with a hook at its middle, a tongue at each tip
+//! seated under a lip on the other timber, and a key driven through the
+//! hole between the hooks.
 //!
 //! # How it is cut, and what holds it
 //!
@@ -65,26 +65,42 @@
 //! <https://www.hro.or.jp/upload/10827/21202031016.pdf>) cut kanawa joints
 //! in sugi 120 mm across the scarf and h deep along the key. Its Table 1
 //! gives five: h 150, 180, 180, 240 and 300 mm, joint lengths L 300, 360,
-//! 480, 480 and 600 mm, so L is twice h in four. In its section 4.2, on
-//! the kanawa joint, the hook bears on "e：かかり部分の幅（15mm）" (e, the
-//! width of the hooking part, 15 mm) and the stub's width is
-//! "f：目違い幅（15mm）" (f, the mechigai width, 15 mm). Its Fig. 2 draws
-//! the key (栓) standing through the depth, 15 mm one way and 24 mm at its
-//! head narrowing to 18 mm at its foot the other, and marks 15 at the ends
-//! of the timbers.
+//! 480, 480 and 600 mm, so L is twice h in four; and of KN-1836 and
+//! KN-1848, one depth and two lengths, "継手長さが長くなっても耐力は向上
+//! していなかった" (the longer joint was no stronger). Its section 4.2, on
+//! the kanawa joint, works the key's crushing out as "栓圧縮：P=b'×h×F'c90"
+//! with "b'：栓の幅（15mm）" (b', the key's width, 15 mm): b' x h is the
+//! face each hook bears on, so 15 mm is both the key's size across the
+//! slope and the hook's depth. It goes on: "材せいが180mm以上の場合の破壊
+//! 形態は栓の横圧縮" (where the depth is 180 mm or more the joint fails by
+//! the key crushing across its grain), and the tensile strength "継手長さ
+//! にはよらず，栓の長さ，すなわち材せいで決定する" (is set not by the
+//! joint's length but by the key's length, that is, the depth). Its keys
+//! are oak: "栓および込栓はカシである". Its Fig. 2 draws the key (栓)
+//! standing through the depth, 15 mm one way and 24 mm at its head
+//! narrowing to 18 mm at its foot the other, and marks 15 at the ends of
+//! the timbers. (The "e" and "f" of 15 mm in its section 4.3 are of the
+//! other joint it tested, the okkake daisen tsugi, where the same 15 at
+//! the ends is the mechigai's size across the timber.)
 //!
 //! So Kerf's defaults, W being the timbers' size across the scarf and h
 //! their size along the key:
 //!
-//! - The scarf is 2 h long, from the report, but never shorter than 2 W,
-//!   Kerf's own floor, so that a scarf across a wide, thin board still has
-//!   room for its hooks and tongues.
-//! - The key is W/8 wide across the slope, the report's 15 of 120 (both the
-//!   hook's bearing e and the key's 15), and 3 W/20 long along it, the
-//!   report's 18 of 120 at the key's foot. A real key is tapered a little so
-//!   that it draws the joint tight; Kerf draws it straight, at its foot's
-//!   size.
-//! - The tongues are W/8 long, the 15 the report's Fig. 2 marks at the ends.
+//! - The scarf is 2 h long, the length the report's tests used (it is not
+//!   a rule: a longer joint tested no stronger), but never shorter than
+//!   2 W, Kerf's own floor, so that a scarf across a wide, thin board
+//!   still has room for its hooks and tongues.
+//! - The key is W/8 wide across the slope, the report's b', 15 of 120, and
+//!   3 W/20 long along it, the report's 18 of 120 at the key's foot. A real
+//!   key is tapered a little so that it draws the joint tight; Kerf draws
+//!   it and its hole straight, at its foot's size, and lists its blank at
+//!   its head's, W/5, the report's 24 of 120, to be tapered to the hole.
+//! - The tongues are W/8 long: the 15 the report's Fig. 2 marks at the
+//!   ends, read as the tongue's length. That is a reading, not a figure
+//!   the report states.
+//! - A key narrower than 1/4 in, or a tongue shorter, is warned of: Kerf's
+//!   own figure, for a hook or a tongue too small to cut true. The
+//!   report's joints are in timbers 120 mm across.
 //! - The stub tenons are W/5 wide, Kumiki's, but no wider than a third of
 //!   h, Kerf's own cap after the third Kumiki gives a stub tenon splice's
 //!   stub: the report's 15 of 120 is measured across the scarf and does not
@@ -94,10 +110,13 @@
 //!
 //! The report's profile is drawn in plan across the timbers' 120 mm width
 //! with the key standing through their depth, so the default runs the
-//! scarf across the thickness and drives the key along the width.
+//! scarf across the thickness and drives the key along the width; but
+//! where that would leave the default key under 1/4 in, across the width
+//! (Kerf's own rule, in [`runs_across_thickness`]).
 //!
-//! The key is made, and listed as the blank to cut: as wide and as long as
-//! its hole, and 1 in longer than the timbers are deep along it, to be
+//! The key is made, and listed as the blank to cut: as wide across the
+//! slope as its hole, as long along it as its head (or its hole, if that
+//! is longer), and 1 in longer than the timbers are deep along it, to be
 //! driven home and sawn off flush, as the wedges of the nuki and the wedged
 //! half dovetail are (Kerf's own allowance).
 
@@ -139,7 +158,11 @@ const FLIP: &str = "other-face";
 const THICKNESS: &str = "thickness";
 const WIDTH: &str = "width";
 
-const JOINS: &str = "A keyed oblique scarf joins two timbers of one size end to end.";
+const JOINS: &str = "A keyed scarf joins two timbers of one size end to end.";
+
+/// 1/4 in, the smallest key or tongue Kerf does not warn of: Kerf's own,
+/// for a hook or a tongue too small to cut true.
+const SMALLEST: Length = Length::from_nm(Length::NM_PER_INCH / 4);
 
 const ACROSS_CHOICES: &[Choice] = &[
     Choice {
@@ -157,8 +180,10 @@ const PARAMS: &[Param] = &[
         key: LENGTH,
         label: "Scarf length",
         help: "From the tip of one timber's scarf to the tip of the other's. Each timber is cut \
-               half of it longer than it is drawn. From tests in Hokkaido: twice the timbers' \
-               size along the key.",
+               half of it longer than it is drawn. Twice the timbers' size along the key, the \
+               length the tests in Hokkaido used; a longer joint tested no stronger, its \
+               strength set by the key's length. Never less than twice their size across the \
+               scarf, Kerf's own floor.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -167,7 +192,8 @@ const PARAMS: &[Param] = &[
         key: KEY,
         label: "Key width",
         help: "How wide the key is across the slope, which is how deep each hook is. From tests \
-               in Hokkaido: an eighth of the timbers' size across the scarf.",
+               in Hokkaido: an eighth of the timbers' size across the scarf. Under 1/4 in is \
+               warned of.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -175,10 +201,13 @@ const PARAMS: &[Param] = &[
     Param {
         key: KEY_LONG,
         label: "Key length",
-        help: "How long the key is along the slope, between the hooks. It must be at least as \
-               long as the tongues, or the timbers cannot be drawn apart. A real key is tapered \
-               a little so that it draws the joint tight; Kerf draws it straight. From tests in \
-               Hokkaido: three twentieths of the timbers' size across the scarf.",
+        help: "How long the key's hole is along the slope, between the hooks. It must be at \
+               least as long as the tongues, or the timbers cannot be drawn apart. From tests \
+               in Hokkaido, whose key is 18 mm at its foot and 24 mm at its head on a 120 mm \
+               timber: three twentieths of the timbers' size across the scarf at the foot, a \
+               fifth at the head. Kerf draws the key straight at the foot's size and lists its \
+               blank at the head's: taper it from the one to the other, so that it draws the \
+               joint tight.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -186,8 +215,10 @@ const PARAMS: &[Param] = &[
     Param {
         key: TONGUE,
         label: "Tongue length",
-        help: "How far each timber's tip reaches under the lip of the other. From tests in \
-               Hokkaido: an eighth of the timbers' size across the scarf.",
+        help: "How far each timber's tip reaches under the lip of the other. An eighth of the \
+               timbers' size across the scarf: the 15 mm the drawing of the tests in Hokkaido \
+               marks at the ends of a 120 mm timber, read as the tongue's length. Under 1/4 in \
+               is warned of.",
         group: "",
         kind: ParamKind::Length,
         only_where_it_applies: false,
@@ -214,7 +245,10 @@ const PARAMS: &[Param] = &[
     Param {
         key: ACROSS,
         label: "Scarf runs",
-        help: "Which way across the timbers the scarf runs, the key driven square to it.",
+        help: "Which way across the timbers the scarf runs, the key driven square to it. As in \
+               the tests in Hokkaido, across the thickness with the key through the deeper \
+               width, where the stock is large enough; where that would leave the key under 1/4 \
+               in wide, across the width.",
         group: "",
         kind: ParamKind::Choice(ACROSS_CHOICES),
         only_where_it_applies: false,
@@ -526,6 +560,14 @@ struct Frame {
     along_key: Length,
 }
 
+/// Kerf's own rule for which way the scarf runs when it is not set: across
+/// the thickness, the key through the width, as in the Hokkaido tests,
+/// unless the default key, an eighth of the thickness, would then be under
+/// [`SMALLEST`].
+fn runs_across_thickness(ends: &Ends) -> bool {
+    share(size(ends.one, Axis::Y), 1, 8) >= SMALLEST
+}
+
 fn frame(site: &Site, thickness: bool, flip: bool) -> Result<Frame, Says> {
     let ends = ends(site, JOINS)?;
     let (cut, key_axis) = if thickness {
@@ -581,17 +623,17 @@ impl JointKind for Kanawa {
     }
 
     fn name(&self) -> &'static str {
-        "Keyed oblique scarf"
+        "Keyed scarf"
     }
 
     fn about(&self) -> &'static str {
-        "Two timbers of one size joined end to end on a long slope with a hook at its middle. \
-         Each timber's tip is a tongue that seats under a lip on the other, stub tenons keep \
+        "The kanawa tsugi: two timbers of one size joined end to end on a long slope with a \
+         hook at its middle. Each timber's tip is a tongue that seats under a lip on the other, stub tenons keep \
          them from sliding sideways, and a key driven through the hole between the hooks locks \
          the joint against pulling apart. One timber is set on the other and slid home along \
          its length, then the key is driven. A real key is tapered a little so that it draws \
-         the joint tight; Kerf draws it straight. Each timber is cut half the scarf longer than \
-         it is drawn. In Japanese work, kanawa tsugi."
+         the joint tight; Kerf draws it straight and lists the blank to taper it from. Cut the \
+         key from a hard wood. Each timber is cut half the scarf longer than it is drawn."
     }
 
     fn params(&self) -> &'static [Param] {
@@ -603,9 +645,14 @@ impl JointKind for Kanawa {
     }
 
     fn resolve(&self, site: &Site, joint: &Joint) -> Values {
+        let Ok(ends) = ends(site, JOINS) else {
+            return Values::default();
+        };
         let across = match joint.setting(ACROSS) {
             Some(Value::Choice(choice)) if choice == WIDTH => WIDTH,
-            _ => THICKNESS,
+            Some(Value::Choice(choice)) if choice == THICKNESS => THICKNESS,
+            _ if runs_across_thickness(&ends) => THICKNESS,
+            _ => WIDTH,
         };
         let flip = set_toggle(joint, FLIP);
         let stubs = set_toggle(joint, STUBS);
@@ -760,10 +807,10 @@ impl JointKind for Kanawa {
                     says![
                         "The key is ",
                         sizes.key,
-                        " wide, too little for a scarf ",
+                        " wide, too narrow for a scarf ",
                         sizes.length,
-                        " long: its faces would lie almost flat. Make the key wider or the \
-                         scarf shorter."
+                        " long: its hooks would be less than a thousandth of the scarf's length \
+                         deep. Make the key wider or the scarf shorter."
                     ],
                 );
             }
@@ -806,6 +853,34 @@ impl JointKind for Kanawa {
             Ok(_) => {}
         }
         let mut found = Vec::new();
+        if sizes.key < SMALLEST {
+            found.push(Finding {
+                level: Level::Warning,
+                says: says![
+                    "The key is ",
+                    sizes.key,
+                    " wide, and the hooks as deep: under ",
+                    SMALLEST,
+                    " they are too small to cut true and crush easily. Use larger stock, or \
+                     make the key wider."
+                ],
+                about: KEY,
+            });
+        }
+        if sizes.tongue < SMALLEST {
+            found.push(Finding {
+                level: Level::Warning,
+                says: says![
+                    "The tongues are ",
+                    sizes.tongue,
+                    " long: under ",
+                    SMALLEST,
+                    " they are too small to cut true. Use larger stock, or make the tongues \
+                     longer."
+                ],
+                about: TONGUE,
+            });
+        }
         if sizes.stub.is_none() {
             found.push(Finding {
                 level: Level::Warning,
@@ -820,7 +895,8 @@ impl JointKind for Kanawa {
             level: Level::Note,
             says: says![
                 "The key locks the joint: drive it last, and draw it first to take the joint \
-                 apart."
+                 apart. Cut it from a hard wood: the Hokkaido tests used oak keys, and in their \
+                 deeper joints it was the key that gave, crushed across its grain."
             ],
             about: WHOLE,
         });
@@ -868,6 +944,10 @@ impl JointKind for Kanawa {
             steps_long(shapes.steps.along, shapes.steps.e),
             steps_long(shapes.steps.across, shapes.steps.e),
         ];
+        // The blank along the slope is the head's size, a fifth of the
+        // timbers across the scarf, the report's 24 of 120; or the hole's,
+        // if that is longer.
+        let head = share(frame.across, 1, 5).max(key_size[0]);
         Ok(JointResult {
             cuts: [
                 PartCut {
@@ -904,8 +984,8 @@ impl JointKind for Kanawa {
                 label: "key",
                 source: Source::Made,
                 size: Size::Flat {
-                    width: key_size[0].max(key_size[1]),
-                    thickness: key_size[0].min(key_size[1]),
+                    width: head.max(key_size[1]),
+                    thickness: head.min(key_size[1]),
                     length: Length::from_nm(frame.along_key.nm() + KEY_ALLOWANCE.nm()),
                 },
                 trimmed: true,
@@ -939,6 +1019,10 @@ impl JointKind for Kanawa {
         let set = |key: &str, value: Value| kerf_core::Setting::new(key, value);
         let length = |sixty_fourths| Value::Length(inches_64(sixty_fourths));
         vec![
+            case(
+                "two 4x6 timbers lying flat, the profile toward you",
+                end_to_end(self, &beam, [640, 640], false, Vec::new()),
+            ),
             case(
                 "two 4x6 timbers on edge",
                 end_to_end(self, &beam, [1152, 1152], true, Vec::new()),
@@ -1035,7 +1119,7 @@ impl JointKind for Kanawa {
                 "timbers of two sizes",
                 end_to_end_of(self, [&beam, &narrow], [1152, 1152], true, Vec::new()),
                 "Left and Right are not the same size across, lined up: their sides are 1\" \
-                 apart. A keyed oblique scarf joins two timbers of one size end to end.",
+                 apart. A keyed scarf joins two timbers of one size end to end.",
             ),
             refusal(
                 "a key of no width",
@@ -1051,8 +1135,9 @@ impl JointKind for Kanawa {
             refusal(
                 "a key too narrow for its scarf",
                 on(vec![set(LENGTH, length(2302)), set(KEY, length(1))]),
-                "The key is 1/64\" wide, too little for a scarf 35 31/32\" long: its faces \
-                 would lie almost flat. Make the key wider or the scarf shorter.",
+                "The key is 1/64\" wide, too narrow for a scarf 35 31/32\" long: its hooks would \
+                 be less than a thousandth of the scarf's length deep. Make the key wider or the \
+                 scarf shorter.",
             ),
             refusal(
                 "no room for the hooks",

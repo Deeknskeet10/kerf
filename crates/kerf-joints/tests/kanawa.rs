@@ -20,7 +20,9 @@
 //! - The scarf: twice the 6 in along the key, 12 in (more than twice the 4
 //!   in across, 8 in). Each timber grows 6 in, and is cut 24 in long.
 //! - The key: 4/8 = 1/2 in wide; 3 x 4 / 20 = 0.6 in long, 9.6 sixteenths,
-//!   to the nearest 5/8 in; 6 + 1 = 7 in long as a blank.
+//!   to the nearest 5/8 in, its foot's size. Its blank is its head's size
+//!   along the timbers, 4 / 5 = 0.8 in, 12.8 sixteenths, 13/16 in, by the
+//!   1/2 in, and 6 + 1 = 7 in long.
 //! - The tongues: 4/8 = 1/2 in.
 //! - The stubs: 4/5 = 0.8 in, 12.8 sixteenths, 13/16 in; less than a third
 //!   of 6 in.
@@ -43,7 +45,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kerf_core::{Axis, Direction, Document, PartId, Point3, SpeciesKind, Value};
+use kerf_core::{Axis, Direction, Document, PartId, Point3, SpeciesKind};
 use kerf_geom::{Solid, Volume, measure, part_blank};
 use kerf_joints::made_up::{inches_64, joined, lying, part_at, plus, stock};
 use kerf_joints::{
@@ -110,7 +112,7 @@ fn the_picture_by_the_hokkaido_reports_sizes() {
     else {
         panic!("{:?}", key.size);
     };
-    near(width, 40);
+    assert_eq!(width, inches_64(52));
     near(thickness, 32);
     assert_eq!(length, inches_64(7 * 64));
     assert_eq!(key.travel, inches_64(384));
@@ -175,66 +177,138 @@ fn without_stub_tenons_it_warns_that_it_can_slide_sideways() {
     );
 }
 
-/// With nothing set but the way the scarf runs, between ordinary timbers
-/// 1 1/2 to 8 in thick and 3 1/2 to 12 in wide, 8 ft long, softwood or
-/// hardwood, the joint fits with nothing but its note.
+/// Two timbers `width` by `thickness` sixty-fourths, 8 ft long each, on
+/// edge end to end along the world's X, of `wood`, with `settings`.
+fn timbers(
+    width: i64,
+    thickness: i64,
+    wood: SpeciesKind,
+    settings: Vec<kerf_core::Setting>,
+) -> Document {
+    let timber = stock("timber", inches_64(width), inches_64(thickness));
+    let along_x = lying(plus(Axis::Z), plus(Axis::X)).unwrap();
+    let parts = vec![
+        part_at(
+            1,
+            "Left",
+            &timber,
+            inches_64(6144),
+            along_x,
+            Point3::default(),
+        ),
+        part_at(
+            2,
+            "Right",
+            &timber,
+            inches_64(6144),
+            along_x,
+            Point3::new(
+                inches_64(6144),
+                kerf_core::Length::ZERO,
+                kerf_core::Length::ZERO,
+            ),
+        ),
+    ];
+    let document = joined(&Kanawa, vec![timber], parts, settings).unwrap();
+    let mut contents = document.contents().clone();
+    for species in &mut contents.species {
+        species.kind = wood;
+    }
+    Document::new(contents).unwrap()
+}
+
+fn said(document: &Document, level: Level) -> Vec<String> {
+    let derived = derive(document, &Registry::builtin());
+    derived.joints[&document.joints()[0].id]
+        .findings
+        .iter()
+        .filter(|finding| finding.level == level)
+        .map(|finding| finding.says.show(document))
+        .collect()
+}
+
 #[test]
-fn a_default_keyed_oblique_scarf_never_warns() {
+fn the_note_says_the_key_locks_it_and_is_of_hard_wood() {
+    assert_eq!(
+        said(&case("two 4x6 timbers on edge"), Level::Note),
+        [
+            "The key locks the joint: drive it last, and draw it first to take the joint apart. \
+          Cut it from a hard wood: the Hokkaido tests used oak keys, and in their deeper joints \
+          it was the key that gave, crushed across its grain."
+        ]
+    );
+}
+
+/// Across the 1 1/2 in thickness of a 2x4 the key would be 1 1/2 / 8 =
+/// 3/16 in, under 1/4 in: the scarf runs across the 3 1/2 in width
+/// instead, and the key is 3 1/2 / 8 = 7/16 in. Across a 4x6's 4 in
+/// thickness it is 1/2 in, and the scarf stays across the thickness.
+#[test]
+fn the_scarf_runs_across_the_width_where_the_thickness_is_too_small() {
+    let two_by_four = timbers(224, 96, SpeciesKind::Softwood, Vec::new());
+    let derived = derive(&two_by_four, &Registry::builtin());
+    let values = derived.joints[&two_by_four.joints()[0].id]
+        .values
+        .clone()
+        .unwrap();
+    assert_eq!(values.choice("across"), Some("width"));
+    assert_eq!(values.length("key"), Some(inches_64(28)));
+    assert!(said(&two_by_four, Level::Warning).is_empty());
+    let four_by_six = timbers(384, 256, SpeciesKind::Softwood, Vec::new());
+    let derived = derive(&four_by_six, &Registry::builtin());
+    let values = derived.joints[&four_by_six.joints()[0].id]
+        .values
+        .clone()
+        .unwrap();
+    assert_eq!(values.choice("across"), Some("thickness"));
+    assert_eq!(values.length("key"), Some(inches_64(32)));
+}
+
+/// A 1x2, 1 1/2 by 3/4 in: across its width the key is 1 1/2 / 8 = 3/16 in
+/// and so are the tongues, both under Kerf's 1/4 in; across its thickness
+/// they would be smaller still. Both are warned of.
+#[test]
+fn a_stick_too_small_either_way_is_warned_of() {
+    let stick = timbers(96, 48, SpeciesKind::Softwood, Vec::new());
+    let derived = derive(&stick, &Registry::builtin());
+    let joint = &derived.joints[&stick.joints()[0].id];
+    assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+    assert_eq!(
+        said(&stick, Level::Warning),
+        [
+            "The key is 3/16\" wide, and the hooks as deep: under 1/4\" they are too small to cut \
+          true and crush easily. Use larger stock, or make the key wider.",
+            "The tongues are 3/16\" long: under 1/4\" they are too small to cut true. Use larger \
+          stock, or make the tongues longer."
+        ]
+    );
+}
+
+/// With nothing set, between ordinary timbers 1 1/2 to 8 in thick and 3
+/// 1/2 to 12 in wide, 8 ft long, softwood or hardwood, the joint fits with
+/// nothing but its note.
+#[test]
+fn a_default_keyed_scarf_never_warns() {
     for wood in [SpeciesKind::Softwood, SpeciesKind::Hardwood] {
         for thickness in [96, 224, 352, 512] {
             for width in [224, 352, 480, 608, 736] {
-                for across in ["thickness", "width"] {
-                    let timber = stock("timber", inches_64(width), inches_64(thickness));
-                    let along_x = lying(plus(Axis::Z), plus(Axis::X)).unwrap();
-                    let parts = vec![
-                        part_at(
-                            1,
-                            "Left",
-                            &timber,
-                            inches_64(6144),
-                            along_x,
-                            Point3::default(),
-                        ),
-                        part_at(
-                            2,
-                            "Right",
-                            &timber,
-                            inches_64(6144),
-                            along_x,
-                            Point3::new(
-                                inches_64(6144),
-                                kerf_core::Length::ZERO,
-                                kerf_core::Length::ZERO,
-                            ),
-                        ),
-                    ];
-                    let settings = vec![kerf_core::Setting::new(
-                        "across",
-                        Value::Choice(across.to_owned()),
-                    )];
-                    let document = joined(&Kanawa, vec![timber], parts, settings).unwrap();
-                    let mut contents = document.contents().clone();
-                    for species in &mut contents.species {
-                        species.kind = wood;
-                    }
-                    let document = Document::new(contents).unwrap();
-                    let derived = derive(&document, &Registry::builtin());
-                    let joint = &derived.joints[&document.joints()[0].id];
-                    assert_eq!(
-                        joint.state,
-                        JointState::Fits,
-                        "{width} by {thickness}, {across}: {:?}",
-                        joint.findings
-                    );
-                    assert!(
-                        joint
-                            .findings
-                            .iter()
-                            .all(|finding| finding.level == Level::Note),
-                        "{width} by {thickness}, {across}: {:?}",
-                        joint.findings
-                    );
-                }
+                let document = timbers(width, thickness, wood, Vec::new());
+                let derived = derive(&document, &Registry::builtin());
+                let joint = &derived.joints[&document.joints()[0].id];
+                assert_eq!(
+                    joint.state,
+                    JointState::Fits,
+                    "{width} by {thickness}: {:?}",
+                    joint.findings
+                );
+                assert!(
+                    joint
+                        .findings
+                        .iter()
+                        .all(|finding| finding.level == Level::Note),
+                    "{width} by {thickness}: {:?}",
+                    joint.findings
+                );
             }
         }
     }

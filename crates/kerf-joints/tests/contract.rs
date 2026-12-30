@@ -377,6 +377,8 @@ fn comes_apart(
 struct Slant {
     along: i64,
     sides: [i128; 4],
+    /// Whether each corner is square, to within the grid's bound.
+    square: bool,
 }
 
 fn slanted(solid: &Solid) -> Option<Slant> {
@@ -396,9 +398,29 @@ fn slanted(solid: &Solid) -> Option<Slant> {
     for (at, side) in sides.iter_mut().enumerate() {
         *side = square([outline[at], outline[(at + 1) % 4]])?;
     }
+    // Each corner square: the dot product of its two sides is nothing to
+    // within the grid's bound. A corner on the slant is within 0.71 nm of
+    // where it would be, so each side's ends are, and a side of length l
+    // turns the product by at most 1.42 nm times the other side's length,
+    // and 2.02 nm2 for both at once: under 3 (a + b) / 2 + 3 for sides a
+    // and b. A parallelogram with sides a and b does not fit in an a by b
+    // blank, so a leaning piece is not one.
+    let step = |from: usize, to: usize| {
+        [
+            i128::from(outline[to % 4][0].nm() - outline[from % 4][0].nm()),
+            i128::from(outline[to % 4][1].nm() - outline[from % 4][1].nm()),
+        ]
+    };
+    let square = (0..4).all(|at| {
+        let (one, other) = (step(at, at + 1), step(at, at + 3));
+        let dot = one[0] * other[0] + one[1] * other[1];
+        let bound = 3 * (isqrt(sides[at]) + 1 + isqrt(sides[(at + 3) % 4]) + 1) / 2 + 3;
+        dot.abs() <= bound
+    });
     Some(Slant {
         along: prism.to().nm() - prism.from().nm(),
         sides,
+        square,
     })
 }
 
@@ -414,6 +436,9 @@ fn slant_fault(slant: &Slant, sizes: &[i64], narrow: bool) -> Option<String> {
         "its slanted solid is {} nm along its axis with sides whose squares are {:?} nm2",
         slant.along, slant.sides
     );
+    if !slant.square {
+        return Some(format!("{found}, and its corners are not square"));
+    }
     let Some(at) = sizes.iter().position(|size| *size == slant.along) else {
         return Some(found);
     };
@@ -491,16 +516,6 @@ fn size_fault(accessory: &kerf_joints::Accessory) -> Option<String> {
 /// the kinds give for driving and trimming are 1 in or less.
 const TRIM_MOST: i64 = 2 * Length::NM_PER_INCH;
 
-/// Why a trimmed accessory's size is not a blank its solid can be cut
-/// from, if it is not (ADR 0020, as amended by milestone 4's review of the
-/// timber tenons). The size is of the sort the solid's shape gives: a
-/// round solid (one prism of 32 corners, ADR 0022) is listed round, any
-/// other solid flat. It is no smaller than the solid in any direction,
-/// larger in at least one, and no more than [`TRIM_MOST`] larger in any.
-/// A round is held along its axis and across it; a flat piece's three
-/// sizes are held against the solid's three extents each in order of
-/// size, smallest to smallest, which is the one pairing that can hold if
-/// any can. A trimmed piece's width is still the larger across.
 /// The whole square root of `n`, rounded down.
 fn isqrt(n: i128) -> i128 {
     if n <= 0 {
@@ -514,6 +529,16 @@ fn isqrt(n: i128) -> i128 {
     x
 }
 
+/// Why a trimmed accessory's size is not a blank its solid can be cut
+/// from, if it is not (ADR 0020, as amended by milestone 4's review of the
+/// timber tenons). The size is of the sort the solid's shape gives: a
+/// round solid (one prism of 32 corners, ADR 0022) is listed round, any
+/// other solid flat. It is no smaller than the solid in any direction,
+/// larger in at least one, and no more than [`TRIM_MOST`] larger in any.
+/// A round is held along its axis and across it; a flat piece's three
+/// sizes are held against the solid's three extents each in order of
+/// size, smallest to smallest, which is the one pairing that can hold if
+/// any can. A trimmed piece's width is still the larger across.
 fn trimmed_fault(
     accessory: &kerf_joints::Accessory,
     solid: &Solid,
@@ -558,6 +583,12 @@ fn trimmed_fault(
             // side is the longer of the two opposite it, rounded down to a
             // whole nanometre (the grid's bound, as for an untrimmed one).
             let mut sorted = match slanted(solid) {
+                Some(slant) if !slant.square => {
+                    return Some(format!(
+                        "{:?}, and its slanted solid's corners are not square",
+                        accessory.size
+                    ));
+                }
                 Some(slant) => {
                     let side = |one: i128, other: i128| {
                         i64::try_from(isqrt(one.max(other))).unwrap_or(i64::MAX)
@@ -1575,6 +1606,68 @@ fn a_made_up_kind_with_a_peg_and_a_dowel_keeps_the_widened_contract() {
          mirrored:\n{}",
         failures.len(),
         failures.join("\n")
+    );
+}
+
+/// A slanted flat piece must be square in its outline: a parallelogram
+/// with sides (10, 1) and (2, 5) mm, the square roots of 101 and 29 mm, 20
+/// mm long, whose dot product is 20 + 5 = 25 mm2, though its sides match a
+/// 10.049876 by 5.385165 by 20 mm blank to the nanometre, is turned away, untrimmed or trimmed; a rectangle on the
+/// slant, sides (10, 4) and (-2, 5) mm, is held.
+#[test]
+fn a_leaning_slanted_piece_is_turned_away() {
+    let mm = |value: i64| Length::from_nm(value * Length::NM_PER_MM);
+    let prism = |corners: [[i64; 2]; 4]| {
+        Solid::Prism(
+            kerf_geom::Prism::new(
+                kerf_core::Axis::Z,
+                corners
+                    .iter()
+                    .map(|[a, b]| [Length::from_nm(*a), Length::from_nm(*b)])
+                    .collect(),
+                Length::ZERO,
+                mm(20),
+            )
+            .unwrap(),
+        )
+    };
+    let (ten, two, five) = (10_000_000, 2_000_000, 5_000_000);
+    let one = 1_000_000;
+    let leaning = prism([[0, 0], [ten, one], [ten + two, one + five], [two, five]]);
+    // The square one: sides (10, 4) and (-2, 5) mm, whose dot product is
+    // -20 + 20 = 0, sqrt 116 and sqrt 29 mm long.
+    let upright = prism([
+        [0, 0],
+        [ten, 2 * two],
+        [ten - two, 2 * two + five],
+        [-two, five],
+    ]);
+    let size = |width: i64, thickness: i64| Size::Flat {
+        width: Length::from_nm(width),
+        thickness: Length::from_nm(thickness),
+        length: mm(20),
+    };
+    let piece = |solid: Solid, size: Size, trimmed: bool| kerf_joints::Accessory {
+        label: "spline",
+        source: kerf_joints::Source::Made,
+        size,
+        trimmed,
+        within: 1,
+        solid: Some(solid),
+        out: kerf_core::Direction::plus(kerf_core::Axis::Z),
+        travel: mm(20),
+        locks: false,
+    };
+    // sqrt 29 mm = 5,385,164.8 nm; sqrt 101 mm = 10,049,875.6 nm; sqrt 116
+    // mm = 10,770,329.6 nm.
+    let leaning_size = size(10_049_876, 5_385_165);
+    let fault = size_fault(&piece(leaning.clone(), leaning_size, false)).unwrap();
+    assert!(fault.ends_with("its corners are not square"), "{fault}");
+    let fault = size_fault(&piece(leaning, size(ten + 1_000_000, 6_000_000), true)).unwrap();
+    assert!(fault.ends_with("corners are not square"), "{fault}");
+    assert_eq!(
+        size_fault(&piece(upright, size(10_770_330, 5_385_165), false)),
+        None
     );
 }
 
