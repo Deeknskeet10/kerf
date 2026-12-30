@@ -64,7 +64,9 @@ pub fn naming<'a>(text: &'a str, names: [&str; 2]) -> Cow<'a, str> {
 /// the message is shown. It is [`naming`] that fills the two words in: each
 /// is filled with a mark, and the text is split at the marks. The marks are
 /// characters of Unicode's private use area, which no text a kind declares
-/// holds (the contract suite reads those texts: label, help and choices).
+/// holds: the contract suite refuses a private use character in any text a
+/// kind declares, its name and about, its variants', and its parameters'
+/// labels, helps and choices.
 pub(crate) fn naming_parts(text: &str, parts: [PartId; 2]) -> Vec<Bit> {
     const MARKS: [char; 2] = ['\u{E000}', '\u{E001}'];
     let (one, other) = (MARKS[0].to_string(), MARKS[1].to_string());

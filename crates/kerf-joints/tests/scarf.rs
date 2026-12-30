@@ -465,6 +465,28 @@ fn a_steep_scarf_fits_and_is_warned_of() {
     assert_eq!(said(&document, Level::Warning).len(), 1);
 }
 
+/// A scarf 1/64 in long across a timber 14 in deep, plain and nibbed, is
+/// only a short scarf: it fits and is warned of, and is not refused for a
+/// shape Kerf could not build. Its slope is 896 times as steep as it is
+/// long; carried past the timber by whole steps of its half length, 1/128
+/// in along, it would rise 7 in a step and leave the grid.
+#[test]
+fn the_shortest_scarf_across_a_deep_timber_is_built() {
+    for settings in [vec![], vec![nibbed()]] {
+        let mut settings = settings;
+        settings.push(set("across", "width"));
+        settings.push(kerf_core::Setting::new(
+            "length",
+            Value::Length(inches_64(1)),
+        ));
+        let document = timbers(896, 256, 1536, SpeciesKind::Hardwood, settings);
+        let derived = derive(&document, &Registry::builtin());
+        let joint = &derived.joints[&document.joints()[0].id];
+        assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+        assert!(!said(&document, Level::Warning).is_empty());
+    }
+}
+
 /// With nothing set, a scarf between ordinary boards and timbers, 3/4 to 8
 /// in thick and 3 1/2 to 12 in wide, 8 ft long, in softwood or hardwood,
 /// plain or nibbed, has no refusal and no warning.

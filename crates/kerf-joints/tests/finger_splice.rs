@@ -218,3 +218,118 @@ fn a_default_finger_splice_never_warns() {
         }
     }
 }
+
+/// Two boards of `board`, `long` sixty-fourths each, lying flat end to
+/// end, with `settings`.
+fn boards(board: &kerf_core::Stock, long: i64, settings: Vec<kerf_core::Setting>) -> Document {
+    let along_x = lying(plus(Axis::Y), plus(Axis::X)).unwrap();
+    let parts = vec![
+        part_at(
+            1,
+            "Left",
+            board,
+            inches_64(long),
+            along_x,
+            Point3::default(),
+        ),
+        part_at(
+            2,
+            "Right",
+            board,
+            inches_64(long),
+            along_x,
+            Point3::new(
+                inches_64(long),
+                kerf_core::Length::ZERO,
+                kerf_core::Length::ZERO,
+            ),
+        ),
+    ];
+    joined(&FingerSplice, vec![board.clone()], parts, settings).unwrap()
+}
+
+/// A finger is at least 1/16 in wide (Kerf's own figure), so a board W
+/// wide takes at most W / (1/16 in) fingers, rounded down, and the count
+/// worked out is held to that.
+///
+/// - A veneer 1/32 in thick and 48 in wide: Kumiki's count is 48 / (1/32)
+///   = 1,536 fingers; held to 48 x 16 = 768, each exactly 1/16 in wide
+///   (1,587,500 nm), and the fingers twice that, 1/8 in long.
+/// - A metric veneer 0.5 mm thick and 1220 mm wide: 1220 / 0.5 = 2,440;
+///   held to 1,220,000,000 / 1,587,500 = 768.5..., 768, each
+///   1,220,000,000 / 768 = 1,588,541.67 nm, so 1,588,541 nm with 512 nm
+///   over (768 x 1,588,541 = 1,219,999,488), and the fingers twice
+///   1,588,541 nm, 3,177,082 nm, 8.004 sixty-fourths, to the nearest 1/16
+///   in 2/16 in.
+#[test]
+fn a_thin_wide_board_gets_no_finger_narrower_than_a_sixteenth() {
+    let veneer = stock("veneer", inches_64(3072), inches_64(2));
+    let metric = stock(
+        "metric",
+        kerf_core::Length::from_nm(1_220_000_000),
+        kerf_core::Length::from_nm(500_000),
+    );
+    for board in [veneer, metric] {
+        let document = boards(&board, 768, Vec::new());
+        let derived = derive(&document, &Registry::builtin());
+        let joint = &derived.joints[&document.joints()[0].id];
+        assert_eq!(joint.state, JointState::Fits, "{:?}", joint.findings);
+        let values = joint.values.as_ref().unwrap();
+        assert_eq!(values.count("fingers"), Some(768), "{}", board.id);
+        assert_eq!(values.length("length"), Some(inches_64(8)), "{}", board.id);
+        assert!(
+            joint
+                .findings
+                .iter()
+                .all(|finding| finding.level == Level::Note),
+            "{:?}",
+            joint.findings
+        );
+    }
+}
+
+/// A 1x4 is 3 1/2 in wide, 56 sixteenths: 56 fingers fit, each 1/16 in,
+/// and 57 do not. 4096, the most of anything a joint takes, on a 1x6, 5
+/// 1/2 in, 88 sixteenths, is refused in the same words; a million is kept
+/// out before the kind sees it, and no finger is cut.
+#[test]
+fn a_finger_narrower_than_a_sixteenth_is_refused() {
+    let said = |document: &Document| {
+        let derived = derive(document, &Registry::builtin());
+        let joint = &derived.joints[&document.joints()[0].id];
+        match &joint.state {
+            JointState::DoesNotFit(says) => Some(says.show(document)),
+            JointState::Fits => None,
+        }
+    };
+    let set = |count: u32| {
+        vec![kerf_core::Setting::new(
+            "fingers",
+            kerf_core::Value::Count(count),
+        )]
+    };
+    let one_by_four = stock("board", inches_64(224), inches_64(48));
+    assert_eq!(said(&boards(&one_by_four, 768, set(56))), None);
+    assert_eq!(
+        said(&boards(&one_by_four, 768, set(57))).as_deref(),
+        Some(
+            "57 fingers cannot be laid across 3 1/2\": each would be narrower than 1/16\", too \
+             thin to cut. Use at most 56."
+        )
+    );
+    let one_by_six = stock("board", inches_64(352), inches_64(48));
+    assert_eq!(
+        said(&boards(&one_by_six, 768, set(4096))).as_deref(),
+        Some(
+            "4096 fingers cannot be laid across 5 1/2\": each would be narrower than 1/16\", \
+             too thin to cut. Use at most 88."
+        )
+    );
+    assert_eq!(
+        said(&boards(&one_by_six, 768, set(1_000_000))).as_deref(),
+        Some(
+            "The setting \"Fingers\" is 1000000, more than the 4096 of anything Kerf takes in \
+             one joint. Set it within that."
+        )
+    );
+}

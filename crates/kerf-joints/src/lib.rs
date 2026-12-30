@@ -57,4 +57,4 @@ pub use registry::Registry;
 pub use result::{Accessory, Growth, JointResult, PartCut, Piece, Size, Source, Step, Void};
 pub use says::{Bit, Says};
 pub use site::{Seen, Site};
-pub use work::derive;
+pub use work::{MOST_COUNT, derive};

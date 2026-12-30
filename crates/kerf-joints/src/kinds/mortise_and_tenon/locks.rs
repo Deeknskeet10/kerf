@@ -186,11 +186,7 @@ pub(super) struct Flare {
 /// length a document holds, at most 2^36 nm, times a rise of up to 2^32
 /// can be.
 pub(super) fn across(along: Length, (rise, run): (u32, u32)) -> Option<Length> {
-    super::super::along_slope(
-        along.max(Length::ZERO),
-        (rise, run.max(1)),
-        super::super::Rounding::Nearest,
-    )
+    super::super::along_slope(along.max(Length::ZERO), (rise, run.max(1)))
 }
 
 /// A prism whose outline lies on the plane of `n` and `on`, at `corners`

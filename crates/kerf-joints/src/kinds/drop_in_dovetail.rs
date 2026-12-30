@@ -363,7 +363,7 @@ fn flare(length: Length, (rise, run): (u32, u32)) -> Option<i64> {
     if run == 0 || length.nm() <= 0 {
         return Some(0);
     }
-    super::along_slope(length, (rise, run), super::Rounding::Nearest).map(Length::nm)
+    super::along_slope(length, (rise, run)).map(Length::nm)
 }
 
 /// The joint's sizes, read back.

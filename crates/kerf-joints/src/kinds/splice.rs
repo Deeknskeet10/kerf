@@ -41,7 +41,7 @@
 use kerf_core::{Axis, Direction, Length, Meeting, Point3};
 use kerf_geom::{Extent, Prism, Solid};
 
-use crate::boxes::{REACH, face, reach_out, solid, step, with_face};
+use crate::boxes::{REACH, face, solid, step, with_face};
 use crate::made_up::{self, inches_64, lying, part_at, plus};
 use crate::{Says, Site, says};
 
@@ -192,48 +192,6 @@ impl Plane {
         )
     }
 
-    /// A parallelogram on one side of the line through `from` and `to`
-    /// that covers all of `bounds` there: on the side `up` looks to where
-    /// `above`, the other where not. The line is carried past both of its
-    /// points by whole steps from one to the other, far enough to cross the
-    /// bounds, so that the corners stay on the grid; `bounds` are those of
-    /// the cut, already reached out past every face it opens through. The
-    /// line must not run along `up`.
-    pub(crate) fn half(
-        &self,
-        from: (i64, i64),
-        to: (i64, i64),
-        above: bool,
-        bounds: Extent,
-    ) -> Result<Solid, Says> {
-        let step_by = to.0 - from.0;
-        if step_by == 0 {
-            return Err(fault());
-        }
-        let reach = REACH.nm();
-        let bounds_long = crate::boxes::size(bounds, self.n.axis).nm()
-            + crate::boxes::size(bounds, self.up.axis).nm();
-        let steps = (bounds_long + 2 * reach) / step_by.abs() + 2;
-        let far_from = (from.0 - steps * step_by, from.1 - steps * (to.1 - from.1));
-        let far_to = (to.0 + steps * step_by, to.1 + steps * (to.1 - from.1));
-        let rise = (far_from.1 - far_to.1).abs() + bounds_long + 4 * reach;
-        let lift = if above { rise } else { -rise };
-        let (w0, w1) = (
-            Length::from_nm(bounds.min.along(self.w).nm() - 2 * reach),
-            Length::from_nm(bounds.max.along(self.w).nm() + 2 * reach),
-        );
-        self.prism(
-            &[
-                far_from,
-                far_to,
-                (far_to.0, far_to.1 + lift),
-                (far_from.0, far_from.1 + lift),
-            ],
-            w0,
-            w1,
-        )
-    }
-
     /// Where `bounds` lie on the plane: from and to along the length past
     /// the joint line, then up the cut axis.
     pub(crate) fn span_of(&self, bounds: Extent) -> [(i64, i64); 2] {
@@ -327,7 +285,11 @@ impl Plane {
         ]))
     }
 
-    /// [`Plane::half`] cut down to `bounds`.
+    /// Everything within `bounds` on one side of the line through `from`
+    /// and `to`: on the side `up` looks to where `above`, the other where
+    /// not. It is [`Plane::cover`] with a point straight up or down from
+    /// `from` for the side, so it keeps every corner on the grid, however
+    /// steep the line. The line must not run along `up`.
     pub(crate) fn beside(
         &self,
         from: (i64, i64),
@@ -335,17 +297,30 @@ impl Plane {
         above: bool,
         bounds: Extent,
     ) -> Result<Solid, Says> {
-        Ok(Solid::Intersection(vec![
-            self.half(from, to, above, bounds)?,
-            solid(bounds).map_err(|_| fault())?,
-        ]))
+        if to.0 == from.0 {
+            return Err(fault());
+        }
+        let side = (from.0, if above { from.1 + 1 } else { from.1 - 1 });
+        self.cover(from, to, side, bounds)
     }
 }
 
-/// `cut`, a box of the part whose box is `part`, reached out past every
-/// face of `part` it lies in.
-pub(crate) fn bounds(cut: Extent, part: Extent) -> Extent {
-    reach_out(cut, part)
+/// How a splice's length is shared between the two timbers: how far the
+/// second reaches into the first, then the first into the second, the
+/// halves of `length`. At an odd number of nanometres the part picked
+/// first gets the larger half: the first is `length / 2` rounded down, the
+/// second the rest. Each timber is cut its own half longer than it is
+/// drawn, the part picked first by the second number.
+pub(crate) const fn shares(length: Length) -> [i64; 2] {
+    let into_first = length.nm().div_euclid(2);
+    [into_first, length.nm() - into_first]
+}
+
+/// `top` over `bottom` of `of`, to the nearest 1/16 in, a half going down,
+/// and at least 1/16 in: a splice's size worked out as a share of the
+/// timbers'.
+pub(crate) fn share(of: Length, top: i64, bottom: i64) -> Length {
+    super::nearest_sixteenth(Length::from_nm(of.nm() * top / bottom)).max(super::SIXTEENTH)
 }
 
 /// Why a splice could not be built after its check found nothing wrong.
