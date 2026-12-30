@@ -33,6 +33,7 @@ mod round_tenon;
 mod scarf;
 mod sliding_dovetail;
 mod splice;
+mod stub_tenon_splice;
 mod tongue_and_groove;
 mod wedged_half_dovetail;
 
@@ -59,6 +60,7 @@ pub mod named {
     pub use super::round_tenon::RoundTenon;
     pub use super::scarf::Scarf;
     pub use super::sliding_dovetail::SlidingDovetail;
+    pub use super::stub_tenon_splice::StubTenonSplice;
     pub use super::tongue_and_groove::TongueAndGroove;
     pub use super::wedged_half_dovetail::WedgedHalfDovetail;
 }
