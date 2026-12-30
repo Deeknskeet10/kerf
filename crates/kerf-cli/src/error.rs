@@ -55,6 +55,13 @@ pub enum CliError {
     /// layers and no parts to leave out.
     #[error("--hide and --ghost need a project to draw; the demo part has no layers or parts")]
     NothingToHide,
+    /// `shot --turn`, `--pitch` or `--close` with no project: the demo
+    /// part's picture is the reference one, seen from its home view.
+    #[error(
+        "--turn, --pitch and --close need a project to draw; the demo part is always seen from \
+         its home view"
+    )]
+    DemoSeenOneWay,
     /// `shot --hide` names a layer the project does not have.
     #[error("{} has no layer named {name:?}", .file.display())]
     NoSuchLayer {

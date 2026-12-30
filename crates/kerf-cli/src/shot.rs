@@ -80,8 +80,25 @@ pub struct Leave {
     pub ghost: Vec<String>,
 }
 
+/// Which way a picture of a project looks, and at what, for that picture
+/// only. The default is the home view of everything drawn.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct View {
+    /// How far the eye is turned round from the home view, in degrees,
+    /// counter-clockwise seen from above: 180 looks at the other side.
+    pub turn_degrees: f64,
+    /// How far the eye is above the level of what it looks at, in degrees,
+    /// in place of the home view's; between -89 and 89.
+    pub pitch_degrees: Option<f64>,
+    /// The names of parts to look closely at: the view is the home view of
+    /// the box round every part of these names, where any are given, and
+    /// everything else that is drawn stays in the picture round them.
+    pub close: Vec<String>,
+}
+
 /// Draws the project file `project` and writes the picture to `out` as a
-/// PNG, with the layers and parts `leave` names hidden or ghosted. Returns a line that says what was written, how much of the project
+/// PNG, with the layers and parts `leave` names hidden or ghosted, looking
+/// the way `view` says. Returns a line that says what was written, how much of the project
 /// is in it and which adapter drew it.
 ///
 /// The picture is the project as the app shows it when it is opened, with
@@ -103,7 +120,12 @@ pub struct Leave {
 /// Returns an error that names the file if `out` cannot be written or is a
 /// project itself, or if `project` cannot be opened or drawn; and an error
 /// if the picture cannot be drawn or encoded.
-pub fn shot_project(project: &Path, out: &Path, leave: &Leave) -> Result<String, CliError> {
+pub fn shot_project(
+    project: &Path,
+    out: &Path,
+    leave: &Leave,
+    view: &View,
+) -> Result<String, CliError> {
     files::check_picture_target(out)?;
     let mut document = kerf_io::load(project)?;
     // Both folders are there by now: the project was read from one, and the
@@ -123,6 +145,10 @@ pub fn shot_project(project: &Path, out: &Path, leave: &Leave) -> Result<String,
             file: project.to_owned(),
             name,
         },
+    })?;
+    let close = named_parts(&document, &view.close).map_err(|name| CliError::NoSuchPart {
+        file: project.to_owned(),
+        name,
     })?;
     // The joints are worked out before any layer is hidden: hiding is for
     // the picture and changes no part's shape.
@@ -154,8 +180,20 @@ pub fn shot_project(project: &Path, out: &Path, leave: &Leave) -> Result<String,
             file: project.to_owned(),
             source,
         })?;
-    let (lowest, highest) = scene.bounds_mm().unwrap_or_else(empty_view);
-    let rendered = render_scene_offscreen(&scene, &Camera::home(lowest, highest), SIZE)?;
+    // The box to look at: round the parts named closely, where any are
+    // drawn, or else round everything drawn.
+    let mut framed = scene.clone();
+    framed.items.retain(|item| close.contains(&item.id));
+    let (lowest, highest) = framed
+        .bounds_mm()
+        .or_else(|| scene.bounds_mm())
+        .unwrap_or_else(empty_view);
+    let mut camera = Camera::home(lowest, highest);
+    camera.yaw_degrees += view.turn_degrees;
+    if let Some(pitch) = view.pitch_degrees {
+        camera.pitch_degrees = pitch;
+    }
+    let rendered = render_scene_offscreen(&scene, &camera, SIZE)?;
 
     kerf_io::write_in_one_step(out, &png(&rendered.image)?)?;
     let marked = scene.items.iter().filter(|item| item.troubled).count();
@@ -217,6 +255,30 @@ fn left_out(document: &Document, leave: &Leave) -> Result<(Vec<LayerId>, Showing
         showing.ghosted.extend(named);
     }
     Ok((hidden, showing))
+}
+
+/// The numbers of every part that has one of `names`, as a scene's items
+/// carry them.
+///
+/// # Errors
+///
+/// The first name no part has.
+fn named_parts(document: &Document, names: &[String]) -> Result<Vec<u64>, String> {
+    let mut found = Vec::new();
+    for name in names {
+        let before = found.len();
+        found.extend(
+            document
+                .parts()
+                .iter()
+                .filter(|part| &part.name == name)
+                .map(|part| part.id.get()),
+        );
+        if found.len() == before {
+            return Err(name.clone());
+        }
+    }
+    Ok(found)
 }
 
 /// The shape of every part of `document`, worked out as the app works it
