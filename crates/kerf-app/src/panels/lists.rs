@@ -83,11 +83,6 @@ pub fn lengths_field(stock: &str) -> String {
     format!("Lengths {stock} is sold in")
 }
 
-/// A cell that is not let wrap: each of its spaces one that cannot break.
-fn one_line(text: &str) -> String {
-    text.replace(' ', "\u{a0}")
-}
-
 /// How a paragraph is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ink {
@@ -200,7 +195,7 @@ pub fn show_page(
             }
             match page {
                 Page::CutList => cut_list(ui, session, lists, cover, actions),
-                Page::ShoppingList => shopping_list(ui, session.document(), lists),
+                Page::ShoppingList => shopping_list(ui, lists),
                 Page::Layout => layout(ui, session, lists, fields, actions),
                 Page::Model => {}
             }
@@ -752,41 +747,15 @@ fn cut_list(
 
 // ----- The shopping list -----------------------------------------------------
 
-fn shopping_list(ui: &mut egui::Ui, document: &Document, lists: &Lists) {
+fn shopping_list(ui: &mut egui::Ui, lists: &Lists) {
     let table = &lists.shopping_table;
     let columns = columns(table);
     let right = rights(table);
-    // What to buy of a sheet, `2 sheets of 48" x 96"`, is kept on one line:
-    // the lists' rule lets a size across break after its `x`, and a count
-    // of sheets read over two lines is easily taken for two sizes. That
-    // cell is not let wrap at all; every other keeps the shared rule.
-    let sheets: Vec<String> = lists
-        .shopping
-        .lines
-        .iter()
-        .filter(|line| matches!(line.buy, Buy::Sheets { .. }))
-        .map(|line| words::buy(document, line))
-        .collect();
-    let buy = table
-        .columns
-        .iter()
-        .position(|column| column.heading == "Buy");
-    let drawn = |column: usize, cell: &String| {
-        if Some(column) == buy && sheets.contains(cell) {
-            one_line(cell)
-        } else {
-            words::kept_whole(cell)
-        }
-    };
+    // Every cell keeps the lists' one rule, the PDF's too: a sheet's size,
+    // `2 sheets of 48" x 96"`, may break before `48"` and nowhere in it.
     let rows: Vec<Vec<String>> = all_rows(table)
         .iter()
-        .map(|cells| {
-            cells
-                .iter()
-                .enumerate()
-                .map(|(column, cell)| drawn(column, cell))
-                .collect()
-        })
+        .map(|cells| cells.iter().map(|cell| words::kept_whole(cell)).collect())
         .collect();
     let widths = widths(ui, &columns, &rows, ui.available_width() - EDGE);
     // What the panel shows across, less the room of the scroll bar.
@@ -799,8 +768,7 @@ fn shopping_list(ui: &mut egui::Ui, document: &Document, lists: &Lists) {
             for cells in &group.rows {
                 let texts = cells
                     .iter()
-                    .enumerate()
-                    .map(|(column, cell)| egui::RichText::new(drawn(column, cell)))
+                    .map(|cell| egui::RichText::new(words::kept_whole(cell)))
                     .collect();
                 table_row(ui, &widths, &right, texts, None, place % 2 == 1);
                 place += 1;
