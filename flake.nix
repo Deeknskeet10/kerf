@@ -149,6 +149,7 @@
       shippedSamples = [
         "workbench"
         "cabinet"
+        "woodshed"
       ];
 
       # In `samples/` but not in the package, each with the reason.
