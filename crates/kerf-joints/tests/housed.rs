@@ -118,8 +118,8 @@ fn a_beam_is_let_three_quarters_into_a_post_in_a_closed_housing() {
     assert_eq!(joint.findings[0].level, Level::Note);
     assert_eq!(
         joint.findings[0].says.show(&document),
-        "A housed joint does not hold against pulling out: peg it, bolt it, or let the frame \
-         hold it."
+        "A housed joint does not hold against pulling out: bolt it, screw or spike it, or let \
+         the frame hold it; for a pegged joint, choose a mortise and tenon."
     );
 
     let beam = &derived.parts[&BEAM];
@@ -199,4 +199,32 @@ fn a_set_depth_is_kept() {
     // 4 x 6 x 1 = 24 in3.
     assert_eq!(removed(&derived, POST), 24 * CUBIC_INCH);
     let _ = Length::ZERO;
+}
+
+/// The beam's upper edge 1/4 in below the post's top, 23 3/4 in up: the
+/// housing, from z = 17 3/4 to 23 3/4 in, leaves 1/4 in of post above it,
+/// less than 3/8 in. At 23 5/8 in it leaves exactly 3/8 in, and nothing is
+/// said but the note. Level with the top, it runs out and leaves no lip.
+#[test]
+fn a_housing_near_the_end_of_the_post_is_warned_of() {
+    let warnings = |top| {
+        let document = housed(&beam(), &post(), top, Vec::new());
+        let derived = derive(&document, &Registry::builtin());
+        derived.joints[&document.joints()[0].id]
+            .findings
+            .iter()
+            .filter(|finding| finding.level == Level::Warning)
+            .map(|finding| finding.says.show(&document))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        warnings(1520),
+        [
+            "The housing leaves only 1/4\" of Post at its end, short grain that can split \
+             out: leave at least 3/8\". Move Rail further from the end of Post, or bring it \
+             level with the end so that the housing runs out through it."
+        ]
+    );
+    assert!(warnings(1512).is_empty());
+    assert!(warnings(1536).is_empty());
 }

@@ -29,7 +29,7 @@
 //! - **Length**: three quarters of the post's depth, Kumiki's round tenon
 //!   keeping "a quarter-depth reserve in the receiver", but never leaving
 //!   less than 3/8 in behind the hole; rounded down to 1/16 in.
-//! - **Wood left**: the mortise and tenon's 3/8 in (after Fine
+//! - **Wood left**: the mortise and tenon's 3/8 in, `super::END_WOOD` (after Fine
 //!   Woodworking's "set the tenons at least 3/8 in. below the top of the
 //!   leg"), between the hole and an end of the post along its grain, and
 //!   behind the hole. Less is warned about, with the sizes.
@@ -52,7 +52,9 @@ use crate::{
     REACH, Refusal, Resolved, Says, Site, Step, Values, says,
 };
 
-use super::{SIXTEENTH, case, down_to_sixteenth, down_to_sixty_fourth, refusal, set_length};
+use super::{
+    END_WOOD, SIXTEENTH, case, down_to_sixteenth, down_to_sixty_fourth, refusal, set_length,
+};
 
 /// The round tenon.
 #[derive(Debug, Clone, Copy, Default)]
@@ -60,12 +62,6 @@ pub struct RoundTenon;
 
 const DIAMETER: &str = "diameter";
 const LENGTH: &str = "length";
-
-/// 3/8 in, the least wood Kerf leaves between a mortise and the end of the
-/// part it is in, and behind a blind hole: the mortise and tenon's rule,
-/// after Fine Woodworking's "set the tenons at least 3/8 in. below the top
-/// of the leg".
-const WOOD_LEFT: Length = Length::from_nm(24 * Length::SIXTY_FOURTH_INCH.nm());
 
 static PARAMS: &[Param] = &[
     Param {
@@ -259,7 +255,7 @@ impl JointKind for RoundTenon {
         // Three quarters of the way in, but never leaving less than 3/8 in
         // behind the hole.
         let length_default = down_to_sixteenth(Length::from_nm(
-            (depth.nm() * 3 / 4).min(depth.nm() - WOOD_LEFT.nm()),
+            (depth.nm() * 3 / 4).min(depth.nm() - END_WOOD.nm()),
         ))
         .max(SIXTEENTH);
         let length = set_length(joint, LENGTH).unwrap_or(length_default);
@@ -378,7 +374,7 @@ impl JointKind for RoundTenon {
             let below = middle - radius - layout.post.min.along(grain).nm();
             let above = layout.post.max.along(grain).nm() - (middle + sizes.diameter.nm() - radius);
             let gap = Length::from_nm(below.min(above));
-            if gap < WOOD_LEFT {
+            if gap < END_WOOD {
                 findings.push(Finding {
                     level: Level::Warning,
                     says: says![
@@ -388,7 +384,7 @@ impl JointKind for RoundTenon {
                         post,
                         " is left between the mortise and its end, short grain that can split \
                          out: leave at least ",
-                        WOOD_LEFT,
+                        END_WOOD,
                         ". Move ",
                         rail,
                         " further from the end of ",
@@ -400,7 +396,7 @@ impl JointKind for RoundTenon {
             }
         }
         let behind = Length::from_nm(layout.depth().nm() - sizes.length.nm());
-        if behind < WOOD_LEFT {
+        if behind < END_WOOD {
             findings.push(Finding {
                 level: Level::Warning,
                 says: says![
@@ -409,7 +405,7 @@ impl JointKind for RoundTenon {
                     " of ",
                     post,
                     " is left behind the mortise: leave at least ",
-                    WOOD_LEFT,
+                    END_WOOD,
                     " there. Make the tenon shorter."
                 ],
                 about: LENGTH,

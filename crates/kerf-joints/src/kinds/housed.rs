@@ -54,15 +54,30 @@
 //! "As a general guideline, housing depths of 3/4" to 1" are standard for
 //! most residential applications, while heavier commercial loads may
 //! require deeper housings approaching 1-1/2" or more" (Timber Frame HQ, as
-//! above). Kerf works out 3/4 in, the low end of the standard, which a
-//! heavier frame raises. A timber's housing is not a share of the post as
-//! a board's dado is: the source gives a figure for a bearing, whatever
-//! the post. So that a housed rail in small stock is not let in past a
-//! good share of what it is let into, the depth worked out is never more
-//! than a quarter of the receiving part's depth along the beam, rounded
-//! down to a whole 1/16 in and never less than 1/16 in; that cap is Kerf's
-//! own. The source does not say how deep is too deep, so Kerf warns of
-//! nothing; a housing as deep as the receiving part is wrong.
+//! above), and its list by load gives "Light residential loads: 3/4" to
+//! 1"". That page is about a housing with a mortise and tenon in it, "with
+//! the tenon mortise cutting through the housing floor": its figures are
+//! for a seat that shares the load with a tenon. With no tenon, as here,
+//! the seat carries all of it. Kerf works out 3/4 in, that page's
+//! light-load figure, which a heavier frame raises. A timber's housing is
+//! not a share of the post as a board's dado is: the source gives a figure
+//! for a bearing, whatever the post. So that a housed rail in small stock
+//! is not let in past a good share of what it is let into, the depth
+//! worked out is never more than a quarter of the receiving part's depth
+//! along the beam, rounded down to a whole 1/16 in and never less than
+//! 1/16 in; that cap is Kerf's own. The source does not say how deep is
+//! too deep, so Kerf warns of nothing; a housing as deep as the receiving
+//! part is wrong.
+//!
+//! # Near the end of a post
+//!
+//! A housing closed at the end of the post nearer it, its wall there less
+//! than 3/8 in thick, leaves a lip of short grain that can split off: the
+//! mortise and tenon's rule for a mortise near the end of its part
+//! (`super::END_WOOD`, with its source), used here as Kerf's own for a
+//! housing. It is warned of with the wood left. A housing that runs out
+//! through the end, the beam level with it, leaves no lip and is not
+//! warned of.
 //!
 //! # What is not modelled
 //!
@@ -82,7 +97,9 @@ use crate::{
     Refusal, Resolved, Says, Site, Step, Values, says,
 };
 
-use super::{SIXTEENTH, WHOLE, case, down_to_sixteenth, refusal, set_length};
+use super::{
+    END_WOOD, SIXTEENTH, WHOLE, case, down_to_sixteenth, down_to_sixty_fourth, refusal, set_length,
+};
 
 /// The housed joint.
 #[derive(Debug, Clone, Copy, Default)]
@@ -92,16 +109,18 @@ pub struct Housed;
 /// written it.
 const DEPTH: &str = "depth";
 
-/// 3/4 in, the depth worked out: the low end of Timber Frame HQ's
-/// standard housing.
+/// 3/4 in, the depth worked out: the low end of Timber Frame HQ's figure
+/// for light residential loads, given for a housing with a tenon in it.
 const STANDARD: Length = Length::from_nm(12 * SIXTEENTH.nm());
 
 const PARAMS: &[Param] = &[Param {
     key: DEPTH,
     label: "Depth",
-    help: "How far the beam's whole end is let into the side of the timber it meets. 3/4 in to \
-           1 in is the usual housing in a house frame, up to 1 1/2 in for heavy loads; Kerf \
-           works out 3/4 in, and never more than a quarter of the timber it is let into.",
+    help: "How far the beam's whole end is let into the side of the timber it meets. Timber \
+           Frame HQ gives 3/4 in to 1 in for light residential loads, up to 1 1/2 in for heavy \
+           ones, for a housing with a mortise and tenon in it; with no tenon, as here, the seat \
+           carries all the load. Kerf works out 3/4 in, and never more than a quarter of the \
+           timber it is let into.",
     group: "",
     kind: ParamKind::Length,
     only_where_it_applies: false,
@@ -149,7 +168,8 @@ fn layout(site: &Site) -> Result<Layout, Says> {
                 " and ",
                 other,
                 " pass through each other. A housed joint needs the end of one against the side \
-                 of the other: move them apart so that they touch."
+                 of the other. For two timbers that cross, one let whole into a notch in the \
+                 other, choose the half lap's Cross-lap housing."
             ]);
         }
     };
@@ -237,10 +257,13 @@ impl JointKind for Housed {
 
     fn about(&self) -> &'static str {
         "The whole end of a beam let a short way into the side of a post or another beam, in a \
-         housing its full section, so that it bears on the housing's floor and does not twist. \
-         The housing is drawn square, open wherever the beam is level with a face of the post. \
-         Nothing in its shape holds it from pulling out: it is pegged, bolted or held by the \
-         frame, which Kerf does not draw. In Japanese work, oire."
+         housing its full section, so that it sits on the pocket's lower wall, its seat, and \
+         does not twist. The housing is drawn square, open wherever the beam is level with a \
+         face of the post. Nothing in its shape holds it from pulling out: bolt it, screw or \
+         spike it, or let the frame hold it, which Kerf does not draw; for a pegged joint, \
+         choose a mortise and tenon. The usual frame joint, a housing with a mortise and tenon \
+         in it, is not drawn yet. It is not a glued furniture joint, end grain to side grain: \
+         for a rail into a leg, choose a mortise and tenon. In Japanese work, oire."
     }
 
     fn params(&self) -> &'static [Param] {
@@ -273,7 +296,7 @@ impl JointKind for Housed {
         let Ok(layout) = layout(site) else {
             return Vec::new();
         };
-        let other = site.parts[1].part;
+        let (one, other) = (site.parts[0].part, site.parts[1].part);
         let depth = values.length(DEPTH).unwrap_or(Length::ZERO);
         let wrong = |says| {
             vec![Finding {
@@ -301,14 +324,46 @@ impl JointKind for Housed {
                 " is thick there, and would leave no wood behind it."
             ]);
         }
-        vec![Finding {
+        let mut found = Vec::new();
+        // A lip of short grain between a closed housing and the post's end,
+        // along the post's grain (the module's notes).
+        let grain = site.grain_in(1, 0);
+        let lips = [
+            layout.mouth.min.along(grain).nm() - layout.receiver.min.along(grain).nm(),
+            layout.receiver.max.along(grain).nm() - layout.mouth.max.along(grain).nm(),
+        ];
+        if let Some(lip) = lips
+            .into_iter()
+            .filter(|lip| *lip > 0 && *lip < END_WOOD.nm())
+            .min()
+        {
+            found.push(Finding {
+                level: Level::Warning,
+                says: says![
+                    "The housing leaves only ",
+                    down_to_sixty_fourth(Length::from_nm(lip)),
+                    " of ",
+                    other,
+                    " at its end, short grain that can split out: leave at least ",
+                    END_WOOD,
+                    ". Move ",
+                    one,
+                    " further from the end of ",
+                    other,
+                    ", or bring it level with the end so that the housing runs out through it."
+                ],
+                about: DEPTH,
+            });
+        }
+        found.push(Finding {
             level: Level::Note,
             says: says![
-                "A housed joint does not hold against pulling out: peg it, bolt it, or let the \
-                 frame hold it."
+                "A housed joint does not hold against pulling out: bolt it, screw or spike it, \
+                 or let the frame hold it; for a pegged joint, choose a mortise and tenon."
             ],
             about: WHOLE,
-        }]
+        });
+        found
     }
 
     fn cut(&self, site: &Site, values: &Values) -> Result<JointResult, Says> {
@@ -498,7 +553,70 @@ fn refusals(kind: &Housed) -> Vec<Refusal> {
         ],
         Vec::new(),
     );
+    // A beam on edge along the world's X passing right through the post,
+    // from 6 in before it to 6 in past it.
+    let along_x_on_edge = lying(plus(Axis::Z), plus(Axis::X)).unwrap_or_default();
+    let crossed = made_up::joined(
+        kind,
+        vec![beam.clone(), post.clone()],
+        vec![
+            part_at(
+                1,
+                "Beam",
+                &beam,
+                inches_64(1152),
+                along_x_on_edge,
+                Point3::new(inches_64(-384), inches_64(64), inches_64(512)),
+            ),
+            part_at(
+                2,
+                "Post",
+                &post,
+                inches_64(1536),
+                made_up::STANDING,
+                Point3::default(),
+            ),
+        ],
+        Vec::new(),
+    );
+    // Two posts standing side by side.
+    let side_by_side = made_up::joined(
+        kind,
+        vec![post.clone()],
+        vec![
+            part_at(
+                1,
+                "Left",
+                &post,
+                inches_64(1536),
+                made_up::STANDING,
+                Point3::default(),
+            ),
+            part_at(
+                2,
+                "Right",
+                &post,
+                inches_64(1536),
+                made_up::STANDING,
+                Point3::new(inches_64(384), Length::ZERO, Length::ZERO),
+            ),
+        ],
+        Vec::new(),
+    );
     vec![
+        refusal(
+            "a beam passing through the post",
+            crossed,
+            "Beam and Post pass through each other. A housed joint needs the end of one against \
+             the side of the other. For two timbers that cross, one let whole into a notch in \
+             the other, choose the half lap's Cross-lap housing.",
+        ),
+        refusal(
+            "two posts side by side",
+            side_by_side,
+            "Left and Right lie side by side. A housed joint lets the end of one timber into the \
+             side of another.",
+        ),
         refusal(
             "two timbers end to end",
             spliced,

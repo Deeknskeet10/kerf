@@ -395,8 +395,8 @@ use crate::{
 };
 
 use super::{
-    SIXTEENTH, case, down_to_sixteenth, down_to_sixty_fourth, refusal, set_length, set_toggle,
-    up_to_sixteenth,
+    END_WOOD, SIXTEENTH, case, down_to_sixteenth, down_to_sixty_fourth, refusal, set_length,
+    set_toggle, up_to_sixteenth,
 };
 
 mod locks;
@@ -525,11 +525,6 @@ const PEG_IN_LEAST: Length = Length::from_nm(24 * Length::SIXTY_FOURTH_INCH.nm()
 /// 1/16 in, the usual drawbore offset: "on average, 1/16″ offset is
 /// probably a safe bet" (Spagnuolo).
 const DRAWBORE_USUAL: Length = SIXTEENTH;
-
-/// The least wood left between a mortise and the end of the part it is
-/// cut in, whatever the tenon: 3/8 in (Fine Woodworking, as quoted in the
-/// module's notes).
-const END_WOOD: Length = Length::from_nm(6 * SIXTEENTH.nm());
 
 /// 3/8 in, the deepest groove a haunch is worked out to fill: the door
 /// article's groove for a panel (`super::housing`), and the groove in a

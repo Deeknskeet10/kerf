@@ -68,6 +68,16 @@ use crate::Case;
 /// (`docs/adr/0012-joints-in-the-document.md`): 1,587,500 nm.
 pub(crate) const SIXTEENTH: Length = Length::from_nm(4 * Length::SIXTY_FOURTH_INCH.nm());
 
+/// 3/8 in, the least wood Kerf leaves between a cut and the end of the
+/// part it is cut in, along that part's grain, before warning of short
+/// grain that can split out: "Unless there's a haunch, set the tenons at
+/// least 3/8 in. below the top of the leg" (Fine Woodworking, "Strong
+/// Tenons in Skinny Legs", seen as a search result only, as
+/// `mortise_and_tenon`'s notes say). The mortise and tenon, the round
+/// tenon and the housed joint all use it; the round tenon also behind a
+/// blind hole.
+pub(crate) const END_WOOD: Length = Length::from_nm(6 * SIXTEENTH.nm());
+
 /// `length` rounded down to a whole sixteenth of an inch. Down, so that a
 /// default worked out to stay within a limit stays within it.
 pub(crate) const fn down_to_sixteenth(length: Length) -> Length {
