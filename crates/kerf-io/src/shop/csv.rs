@@ -160,10 +160,7 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
         rows.push(row);
     }
     rows.extend(also_make_rows(document, &list.also_make));
-    // Said once, as the printed list says it once under "Also make".
-    if list.also_make.iter().any(|each| each.trimmed) {
-        rows.push(said_once(rows[0].len(), 9, words::TO_TRIM));
-    }
+    say_what_to_trim(&mut rows, &list.also_make, 9);
     if !list.misfits.is_empty() {
         rows.push(said_once(rows[0].len(), 9, words::BRINGS_NOTHING_MADE));
     }
@@ -183,7 +180,9 @@ pub fn cut_list_csv(document: &Document, list: &CutList) -> String {
 ///
 /// After the wood, a row for each kind and size of hardware
 /// ([`super::ShoppingList::hardware`]), in the same columns: no species,
-/// `Hardware` for the stock, the count, and what it is for the unit.
+/// `Hardware` for the stock, the count, and what it is for the unit. Where
+/// one is to trim, a row with nothing but its Notes cell says once what
+/// that means ([`words::TO_TRIM`]), as under the cut list's.
 #[must_use]
 pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
     let units = document.units();
@@ -336,10 +335,22 @@ pub fn shopping_list_csv(document: &Document, list: &ShoppingList) -> String {
         }
     }
     rows.extend(hardware_rows(document, &list.hardware));
+    say_what_to_trim(&mut rows, &list.hardware, 5);
     if !list.misfits.is_empty() {
         rows.push(said_once(rows[0].len(), 5, words::BRINGS_NOTHING_BOUGHT));
     }
     file(&rows)
+}
+
+/// Where any of `counted` is to trim, a row after them with nothing in it
+/// but [`words::TO_TRIM`] in the Notes column, `at`: the one rule for both
+/// lists, as the printed lists say it once under "Also make" or
+/// "Hardware", whichever holds a row to trim.
+fn say_what_to_trim(rows: &mut Vec<Vec<String>>, counted: &[Accessories], at: usize) {
+    if counted.iter().any(|each| each.trimmed) {
+        let width = rows.first().map_or(0, Vec::len);
+        rows.push(said_once(width, at, words::TO_TRIM));
+    }
 }
 
 /// A row of `width` cells with nothing in it but `sentence` in the Notes
